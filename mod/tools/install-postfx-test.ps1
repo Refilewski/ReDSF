@@ -24,7 +24,7 @@ if ($running) { throw "Gra albo jej helper dziala; najpierw zamknij gre." }
 if (-not $Asi) { $Asi = Join-Path $Repo "build\dsf_enhanced.asi" }
 if (-not $Helper) { $Helper = Join-Path $Repo "dlss5\build\x64\dsf-dlss5-helper.exe" }
 if (-not $HelperNr) { $HelperNr = Join-Path $Repo "dlss5\build\x64-applocal\dsf-dlss5-helper.exe" }
-$needed = if ($AsiOnly) { @($Asi) } elseif ($HelpersOnly) { @($Helper, $HelperNr) } else { @($Asi, $Helper, $HelperNr) }
+$needed = @(if ($AsiOnly) { $Asi } elseif ($HelpersOnly) { $Helper, $HelperNr } else { $Asi, $Helper, $HelperNr })
 $needed += @($Extra.Values)
 foreach ($p in $needed) { if (-not (Test-Path -LiteralPath $p)) { throw "brak $p" } }
 

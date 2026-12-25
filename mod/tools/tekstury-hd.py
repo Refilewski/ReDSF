@@ -26,6 +26,19 @@ ATLAS = "67A8DA72"  # fasady: kafelki 128, srodek 112 zawija sie (sprawdzone na 
 ASFALT = ["EFB38AFF", "AFD0F45D", "B8ACA224", "B4D7F305", "3EDF0769", "39E7D7F6"]
 CHODNIKI = ["91BF40D2", "D75A15A5", "2F677198", "1566300B", "751AFB24", "5ED594EC", "CC54E522",
             "2C039DCE", "9F19384F", "8F1EC0A5", "1CE040D8", "236D5DD4", "7BF0BDAE"]
+SCIANY = """75B549D8 1EE4F569 F9068115 381B00E7 C085AF9F 91CABB3F 4FD562BE 313A2A59 A25B512B B3219EAF""".split()
+# Bez 349B9D97, 219896C2 i DC873A63: trawa dostaje kratke przy kazdej sile, zostaje oryginal.
+ZIEMIA = """16A2280C 05195771 6FC80DDC 728AC1A7 E6E18B06 256C8DFD 2744CD3B 37330DEA 1368F3BD
+    97AC559A ED171DA3 850C1FAB 51C00F42 6EEA1A2B""".split()
+PLOTY = """97D7A517 0B7843F1 156BAE93 1A0ECC69 CD263A8A C0C53E2A 0CB37795 269B6672 339A0B8E 3920425B 21CFD516 1FFF4A99
+    44A8CE0E 5D0104A5 606A8BF8 936D1241 9A0F2EB4 B5447ECA DEE08D47 98ABA57D 2C2DB4D4 C96333EB 0A7587B5 53E1D3C8
+    D74498E9 B7D7F6EA 08F03F49 056E1DFE""".split()
+DRZEWA = """4554C835 5BF7343F 7551C183 85B9B580 5983F10A 0990C0EE A9F76A5F 52AFDAE6 8BF897F3 0D3D2E94 30D94121""".split()
+AUTA = """17401830 20A8B9A5 23E3CA00 29BD66EC 3045FCC6 338B233C 48F9B72E 49EFABEF 4BB93E4B 4F36F4B6 51D40EFA 58F7009D
+    6333E640 6454436D 6639CAEE 6DCDF00A 963AA597 98AE1D00 9B27E07C ABF6E525 C717579F CB53992D E2CFD839 E9B10ED3
+    F4612A41 F4A7C4D5 FCA04146""".split()
+# Tu samo AI dorysowuje plamki na kracie albo obwodki poprzeczek: polowa sily.
+SLABIEJ = {"D74498E9", "97D7A517", "0B7843F1", "156BAE93", "1A0ECC69"}
 ZAPAS = 24
 SKALA = 4
 JASNOSC = np.array([0.299, 0.587, 0.114], "f4")
@@ -206,9 +219,10 @@ def koduj(rgba, format_):
 
 def kafelek(zadanie):
     """Jeden kawalek: bloki poziomow 4x i 2x oraz pomiary."""
-    k, plik_ai, format_, brzeg, wycieta = zadanie
+    k, plik_ai, format_, brzeg, wycieta, sila = zadanie
     o = zawin(k, ZAPAS).astype("f4")
     ai = np.asarray(Image.open(plik_ai).convert("RGB")).astype("f4")
+    ai = sila * ai + (1 - sila) * wieksze(o[..., :3])
     n = SKALA * ZAPAS
     alfa = wygladz_kontur(o[..., 3], format_, ZAPAS) if wycieta else wieksze(o[..., 3:])
     x = np.dstack([popraw(o[..., :3], ai), alfa])[n:-n, n:-n].clip(0, 255)
@@ -227,7 +241,7 @@ def kafelek(zadanie):
 
 def main():
     zrzut, wynik = sys.argv[1:3]
-    hashe = sys.argv[3:] or ASFALT + CHODNIKI + [ATLAS]
+    hashe = sys.argv[3:] or ASFALT + CHODNIKI + SCIANY + ZIEMIA + PLOTY + DRZEWA + AUTA + [ATLAS]
     os.makedirs(wynik, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp, multiprocessing.Pool(max(1, os.cpu_count() // 2)) as pula:
         we, wy = os.path.join(tmp, "we"), os.path.join(tmp, "wy")
@@ -253,7 +267,7 @@ def main():
             slowa = 2 if format_ == "DXT1" else 4
             poziomy = [np.empty((wys * s // 4, szer * s // 4, slowa), "<u4") for s in (4, 2)]
             miary = []
-            zadania = [(k, os.path.join(wy, f"{h}_{i:04}.png"), format_, 8 if h == ATLAS else 0, wycieta) for i, k in enumerate(kaf)]
+            zadania = [(k, os.path.join(wy, f"{h}_{i:04}.png"), format_, 8 if h == ATLAS else 0, wycieta, 0.5 if h in SLABIEJ else 1) for i, k in enumerate(kaf)]
             for i, (czesci, miara) in enumerate(pula.imap(kafelek, zadania, 4 if h == ATLAS else 1)):
                 miary.append(miara)
                 for cel, c in zip(poziomy, czesci):
