@@ -6,6 +6,8 @@
 #include <d3dcommon.h>
 #include <dxgi1_2.h>
 #include <dbghelp.h>
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
 #include <intrin.h>
 
 #include <algorithm>
@@ -22,6 +24,10 @@
 #include "cinematic_fit.h"
 #include "dlss5_shared.h"
 #include "fov_sites.h"
+#include "menu_model.h"
+#include "overlay_font.h"
+#include "postfx_math.h"
+#include "postfx_shaders.h"
 #include "vs_jitter_patch.h"
 #include "../dlss5/include/dsf_dlss5_pipe.h"
 #include "vk_min.h"
@@ -31,6 +37,7 @@ namespace {
 bool g_log_enabled = true;
 bool g_remove_vsync = false;
 bool g_borderless_windowed = false;
+bool g_allow_windows_key = true;
 bool g_ultrawide_enabled = true;
 bool g_fov_scaling = true;
 bool g_cinematic_draw_patch = true;
@@ -430,7 +437,11 @@ void Dlss5OnReset();
 // [DLAA] (dlaa.inl)
 extern bool g_dlaa_jitter;
 void LoadDlaaConfig(const char* ini_path);
+// [PostFX], [ToneMap], [Sharpen] (postfx.inl)
+void LoadPostFxConfig(const char* ini_path);
+void LoadWindowsConfig(const char* ini_path);   // [Windows] (window_parallax.inl)
 void LoadToggleConfig(const char* ini_path);
+void LoadMenuConfig(const char* ini_path);   // [Menu] (menu.inl)
 void LoadWorldBaseConfig(const char* ini_path);
 void WorldBaseFrameEnd(IDirect3DDevice9* device);
 void LoadReplayConfig(const char* ini_path);
@@ -559,6 +570,7 @@ void LoadConfig()
     g_traffic_diagnostics = GetPrivateProfileIntA("General", "TrafficDiagnostics", 0, ini_path) != 0;
     g_remove_vsync = GetPrivateProfileIntA("Display", "RemoveVSync", 0, ini_path) != 0;
     g_borderless_windowed = GetPrivateProfileIntA("Display", "BorderlessWindowed", 0, ini_path) != 0;
+    g_allow_windows_key = GetPrivateProfileIntA("Display", "AllowWindowsKey", 1, ini_path) != 0;
     g_ultrawide_enabled = GetPrivateProfileIntA("Ultrawide", "Enabled", 1, ini_path) != 0;
     g_target_aspect = ReadProfileFloat("Ultrawide", "TargetAspect", 0.0f, ini_path);
     g_fov_scalar = ReadProfileFloat("Ultrawide", "FOVScalar", 0.0f, ini_path);
@@ -621,7 +633,10 @@ void LoadConfig()
     LoadFlareConfig(ini_path);
     LoadDlss5Config(ini_path);
     LoadDlaaConfig(ini_path);
+    LoadPostFxConfig(ini_path);   // after [DLAA]/[FSR] (post-FX need one), before the hotkeys
+    LoadWindowsConfig(ini_path);
     LoadToggleConfig(ini_path);
+    LoadMenuConfig(ini_path);   // after the hotkeys
     LoadWorldBaseConfig(ini_path);
     LoadReplayConfig(ini_path);
     g_file_redirect = GetPrivateProfileIntA("Files", "Redirect", 1, ini_path) != 0;
@@ -2197,6 +2212,8 @@ void ApplyPresentationTweaks(D3DPRESENT_PARAMETERS* presentation_parameters, HWN
     }
     g_game_render_width = presentation_parameters->BackBufferWidth;
     g_game_render_height = presentation_parameters->BackBufferHeight;
+    Log("%s: the game asks for a %ux%u back buffer, windowed %d (parameters at %p)", source, g_game_render_width, g_game_render_height,
+        presentation_parameters->Windowed ? 1 : 0, static_cast<void*>(presentation_parameters));
 
     if (g_borderless_windowed) {
         ApplyBorderlessWindow(window, presentation_parameters);
@@ -2383,7 +2400,10 @@ HRESULT STDMETHODCALLTYPE ProxyReset(IDirect3DDevice9* device, D3DPRESENT_PARAME
 #include "dlss5_objects.inl"
 #include "dlss5_bridge.inl"
 #include "dlaa.inl"
+#include "postfx.inl"
+#include "window_parallax.inl"
 #include "toggles.inl"
+#include "menu.inl"
 #include "replay_film.inl"
 #include "file_redirect.inl"
 
@@ -4461,6 +4481,25 @@ void ApplyCockpitPassengersPatch(const ModuleRange& range)
 
 #include "world_base.inl"
 
+// The game opens the keyboard (0x856C50) with DISCL_NOWINKEY, which turns the Windows key off while
+// it is in front, and Win+Shift+S and Win+PrtSc with it. The flags are "or edx, 14h" before its
+// SetCooperativeLevel call: DISCL_FOREGROUND | DISCL_NOWINKEY. Runs before the game makes its window.
+void ApplyWindowsKeyPatch(const ModuleRange& range)
+{
+    constexpr DWORD kRva = 0x00456CF1;
+    const std::uint8_t expected[] = {0x83, 0xCA, 0x14, 0x52};   // or edx, 14h; push edx
+    const std::uint8_t foreground_only = 0x04;
+    if (!g_allow_windows_key) {
+        return;
+    }
+    if (range.base == nullptr || range.size < kRva + sizeof(expected) || std::memcmp(range.base + kRva, expected, sizeof(expected)) != 0) {
+        Log("AllowWindowsKey: the keyboard setup at RVA 0x%08lX is not the known one; left alone", static_cast<unsigned long>(kRva));
+        return;
+    }
+    const bool ok = WriteMemory(range.base + kRva + 2, &foreground_only, 1);
+    Log("AllowWindowsKey: %s", ok ? "the Windows key and its shortcuts work in the game" : "could not write the patch");
+}
+
 void ApplyPatches()
 {
     const ModuleRange exe = GetExeRange();
@@ -4493,6 +4532,7 @@ void ApplyPatches()
     );
 
     PatchDirect3DCreate9Import(exe);
+    ApplyWindowsKeyPatch(exe);
     PatchBinkImports(exe);
     ApplyPendingReferencePatch(exe);
     ApplyReleaseListPatch(exe);

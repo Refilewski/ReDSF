@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The small amount of D3D12 plumbing the helper and the offscreen test share: a device on
-// the NVIDIA adapter, one direct queue with a fence, and texture upload/readback.
+// the chosen adapter, one direct queue with a fence, and texture upload/readback.
 
 #pragma once
 
@@ -19,8 +19,9 @@ using Microsoft::WRL::ComPtr;
 
 class Gpu {
  public:
-  // Picks the first NVIDIA adapter (or the one with the given LUID, when not zero).
-  bool Create(LUID adapterLuid, std::string* error);
+  // Picks the adapter with the given LUID. When that is zero: the first NVIDIA one or, with anyVendor
+  // (FSR) and no NVIDIA GPU, the fastest one.
+  bool Create(LUID adapterLuid, std::string* error, bool anyVendor = false);
 
   ID3D12Device* Device() const { return device_.Get(); }
   ID3D12CommandQueue* Queue() const { return queue_.Get(); }
@@ -30,6 +31,18 @@ class Gpu {
   // Resets the shared allocator and list and returns the list ready for recording. The
   // previous submission must have completed (Submit returned kOk, or WaitIdle succeeded).
   ID3D12GraphicsCommandList* Begin();
+
+  // Per-pass GPU time. Begin writes the first timestamp, Mark one at the end of each pass and
+  // Submit the last, all with EndQuery: OpenNR's command list proxy refuses BeginQuery, even for
+  // timestamps. After a kOk Submit, Spans() has one entry per mark (the time since the previous
+  // mark, or since Begin) and a last one, "rest", up to the end of the list. name must outlive
+  // the next Begin (a string literal). Marks past the heap's capacity are dropped.
+  void Mark(const char* name);
+  struct Span {
+    const char* name;
+    double ms;
+  };
+  const std::vector<Span>& Spans() const { return spans_; }
 
   struct Sync {
     ID3D12Fence* waitFence = nullptr;    // the queue waits for waitFence >= waitValue first
@@ -50,7 +63,7 @@ class Gpu {
 
   ComPtr<ID3D12Resource> CreateTexture(uint32_t width, uint32_t height, DXGI_FORMAT format,
                                        D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
-                                       D3D12_HEAP_FLAGS heapFlags = D3D12_HEAP_FLAG_NONE);
+                                       D3D12_HEAP_FLAGS heapFlags = D3D12_HEAP_FLAG_NONE, uint16_t mipLevels = 1);
 
   // Copies tightly packed rows (bytesPerPixel * width per row) into texture, which must be
   // in COPY_DEST. Records into the current list; the staging buffer lives until the next
@@ -63,6 +76,9 @@ class Gpu {
                          D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
 
  private:
+  // Begin, up to kMaxTimestamps - 2 marks, and the end of the list.
+  static constexpr UINT kMaxTimestamps = 32;
+
   ComPtr<IDXGIAdapter1> adapter_;
   ComPtr<ID3D12Device> device_;
   ComPtr<ID3D12CommandQueue> queue_;
@@ -76,6 +92,8 @@ class Gpu {
   LUID luid_ = {};
   std::wstring adapterName_;
   std::vector<ComPtr<ID3D12Resource>> staging_;
+  std::vector<const char*> markNames_;  // markNames_[i] names timestamp i + 1 (0 is Begin's)
+  std::vector<Span> spans_;
 };
 
 }  // namespace dsf_dlss5

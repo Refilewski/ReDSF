@@ -19,10 +19,11 @@ V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 V3 operator*(V3 a, V3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 float Dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 V3 Normalize(V3 a) { return a * (1.0f / std::sqrt(Dot(a, a))); }
+V3 Cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
-constexpr float kNear = 0.1f;
-constexpr float kFar = 400.0f;
-constexpr float kTanHalfFov = 0.5773503f;  // 60 degrees vertical
+constexpr float kNear = kCameraNear;
+constexpr float kFar = kCameraFar;
+constexpr float kTanHalfFov = 0.5773503f;  // tan(kCameraFovY / 2)
 
 struct Camera {
   V3 position;
@@ -30,12 +31,18 @@ struct Camera {
   V3 right, up, forward;
 };
 
-Camera CameraAt(int frame) {
+Camera CameraAt(int frame, Path path) {
   const float t = static_cast<float>(frame);
   Camera c;
   c.position = {1.2f * std::sin(t * 0.07f), 1.4f, -20.0f + t * 0.35f};
   c.yaw = 0.12f * std::sin(t * 0.05f);
-  c.forward = {std::sin(c.yaw), -0.04f, std::cos(c.yaw)};
+  float slope = -0.04f;
+  if (path == Path::kPan) {
+    c.position = {0.0f, 1.4f, -20.0f};
+    c.yaw = t * 0.0042f;
+    slope = 0.02f - t * 0.0029f;
+  }
+  c.forward = {std::sin(c.yaw), slope, std::cos(c.yaw)};
   c.forward = Normalize(c.forward);
   c.right = Normalize(V3{c.forward.z, 0.0f, -c.forward.x});
   c.up = {c.forward.y * c.right.z - c.forward.z * c.right.y, c.forward.z * c.right.x - c.forward.x * c.right.z,
@@ -189,7 +196,73 @@ Hit Trace(V3 o, V3 d) {
   return hit;
 }
 
-const V3 kSunDir = Normalize(V3{-0.45f, 0.75f, 0.35f});
+V3 kSunDir = Normalize(V3{-0.45f, 0.75f, 0.35f});  // SetSunDirection
+
+// Whether anything is hit closer than tMax: Trace without shading and with an early out.
+bool OccludedWithin(V3 o, V3 d, float tMax) {
+  if (d.y < -1e-6f && -o.y / d.y < tMax) return true;
+  const Scene& scene = GetScene();
+  for (const Box& b : scene.boxes) {
+    float t;
+    V3 n;
+    if (IntersectBox(b, o, d, &t, &n) && t > 1e-4f && t < tMax) return true;
+  }
+  for (const Sphere& s : scene.spheres) {
+    const V3 oc = o - s.center;
+    const float b = Dot(oc, d);
+    const float disc = b * b - (Dot(oc, oc) - s.radius * s.radius);
+    if (disc > 0.0f) {
+      const float t = -b - std::sqrt(disc);
+      if (t > 1e-4f && t < tMax) return true;
+    }
+  }
+  return false;
+}
+
+uint32_t Hash(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352du;
+  x ^= x >> 15;
+  x *= 0x846ca68bu;
+  x ^= x >> 16;
+  return x;
+}
+
+float RadicalInverse2(uint32_t i) {
+  i = (i << 16) | (i >> 16);
+  i = ((i & 0x55555555u) << 1) | ((i & 0xAAAAAAAAu) >> 1);
+  i = ((i & 0x33333333u) << 2) | ((i & 0xCCCCCCCCu) >> 2);
+  i = ((i & 0x0F0F0F0Fu) << 4) | ((i & 0xF0F0F0F0u) >> 4);
+  i = ((i & 0x00FF00FFu) << 8) | ((i & 0xFF00FF00u) >> 8);
+  return static_cast<float>(i) * 2.3283064e-10f;
+}
+
+// Calls each(direction) for this many cosine-weighted directions around n (Hammersley, Cranley-Patterson
+// rotated by the pixel's hash).
+template <typename F>
+void ForCosineDirections(V3 n, int rays, uint32_t pixel, F&& each) {
+  const V3 t = Normalize(std::fabs(n.y) < 0.9f ? Cross(V3{0.0f, 1.0f, 0.0f}, n) : Cross(V3{1.0f, 0.0f, 0.0f}, n));
+  const V3 b = Cross(n, t);
+  const float shiftU = (Hash(pixel) & 0xFFFFFF) / 16777216.0f;
+  const float shiftV = (Hash(pixel ^ 0x9E3779B9u) & 0xFFFFFF) / 16777216.0f;
+  for (int k = 0; k < rays; ++k) {
+    float u = (k + 0.5f) / rays + shiftU;
+    float v = RadicalInverse2(static_cast<uint32_t>(k)) + shiftV;
+    u -= std::floor(u);
+    v -= std::floor(v);
+    const float r = std::sqrt(u);
+    const float phi = 6.2831853f * v;
+    const V3 d = t * (r * std::cos(phi)) + b * (r * std::sin(phi)) + n * std::sqrt(std::max(0.0f, 1.0f - u));
+    each(d);
+  }
+}
+
+// The fraction of Extras::aoRays cosine-weighted directions around n from p that hits nothing within radius.
+float AmbientVisibility(V3 p, V3 n, int rays, float radius, uint32_t pixel) {
+  int open = 0;
+  ForCosineDirections(n, rays, pixel, [&](V3 d) { open += !OccludedWithin(p, d, radius); });
+  return static_cast<float>(open) / static_cast<float>(rays);
+}
 
 V3 Sky(V3 d) {
   const float h = std::max(d.y, 0.0f);
@@ -237,9 +310,20 @@ bool Project(const Camera& c, V3 p, uint32_t width, uint32_t height, float* px, 
   return true;
 }
 
+// Whether the camera sees the point: on screen and nothing in front of it.
+bool Visible(const Camera& c, V3 point, uint32_t width, uint32_t height) {
+  float x, y, depth;
+  if (!Project(c, point, width, height, &x, &y, &depth) || x < 0.0f || y < 0.0f || x >= width || y >= height) return false;
+  const V3 toPoint = point - c.position;
+  const float distance = std::sqrt(Dot(toPoint, toPoint));
+  return Trace(c.position, toPoint * (1.0f / distance)).t > distance * 0.999f - 0.01f;
+}
+
 }  // namespace
 
 float ToneMapValue(float linear) { return ToneMap(linear); }
+
+void SetSunDirection(float x, float y, float z) { kSunDir = Normalize(V3{x, y, z}); }
 
 void HaltonJitter(int index, float* x, float* y) {
   auto halton = [](int i, int base) {
@@ -255,15 +339,20 @@ void HaltonJitter(int index, float* x, float* y) {
   *y = halton(index, 3) - 0.5f;
 }
 
-void Render(uint32_t width, uint32_t height, int frame, float jitterX, float jitterY, Frame* out) {
+void Render(uint32_t width, uint32_t height, int frame, float jitterX, float jitterY, Frame* out, Path path, const Extras& extras) {
   out->width = width;
   out->height = height;
   out->color.assign(static_cast<size_t>(width) * height * 4, 1.0f);
   out->depth.assign(static_cast<size_t>(width) * height, 1.0f);
   out->motion.assign(static_cast<size_t>(width) * height * 2, 0.0f);
   out->linear.assign(static_cast<size_t>(width) * height * 4, 1.0f);
-  const Camera cur = CameraAt(frame);
-  const Camera prev = CameraAt(frame - 1);
+  out->normal.assign(extras.normals ? static_cast<size_t>(width) * height * 3 : 0, 0.0f);
+  out->ao.assign(extras.aoRays > 0 ? static_cast<size_t>(width) * height : 0, 1.0f);
+  out->reflection.assign(extras.reflectionDistance > 0.0f ? static_cast<size_t>(width) * height * 4 : 0, 0.0f);
+  out->sun.assign(extras.sunDistance > 0.0f ? static_cast<size_t>(width) * height * 2 : 0, 0.0f);
+  out->gi.assign(extras.giRays > 0 ? static_cast<size_t>(width) * height * 4 : 0, 0.0f);
+  const Camera cur = CameraAt(frame, path);
+  const Camera prev = CameraAt(frame - 1, path);
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
 
   auto rows = [&](uint32_t y0, uint32_t y1) {
@@ -288,6 +377,49 @@ void Render(uint32_t width, uint32_t height, int frame, float jitterX, float jit
         const V3 world = hit.kind < 0 ? cur.position + d * 1.0e4f : cur.position + d * hit.t;
         float px, py, depth;
         if (hit.kind >= 0 && Project(cur, world, width, height, &px, &py, &depth)) out->depth[i] = depth;
+        if (hit.kind >= 0 && extras.normals) {
+          out->normal[i * 3 + 0] = Dot(hit.normal, cur.right);
+          out->normal[i * 3 + 1] = Dot(hit.normal, cur.up);
+          out->normal[i * 3 + 2] = Dot(hit.normal, cur.forward);
+        }
+        if (hit.kind >= 0 && extras.aoRays > 0) {
+          out->ao[i] = AmbientVisibility(world + hit.normal * 1e-3f, hit.normal, extras.aoRays, extras.aoRadius, y * width + x);
+        }
+        if (hit.kind >= 0 && extras.reflectionDistance > 0.0f && hit.normal.y > 0.9f) {
+          const V3 from = world + hit.normal * 1e-3f;
+          const V3 r = d - hit.normal * (2.0f * Dot(d, hit.normal));
+          const Hit mirrored = Trace(from, r);
+          if (mirrored.kind >= 0 && mirrored.t < extras.reflectionDistance) {
+            const V3 seen = Shade(from, r, 1);
+            const V3 point = from + r * mirrored.t;
+            const bool visible = Visible(cur, point, width, height);
+            float* out4 = &out->reflection[i * 4];
+            out4[0] = seen.x;
+            out4[1] = seen.y;
+            out4[2] = seen.z;
+            out4[3] = visible ? 1.0f : 0.5f;
+          }
+        }
+        if (hit.kind >= 0 && extras.sunDistance > 0.0f) {
+          const V3 from = world + hit.normal * 1e-3f;
+          const Hit blocker = Trace(from, kSunDir);
+          const bool blocked = blocker.kind >= 0 && blocker.t < extras.sunDistance;
+          out->sun[i * 2 + 0] = blocked ? blocker.t : 1e30f;
+          out->sun[i * 2 + 1] = blocked && Visible(cur, from + kSunDir * blocker.t, width, height) ? 1.0f : 0.0f;
+        }
+        if (hit.kind >= 0 && extras.giRays > 0 && x % 2 == 0 && y % 2 == 0) {
+          const V3 from = world + hit.normal * 1e-3f;
+          V3 sum{0.0f, 0.0f, 0.0f};
+          ForCosineDirections(hit.normal, extras.giRays, y * width + x, [&](V3 r) {
+            const Hit other = Trace(from, r);
+            if (other.kind >= 0 && other.t < extras.giDistance && Visible(cur, from + r * other.t, width, height)) sum = sum + Shade(from, r, 1);
+          });
+          float* out4 = &out->gi[i * 4];
+          out4[0] = sum.x / extras.giRays;
+          out4[1] = sum.y / extras.giRays;
+          out4[2] = sum.z / extras.giRays;
+          out4[3] = 1.0f;
+        }
         float ppx, ppy, pdepth;
         if (Project(prev, world, width, height, &ppx, &ppy, &pdepth)) {
           // The sampled point is at (sx, sy) now: its own motion, which carries no jitter. Measured
@@ -304,6 +436,74 @@ void Render(uint32_t width, uint32_t height, int frame, float jitterX, float jit
     pool.emplace_back(rows, height * t / threads, height * (t + 1) / threads);
   }
   for (std::thread& t : pool) t.join();
+}
+
+void CameraParamsAt(uint32_t width, uint32_t height, int frame, int prevFrame, Path path, CameraParams* out) {
+  const Camera cur = CameraAt(frame, path);
+  const Camera prev = CameraAt(prevFrame, path);
+  const float tanY = kTanHalfFov;
+  const float tanX = kTanHalfFov * static_cast<float>(width) / static_cast<float>(height);
+  // The projection Project uses: clip = (x / tanX, y / tanY, a z + b, z).
+  const double a = kFar / (kFar - kNear);
+  const double b = -static_cast<double>(kFar) * kNear / (kFar - kNear);
+  auto viewOf = [](const Camera& c, double m[16]) {
+    const V3 rows[3] = {c.right, c.up, c.forward};
+    for (int r = 0; r < 3; ++r) {
+      m[r * 4 + 0] = rows[r].x;
+      m[r * 4 + 1] = rows[r].y;
+      m[r * 4 + 2] = rows[r].z;
+      m[r * 4 + 3] = 0.0;
+    }
+    m[12] = m[13] = m[14] = 0.0;
+    m[15] = 1.0;
+  };
+  // P * V with V's rows (rotation only) and translation t added: clip of a camera-relative position.
+  auto viewProjOf = [&](const double v[16], V3 t, double m[16]) {
+    double vt[16];
+    for (int i = 0; i < 16; ++i) vt[i] = v[i];
+    for (int r = 0; r < 3; ++r) vt[r * 4 + 3] = v[r * 4 + 0] * t.x + v[r * 4 + 1] * t.y + v[r * 4 + 2] * t.z;
+    for (int c = 0; c < 4; ++c) {
+      m[0 * 4 + c] = vt[0 * 4 + c] / tanX;
+      m[1 * 4 + c] = vt[1 * 4 + c] / tanY;
+      m[2 * 4 + c] = a * vt[2 * 4 + c] + b * vt[3 * 4 + c];
+      m[3 * 4 + c] = vt[2 * 4 + c];
+    }
+  };
+  double view[16], prevView[16], viewProj[16], prevViewProj[16];
+  viewOf(cur, view);
+  viewOf(prev, prevView);
+  viewProjOf(view, V3{0.0f, 0.0f, 0.0f}, viewProj);
+  // This frame's camera-relative position p is world p + cur; relative to prev's camera p + cur - prev.
+  viewProjOf(prevView, cur.position - prev.position, prevViewProj);
+  // The inverse of P * V is V^T * P^-1 (V is a rotation): P^-1 maps clip (x, y, z, w) back to view
+  // (x tanX, y tanY, w, (z - a w) / b).
+  double invProj[16] = {};
+  invProj[0 * 4 + 0] = tanX;
+  invProj[1 * 4 + 1] = tanY;
+  invProj[2 * 4 + 3] = 1.0;
+  invProj[3 * 4 + 2] = 1.0 / b;
+  invProj[3 * 4 + 3] = -a / b;
+  double invViewProj[16] = {};
+  for (int r = 0; r < 4; ++r) {
+    for (int c = 0; c < 4; ++c) {
+      double sum = 0.0;
+      for (int k = 0; k < 4; ++k) sum += view[k * 4 + r] * invProj[k * 4 + c];  // V^T[r][k] = V[k][r]
+      invViewProj[r * 4 + c] = sum;
+    }
+  }
+  for (int i = 0; i < 16; ++i) {
+    out->view[i] = static_cast<float>(view[i]);
+    out->viewProj[i] = static_cast<float>(viewProj[i]);
+    out->invViewProj[i] = static_cast<float>(invViewProj[i]);
+    out->prevViewProj[i] = static_cast<float>(prevViewProj[i]);
+  }
+  out->proj[0] = kNear;
+  out->proj[1] = kFar;
+  out->proj[2] = tanX;
+  out->proj[3] = tanY;
+  out->sunDir[0] = kSunDir.x;
+  out->sunDir[1] = kSunDir.y;
+  out->sunDir[2] = kSunDir.z;
 }
 
 }  // namespace synthetic

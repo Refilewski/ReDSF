@@ -76,13 +76,32 @@ constexpr DWORD kD5ConfigureTimeoutMs = 20000;  // creates the feature
 constexpr DWORD kD5FrameTimeoutMs = 3000;       // the helper gives up on fence_in after about 2 s
 constexpr int kD5MaxConfigureAttempts = 3;
 
-// [DLAA] (dlaa.inl)
+// [DLAA] and [FSR] (dlaa.inl)
 extern bool g_dlaa_enable;
+extern bool g_fsr_enable;
+extern int g_fsr_version;
+extern const char* g_aa_name;
 extern int g_dlaa_preset;
 extern bool g_dlaa_jitter_frame;
 extern float g_dlaa_jx;
 extern float g_dlaa_jy;
 bool DlaaSceneUsable();
+
+// [PostFX] (postfx.inl): FRAME_PARAMS before each FRAME of the anti-aliasing feature, to a helper
+// that offers them (HELLO_ACK capabilities), and FRAME_BYPASS frames for post-FX alone.
+extern bool g_postfx_enable;
+volatile LONG g_d5_helper_caps = 0;     // HELLO_ACK::capabilities, 0 from older helpers
+bool g_d5_aa_postfx_only = false;       // this D5_RUN_DLAA is post-FX with the anti-aliasing off by its key
+bool PfxMakeFrameParams(DsfDlss5Feature feature, std::uint64_t n, DsfDlss5FrameParams* p);
+void PfxNoteOutput(bool bypass, double ms);
+void PfxFrameTimeLine();
+void PfxOnReset();
+
+// What anti-aliases the scene at its end (D5_RUN_DLAA): DLAA, or FSR with [FSR] Enable.
+DsfDlss5Feature D5AaFeature()
+{
+    return g_fsr_enable ? DSF_DLSS5_FEATURE_FSR : DSF_DLSS5_FEATURE_DLAA;
+}
 
 // An ini path: empty gives the default, a relative one is taken from the game folder (beside
 // Driver.exe), not from the current directory.
@@ -185,7 +204,7 @@ void D5FrameTimeTick()
         g_d5_window_bridge_frames > 0 ? g_d5_window_bridge_ms / g_d5_window_bridge_frames : 0.0,
         g_d5_window_gpu_frames > 0 ? g_d5_window_gpu_ms / g_d5_window_gpu_frames : 0.0, g_d5_transport_name);
     if (g_dlaa_enable) {
-        Log("DLSS5 frametime: DLAA on %d of them, bridge %.2f ms, evaluate %.2f ms", g_d5_window_dlaa_frames,
+        Log("DLSS5 frametime: %s on %d of them, bridge %.2f ms, evaluate %.2f ms", g_aa_name, g_d5_window_dlaa_frames,
             g_d5_window_dlaa_frames > 0 ? g_d5_window_dlaa_ms / g_d5_window_dlaa_frames : 0.0,
             g_d5_window_dlaa_gpu_frames > 0 ? g_d5_window_dlaa_gpu_ms / g_d5_window_dlaa_gpu_frames : 0.0);
     }
@@ -196,6 +215,7 @@ void D5FrameTimeTick()
             g_d5_window_object_cpu_ms / frames,
             g_d5_window_object_gpu_frames > 0 ? g_d5_window_object_gpu_ms / g_d5_window_object_gpu_frames : 0.0, g_d5_window_object_gpu_frames);
     }
+    PfxFrameTimeLine();   // post-FX, tone map and sharpening, when any is enabled
     g_d5_window_object_cpu_ms = 0.0;
     g_d5_window_object_cars = 0;
     g_d5_window_object_moving = 0;
@@ -302,6 +322,7 @@ struct D5Feature
     int preset = 0;
     DXGI_FORMAT formats[DSF_DLSS5_SLOT_COUNT] = {};
     LONG composited_frame = -1;       // g_d5_frame_index of the last frame whose output went back
+    LONG output_frame = -1;           // the same, counting post-FX-only (FRAME_BYPASS) frames too
     // CPU transport: D3D11 textures DSF Enhanced creates and shares.
     ID3D11Texture2D* slot_tex[DSF_DLSS5_SLOT_COUNT] = {};
     ID3D11Texture2D* output_staging = nullptr;
@@ -834,7 +855,15 @@ bool D5StartHelper()
     if (ack.status != DSF_DLSS5_OK) {
         return false;
     }
-    // Protocol 2: the helper answers OK when either runtime can run. A wanted feature it doesn't
+    // Before the bridge is READY, so the render thread sees it from the first FRAME on.
+    InterlockedExchange(&g_d5_helper_caps, static_cast<LONG>(ack.capabilities));
+    if (ack.capabilities != 0 || g_postfx_enable) {
+        Log("DLSS5 helper: capabilities 0x%lX: FRAME_PARAMS %s%s", static_cast<unsigned long>(ack.capabilities),
+            (ack.capabilities & DSF_DLSS5_CAP_FRAME_PARAMS) != 0 ? "yes (the camera goes with every anti-aliasing frame)" : "no",
+            g_postfx_enable && (ack.capabilities & DSF_DLSS5_CAP_FRAME_PARAMS) == 0 ?
+                "; [PostFX] needs a helper that offers them, post-FX off for this session" : "");
+    }
+    // Protocol 2: the helper answers OK when any runtime can run. A wanted feature it doesn't
     // offer is off for the session; the others go on.
     Log("DLSS5 helper: features 0x%lX offered, DLAA runtime %u.%u.%u.%u", static_cast<unsigned long>(ack.features),
         ack.dlaa_runtime_version[0], ack.dlaa_runtime_version[1], ack.dlaa_runtime_version[2], ack.dlaa_runtime_version[3]);
@@ -845,6 +874,7 @@ bool D5StartHelper()
         }
         if ((ack.features & DSF_DLSS5_FEATURE_BIT(f.id)) == 0) {
             Log("DLSS5 helper: %s is not available (%s)", f.name,
+                f.id == DSF_DLSS5_FEATURE_FSR  ? "its two amd_fidelityfx DLLs missing or refused, or a helper without FSR" :
                 f.id == DSF_DLSS5_FEATURE_DLAA ? "nvngx_dlss.dll missing or refused, or no RTX GPU" :
                                                  "nvngx_dlssnr.dll missing or refused, or no RTX 50 GPU");
             InterlockedExchange(&f.state, D5_FEATURE_OFF);
@@ -855,8 +885,9 @@ bool D5StartHelper()
     return any;
 }
 
-// The adapter for HELLO on the CPU transport: the first NVIDIA one (DLSS 5 runs there).
-bool D5FindNvidiaAdapter(IDXGIAdapter1** out)
+// The adapter for HELLO on the CPU transport: the first NVIDIA one (DLSS 5 and DLAA run only
+// there), or, for FSR, without one the GPU with the most video memory.
+bool D5FindAdapter(IDXGIAdapter1** out)
 {
     HMODULE dxgi = LoadLibraryA("dxgi.dll");
     auto create_factory = dxgi != nullptr ? reinterpret_cast<CreateDXGIFactory1Fn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
@@ -864,19 +895,30 @@ bool D5FindNvidiaAdapter(IDXGIAdapter1** out)
     if (create_factory == nullptr || FAILED(create_factory(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
         return false;
     }
+    IDXGIAdapter1* best = nullptr;
+    SIZE_T best_memory = 0;
     IDXGIAdapter1* adapter = nullptr;
     for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
         DXGI_ADAPTER_DESC1 desc = {};
         adapter->GetDesc1(&desc);
-        if (desc.VendorId == 0x10DE) {
+        const bool nvidia = desc.VendorId == 0x10DE;
+        const bool usable = g_fsr_enable && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 &&
+            (best == nullptr || desc.DedicatedVideoMemory > best_memory);
+        if (nvidia || usable) {
+            D5SafeRelease(best);
+            best = adapter;
+            best_memory = desc.DedicatedVideoMemory;
             g_d5_adapter_luid = desc.AdapterLuid;
-            break;
+            adapter = nullptr;
+            if (nvidia) {
+                break;
+            }
         }
         D5SafeRelease(adapter);
     }
     factory->Release();
-    *out = adapter;
-    return adapter != nullptr;
+    *out = best;
+    return best != nullptr;
 }
 
 enum D5ConfigureResult
@@ -978,14 +1020,76 @@ D5ConfigureResult D5Configure(D5Feature& f, UINT w, UINT h)
     return D5_CONFIGURE_OK;
 }
 
+// The menu's NR level (menu.inl): OptiScaler reads its ini only when the helper starts, so the
+// helper starts again. The render thread asks at a frame's end (D5RequestHelperRestart); the
+// worker stops the helper and starts it, and the features configure again as at the start.
+// Meanwhile frames go without the anti-aliasing and the post-FX.
+volatile LONG g_d5_restart_wanted = 0;
+
+// Render thread. False when it can't now (not connected, or the worker has the pipe): ask again
+// next frame.
+bool D5RequestHelperRestart()
+{
+    if (g_d5_self_test || !g_d5_helper || g_d5_worker_event == nullptr || !D5PipeFree()) {
+        return false;
+    }
+    for (D5Feature& f : g_d5_features) {
+        if (f.state == D5_FEATURE_RUNNING) {
+            InterlockedExchange(&f.state, D5_FEATURE_IDLE);
+        }
+    }
+    InterlockedExchange(&g_d5_restart_wanted, 1);
+    InterlockedExchange(&g_d5_bridge_state, D5_BRIDGE_STARTING);   // no FRAME goes out from now on
+    Log("DLSS5 helper: restarting it (frame %ld)", static_cast<long>(g_d5_frame_index));
+    SetEvent(g_d5_worker_event);
+    return true;
+}
+
+// Worker thread, the bridge STARTING.
+bool D5RestartHelper()
+{
+    const DWORD start = GetTickCount();
+    for (D5Feature& f : g_d5_features) {
+        if (g_d5_transport == D5_TRANSPORT_VULKAN) {
+            D5VkReleaseImports(f);
+        } else {
+            D5CpuRelease(f);
+        }
+    }
+    if (g_d5_pipe != INVALID_HANDLE_VALUE) {
+        dsf_dlss5::PipeSendEmpty(g_d5_pipe, DSF_DLSS5_MSG_SHUTDOWN, 500);
+    }
+    if (g_d5_helper_process != nullptr) {
+        if (WaitForSingleObject(g_d5_helper_process, 5000) != WAIT_OBJECT_0) {
+            Log("DLSS5 helper: did not end 5 s after SHUTDOWN; ending it");
+            TerminateProcess(g_d5_helper_process, 1);
+            WaitForSingleObject(g_d5_helper_process, 2000);
+        }
+        CloseHandle(g_d5_helper_process);
+        g_d5_helper_process = nullptr;
+    }
+    if (g_d5_pipe != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_d5_pipe);
+        g_d5_pipe = INVALID_HANDLE_VALUE;
+    }
+    InterlockedExchange(&g_d5_helper_caps, 0);
+    Log("DLSS5 helper: the old helper ended after %lu ms", GetTickCount() - start);
+    if (!D5StartHelper()) {
+        return false;
+    }
+    Log("DLSS5 helper: started again in %lu ms", GetTickCount() - start);
+    return true;
+}
+
 DWORD WINAPI D5BridgeWorker(LPVOID)
 {
     if (g_d5_transport == D5_TRANSPORT_CPU) {
         IDXGIAdapter1* adapter = nullptr;
-        const bool device = D5FindNvidiaAdapter(&adapter) && D5CreateD3D11(adapter);
+        const bool device = D5FindAdapter(&adapter) && D5CreateD3D11(adapter);
         D5SafeRelease(adapter);
         if (!device) {
-            D5BridgeFail("no NVIDIA adapter or no D3D11.4 device for the CPU transport");
+            D5BridgeFail(g_fsr_enable ? "no GPU with a D3D11.4 device for the CPU transport" :
+                                        "no NVIDIA adapter or no D3D11.4 device for the CPU transport");
             return 0;
         }
     }
@@ -996,6 +1100,14 @@ DWORD WINAPI D5BridgeWorker(LPVOID)
     InterlockedExchange(&g_d5_bridge_state, D5_BRIDGE_READY);
     while (g_d5_bridge_state != D5_BRIDGE_FAILED) {
         WaitForSingleObject(g_d5_worker_event, INFINITE);
+        if (InterlockedExchange(&g_d5_restart_wanted, 0) != 0 && g_d5_bridge_state != D5_BRIDGE_FAILED) {
+            if (!D5RestartHelper()) {
+                D5BridgeFail("the helper did not start again");
+                break;
+            }
+            InterlockedExchange(&g_d5_bridge_state, D5_BRIDGE_READY);
+            continue;
+        }
         // Every feature the render thread asked to configure, one after the other.
         for (D5Feature& f : g_d5_features) {
             if (g_d5_bridge_state == D5_BRIDGE_FAILED) {
@@ -1128,7 +1240,8 @@ void D5RemoveExceptionHandler()
     }
 }
 
-// The features this session wants: DLSS 5 ([DLSS5] Helper) and DLAA ([DLAA] Enable).
+// The features this session wants: DLSS 5 ([DLSS5] Helper), and DLAA ([DLAA] Enable) or FSR ([FSR]
+// Enable).
 void D5InitFeatures()
 {
     static bool done = false;
@@ -1146,15 +1259,22 @@ void D5InitFeatures()
         hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_UNKNOWN};
     std::memcpy(nr.formats, nr_formats, sizeof(nr_formats));
     nr.state = g_d5_nr ? D5_FEATURE_IDLE : D5_FEATURE_OFF;
-    // DLAA: the linear HDR scene in and out (IsHDR), the same depth and motion as DLSS 5.
+    // DLAA and FSR: the linear HDR scene in and out (IsHDR), the same depth and motion as DLSS 5.
     D5Feature& dlaa = g_d5_features[DSF_DLSS5_FEATURE_DLAA];
     dlaa.id = DSF_DLSS5_FEATURE_DLAA;
     dlaa.name = "DLAA";
     dlaa.preset = g_dlaa_preset;
-    const DXGI_FORMAT dlaa_formats[DSF_DLSS5_SLOT_COUNT] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    D5Feature& fsr = g_d5_features[DSF_DLSS5_FEATURE_FSR];
+    fsr.id = DSF_DLSS5_FEATURE_FSR;
+    fsr.name = "FSR";
+    fsr.preset = g_fsr_version;
+    const DXGI_FORMAT aa_formats[DSF_DLSS5_SLOT_COUNT] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
         DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_UNKNOWN};
-    std::memcpy(dlaa.formats, dlaa_formats, sizeof(dlaa_formats));
-    dlaa.state = g_dlaa_enable ? D5_FEATURE_IDLE : D5_FEATURE_OFF;
+    std::memcpy(dlaa.formats, aa_formats, sizeof(aa_formats));
+    std::memcpy(fsr.formats, aa_formats, sizeof(aa_formats));
+    if (g_dlaa_enable) {
+        g_d5_features[D5AaFeature()].state = D5_FEATURE_IDLE;   // the other one stays off
+    }
 }
 
 void D5BridgeStart(IDirect3DDevice9* device)
@@ -1174,9 +1294,9 @@ void D5BridgeStart(IDirect3DDevice9* device)
         }
     }
     g_d5_transport_name = g_d5_transport == D5_TRANSPORT_VULKAN ? "vulkan" : "cpu";
-    Log("DLSS5 helper: transport %s, DLSS 5 %s, DLAA %s", g_d5_transport_name,
+    Log("DLSS5 helper: transport %s, DLSS 5 %s, %s %s", g_d5_transport_name,
         !g_d5_nr ? "off" : g_d5_input == 1 ? "on the HDR scene target at the scene end (f16)" : "on the pre-HUD frame (8-bit)",
-        !g_dlaa_enable ? "off" : g_d5_nr ? "on the HDR scene target at the scene end, before DLSS 5" : "on the HDR scene target at the scene end");
+        g_aa_name, !g_dlaa_enable ? "off" : g_d5_nr ? "on the HDR scene target at the scene end, before DLSS 5" : "on the HDR scene target at the scene end");
     g_d5_worker_event = CreateEventA(nullptr, FALSE, FALSE, nullptr);
     const HANDLE thread = CreateThread(nullptr, 0, D5BridgeWorker, nullptr, 0, nullptr);
     if (thread != nullptr) {
@@ -1552,14 +1672,16 @@ bool D5EnsureFeatureD3D9(IDirect3DDevice9* device, D5Feature& f, UINT w, UINT h,
     return true;
 }
 
-void D5DrawQuad(IDirect3DDevice9* device, IDirect3DSurface9* target, IDirect3DPixelShader9* shader, IDirect3DBaseTexture9* texture,
-    int stencil_ref = -1, const RECT* scissor = nullptr, IDirect3DBaseTexture9* texture1 = nullptr, DWORD color_write = 0xF)
+// A full-screen quad of width x height into target (postfx.inl: the sharpening's own size).
+void D5DrawQuadSized(IDirect3DDevice9* device, IDirect3DSurface9* target, IDirect3DPixelShader9* shader, IDirect3DBaseTexture9* texture,
+    UINT width, UINT height, int stencil_ref = -1, const RECT* scissor = nullptr, IDirect3DBaseTexture9* texture1 = nullptr,
+    DWORD color_write = 0xF)
 {
     device->SetRenderTarget(0, target);
     for (DWORD i = 1; i < 4; ++i) {
         device->SetRenderTarget(i, nullptr);
     }
-    const D3DVIEWPORT9 viewport = {0, 0, g_d5_d9_width, g_d5_d9_height, 0.0f, 1.0f};
+    const D3DVIEWPORT9 viewport = {0, 0, width, height, 0.0f, 1.0f};
     device->SetViewport(&viewport);
     device->SetVertexShader(nullptr);
     device->SetPixelShader(shader);
@@ -1610,8 +1732,8 @@ void D5DrawQuad(IDirect3DDevice9* device, IDirect3DSurface9* target, IDirect3DPi
     device->SetRenderState(D3DRS_COLORWRITEENABLE, color_write);
     device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
     device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-    const float w = static_cast<float>(g_d5_d9_width);
-    const float h = static_cast<float>(g_d5_d9_height);
+    const float w = static_cast<float>(width);
+    const float h = static_cast<float>(height);
     // Pretransformed corners, shifted by half a pixel so texels map to pixels (D3D9 rules).
     const D5Vertex quad[4] = {
         {-0.5f, -0.5f, 0.0f, 1.0f, 0.0f, 0.0f},
@@ -1620,6 +1742,13 @@ void D5DrawQuad(IDirect3DDevice9* device, IDirect3DSurface9* target, IDirect3DPi
         {w - 0.5f, h - 0.5f, 0.0f, 1.0f, 1.0f, 1.0f},
     };
     device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(D5Vertex));
+}
+
+// The bridge's quads: the size of its shared resources.
+void D5DrawQuad(IDirect3DDevice9* device, IDirect3DSurface9* target, IDirect3DPixelShader9* shader, IDirect3DBaseTexture9* texture,
+    int stencil_ref = -1, const RECT* scissor = nullptr, IDirect3DBaseTexture9* texture1 = nullptr, DWORD color_write = 0xF)
+{
+    D5DrawQuadSized(device, target, shader, texture, g_d5_d9_width, g_d5_d9_height, stencil_ref, scissor, texture1, color_write);
 }
 
 bool D5Invert4x4(const double* m, double* out)
@@ -1964,12 +2093,17 @@ DsfDlss5Frame D5MakeFrame(const D5Feature& f, std::uint64_t n)
     // RESET on the first frame after CONFIGURE, whenever last frame's VP is not the frame just
     // before (menus, pauses, loading, camera cuts), and when this feature skipped the frame before:
     // the helper's history would be from another view.
-    const bool reset = n == 1 || !g_d5_vp_previous_valid || f.composited_frame != g_d5_frame_index - 1;
-    frame.flags = DSF_DLSS5_FRAME_GPU_TIME | (reset ? DSF_DLSS5_FRAME_RESET : 0);
+    // A post-FX-only frame (the anti-aliasing off by its key) has the post-FX history to keep: it
+    // follows any frame with output, with or without the anti-aliasing.
+    const bool postfx_only = f.id != DSF_DLSS5_FEATURE_NR && g_d5_aa_postfx_only;
+    const LONG history_frame = postfx_only ? f.output_frame : f.composited_frame;
+    const bool reset = n == 1 || !g_d5_vp_previous_valid || history_frame != g_d5_frame_index - 1;
+    frame.flags = DSF_DLSS5_FRAME_GPU_TIME | (reset ? DSF_DLSS5_FRAME_RESET : 0) | (postfx_only ? DSF_DLSS5_FRAME_BYPASS : 0);
     frame.mv_scale[0] = 1.0f;
     frame.mv_scale[1] = 1.0f;
-    if (f.id == DSF_DLSS5_FEATURE_DLAA) {
-        // The offset this frame's scene was drawn with; zero on frames it wasn't jittered.
+    if (f.id != DSF_DLSS5_FEATURE_NR) {
+        // The offset this frame's scene was drawn with; zero on frames it wasn't jittered (always
+        // with the anti-aliasing off, so also on post-FX-only frames).
         if (g_dlaa_jitter_frame) {
             frame.jitter[0] = g_dlaa_jx;
             frame.jitter[1] = g_dlaa_jy;
@@ -1991,8 +2125,25 @@ DsfDlss5Frame D5MakeFrame(const D5Feature& f, std::uint64_t n)
 bool D5ExchangeFrame(D5Feature& f, std::uint64_t n, bool* ack_ok, DsfDlss5FrameAck* ack)
 {
     *ack_ok = false;
-    const DsfDlss5Frame frame = D5MakeFrame(f, n);
+    DsfDlss5Frame frame = D5MakeFrame(f, n);
     DsfDlss5Error error = {};
+    // The anti-aliasing's camera and post-FX, right before the FRAME they belong to: only to a
+    // helper that offers them (an older one answers the unknown message with ERROR and leaves).
+    if (f.id != DSF_DLSS5_FEATURE_NR && (static_cast<DWORD>(g_d5_helper_caps) & DSF_DLSS5_CAP_FRAME_PARAMS) != 0) {
+        DsfDlss5FrameParams params = {};
+        if (PfxMakeFrameParams(f.id, n, &params)) {
+            if (params.effects != 0 || params.debug_view != DSF_DLSS5_DEBUG_OFF) {
+                frame.flags |= DSF_DLSS5_FRAME_POSTFX;
+            }
+            if (!dsf_dlss5::PipeSendFrameParams(g_d5_pipe, params, static_cast<std::uint32_t>(g_d5_helper_caps), kD5FrameTimeoutMs)) {
+                char what[160] = {};
+                std::snprintf(what, sizeof(what), "%s FRAME_PARAMS %llu could not be sent (%s)", f.name, static_cast<unsigned long long>(n),
+                    GetLastError() == WAIT_TIMEOUT ? "timed out" : "pipe closed");
+                D5BridgeFail(what);
+                return false;
+            }
+        }
+    }
     if (!dsf_dlss5::PipeSend(g_d5_pipe, DSF_DLSS5_MSG_FRAME, frame, kD5FrameTimeoutMs) ||
         !dsf_dlss5::PipeReceive(g_d5_pipe, DSF_DLSS5_MSG_FRAME_ACK, ack, kD5FrameTimeoutMs, &error)) {
         const DWORD last = GetLastError();
@@ -2273,7 +2424,8 @@ bool D5VkFrame(D5Feature& f, IDirect3DSurface9* color_source, UINT w, UINT h, fl
 //     drawn over it. It is downstream of the scene end, so with DLAA on it gets DLAA's scene.
 //   D5_RUN_DLAA and D5_RUN_NR_HDR (DLSS 5, Input=1): the scene end, the HDR scene target still
 //     bound; the output goes back into the scene target before the post chain reads it. DLAA
-//     runs first and DLSS 5 then reads DLAA's output: two round trips.
+//     runs first and DLSS 5 then reads DLAA's output: two round trips. With [FSR] Enable,
+//     D5_RUN_DLAA is FSR, at the same point and with the same inputs.
 // Everything the bridge changes on the device is put back before it returns. True when the
 // feature's output went back into the frame.
 bool D5BridgeFrame(IDirect3DDevice9* device, D5Run run)
@@ -2287,7 +2439,7 @@ bool D5BridgeFrame(IDirect3DDevice9* device, D5Run run)
         return false;
     }
     D5InitFeatures();   // SelfTest never starts the bridge
-    D5Feature& f = g_d5_features[run == D5_RUN_DLAA ? DSF_DLSS5_FEATURE_DLAA : DSF_DLSS5_FEATURE_NR];
+    D5Feature& f = g_d5_features[run == D5_RUN_DLAA ? D5AaFeature() : DSF_DLSS5_FEATURE_NR];
     if (f.state == D5_FEATURE_OFF || (run == D5_RUN_DLAA && !DlaaSceneUsable())) {
         return false;   // DLAA: not on split-screen frames
     }
@@ -2436,8 +2588,19 @@ bool D5BridgeFrame(IDirect3DDevice9* device, D5Run run)
         return false;
     }
     f.configure_attempts = 0;
-    f.composited_frame = g_d5_frame_index;
+    f.output_frame = g_d5_frame_index;
+    const bool postfx_only = run == D5_RUN_DLAA && g_d5_aa_postfx_only;
     if (run == D5_RUN_DLAA) {
+        PfxNoteOutput(postfx_only, ms);
+    }
+    if (!postfx_only) {
+        // A post-FX-only frame is not anti-aliased: composited_frame stays, so the next frame is not
+        // jittered, MLAA runs, the indicator shows the anti-aliasing off and its next frame has RESET.
+        f.composited_frame = g_d5_frame_index;
+    }
+    if (postfx_only) {
+        // Counted by PfxNoteOutput (FrameTimeLog's post-FX line), not as an anti-aliased frame.
+    } else if (run == D5_RUN_DLAA) {
         g_d5_window_dlaa_ms += ms;
         ++g_d5_window_dlaa_frames;
         if (gpu_ms >= 0.0f) {
@@ -2461,7 +2624,7 @@ bool D5BridgeFrame(IDirect3DDevice9* device, D5Run run)
             run == D5_RUN_DLAA && g_dlaa_jitter_frame ? static_cast<double>(g_dlaa_jx) : 0.0,
             run == D5_RUN_DLAA && g_dlaa_jitter_frame ? static_cast<double>(g_dlaa_jy) : 0.0, ms, f.ms_sum / frames,
             static_cast<double>(gpu_ms), g_d5_self_test ? "none (SelfTest)" : g_d5_transport_name,
-            g_d5_helper_bypass && run != D5_RUN_DLAA ? " (bypass)" : "");
+            postfx_only ? " (post-FX only, bypass)" : g_d5_helper_bypass && run != D5_RUN_DLAA ? " (bypass)" : "");
     }
     return true;
 }
@@ -2471,7 +2634,7 @@ bool D5BridgeFrame(IDirect3DDevice9* device, D5Run run)
 // send it a FRAME (nothing is being configured).
 bool D5DlaaProducing(UINT w, UINT h)
 {
-    const D5Feature& f = g_d5_features[DSF_DLSS5_FEATURE_DLAA];
+    const D5Feature& f = g_d5_features[D5AaFeature()];
     if (!g_d5_helper || !g_dlaa_enable || f.composited_frame != g_d5_frame_index || f.d9_width != w || f.d9_height != h) {
         return false;
     }
@@ -2516,6 +2679,7 @@ void Dlss5OnReset()
     g_d5_counting_frame = -1;
     g_d5_counting_full = false;
     DlaaOnReset();
+    PfxOnReset();
 }
 
 // DLL_PROCESS_DETACH.

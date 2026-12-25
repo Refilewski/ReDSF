@@ -82,6 +82,16 @@ bool PipeSend(HANDLE pipe, DsfDlss5MessageType type, const Payload& payload, DWO
   return PipeWriteAll(pipe, &message, sizeof(message), timeoutMs);
 }
 
+// FRAME_PARAMS, without the sun fields to a helper that does not offer DSF_DLSS5_CAP_SUN.
+inline bool PipeSendFrameParams(HANDLE pipe, const DsfDlss5FrameParams& params, uint32_t capabilities, DWORD timeoutMs = INFINITE) {
+  if ((capabilities & DSF_DLSS5_CAP_SUN) != 0) return PipeSend(pipe, DSF_DLSS5_MSG_FRAME_PARAMS, params, timeoutMs);
+  struct Base {
+    unsigned char bytes[DSF_DLSS5_FRAME_PARAMS_BASE_SIZE];
+  } base;
+  memcpy(base.bytes, &params, sizeof(base.bytes));
+  return PipeSend(pipe, DSF_DLSS5_MSG_FRAME_PARAMS, base, timeoutMs);
+}
+
 inline bool PipeSendEmpty(HANDLE pipe, DsfDlss5MessageType type, DWORD timeoutMs = INFINITE) {
   const DsfDlss5Header header = MakeHeader(type, 0);
   return PipeWriteAll(pipe, &header, sizeof(header), timeoutMs);
@@ -107,6 +117,13 @@ template <typename Payload>
 bool PipeReadPayload(HANDLE pipe, const DsfDlss5Header& header, Payload* payload, DWORD timeoutMs = INFINITE) {
   if (header.size != sizeof(Payload)) return false;
   return PipeReadAll(pipe, payload, sizeof(Payload), timeoutMs);
+}
+
+// FRAME_PARAMS of either size; the sun fields are 0 when they were not sent.
+inline bool PipeReadFrameParams(HANDLE pipe, const DsfDlss5Header& header, DsfDlss5FrameParams* params, DWORD timeoutMs = INFINITE) {
+  *params = {};
+  if (header.size != sizeof(*params) && header.size != DSF_DLSS5_FRAME_PARAMS_BASE_SIZE) return false;
+  return PipeReadAll(pipe, params, header.size, timeoutMs);
 }
 
 // Reads a whole message of the expected type. If the other side sent DSF_DLSS5_MSG_ERROR

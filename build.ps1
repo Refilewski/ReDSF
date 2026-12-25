@@ -19,6 +19,9 @@ foreach ($dir in @($build, $dist)) {
 $asi = Join-Path $build "dsf_enhanced.asi"
 $test = Join-Path $build "cinematic_fit_test.exe"
 $jitterTest = Join-Path $build "vs_jitter_test.exe"
+$postfxTest = Join-Path $build "postfx_test.exe"
+$windowTest = Join-Path $build "window_parallax_test.exe"
+$menuTest = Join-Path $build "menu_test.exe"
 $fovTest = Join-Path $build "fov_sites_test.exe"
 # With DSF_GAME_DIR set, the FOV site test also checks its table against that Driver.exe (read only).
 $fovTestArgs = ""
@@ -40,6 +43,17 @@ $commands = @(
   # over the game's shaders and on the GPU.
   "cl /nologo /std:c++17 /EHsc /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:`"$build\\`" /Fe:`"$jitterTest`" `"$root\tests\vs_jitter_test.cpp`" d3d9.lib user32.lib",
   "`"$jitterTest`"",
+  # [PostFX], [ToneMap], [Sharpen]: the camera FRAME_PARAMS sends, the tone map recognition, and
+  # every tone map variant and RCAS compiling (d3dcompiler_47).
+  "cl /nologo /std:c++17 /EHsc /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:`"$build\\`" /Fe:`"$postfxTest`" `"$root\tests\postfx_test.cpp`"",
+  "`"$postfxTest`"",
+  # [Windows]: the patch of the building glass shaders. The file says how to run it over the game's
+  # shaders and on the GPU.
+  "cl /nologo /std:c++17 /EHsc /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:`"$build\\`" /Fe:`"$windowTest`" `"$root\tests\window_parallax_test.cpp`" d3d9.lib user32.lib",
+  "`"$windowTest`"",
+  # [Menu]: ini changes, the NR levels, the font, and the menu drawn into build\menu_preview.bmp.
+  "cl /nologo /std:c++17 /EHsc /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:`"$build\\`" /Fe:`"$menuTest`" `"$root\tests\menu_test.cpp`"",
+  "`"$menuTest`" `"$build\menu_preview.bmp`"",
   # [Files] Redirect: loads the plugin just built into a stand-in exe (tests/file_redirect_test.cpp).
   "cl /nologo /std:c++17 /EHsc /O2 /MT /Fo:`"$build\\`" /Fe:`"$redirectTest`" `"$root\tests\file_redirect_test.cpp`" /link /MACHINE:X86",
   "`"$redirectTest`" `"$asi`""

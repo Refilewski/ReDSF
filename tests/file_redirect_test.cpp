@@ -109,18 +109,6 @@ int main(int argc, char** argv)
     Expect("unknown limit", Open("Install\\unknown.sp"), "stock unknown");
     Expect("not listed", Open("mod\\unknown.sp"), "mod unknown");
 
-    std::string log;
-    {
-        FILE* f = nullptr;
-        fopen_s(&f, (g_dir + "dsf_enhanced.log").c_str(), "rb");
-        char buffer[4096];
-        for (size_t n; f != nullptr && (n = std::fread(buffer, 1, sizeof(buffer), f)) != 0;) {
-            log.append(buffer, n);
-        }
-        if (f != nullptr) {
-            std::fclose(f);
-        }
-    }
     const char* lines[] = {
         "a.txt: 'not a line' is not",
         "a.txt: install\\missing.sp -> ",
@@ -130,6 +118,29 @@ int main(int argc, char** argv)
         "3 files redirected",
         "Install\\other.sp stays the game's own: [Limits] PendingResourceReferences SubmodelTableExtraNodes",
     };
+    // The plugin's own thread logs at the same time, and its Log opens the file without sharing: an
+    // open that fails, or a log read half-way, is read again, for up to 2 s.
+    std::string log;
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        log.clear();
+        FILE* f = nullptr;
+        fopen_s(&f, (g_dir + "dsf_enhanced.log").c_str(), "rb");
+        char buffer[4096];
+        for (size_t n; f != nullptr && (n = std::fread(buffer, 1, sizeof(buffer), f)) != 0;) {
+            log.append(buffer, n);
+        }
+        if (f != nullptr) {
+            std::fclose(f);
+        }
+        bool all = true;
+        for (const char* line : lines) {
+            all = all && log.find(line) != std::string::npos;
+        }
+        if (all) {
+            break;
+        }
+        Sleep(50);
+    }
     for (const char* line : lines) {
         if (log.find(line) == std::string::npos) {
             std::printf("FAIL: the log lacks \"%s\"\n", line);

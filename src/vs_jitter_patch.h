@@ -37,6 +37,7 @@ enum Result
     kJitterRegisterUsed,  // reads cJ directly, defines it, or a constant table range covers it
     kUnknownRelative,     // c[a0 + n] with no constant table range for n: its reach is unknown
     kExtendedConstants,   // constant register types past c255 (software vertex processing)
+    kAlreadyPatched,      // a copy this header made: cJ is only in the instructions it appends
     kResultCount
 };
 
@@ -44,7 +45,7 @@ inline const char* ResultName(Result result)
 {
     static const char* const names[kResultCount] = {"patched", "not a vertex shader", "unsupported version", "malformed",
         "unknown opcode", "no position output", "partial position write", "relative output", "no free temp register",
-        "jitter register in use", "relative constant out of any table range", "extended constant registers"};
+        "jitter register in use", "relative constant out of any table range", "extended constant registers", "already patched"};
     return result < kResultCount ? names[result] : "?";
 }
 
@@ -143,6 +144,26 @@ inline void ReadConstantTable(const std::uint32_t* comment, std::uint32_t words,
     }
 }
 
+// Whether `code` holds the two instructions Patch appends, with the position output and J given.
+inline bool HasPatch(const std::uint32_t* code, std::size_t count, std::uint32_t major, std::uint32_t position_type, std::uint32_t position, int j)
+{
+    const std::uint32_t mad = major >= 2 ? kOpMad | (4u << 24) : kOpMad;
+    const std::uint32_t mov = major >= 2 ? kOpMov | (2u << 24) : kOpMov;
+    for (std::size_t i = 1; i + 8 < count; ++i) {
+        const std::uint32_t* t = code + i;
+        if (t[0] != mad || RegisterType(t[2]) != kRegTemp) {
+            continue;
+        }
+        const std::uint32_t r = RegisterNumber(t[2]);
+        if (t[1] == Param(position_type, position, 0x3) && t[2] == Param(kRegTemp, r, 0xFF) &&
+            t[3] == Param(kRegConst, static_cast<std::uint32_t>(j), 0x54) && t[4] == Param(kRegTemp, r, 0x54) && t[5] == mov &&
+            t[6] == Param(position_type, position, 0xC) && t[7] == Param(kRegTemp, r, 0xE4)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Patches `code` (TokenCount tokens) into `out`. On any result but kPatched, `out` is left empty.
 inline Info Patch(const std::uint32_t* code, std::size_t count, std::vector<std::uint32_t>* out)
 {
@@ -168,6 +189,7 @@ inline Info Patch(const std::uint32_t* code, std::size_t count, std::vector<std:
 
     bool temp_used[32] = {};
     bool const_used[256] = {};
+    int jitter_uses = 0;
     std::vector<int> relative_bases;
     std::vector<TableRange> ranges;
     std::vector<std::size_t> position_params;   // token indices to redirect into rT
@@ -242,6 +264,7 @@ inline Info Patch(const std::uint32_t* code, std::size_t count, std::vector<std:
             }
             if (opcode == kOpDef && RegisterType(p[0]) == kRegConst && RegisterNumber(p[0]) < 256) {
                 const_used[RegisterNumber(p[0])] = true;
+                jitter_uses += RegisterNumber(p[0]) == kJitterRegister ? 1 : 0;
             }
             i += 1 + length;
             continue;
@@ -265,6 +288,7 @@ inline Info Patch(const std::uint32_t* code, std::size_t count, std::vector<std:
                     relative_bases.push_back(static_cast<int>(number));
                 } else if (number < 256) {
                     const_used[number] = true;
+                    jitter_uses += number == kJitterRegister ? 1 : 0;
                 }
             } else if (type == position_type) {
                 if (major == 3 && IsRelative(param)) {
@@ -309,7 +333,8 @@ inline Info Patch(const std::uint32_t* code, std::size_t count, std::vector<std:
 
     const int j = info.jitter_register;
     if (const_used[j]) {
-        info.result = kJitterRegisterUsed;
+        const bool ours = jitter_uses == 1 && HasPatch(code, count, major, position_type, static_cast<std::uint32_t>(position_number), j);
+        info.result = ours ? kAlreadyPatched : kJitterRegisterUsed;
         return info;
     }
     for (const TableRange& range : ranges) {

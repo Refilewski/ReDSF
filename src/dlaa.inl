@@ -16,10 +16,16 @@
 //    With Enable only on frames DLAA anti-aliased: on any other frame the game's MLAA runs.
 //  - DisableSwapChainMSAA: creates the swap chain without the 4x MSAA AntiAliasing=1 asks for, which
 //    only holds a StretchRect of the finished frame.
+//  - [FSR] Enable: the same with AMD FSR in DLAA's place (FSR 4 or 3.1 at the render size, any GPU).
+//    Everything below is shared, also the other [DLAA] keys; only the helper's feature differs
+//    (D5AaFeature in dlss5_bridge.inl). "DLAA" in names and comments here means either.
 // Split screen (more than one viewport or pass in the scene) falls back to the game's MLAA.
 // Every switch needs the DLSS 5 hooks (dlss5_feed.inl); they install them without Export.
 
-bool g_dlaa_enable = false;          // Enable: DLAA through the helper
+bool g_dlaa_enable = false;          // Enable in [DLAA] or [FSR]: anti-aliasing through the helper
+bool g_fsr_enable = false;           // [FSR] Enable: it is FSR, not DLAA
+int g_fsr_version = 0;               // CONFIGURE's preset for FSR: 0 the best for the GPU, 3 or 4
+const char* g_aa_name = "DLAA";      // for the log and the indicator: DLAA or FSR
 int g_dlaa_preset = 11;              // DLSS.Hint.Render.Preset.DLAA: K (11) or L (12)
 bool g_dlaa_jitter = false;          // the vertex shaders are patched (Jitter, or Enable)
 bool g_dlaa_jitter_frame = false;    // this frame's scene is jittered
@@ -39,6 +45,10 @@ LONG g_dlaa_frame = 0;
 std::unordered_map<const void*, int> g_dlaa_patched;   // patched vertex shader objects (-> J's register)
 int g_dlaa_patched_count = 0;
 int g_dlaa_rejected_count = 0;
+int g_dlaa_recreated_count = 0;      // of the patched ones: created from bytecode that was patched already
+long long g_dlaa_scene_draws = 0;     // draws in jittered scenes, for the log (DlaaFrameEnd)
+long long g_dlaa_scene_draws_still = 0; // of them with a vertex shader that isn't patched: not jittered
+int g_dlaa_scene_frames = 0;
 int g_dlaa_vs_j = -1;                // J register of the bound vertex shader, -1 when not patched
 float g_dlaa_j_shadow[4] = {};
 bool g_dlaa_j_valid = false;         // the shadow holds what the device has in c255
@@ -89,10 +99,34 @@ int DlaaReadPreset(const char* ini_path)
     return 11;
 }
 
+// Version: auto (or empty), 3 or 4.
+int FsrReadVersion(const char* ini_path)
+{
+    char value[16] = {};
+    GetPrivateProfileStringA("FSR", "Version", "auto", value, sizeof(value), ini_path);
+    if (value[0] == '\0' || _stricmp(value, "auto") == 0 || std::strcmp(value, "0") == 0) {
+        return 0;
+    }
+    if (std::strcmp(value, "3") == 0 || std::strcmp(value, "4") == 0) {
+        return value[0] - '0';
+    }
+    Log("FSR: Version=%s is not auto, 3 or 4; auto is used", value);
+    return 0;
+}
+
 // After LoadDlss5Config: Enable turns the helper bridge on (g_d5_helper) without [DLSS5].
 void LoadDlaaConfig(const char* ini_path)
 {
     g_dlaa_enable = GetPrivateProfileIntA("DLAA", "Enable", 0, ini_path) != 0;
+    g_fsr_enable = GetPrivateProfileIntA("FSR", "Enable", 0, ini_path) != 0;
+    g_fsr_version = FsrReadVersion(ini_path);
+    if (g_fsr_enable) {
+        if (g_dlaa_enable) {
+            Log("FSR: [FSR] and [DLAA] are both enabled, and only one can run: FSR is used, DLAA is off");
+        }
+        g_dlaa_enable = true;
+        g_aa_name = "FSR";
+    }
     g_dlaa_preset = DlaaReadPreset(ini_path);
     g_dlaa_jitter = g_dlaa_enable || GetPrivateProfileIntA("DLAA", "Jitter", 0, ini_path) != 0;
     g_dlaa_jitter_frame = !g_dlaa_enable && g_dlaa_jitter;   // Jitter=1 alone: every frame
@@ -110,6 +144,9 @@ void LoadDlaaConfig(const char* ini_path)
         g_d5_helper = true;
     }
     if (g_dlaa_enable || g_dlaa_jitter || g_dlaa_disable_mlaa || g_dlaa_disable_swapchain_msaa) {
+        if (g_fsr_enable) {
+            Log("FSR: Enable=1 Version=%s, in DLAA's place, with the [DLAA] keys below", g_fsr_version == 0 ? "auto" : g_fsr_version == 3 ? "3" : "4");
+        }
         Log("DLAA: Enable=%d Preset=%c Jitter=%d JitterPhases=%d JitterDebugPixels=%.2f MipBias=%.2f DisableMLAA=%d DisableSwapChainMSAA=%d",
             g_dlaa_enable ? 1 : 0, g_dlaa_preset == 12 ? 'L' : 'K', g_dlaa_jitter ? 1 : 0, g_dlaa_jitter_phases,
             static_cast<double>(g_dlaa_jitter_debug_pixels), static_cast<double>(g_dlaa_mip_bias), g_dlaa_disable_mlaa ? 1 : 0,
@@ -180,7 +217,8 @@ size_t DlaaTokenCount(const DWORD* function)
 }
 
 // CreateVertexShader: the patched copy, or false to create the original.
-bool DlaaPatchedBytecode(const DWORD* function, std::vector<std::uint32_t>* patched, vsjitter::Info* info, DWORD hash)
+bool DlaaPatchedBytecode(const DWORD* function, std::vector<std::uint32_t>* patched, vsjitter::Info* info, DWORD hash,
+    const void* caller)
 {
     const size_t count = DlaaTokenCount(function);
     if (count == 0) {
@@ -191,12 +229,25 @@ bool DlaaPatchedBytecode(const DWORD* function, std::vector<std::uint32_t>* patc
     if (info->result == vsjitter::kPatched) {
         return true;
     }
+    if (info->result == vsjitter::kAlreadyPatched) {
+        // D3DX creates an effect's shaders a second time from the first ones' bytecode (seen in game with
+        // DriverNGHook installed), and the game draws with those: they take J like the first ones.
+        patched->assign(function, function + count);
+        if (++g_dlaa_recreated_count == 1) {
+            char from[160] = {};
+            D5ModuleName(caller, from, sizeof(from));
+            Log("DLAA: patched vertex shaders are created again from their bytecode, first from %s; they are jittered too", from);
+        }
+        return true;
+    }
     static std::unordered_map<DWORD, bool> said;
     if (!said[hash]) {
         said[hash] = true;
         ++g_dlaa_rejected_count;
-        Log("DLAA: vs %08lX (version %08lX) left unpatched, not jittered: %s (max constant c%d)", static_cast<unsigned long>(hash),
-            static_cast<unsigned long>(info->version), vsjitter::ResultName(info->result), info->max_constant);
+        char from[160] = {};
+        D5ModuleName(caller, from, sizeof(from));
+        Log("DLAA: vs %08lX (version %08lX) left unpatched, not jittered: %s (max constant c%d), created from %s", static_cast<unsigned long>(hash),
+            static_cast<unsigned long>(info->version), vsjitter::ResultName(info->result), info->max_constant, from);
     }
     return false;
 }
@@ -208,11 +259,11 @@ void DlaaForgetShader(const void* shader)
     ReleaseSRWLockExclusive(&g_d5_resource_lock);
 }
 
-HRESULT DlaaCreateVertexShader(IDirect3DDevice9* device, const DWORD* function, void** out, DWORD hash)
+HRESULT DlaaCreateVertexShader(IDirect3DDevice9* device, const DWORD* function, void** out, DWORD hash, const void* caller)
 {
     std::vector<std::uint32_t> patched;
     vsjitter::Info info;
-    if (out != nullptr && function != nullptr && DlaaPatchedBytecode(function, &patched, &info, hash)) {
+    if (out != nullptr && function != nullptr && DlaaPatchedBytecode(function, &patched, &info, hash, caller)) {
         const HRESULT hr = g_d5_create_vertex_shader(device, reinterpret_cast<const DWORD*>(patched.data()), out);
         if (SUCCEEDED(hr) && *out != nullptr) {
             AcquireSRWLockExclusive(&g_d5_resource_lock);
@@ -253,7 +304,7 @@ void DlaaSetVertexShader(const void* shader)
 // SetVertexShaderConstantF from the game: a write over J makes the shadow stale. None of the
 // game's vertex shaders reaches past c215 (tests/vs_jitter_test.cpp over its packages), so a write
 // to c255 is unexpected: logged once.
-void DlaaNoteConstants(UINT start, UINT count)
+void DlaaNoteConstants(UINT start, UINT count, const void* caller)
 {
     const UINT j = vsjitter::kJitterRegister;
     if (start <= j && j < start + count) {
@@ -261,7 +312,9 @@ void DlaaNoteConstants(UINT start, UINT count)
         static bool said = false;
         if (!said) {
             said = true;
-            Log("DLAA: the game writes vertex constant c%u (the jitter register), first at c%u+%u", j, start, count);
+            char from[160] = {};
+            D5ModuleName(caller, from, sizeof(from));
+            Log("DLAA: the game writes vertex constant c%u (the jitter register), first at c%u+%u from %s", j, start, count, from);
         }
     }
 }
@@ -321,8 +374,8 @@ void DlaaDecideNextFrame()
         static bool said = false;
         if (!said) {
             said = true;
-            Log("DLAA: the scene target got %d more draws after the scene end (a second view?): DLAA off, MLAA on, for now",
-                g_dlaa_second_pass_draws);
+            Log("DLAA: the scene target got %d more draws after the scene end (a second view?): %s off, MLAA on, for now",
+                g_dlaa_second_pass_draws, g_aa_name);
         }
         g_dlaa_split_frame = true;
     }
@@ -331,8 +384,8 @@ void DlaaDecideNextFrame()
     static int changes = 0;
     if (jitter != g_dlaa_jitter_frame && changes < 20) {
         ++changes;
-        Log("DLAA: jitter %s from frame %ld%s", jitter ? "on" : "off", static_cast<long>(g_d5_frame_index + 1),
-            jitter ? "" : !g_dlaa_on ? " (DLAA turned off)" : g_dlaa_split_hold > 0 ? " (split screen)" : " (DLAA had no output this frame)");
+        Log("%s: jitter %s from frame %ld%s", g_aa_name, jitter ? "on" : "off", static_cast<long>(g_d5_frame_index + 1),
+            jitter ? "" : !g_dlaa_on ? " (turned off by its key)" : g_dlaa_split_hold > 0 ? " (split screen)" : " (no output this frame)");
     }
     g_dlaa_jitter_frame = jitter;
     g_dlaa_output_frame = false;
@@ -347,6 +400,11 @@ void DlaaFrameEnd(IDirect3DDevice9* device)
         return;
     }
     DlaaEndSceneBias(device);
+    // How much of the scene the jitter reaches: over the first 600 jittered frames, then every 6000.
+    if (g_dlaa_jitter_frame && (++g_dlaa_scene_frames == 600 || g_dlaa_scene_frames % 6000 == 0)) {
+        Log("%s: %lld scene draws in jittered frames so far, %lld of them not jittered (unpatched vertex shader); %d shaders patched (%d of them created again), %d left",
+            g_aa_name, g_dlaa_scene_draws, g_dlaa_scene_draws_still, g_dlaa_patched_count, g_dlaa_recreated_count, g_dlaa_rejected_count);
+    }
     if (g_dlaa_enable) {
         DlaaDecideNextFrame();
     }
@@ -384,8 +442,9 @@ void DlaaBeforeDraw(IDirect3DDevice9* device)
             static bool said = false;
             if (!said) {
                 said = true;
-                Log("DLAA: scene draw under viewport %lu,%lu %lux%lu, not the whole %ux%u (split screen?): DLAA off, MLAA on, for now",
-                    g_dlaa_viewport.X, g_dlaa_viewport.Y, g_dlaa_viewport.Width, g_dlaa_viewport.Height, D5RenderWidth(), D5RenderHeight());
+                Log("DLAA: scene draw under viewport %lu,%lu %lux%lu, not the whole %ux%u (split screen?): %s off, MLAA on, for now",
+                    g_dlaa_viewport.X, g_dlaa_viewport.Y, g_dlaa_viewport.Width, g_dlaa_viewport.Height, D5RenderWidth(), D5RenderHeight(),
+                    g_aa_name);
             }
         } else if (scene_target && g_d5_scene_done) {
             ++g_dlaa_second_pass_draws;
@@ -394,6 +453,10 @@ void DlaaBeforeDraw(IDirect3DDevice9* device)
     const bool jitter = scene && g_dlaa_jitter_frame;
     if (jitter) {
         DlaaBeginSceneBias(device);
+        ++g_dlaa_scene_draws;
+        if (g_dlaa_vs_j < 0) {
+            ++g_dlaa_scene_draws_still;
+        }
     }
     if (g_dlaa_vs_j < 0) {
         return;
@@ -424,7 +487,7 @@ void DlaaNoteSceneEnd(IDirect3DDevice9* device, bool dlaa_ran)
     (void)device;
     g_dlaa_output_frame = dlaa_ran;
     if (g_d5_trace_frame != nullptr) {
-        Log("DLAA  frame %ld: output %d, jitter %d (%.4f, %.4f) px, phase %ld of %d", static_cast<long>(g_d5_frame_index), dlaa_ran ? 1 : 0,
+        Log("%s  frame %ld: output %d, jitter %d (%.4f, %.4f) px, phase %ld of %d", g_aa_name, static_cast<long>(g_d5_frame_index), dlaa_ran ? 1 : 0,
             g_dlaa_jitter_frame ? 1 : 0, static_cast<double>(g_dlaa_jitter_frame ? g_dlaa_jx : 0.0f),
             static_cast<double>(g_dlaa_jitter_frame ? g_dlaa_jy : 0.0f), static_cast<long>(g_dlaa_frame % g_dlaa_jitter_phases) + 1,
             g_dlaa_jitter_phases);
@@ -452,7 +515,7 @@ void DlaaNotePass(const void* surface, DWORD target_set)
             g_dlaa_mlaa_skipped_last = false;
             static int said = 0;
             if (said++ < 10) {
-                Log("DLAA: no DLAA output in frame %ld, the game's MLAA runs", static_cast<long>(g_d5_frame_index));
+                Log("%s: no output in frame %ld, the game's MLAA runs", g_aa_name, static_cast<long>(g_d5_frame_index));
             }
         }
         return;

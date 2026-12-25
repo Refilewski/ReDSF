@@ -27,7 +27,7 @@ std::string Narrow(const std::wstring& text) {
 
 namespace {
 
-bool CheckSignature(HANDLE file, const std::wstring& path, std::wstring* signer, std::string* error) {
+bool CheckSignature(HANDLE file, const std::wstring& path, const wchar_t* expected, std::wstring* signer, std::string* error) {
   WINTRUST_FILE_INFO fileInfo = {};
   fileInfo.cbStruct = sizeof(fileInfo);
   fileInfo.pcwszFilePath = path.c_str();
@@ -61,8 +61,8 @@ bool CheckSignature(HANDLE file, const std::wstring& path, std::wstring* signer,
       wchar_t name[256] = {};
       CertGetNameStringW(cert->pCert, CERT_NAME_ATTR_TYPE, 0, const_cast<char*>(szOID_ORGANIZATION_NAME), name, 256);
       *signer = name;
-      if (signer->compare(L"NVIDIA Corporation") != 0) {
-        *error = "signed, but not by NVIDIA Corporation (signer: " + Narrow(*signer) + ")";
+      if (signer->compare(expected) != 0) {
+        *error = "signed, but not by " + Narrow(expected) + " (signer: " + Narrow(*signer) + ")";
         ok = false;
       }
     }
@@ -158,10 +158,10 @@ bool VerifiedRuntime::Verify(const std::wstring& path, const RuntimeSpec& spec, 
   }
   if (description_.empty()) {
     *error = "unknown runtime (sha256 " + sha256_ + "). Use " + spec.where +
-             ", or allow a newer NVIDIA release with --allow-runtime-sha256 <hash>";
+             ", or allow a newer official release with --allow-runtime-sha256 <hash>";
     return false;
   }
-  if (!CheckSignature(file_, path, &signer_, error)) return false;
+  if (!CheckSignature(file_, path, spec.signer, &signer_, error)) return false;
   if (!ReadVersion(path, version_)) {
     *error = "no version resource";
     return false;

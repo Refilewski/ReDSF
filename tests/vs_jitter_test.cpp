@@ -85,6 +85,10 @@ void CheckPatched(const std::vector<std::uint32_t>& code, const char* position, 
     CHECK(info.result == vsjitter::kPatched);
     CHECK(info.jitter_register == jitter);
     CHECK(patched.size() == code.size() + 8);
+    // The patched copy given back (D3DX creates shaders again from their bytecode) is recognised.
+    std::vector<std::uint32_t> again;
+    const vsjitter::Info info_again = PatchVector(patched, &again);
+    CHECK(info_again.result == vsjitter::kAlreadyPatched && info_again.jitter_register == jitter && again.empty());
     std::string before, after;
     CHECK(Disassemble(code, &before));
     CHECK(Disassemble(patched, &after));
@@ -131,6 +135,12 @@ void SelfTest()
     const char* uses_j = "float4 k : register(c255); float4 main(float4 p : POSITION) : POSITION { return p * k; }\n";
     std::vector<std::uint32_t> patched;
     CHECK(PatchVector(Compile(uses_j, "vs_3_0"), &patched).result == vsjitter::kJitterRegisterUsed && patched.empty());
+    // ... also when the patch's own instructions are there, but are not the only use of c255.
+    std::vector<std::uint32_t> second_use;
+    CHECK(PatchVector(world3, &second_use).result == vsjitter::kPatched);
+    second_use.insert(second_use.end() - 1, {vsjitter::kOpMov | (2u << 24), vsjitter::Param(vsjitter::kRegTemp, 0, 0xF),
+        vsjitter::Param(vsjitter::kRegConst, 255, 0xE4)});
+    CHECK(PatchVector(second_use, &patched).result == vsjitter::kJitterRegisterUsed);
     // ... and so is one whose constant table range covers it (an array to c255).
     const char* array_to_j =
         "float4 a[56] : register(c200); float4 main(float4 p : POSITION, float4 i : BLENDINDICES) : POSITION { return p * a[(int)i.x]; }\n";

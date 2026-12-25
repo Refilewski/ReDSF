@@ -37,29 +37,34 @@ ComPtr<ID3D12Resource> CreateBuffer(ID3D12Device* device, uint64_t size, D3D12_H
 
 }  // namespace
 
-bool Gpu::Create(LUID adapterLuid, std::string* error) {
+bool Gpu::Create(LUID adapterLuid, std::string* error, bool anyVendor) {
   ComPtr<IDXGIFactory6> factory;
   if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) {
     *error = "CreateDXGIFactory2 failed";
     return false;
   }
+  const bool wantLuid = adapterLuid.LowPart != 0 || adapterLuid.HighPart != 0;
+  auto use = [this](const ComPtr<IDXGIAdapter1>& adapter, const DXGI_ADAPTER_DESC1& desc) {
+    adapter_ = adapter;
+    luid_ = desc.AdapterLuid;
+    adapterName_ = desc.Description;
+  };
   for (UINT i = 0;; ++i) {
     ComPtr<IDXGIAdapter1> adapter;
     if (factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)) == DXGI_ERROR_NOT_FOUND) break;
     DXGI_ADAPTER_DESC1 desc = {};
     adapter->GetDesc1(&desc);
-    const bool wantLuid = adapterLuid.LowPart != 0 || adapterLuid.HighPart != 0;
     const bool matches = wantLuid ? (desc.AdapterLuid.LowPart == adapterLuid.LowPart && desc.AdapterLuid.HighPart == adapterLuid.HighPart)
                                   : desc.VendorId == kNvidiaVendorId;
     if (matches) {
-      adapter_ = adapter;
-      luid_ = desc.AdapterLuid;
-      adapterName_ = desc.Description;
+      use(adapter, desc);
       break;
     }
+    // Enumerated fastest first: the first hardware adapter is the one without an NVIDIA GPU.
+    if (!wantLuid && anyVendor && !adapter_ && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) use(adapter, desc);
   }
   if (!adapter_) {
-    *error = "no NVIDIA adapter found";
+    *error = wantLuid ? "no adapter with the requested LUID" : anyVendor ? "no GPU found" : "no NVIDIA adapter found";
     return false;
   }
   if (FAILED(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device_)))) {
@@ -80,9 +85,10 @@ bool Gpu::Create(LUID adapterLuid, std::string* error) {
 
   D3D12_QUERY_HEAP_DESC queryDesc = {};
   queryDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-  queryDesc.Count = 2;
+  queryDesc.Count = kMaxTimestamps;
   if (SUCCEEDED(device_->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&timestamps_)))) {
-    timestampReadback_ = CreateBuffer(device_.Get(), 2 * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    timestampReadback_ = CreateBuffer(device_.Get(), kMaxTimestamps * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK,
+                                      D3D12_RESOURCE_STATE_COPY_DEST);
   }
   return true;
 }
@@ -90,15 +96,24 @@ bool Gpu::Create(LUID adapterLuid, std::string* error) {
 ID3D12GraphicsCommandList* Gpu::Begin() {
   allocator_->Reset();
   list_->Reset(allocator_.Get(), nullptr);
+  markNames_.clear();
+  spans_.clear();
   if (timestamps_) list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
   return list_.Get();
 }
 
+void Gpu::Mark(const char* name) {
+  if (!timestamps_ || markNames_.size() + 2 >= kMaxTimestamps) return;
+  markNames_.push_back(name);
+  list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(markNames_.size()));
+}
+
 Gpu::SubmitResult Gpu::Submit(const Sync& sync, double* gpuMs) {
   if (gpuMs != nullptr) *gpuMs = -1.0;
+  const UINT last = static_cast<UINT>(markNames_.size()) + 1;  // the end-of-list timestamp
   if (timestamps_) {
-    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
-    list_->ResolveQueryData(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, timestampReadback_.Get(), 0);
+    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, last);
+    list_->ResolveQueryData(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, last + 1, timestampReadback_.Get(), 0);
   }
   if (FAILED(list_->Close())) return SubmitResult::kFailed;
   if (sync.waitFence != nullptr) queue_->Wait(sync.waitFence, sync.waitValue);
@@ -109,13 +124,19 @@ Gpu::SubmitResult Gpu::Submit(const Sync& sync, double* gpuMs) {
   if (!WaitIdle(sync.timeoutMs)) {
     return device_->GetDeviceRemovedReason() == S_OK ? SubmitResult::kTimeout : SubmitResult::kFailed;
   }
-  if (gpuMs != nullptr) {
+  if (gpuMs != nullptr || !markNames_.empty()) {
     uint64_t frequency = 0;
     uint64_t* ticks = nullptr;
-    D3D12_RANGE range = {0, 2 * sizeof(uint64_t)};
-    if (timestamps_ && SUCCEEDED(queue_->GetTimestampFrequency(&frequency)) &&
+    D3D12_RANGE range = {0, (last + 1) * sizeof(uint64_t)};
+    if (timestamps_ && SUCCEEDED(queue_->GetTimestampFrequency(&frequency)) && frequency != 0 &&
         SUCCEEDED(timestampReadback_->Map(0, &range, reinterpret_cast<void**>(&ticks)))) {
-      *gpuMs = static_cast<double>(ticks[1] - ticks[0]) * 1000.0 / static_cast<double>(frequency);
+      auto ms = [&](UINT from, UINT to) {
+        // A split list (OpenNR runs its own work between two halves) keeps the order, so the
+        // ticks increase; guard anyway against a wrapped or missing value.
+        return ticks[to] >= ticks[from] ? static_cast<double>(ticks[to] - ticks[from]) * 1000.0 / static_cast<double>(frequency) : 0.0;
+      };
+      if (gpuMs != nullptr) *gpuMs = ms(0, last);
+      for (UINT i = 1; i <= last; ++i) spans_.push_back({i < last ? markNames_[i - 1] : "rest", ms(i - 1, i)});
       D3D12_RANGE none = {0, 0};
       timestampReadback_->Unmap(0, &none);
     }
@@ -145,13 +166,13 @@ bool Gpu::WaitIdle(DWORD timeoutMs) {
 
 ComPtr<ID3D12Resource> Gpu::CreateTexture(uint32_t width, uint32_t height, DXGI_FORMAT format,
                                           D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
-                                          D3D12_HEAP_FLAGS heapFlags) {
+                                          D3D12_HEAP_FLAGS heapFlags, uint16_t mipLevels) {
   D3D12_RESOURCE_DESC desc = {};
   desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
   desc.Width = width;
   desc.Height = height;
   desc.DepthOrArraySize = 1;
-  desc.MipLevels = 1;
+  desc.MipLevels = mipLevels;
   desc.Format = format;
   desc.SampleDesc.Count = 1;
   desc.Flags = flags;

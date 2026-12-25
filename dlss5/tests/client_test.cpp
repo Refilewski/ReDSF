@@ -6,17 +6,27 @@
 //
 //   dsf-dlss5-client-test.exe --helper <dsf-dlss5-helper.exe> --runtime <dir> --out <dir>
 //       [--frames N] [--width W --height H] [--host-creates] [--bypass] [--style 0..2]
-//       [--feature nr|dlaa|both] [--robustness]
+//       [--feature nr|dlaa|fsr|both] [--preset N] [--robustness] [--postfx]
 //
 // --feature picks what runs (protocol version 2): DLSS 5 (nr, the default, needs
-// nvngx_dlssnr.dll), DLAA (needs nvngx_dlss.dll; it gets the scene's linear values in f16), or
-// both over the one pipe, each with its own textures, fences and frame numbers, frame by frame.
+// nvngx_dlssnr.dll), DLAA (needs nvngx_dlss.dll; it gets the scene's linear values in f16), FSR
+// (the same inputs, AMD's two DLLs, any GPU), or DLSS 5 and DLAA both over the one pipe, each with
+// its own textures, fences and frame numbers, frame by frame. --preset sets CONFIGURE::preset (FSR:
+// 3 or 4 asks for that version).
 //
 // --robustness then checks the failure paths: a repeated frame number, a frame whose
 // fence_in never arrives (the helper must time out, reach fence_out and ask for a new
 // CONFIGURE), a frame while unconfigured, a fresh CONFIGURE with frames after it, an unknown
 // feature in FRAME and CONFIGURE, and a version 1 header. With one feature it also sends a
 // FRAME for the other, unconfigured one.
+//
+// --postfx (implies --feature fsr) checks the post-FX protocol (FRAME_PARAMS, FRAME_POSTFX): the helper
+// must announce DSF_DLSS5_CAP_FRAME_PARAMS; every frame then sends FRAME_PARAMS with the synthetic
+// camera and asks for AO, GI and SSR. Afterwards, with AO alone, on a still camera with BYPASS + POSTFX (post-FX into Output, no
+// FSR), the output read back as f16 must equal the input bit for bit on the sky and be darker where
+// the ray-traced AO is dark; GI alone may only add light and SSR alone must change the ground, neither the sky. FRAME_PARAMS for another frame or another feature must give the plain
+// path (BYPASS: Output = Color exactly) with status OK, and FSR frames without matching FRAME_PARAMS
+// must still run.
 //
 // Exit code 0 means every frame and check came back as expected and the output was written.
 
@@ -30,6 +40,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,11 +70,19 @@ struct Options {
   bool hostCreates = false;
   bool bypass = false;
   bool robustness = false;
+  bool postFx = false;
   uint32_t style = 0;
-  bool features[DSF_DLSS5_FEATURE_COUNT] = {true, false};
+  int preset = -1;  // -1: each feature's default
+  bool features[DSF_DLSS5_FEATURE_COUNT] = {true};
 };
 
-const char* FeatureName(uint32_t feature) { return feature == DSF_DLSS5_FEATURE_DLAA ? "DLAA" : "DLSS 5"; }
+const char* FeatureName(uint32_t feature) {
+  switch (feature) {
+    case DSF_DLSS5_FEATURE_DLAA: return "DLAA";
+    case DSF_DLSS5_FEATURE_FSR: return "FSR";
+    default: return "DLSS 5";
+  }
+}
 
 uint8_t ToByte(float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); }
 
@@ -80,6 +99,13 @@ void Say(const char* format, ...) {
   va_end(args);
   std::printf("\n");
   std::fflush(stdout);
+}
+
+// This is a 32-bit process, and the driver's upload copies of 1440p frames take a lot of its address space.
+unsigned long long FreeAddressSpaceMb() {
+  MEMORYSTATUSEX status = {sizeof(status)};
+  GlobalMemoryStatusEx(&status);
+  return status.ullAvailVirtual >> 20;
 }
 
 HANDLE AsHandle(uint64_t value) { return reinterpret_cast<HANDLE>(static_cast<uintptr_t>(value)); }
@@ -128,21 +154,23 @@ class Client {
       : o_(o), device_(device), context_(context), pipe_(pipe), feature_(feature) {}
 
   uint32_t Feature() const { return feature_; }
-  bool Dlaa() const { return feature_ == DSF_DLSS5_FEATURE_DLAA; }
+  bool Hdr() const { return feature_ != DSF_DLSS5_FEATURE_NR; }
 
   // Sends CONFIGURE and opens what the helper returns. Frame numbers restart at 1.
   bool Configure() {
     for (auto& t : textures_) t.Reset();
     fenceIn_.Reset();
     fenceOut_.Reset();
-    // DLAA: linear HDR in and out.
-    const DXGI_FORMAT colorFormat = Dlaa() ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+    // DLAA and FSR: linear HDR in and out.
+    const DXGI_FORMAT colorFormat = Hdr() ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
     const DXGI_FORMAT formats[DSF_DLSS5_SLOT_COUNT] = {colorFormat, colorFormat, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
                                                       DXGI_FORMAT_UNKNOWN};
     DsfDlss5Configure configure = {};
     configure.width = o_.width;
     configure.height = o_.height;
-    configure.preset = Dlaa() ? 11 : 2;   // K for DLAA, B (Remix) for DLSS 5
+    // K for DLAA, the best version for FSR, B (Remix) for DLSS 5
+    const int defaultPreset = feature_ == DSF_DLSS5_FEATURE_DLAA ? 11 : feature_ == DSF_DLSS5_FEATURE_FSR ? 0 : 2;
+    configure.preset = o_.preset >= 0 ? o_.preset : defaultPreset;
     configure.feature = feature_;
     for (int slot = 0; slot < DSF_DLSS5_SLOT_COUNT; ++slot) configure.formats[slot] = formats[slot];
     if (!o_.hostCreates) {
@@ -204,7 +232,7 @@ class Client {
   void Prepare(const synthetic::Frame& s) {
     colorBytes_.resize(s.color.size());
     for (size_t i = 0; i < colorBytes_.size(); ++i) colorBytes_[i] = ToByte(s.color[i]);
-    if (Dlaa()) {
+    if (Hdr()) {
       colorHalves_.resize(s.linear.size());
       for (size_t i = 0; i < colorHalves_.size(); ++i) colorHalves_[i] = XMConvertFloatToHalf(s.linear[i]);
     }
@@ -216,7 +244,7 @@ class Client {
   // Uploads the prepared inputs. signalIn=false leaves fence_in alone (a stalled game).
   void Upload(uint64_t n, bool signalIn) {
     const UINT pitch = o_.width * 4;
-    if (Dlaa()) {
+    if (Hdr()) {
       context_->UpdateSubresource(textures_[DSF_DLSS5_SLOT_COLOR].Get(), 0, nullptr, colorHalves_.data(), pitch * 2, 0);
     } else {
       context_->UpdateSubresource(textures_[DSF_DLSS5_SLOT_COLOR].Get(), 0, nullptr, colorBytes_.data(), pitch, 0);
@@ -263,7 +291,7 @@ class Client {
       for (uint32_t y = 0; y < o_.height; ++y) {
         const uint8_t* row = static_cast<uint8_t*>(mapped.pData) + y * mapped.RowPitch;
         uint8_t* dst = out->pixels.data() + static_cast<size_t>(y) * o_.width * 4;
-        if (Dlaa()) {
+        if (Hdr()) {
           // Linear HDR: through the scene's tone map, to compare with the colour input.
           const uint16_t* halves = reinterpret_cast<const uint16_t*>(row);
           for (uint32_t i = 0; i < o_.width * 4; ++i) {
@@ -279,8 +307,65 @@ class Client {
     return true;
   }
 
+  // After an OK ACK: Output as it is (f16 for DLAA and FSR), rows packed.
+  bool ReadOutputRaw(uint64_t n, std::vector<uint16_t>* halves) {
+    context_->Wait(fenceOut_.Get(), n);
+    context_->CopyResource(staging_.Get(), textures_[DSF_DLSS5_SLOT_OUTPUT].Get());
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    if (!Hdr() || FAILED(context_->Map(staging_.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    halves->resize(static_cast<size_t>(o_.width) * o_.height * 4);
+    for (uint32_t y = 0; y < o_.height; ++y) {
+      std::memcpy(halves->data() + static_cast<size_t>(y) * o_.width * 4, static_cast<uint8_t*>(mapped.pData) + y * mapped.RowPitch,
+                  o_.width * 8);
+    }
+    context_->Unmap(staging_.Get(), 0);
+    return true;
+  }
+
+  // FRAME_PARAMS (no reply) for FRAME n of this feature, unless told otherwise.
+  bool Params(uint64_t n, const synthetic::CameraParams& cam, uint32_t effects, uint32_t feature) {
+    DsfDlss5FrameParams p = {};
+    p.frame = n;
+    p.feature = feature;
+    p.effects = effects;
+    std::memcpy(p.view_proj, cam.viewProj, sizeof(p.view_proj));
+    std::memcpy(p.inv_view_proj, cam.invViewProj, sizeof(p.inv_view_proj));
+    std::memcpy(p.prev_view_proj, cam.prevViewProj, sizeof(p.prev_view_proj));
+    std::memcpy(p.view, cam.view, sizeof(p.view));
+    std::memcpy(p.proj, cam.proj, sizeof(p.proj));
+    p.world_up[1] = p.world_up[3] = 1.0f;
+    // The game's defaults (src/postfx.inl): strength 1, radius 1.5 m, sunlit protection 0.6, half res.
+    p.ao[0] = 1.0f;
+    p.ao[1] = 1.5f;
+    p.ao[2] = 0.6f;
+    // And for SSR: strength 0.5, 60 m, wetness 0.3, surfaces within about 25 degrees of level.
+    p.ssr[0] = 0.5f;
+    p.ssr[1] = 60.0f;
+    p.ssr[2] = 0.3f;
+    p.ssr[3] = 0.9f;
+    // GI at strength 1, 6 m rays, half res.
+    p.gi[0] = 1.0f;
+    p.gi[1] = 6.0f;
+    p.gi[2] = 1.0f;
+    // The sun's effects, as the game sends them.
+    for (int k = 0; k < 3; ++k) p.sun_dir[k] = cam.sunDir[k];
+    p.sun_dir[3] = sunCap_ ? 1.0f : 0.0f;
+    p.sun_color[0] = p.sun_color[1] = p.sun_color[2] = p.sun_color[3] = 1.0f;
+    p.shafts[0] = 1.0f;
+    p.contact[0] = 1.0f;
+    if (!PipeSendFrameParams(pipe_, p, sunCap_ ? DSF_DLSS5_CAP_SUN : 0u, kFrameTimeoutMs)) {
+      Say("FRAME_PARAMS %llu failed on the pipe (error %lu)", static_cast<unsigned long long>(n), GetLastError());
+      return false;
+    }
+    return true;
+  }
+
+  // Whether FRAME_PARAMS go out with the sun's fields, or at the size an older game sends.
+  void SetSunCap(bool on) { sunCap_ = on; }
+
   uint64_t FenceOutValue() const { return fenceOut_ ? fenceOut_->GetCompletedValue() : 0; }
   const std::vector<uint8_t>& LastColor() const { return colorBytes_; }
+  const std::vector<uint16_t>& LastColorHalves() const { return colorHalves_; }
 
  private:
   ComPtr<ID3D11Texture2D> CreateShared(DXGI_FORMAT format, UINT bind) {
@@ -313,6 +398,7 @@ class Client {
   ID3D11Device5* device_;
   ID3D11DeviceContext4* context_;
   HANDLE pipe_;
+  bool sunCap_ = true;
   uint32_t feature_;
   ComPtr<ID3D11Texture2D> textures_[DSF_DLSS5_SLOT_COUNT];
   ComPtr<ID3D11Texture2D> staging_;
@@ -326,6 +412,163 @@ class Client {
 bool Expect(bool condition, const char* what) {
   Say("%s: %s", condition ? "PASS" : "FAIL", what);
   return condition;
+}
+
+float HalfLuma(const uint16_t* h) {
+  using DirectX::PackedVector::XMConvertHalfToFloat;
+  return 0.2126f * XMConvertHalfToFloat(h[0]) + 0.7152f * XMConvertHalfToFloat(h[1]) + 0.0722f * XMConvertHalfToFloat(h[2]);
+}
+
+// --postfx, after the frames: see the comment at the top. *last is the last frame number
+// sent, before and after.
+bool PostFxChecks(const Options& o, Client& client, uint64_t* last) {
+  const uint32_t w = o.width;
+  const uint32_t h = o.height;
+  // A still camera: the drive's first frame, no jitter, no motion, its camera its own previous one; the
+  // reference AO marks where post-FX must darken.
+  synthetic::Extras truth;
+  truth.aoRays = 32;
+  synthetic::Frame s;
+  synthetic::Render(w, h, 0, 0.0f, 0.0f, &s, synthetic::Path::kDrive, truth);
+  std::fill(s.motion.begin(), s.motion.end(), 0.0f);
+  synthetic::CameraParams cam;
+  synthetic::CameraParamsAt(w, h, 0, 0, synthetic::Path::kDrive, &cam);
+  client.Prepare(s);
+  const std::vector<uint16_t>& input = client.LastColorHalves();
+  const uint32_t kBypassPostFx = DSF_DLSS5_FRAME_BYPASS | DSF_DLSS5_FRAME_POSTFX;
+  const uint32_t fsr = client.Feature();
+  uint64_t& n = *last;
+  uint32_t effects = DSF_DLSS5_FX_AO;
+  // Frame n + 1, after FRAME_PARAMS for frame n + 1 + paramsOffset of paramsFeature (none without
+  // sendParams). Output into *out; false unless the ACK says OK.
+  auto run = [&](bool sendParams, uint64_t paramsOffset, uint32_t paramsFeature, uint32_t flags, std::vector<uint16_t>* out) {
+    ++n;
+    client.Upload(n, true);
+    if (sendParams && !client.Params(n + paramsOffset, cam, effects, paramsFeature)) return false;
+    DsfDlss5FrameAck ack;
+    if (!client.Frame(n, flags, 0.0f, 0.0f, &ack)) return false;
+    if (ack.status != DSF_DLSS5_OK || ack.frame != n) {
+      Say("  frame %llu: status %d", static_cast<unsigned long long>(n), ack.status);
+      return false;
+    }
+    return client.ReadOutputRaw(n, out);
+  };
+  auto sameAsInput = [&](const std::vector<uint16_t>& out) { return out.size() == input.size() && out == input; };
+
+  bool checks = true;
+  std::vector<uint16_t> out;
+  // Post-FX into Output, without FSR; eight frames so the AO history settles.
+  bool ok = true;
+  for (int f = 0; f < 8 && ok; ++f) ok = run(true, 0, fsr, kBypassPostFx | (f == 0 ? DSF_DLSS5_FRAME_RESET : 0), &out);
+  checks &= Expect(ok, "8 frames with BYPASS + POSTFX");
+  if (ok) {
+    size_t sky = 0, skyChanged = 0, dark = 0, darker = 0, nonFinite = 0, changed = 0;
+    double ratio = 0.0;
+    for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
+      for (int k = 0; k < 4; ++k) nonFinite += !std::isfinite(DirectX::PackedVector::XMConvertHalfToFloat(out[i * 4 + k]));
+      const bool differs = std::memcmp(&out[i * 4], &input[i * 4], 8) != 0;
+      changed += differs;
+      if (s.depth[i] >= 1.0f) {
+        ++sky;
+        skyChanged += differs;
+      } else if (s.ao[i] < 0.5f) {
+        const float in = HalfLuma(&input[i * 4]);
+        const float lit = HalfLuma(&out[i * 4]);
+        if (in > 1e-4f) {
+          ++dark;
+          darker += lit < in * 0.99f;
+          ratio += lit / in;
+        }
+      }
+    }
+    ratio /= std::max<size_t>(dark, 1);
+    Say("  BYPASS + POSTFX: %zu pixels changed; sky %zu pixels, %zu changed; where the reference AO is below 0.5: %zu pixels, "
+        "%.1f%% darker, mean luminance ratio %.3f; NaN/Inf %zu",
+        changed, sky, skyChanged, dark, 100.0 * darker / std::max<size_t>(dark, 1), ratio, nonFinite);
+    checks &= Expect(sky > 0 && skyChanged == 0, "the sky is bit for bit the input");
+    checks &= Expect(dark > 0 && darker >= dark * 3 / 4 && ratio < 0.9, "darker where the reference AO is dark (3/4 of them, mean below 0.9)");
+    checks &= Expect(nonFinite == 0, "no NaN or Inf in Output");
+  }
+  // GI alone, on the same frame: it adds light on surfaces and nothing in the sky.
+  effects = DSF_DLSS5_FX_GI;
+  ok = true;
+  for (int f = 0; f < 8 && ok; ++f) ok = run(true, 0, fsr, kBypassPostFx | (f == 0 ? DSF_DLSS5_FRAME_RESET : 0), &out);
+  checks &= Expect(ok, "8 frames with BYPASS + POSTFX, GI alone");
+  if (ok) {
+    size_t skyChanged = 0, brighter = 0, darker = 0, nonFinite = 0;
+    for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
+      for (int k = 0; k < 4; ++k) nonFinite += !std::isfinite(DirectX::PackedVector::XMConvertHalfToFloat(out[i * 4 + k]));
+      skyChanged += s.depth[i] >= 1.0f && std::memcmp(&out[i * 4], &input[i * 4], 8) != 0;
+      const float in = HalfLuma(&input[i * 4]);
+      const float lit = HalfLuma(&out[i * 4]);
+      brighter += lit > in * 1.01f;
+      darker += lit < in * 0.998f - 1e-4f;
+    }
+    Say("  GI alone: %zu pixels brighter (%.1f%%), %zu darker, sky changed %zu, NaN/Inf %zu", brighter, 100.0 * brighter / (static_cast<double>(w) * h),
+        darker, skyChanged, nonFinite);
+    checks &= Expect(brighter > static_cast<size_t>(w) * h / 50 && darker == 0 && skyChanged == 0 && nonFinite == 0,
+                     "GI adds light, not in the sky; no NaN or Inf");
+  }
+  // SSR alone, on the same frame: it changes the road and nothing in the sky.
+  effects = DSF_DLSS5_FX_SSR;
+  ok = true;
+  for (int f = 0; f < 8 && ok; ++f) ok = run(true, 0, fsr, kBypassPostFx | (f == 0 ? DSF_DLSS5_FRAME_RESET : 0), &out);
+  checks &= Expect(ok, "8 frames with BYPASS + POSTFX, SSR alone");
+  if (ok) {
+    size_t skyChanged = 0, changed = 0, nonFinite = 0;
+    for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
+      for (int k = 0; k < 4; ++k) nonFinite += !std::isfinite(DirectX::PackedVector::XMConvertHalfToFloat(out[i * 4 + k]));
+      const bool differs = std::memcmp(&out[i * 4], &input[i * 4], 8) != 0;
+      changed += differs;
+      skyChanged += differs && s.depth[i] >= 1.0f;
+    }
+    Say("  SSR alone: %zu pixels changed (%.1f%%), sky %zu, NaN/Inf %zu", changed, 100.0 * changed / (static_cast<double>(w) * h), skyChanged, nonFinite);
+    checks &= Expect(changed > static_cast<size_t>(w) * h / 20 && skyChanged == 0 && nonFinite == 0, "SSR changes the ground, not the sky; no NaN or Inf");
+  }
+  // The sun's effects: shafts (the sun ahead) only add, contact shadows only take away, and FRAME_PARAMS of
+  // the size without the sun's fields are taken and give neither.
+  for (const bool shafts : {true, false}) {
+    synthetic::Frame sunFrame;
+    if (shafts) synthetic::SetSunDirection(0.12f, 0.24f, 1.0f);
+    synthetic::Render(w, h, 0, 0.0f, 0.0f, &sunFrame);
+    synthetic::CameraParamsAt(w, h, 0, 0, synthetic::Path::kDrive, &cam);
+    client.Prepare(sunFrame);
+    effects = shafts ? DSF_DLSS5_FX_SHAFTS : DSF_DLSS5_FX_CONTACT;
+    ok = run(true, 0, fsr, kBypassPostFx | DSF_DLSS5_FRAME_RESET, &out);
+    size_t skyChanged = 0, changed = 0, wrongWay = 0, nonFinite = 0;
+    for (size_t i = 0; ok && i < static_cast<size_t>(w) * h; ++i) {
+      for (int k = 0; k < 4; ++k) nonFinite += !std::isfinite(DirectX::PackedVector::XMConvertHalfToFloat(out[i * 4 + k]));
+      const bool differs = std::memcmp(&out[i * 4], &input[i * 4], 8) != 0;
+      skyChanged += differs && sunFrame.depth[i] >= 1.0f;
+      const float in = HalfLuma(&input[i * 4]);
+      const float lit = HalfLuma(&out[i * 4]);
+      changed += std::fabs(lit - in) > in * 0.01f;
+      wrongWay += shafts ? lit < in * 0.998f - 1e-4f : lit > in * 1.002f + 1e-4f;
+    }
+    Say("  %s alone: %zu pixels changed, %zu the wrong way, sky %zu, NaN/Inf %zu", shafts ? "shafts" : "contact shadows", changed, wrongWay, skyChanged,
+        nonFinite);
+    checks &= Expect(ok && changed > (shafts ? static_cast<size_t>(w) * h / 50 : 100) && wrongWay == 0 && skyChanged == 0 && nonFinite == 0,
+                     shafts ? "shafts add light, not in the sky; no NaN or Inf" : "contact shadows darken, not the sky; no NaN or Inf");
+    client.SetSunCap(false);
+    checks &= Expect(run(true, 0, fsr, kBypassPostFx, &out) && sameAsInput(out), "FRAME_PARAMS without the sun's fields: taken, Output = Color");
+    client.SetSunCap(true);
+    synthetic::SetSunDirection();
+  }
+  client.Prepare(s);
+  synthetic::CameraParamsAt(w, h, 0, 0, synthetic::Path::kDrive, &cam);
+  effects = DSF_DLSS5_FX_AO;
+  // FRAME_PARAMS that do not belong to the FRAME: no post-FX, no error.
+  checks &= Expect(run(true, 5, fsr, kBypassPostFx, &out) && sameAsInput(out), "FRAME_PARAMS for another frame: Output = Color, status OK");
+  checks &= Expect(run(true, 0, DSF_DLSS5_FEATURE_NR, kBypassPostFx, &out) && sameAsInput(out),
+                   "FRAME_PARAMS for another feature: Output = Color, status OK");
+  checks &= Expect(run(false, 0, fsr, kBypassPostFx, &out) && sameAsInput(out), "POSTFX without FRAME_PARAMS: Output = Color, status OK");
+  // FSR frames: POSTFX with the wrong FRAME_PARAMS (litColor gets a plain copy), and FRAME_PARAMS for
+  // the camera only (no POSTFX).
+  checks &= Expect(run(true, 5, fsr, DSF_DLSS5_FRAME_POSTFX, &out), "FSR with POSTFX and FRAME_PARAMS for another frame: status OK");
+  checks &= Expect(run(true, 0, fsr, 0, &out), "FSR with FRAME_PARAMS and without POSTFX (camera only): status OK");
+  // And post-FX come back with matching FRAME_PARAMS.
+  checks &= Expect(run(true, 0, fsr, kBypassPostFx, &out) && !sameAsInput(out), "matching FRAME_PARAMS again: post-FX change Output");
+  return checks;
 }
 
 }  // namespace
@@ -346,11 +589,14 @@ int wmain(int argc, wchar_t** argv) {
     else if (a == L"--host-creates") o.hostCreates = true;
     else if (a == L"--bypass") o.bypass = true;
     else if (a == L"--robustness") o.robustness = true;
+    else if (a == L"--postfx") o.postFx = true;
+    else if (a == L"--preset") o.preset = _wtoi(next());
     else if (a == L"--style") o.style = static_cast<uint32_t>(_wtoi(next()));
     else if (a == L"--feature") {
       const std::wstring f = next();
       o.features[DSF_DLSS5_FEATURE_NR] = f == L"nr" || f == L"both";
       o.features[DSF_DLSS5_FEATURE_DLAA] = f == L"dlaa" || f == L"both";
+      o.features[DSF_DLSS5_FEATURE_FSR] = f == L"fsr";
     }
     else {
       Say("unknown argument: %ls", a.c_str());
@@ -358,15 +604,22 @@ int wmain(int argc, wchar_t** argv) {
     }
   }
   if (o.frames < 1) o.frames = 1;
+  if (o.postFx) {
+    // Post-FX run with the FSR feature only.
+    for (bool& f : o.features) f = false;
+    o.features[DSF_DLSS5_FEATURE_FSR] = true;
+  }
   o.helper = FullPath(o.helper);
   o.runtime = FullPath(o.runtime);
   o.outDir = FullPath(o.outDir);
   CreateDirectoryW(o.outDir.c_str(), nullptr);
-  Say("client: %u-bit process, %ux%u, %d frames, %s-created textures%s%s", static_cast<unsigned>(sizeof(void*) * 8), o.width,
-      o.height, o.frames, o.hostCreates ? "helper" : "client", o.bypass ? ", bypass" : "", o.robustness ? ", robustness checks" : "");
+  Say("client: %u-bit process, %ux%u, %d frames, %s-created textures%s%s%s", static_cast<unsigned>(sizeof(void*) * 8), o.width,
+      o.height, o.frames, o.hostCreates ? "helper" : "client", o.bypass ? ", bypass" : "", o.robustness ? ", robustness checks" : "",
+      o.postFx ? ", post-FX" : "");
 
-  // D3D11 on the NVIDIA adapter, as the game's DXVK/dgVoodoo device would be.
-  ComPtr<IDXGIFactory1> factory;
+  // D3D11 on the NVIDIA adapter, as the game's DXVK/dgVoodoo device would be. FSR alone also runs
+  // on the fastest other one.
+  ComPtr<IDXGIFactory6> factory;
   CreateDXGIFactory1(IID_PPV_ARGS(&factory));
   ComPtr<IDXGIAdapter1> adapter;
   DXGI_ADAPTER_DESC1 adapterDesc = {};
@@ -375,10 +628,33 @@ int wmain(int argc, wchar_t** argv) {
     if (adapterDesc.VendorId == 0x10DE) break;
     adapter.Reset();
   }
+  const bool fsrOnly = o.features[DSF_DLSS5_FEATURE_FSR];
+  // Without NVIDIA: the hardware adapter with the most dedicated memory, the discrete GPU on a machine
+  // that also has an integrated one (whatever order the system lists them in).
+  SIZE_T bestMemory = 0;
+  ComPtr<IDXGIAdapter1> candidate;
+  for (UINT i = 0; !adapter && fsrOnly && factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i) {
+    DXGI_ADAPTER_DESC1 desc = {};
+    candidate->GetDesc1(&desc);
+    if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 && desc.DedicatedVideoMemory > bestMemory) {
+      bestMemory = desc.DedicatedVideoMemory;
+      adapterDesc = desc;
+    }
+    candidate.Reset();
+  }
+  for (UINT i = 0; !adapter && bestMemory != 0 && factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i) {
+    DXGI_ADAPTER_DESC1 desc = {};
+    candidate->GetDesc1(&desc);
+    if (desc.AdapterLuid.LowPart == adapterDesc.AdapterLuid.LowPart && desc.AdapterLuid.HighPart == adapterDesc.AdapterLuid.HighPart) {
+      adapter = candidate;
+    }
+    candidate.Reset();
+  }
   if (!adapter) {
-    Say("no NVIDIA adapter");
+    Say(fsrOnly ? "no hardware adapter" : "no NVIDIA adapter");
     return 3;
   }
+  Say("adapter %ls", adapterDesc.Description);
   ComPtr<ID3D11Device> device0;
   ComPtr<ID3D11DeviceContext> context0;
   const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_1;
@@ -412,6 +688,13 @@ int wmain(int argc, wchar_t** argv) {
       helloAck.runtime_version[2], helloAck.runtime_version[3], helloAck.dlaa_runtime_version[0], helloAck.dlaa_runtime_version[1],
       helloAck.dlaa_runtime_version[2], helloAck.dlaa_runtime_version[3]);
   if (helloAck.status != DSF_DLSS5_OK) return 5;
+  bool checks = true;
+  if (o.postFx) {
+    Say("helper capabilities 0x%X", helloAck.capabilities);
+    // Without the bit the game must not send FRAME_PARAMS (an older helper would drop the pipe).
+    if (!Expect((helloAck.capabilities & DSF_DLSS5_CAP_FRAME_PARAMS) != 0, "HELLO_ACK announces DSF_DLSS5_CAP_FRAME_PARAMS")) return 5;
+    if (!Expect((helloAck.capabilities & DSF_DLSS5_CAP_SUN) != 0, "HELLO_ACK announces DSF_DLSS5_CAP_SUN")) return 5;
+  }
 
   // One client per feature, over the one pipe.
   std::vector<std::unique_ptr<Client>> clients;
@@ -442,8 +725,14 @@ int wmain(int argc, wchar_t** argv) {
       const auto start = std::chrono::steady_clock::now();
       const uint64_t n = static_cast<uint64_t>(f) + 1;
       client.Upload(n, true);
+      if (o.postFx) {
+        // The game sends FRAME_PARAMS right before the FRAME they describe.
+        synthetic::CameraParams cam;
+        synthetic::CameraParamsAt(w, h, f, f - 1, synthetic::Path::kDrive, &cam);
+        if (!client.Params(n, cam, DSF_DLSS5_FX_AO | DSF_DLSS5_FX_GI | DSF_DLSS5_FX_SSR | DSF_DLSS5_FX_SHAFTS | DSF_DLSS5_FX_CONTACT, feature)) return 7;
+      }
       DsfDlss5FrameAck ack;
-      if (!client.Frame(n, f == 0 ? DSF_DLSS5_FRAME_RESET : 0, jx, jy, &ack)) return 7;
+      if (!client.Frame(n, (f == 0 ? DSF_DLSS5_FRAME_RESET : 0) | (o.postFx ? DSF_DLSS5_FRAME_POSTFX : 0), jx, jy, &ack)) return 7;
       // Check the ACK before queueing the GPU wait on fence_out (protocol rule).
       if (ack.status != DSF_DLSS5_OK || ack.frame != n || ack.feature != feature) {
         ++failures;
@@ -453,7 +742,8 @@ int wmain(int argc, wchar_t** argv) {
       const bool last = f == o.frames - 1;
       Rgba8Image out;
       if (!client.ReadOutput(n, last ? &out : nullptr)) {
-        Say("Map failed");
+        Say("Map failed at frame %llu (device removed reason 0x%08lX; %llu MB of address space free)", static_cast<unsigned long long>(n),
+            static_cast<unsigned long>(device->GetDeviceRemovedReason()), FreeAddressSpaceMb());
         return 7;
       }
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -461,7 +751,8 @@ int wmain(int argc, wchar_t** argv) {
       maxMs[feature] = std::max(maxMs[feature], ms);
       gpuMsSum[feature] += ack.gpu_ms;
       if (last) {
-        const std::wstring suffix = client.Dlaa() ? L"_dlaa" : L"";
+        const wchar_t* const suffixes[DSF_DLSS5_FEATURE_COUNT] = {L"", L"_dlaa", L"_fsr"};
+        const std::wstring suffix = suffixes[feature];
         Rgba8Image input{w, h, client.LastColor()};
         std::string error;
         SavePngRgba8(o.outDir + L"\\input_last.png", input, &error);
@@ -482,15 +773,16 @@ int wmain(int argc, wchar_t** argv) {
     Say("%s round trip (upload + helper + copy back) per frame: mean %.2f ms, max %.2f ms; helper GPU time mean %.2f ms",
         FeatureName(feature), totalMs[feature] / o.frames, maxMs[feature], gpuMsSum[feature] / o.frames);
   }
+  Say("%llu MB of address space free", FreeAddressSpaceMb());
   Say("%d/%d frames OK", o.frames * static_cast<int>(clients.size()) - failures, o.frames * static_cast<int>(clients.size()));
 
-  bool checks = true;
+  uint64_t last = static_cast<uint64_t>(o.frames);
+  if (o.postFx) checks &= PostFxChecks(o, *clients.front(), &last);
   if (o.robustness) {
     Client& client = *clients.front();
     synthetic::Frame s;
     synthetic::Render(w, h, 0, 0.0f, 0.0f, &s);
     client.Prepare(s);
-    const uint64_t last = static_cast<uint64_t>(o.frames);
     DsfDlss5FrameAck ack;
 
     // A repeated frame number must be refused without touching the fences.

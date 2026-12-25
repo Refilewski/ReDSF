@@ -54,7 +54,7 @@ D5SetShaderFn g_d5_set_pixel_shader = nullptr;
 D5SetConstantFFn g_d5_set_vs_constant_f = nullptr;
 
 bool g_d5_trace = false;
-bool g_d5_helper = false;      // the helper bridge (dlss5_bridge.inl): [DLSS5] Helper, or [DLAA] Enable
+bool g_d5_helper = false;      // the helper bridge (dlss5_bridge.inl): [DLSS5] Helper, or Enable in [DLAA] or [FSR]
 bool g_d5_nr = false;          // [DLSS5] Helper: DLSS 5 through the helper
 thread_local bool g_d5_internal = false;   // DSF Enhanced's own D3D9 calls on this thread: the hooks pass them through
 void LoadDlss5BridgeConfig(const char* ini_path);
@@ -62,7 +62,7 @@ enum D5Run : int
 {
     D5_RUN_NR_PRE_HUD = 0,   // DLSS 5, Input=0: the pre-HUD frame
     D5_RUN_NR_HDR = 1,       // DLSS 5, Input=1: the HDR scene target at the scene end
-    D5_RUN_DLAA = 2,         // DLAA: the HDR scene target at the scene end, before DLSS 5
+    D5_RUN_DLAA = 2,         // DLAA, or FSR in its place: the HDR scene target at the scene end, before DLSS 5
 };
 bool D5BridgeFrame(IDirect3DDevice9* device, D5Run run);
 extern int g_d5_input;
@@ -85,12 +85,29 @@ bool DlaaWantsDeviceHooks();
 void DlaaBeforeDraw(IDirect3DDevice9* device);
 void DlaaFrameEnd(IDirect3DDevice9* device);
 void DlaaEndSceneBias(IDirect3DDevice9* device);
-HRESULT DlaaCreateVertexShader(IDirect3DDevice9* device, const DWORD* function, void** out, DWORD hash);
+HRESULT DlaaCreateVertexShader(IDirect3DDevice9* device, const DWORD* function, void** out, DWORD hash, const void* caller);
 void DlaaSetVertexShader(const void* shader);
-void DlaaNoteConstants(UINT start, UINT count);
+void DlaaNoteConstants(UINT start, UINT count, const void* caller);
 void DlaaNotePass(const void* surface, DWORD target_set);
 void DlaaSkipDraw(IDirect3DDevice9* device);
 void DlaaOnReset();
+// [PostFX], [ToneMap] and [Sharpen] (postfx.inl)
+extern bool g_tm_enable;
+extern bool g_tm_on;
+bool PfxWantsDeviceHooks();
+bool PfxWantsBypassFrame();
+void PfxBypassFrame(IDirect3DDevice9* device);
+void PfxSharpen(IDirect3DDevice9* device);
+void PfxNotePixelShader(IDirect3DDevice9* device, const void* shader, const DWORD* function);
+extern bool g_postfx_sun;   // an effect of [PostFX] needs the sun
+void PfxNoteSunShader(const void* shader, const DWORD* function);
+void PfxSunDraw(IDirect3DDevice9* device);
+IDirect3DPixelShader9* PfxToneMapFor(IDirect3DDevice9* device, const void* shader);
+// [Windows] (window_parallax.inl)
+extern bool g_wp_enable;
+extern bool g_wp_on;
+void WpNotePixelShader(IDirect3DDevice9* device, const void* shader, const DWORD* function);
+IDirect3DPixelShader9* WpTwinFor(const void* shader);
 // Hotkeys (toggles.inl)
 extern bool g_d5_nr_on;
 extern bool g_dlaa_on;
@@ -147,16 +164,17 @@ void LoadDlss5Config(const char* ini_path)
     }
 }
 
-// Draws are tracked (scene detection, view-projection, the pre-HUD point) for DLSS 5 and DLAA.
-// [Replay] DisableFilmEffect alone needs the hooks but not that: its draws go straight through.
+// Draws are tracked (scene detection, view-projection, the pre-HUD point) for DLSS 5, DLAA and
+// FSR, post-FX, the tone map and sharpening. [Replay] DisableFilmEffect alone needs the hooks but
+// not that: its draws go straight through.
 bool D5TracksDraws()
 {
-    return g_d5_trace || g_d5_export || DlaaWantsDeviceHooks();
+    return g_d5_trace || g_d5_export || DlaaWantsDeviceHooks() || PfxWantsDeviceHooks();
 }
 
 bool Dlss5Wanted()
 {
-    return D5TracksDraws() || g_replay_disable_film;
+    return D5TracksDraws() || g_replay_disable_film || g_wp_enable;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1319,6 +1337,9 @@ void D5BeforeDraw(IDirect3DDevice9* device, UINT prims, UINT vertices)
     if (D5IsScenePass()) {
         ++g_d5_scene_draws_this_frame;
         const int bucket = D5AddViewProjCandidate();
+        if (g_postfx_sun && !g_d5_scene_done) {
+            PfxSunDraw(device);
+        }
         if (g_d5_helper && g_d5_object_motion && !g_d5_scene_done) {
             D5TagSceneDraw(device);   // not after the scene end: the scene target can be re-entered
         }
@@ -1370,6 +1391,8 @@ void D5BeforeDraw(IDirect3DDevice9* device, UINT prims, UINT vertices)
                 }
             }
         }
+        // [Sharpen]: the finished frame, after DLSS 5, before the HUD.
+        PfxSharpen(device);
     }
 
     D5FrameTrace* t = g_d5_trace_frame;
@@ -1566,6 +1589,11 @@ void D5LeavePass(IDirect3DDevice9* device)
         // Turned off by its hotkey, DLAA is skipped and the frame goes on as without it.
         if (g_dlaa_enable) {
             const bool dlaa_ran = g_dlaa_on && D5BridgeFrame(device, D5_RUN_DLAA);
+            if (!g_dlaa_on && PfxWantsBypassFrame()) {
+                // Turned off, but [PostFX] is on: the helper runs the post-FX alone (FRAME_BYPASS).
+                // The frame is not anti-aliased, so for jitter and MLAA it is as without DLAA.
+                PfxBypassFrame(device);
+            }
             DlaaNoteSceneEnd(device, dlaa_ran);
             if (t != nullptr && g_d5_trace_dump && g_d5_trace_pair_step != 0) {
                 D5DumpSurface(device, g_d5_scene_rt, "scene-end-dlaa");
@@ -1865,6 +1893,12 @@ HRESULT STDMETHODCALLTYPE D5CreateDepthStencil(IDirect3DDevice9* device, UINT w,
         D5Register(*out, 'D', w, h, format, static_cast<DWORD>(ms), D5Va(_ReturnAddress()));
         Log("DLSS5: depth surface %ux%u created as INTZ (readable scene depth)", w, h);
         return D3D_OK;
+    }
+    // Depth as large as a scene's but not taken: without INTZ depth DLSS 5, DLAA and FSR do not run.
+    static LONG not_taken = 0;
+    if (g_d5_helper && w >= 640 && h >= 480 && w != h && InterlockedIncrement(&not_taken) <= 40) {
+        Log("DLSS5: depth surface %ux%u format %d multisample %d not made readable (the scene is expected at %ux%u)", w, h,
+            static_cast<int>(format), static_cast<int>(ms), D5RenderWidth(), D5RenderHeight());
     }
     const HRESULT hr = g_d5_create_depth_stencil(device, w, h, format, ms, quality, discard, out, shared);
     if (SUCCEEDED(hr) && out != nullptr && *out != nullptr) {
@@ -2194,9 +2228,10 @@ void D5DumpShader(const DWORD* function, DWORD hash, const char* prefix)
 
 HRESULT STDMETHODCALLTYPE D5CreateVertexShader(IDirect3DDevice9* device, const DWORD* function, void** out)
 {
-    // Jitter: the game gets a patched copy; the hash and the object-motion notes stay the original's.
+    // Jitter: the game gets a patched copy; the hash and the object-motion notes stay the original's
+    // (the patched copy's when D3DX creates it again from that: only the traces use the hash).
     const DWORD hash = D5HashBytecode(function);
-    const HRESULT hr = g_dlaa_jitter && !g_d5_internal ? DlaaCreateVertexShader(device, function, out, hash)
+    const HRESULT hr = g_dlaa_jitter && !g_d5_internal ? DlaaCreateVertexShader(device, function, out, hash, _ReturnAddress())
                                                        : g_d5_create_vertex_shader(device, function, out);
     if (SUCCEEDED(hr) && out != nullptr && *out != nullptr) {
         AcquireSRWLockExclusive(&g_d5_resource_lock);
@@ -2223,6 +2258,15 @@ HRESULT STDMETHODCALLTYPE D5CreatePixelShader(IDirect3DDevice9* device, const DW
         if (g_d5_trace_shaders) {
             D5DumpShader(function, hash, "ps");
         }
+        if (g_tm_enable) {
+            PfxNotePixelShader(device, *out, function);   // the game's tone map, by its constants
+        }
+        if (g_postfx_sun) {
+            PfxNoteSunShader(*out, function);   // where it keeps the sun's light
+        }
+        if (g_wp_enable) {
+            WpNotePixelShader(device, *out, function);   // building glass, by its samplers
+        }
     }
     return hr;
 }
@@ -2244,7 +2288,19 @@ HRESULT STDMETHODCALLTYPE D5SetPixelShader(IDirect3DDevice9* device, void* shade
     if (g_d5_internal) {
         return g_d5_set_pixel_shader(device, shader);
     }
-    g_d5.ps = shader;
+    g_d5.ps = shader;   // the game's, also when ours is bound in its place: the traces see the game's
+    if (g_tm_enable && g_tm_on) {
+        IDirect3DPixelShader9* replacement = PfxToneMapFor(device, shader);
+        if (replacement != nullptr) {
+            return g_d5_set_pixel_shader(device, replacement);
+        }
+    }
+    if (g_wp_enable && g_wp_on) {
+        IDirect3DPixelShader9* twin = WpTwinFor(shader);
+        if (twin != nullptr) {
+            return g_d5_set_pixel_shader(device, twin);
+        }
+    }
     return g_d5_set_pixel_shader(device, shader);
 }
 
@@ -2254,7 +2310,7 @@ HRESULT STDMETHODCALLTYPE D5SetVsConstantF(IDirect3DDevice9* device, UINT start,
         return g_d5_set_vs_constant_f(device, start, data, count);
     }
     if (g_dlaa_jitter) {
-        DlaaNoteConstants(start, count);
+        DlaaNoteConstants(start, count, _ReturnAddress());
     }
     if (data != nullptr) {
         D5FrameTrace* t = g_d5_trace_frame;

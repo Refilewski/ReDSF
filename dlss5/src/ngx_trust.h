@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// Checks on the user-supplied NGX feature DLLs (nvngx_dlssnr.dll for DLSS 5, nvngx_dlss.dll for
-// DLAA) before NGX is allowed near them:
+// Checks on the user-supplied runtime DLLs (nvngx_dlssnr.dll for DLSS 5, nvngx_dlss.dll for DLAA,
+// the two amd_fidelityfx_*_dx12.dll for FSR) before NGX or the FSR API is allowed near them:
 //  - the file is opened once, with write and delete sharing denied, and stays open for the
 //    lifetime of the VerifiedRuntime, so the checked bytes are the bytes NGX loads;
 //  - its SHA-256 is a known public release of that file (RuntimeSpec::known) or one the user
 //    allowed explicitly (--allow-runtime-sha256);
-//  - it has a valid Authenticode signature from NVIDIA Corporation and is at least the
-//    first version this project accepts for that file.
+//  - it has a valid Authenticode signature from the file's vendor (RuntimeSpec::signer) and is
+//    at least the first version this project accepts for that file.
 // After NGX creates the feature, IsSameFile confirms the module NGX mapped is this file.
 // That check runs after the module is loaded and its DllMain has run: it detects a
 // different copy and stops the helper from using it, but cannot prevent the load.
@@ -27,29 +27,47 @@ struct KnownRuntime {
   const char* description;
 };
 
-// What one NGX feature DLL must be.
+// What one runtime DLL must be.
 struct RuntimeSpec {
-  const wchar_t* file;          // the name NGX loads it by
+  const wchar_t* file;          // the name it is loaded by
+  const wchar_t* signer;        // the organization in its signature
   const KnownRuntime* known;    // public releases this project has tested
   size_t knownCount;
   uint16_t minVersion[4];
   const char* where;            // where users get it, for the error message
 };
 
+constexpr wchar_t kNvidiaSigner[] = L"NVIDIA Corporation";
+constexpr wchar_t kAmdSigner[] = L"Advanced Micro Devices";
+
 // DLSS 5: nvngx_dlssnr.dll. The first version NVIDIA published openly (RTX Remix 1.6.1,
 // October 2026) is also the floor.
 constexpr KnownRuntime kKnownDlssnr[] = {
     {"2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f", "310.9.16.0 from RTX Remix 1.6.1"},
 };
-constexpr RuntimeSpec kDlssnrRuntime = {L"nvngx_dlssnr.dll", kKnownDlssnr, 1, {310, 9, 16, 0}, "the nvngx_dlssnr.dll from RTX Remix 1.6.1"};
+constexpr RuntimeSpec kDlssnrRuntime = {L"nvngx_dlssnr.dll", kNvidiaSigner, kKnownDlssnr, 1, {310, 9, 16, 0},
+                                        "the nvngx_dlssnr.dll from RTX Remix 1.6.1"};
 
 // DLAA: nvngx_dlss.dll (DLSS Super Resolution), research/dlaa.md section 4. The floor is the
 // release of the SDK commit the build pins (fetch-sdk.ps1).
 constexpr KnownRuntime kKnownDlss[] = {
     {"d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e", "310.9.16.0 from NVIDIA/DLSS v310.9.16"},
 };
-constexpr RuntimeSpec kDlssRuntime = {L"nvngx_dlss.dll", kKnownDlss, 1, {310, 9, 16, 0},
+constexpr RuntimeSpec kDlssRuntime = {L"nvngx_dlss.dll", kNvidiaSigner, kKnownDlss, 1, {310, 9, 16, 0},
                                       "the nvngx_dlss.dll of NVIDIA/DLSS release v310.9.16 (lib/Windows_x86_64/rel)"};
+
+// FSR: AMD's loader, which the helper calls, and the upscaler it dispatches to. Both from the
+// release fetch-fsr.ps1 pins; fetch-fsr.ps1 -Runtime downloads them.
+constexpr KnownRuntime kKnownFsrLoader[] = {
+    {"e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb", "2.3.0 from FidelityFX SDK 2.4.0"},
+};
+constexpr RuntimeSpec kFsrLoaderRuntime = {L"amd_fidelityfx_loader_dx12.dll", kAmdSigner, kKnownFsrLoader, 1, {2, 3, 0, 0},
+                                           "the file from FidelityFX SDK 2.4.0 (Kits/FidelityFX/signedbin)"};
+constexpr KnownRuntime kKnownFsrUpscaler[] = {
+    {"aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace", "4.1.2 from FidelityFX SDK 2.4.0"},
+};
+constexpr RuntimeSpec kFsrUpscalerRuntime = {L"amd_fidelityfx_upscaler_dx12.dll", kAmdSigner, kKnownFsrUpscaler, 1, {4, 1, 2, 0},
+                                             "the file from FidelityFX SDK 2.4.0 (Kits/FidelityFX/signedbin)"};
 
 class VerifiedRuntime {
  public:
