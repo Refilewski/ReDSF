@@ -1,6 +1,6 @@
 ---
 name: driver-sf
-description: Przebieg pracy nad Driver San Francisco w tym folderze, dla obu projektów - grafika (mod - FSR, NR, AO, GI, SSR, tekstury HD, menu) i rebase, dawniej remaster (nowy silnik, m1-m5, fizyka, logger, Lua). Użyj, gdy użytkownik mówi "kontynuuj", "wznów", "wznów m5", "odpal grę", "włącz logger", "test w grze", "sprawdź logi", "wgraj", "cofnij", "co dalej", "zapisz stan" albo prosi o zmianę w grafice, fizyce lub silniku tej gry.
+description: Przebieg pracy nad Driver San Francisco w tym folderze, dla obu projektów - grafika (mod - FSR, NR, AO, GI, SSR, tekstury HD, menu) i rebase, dawniej remaster (nowy silnik, m1-m5, fizyka, logger, Lua). Użyj, gdy użytkownik mówi "kontynuuj", "wznów", "wznów m5", "odpal grę", "włącz logger", "x32dbg", "kto to zapisuje", "test w grze", "sprawdź logi", "wgraj", "cofnij", "co dalej", "zapisz stan" albo prosi o zmianę w grafice, fizyce lub silniku tej gry.
 ---
 
 # Praca nad Driver San Francisco
@@ -52,6 +52,25 @@ Steruje użytkownik. Nie wysyłaj klawiszy ani myszy.
 3. Użytkownik jeździ Challengerem, F8 stawia znacznik przed każdą próbą. Lista prób jest w `m5/README.md`.
 4. Po jeździe: MCP `dsf-fizyka` (`podsumowanie`, `przebieg`, `zdarzenia`) albo `python rebase/m5/dsflog.py <sesja>`.
 5. Zanim użyjesz liczb: krok ma mieć ok. 40 ms, pole `zgodnosc` wartość 1, a auto ma być rozpoznane. Role pól z „?" to hipotezy, sprawdź je na przebiegach.
+
+### x32dbg: „kto to zapisuje” w działającej grze (rebase)
+
+x64dbg jest w `%USERPROFILE%\x64dbg` (poza repo). MCP `x32dbg` steruje nim przez wtyczkę z `rebase/m5/x32dbg`.
+Wtyczkę i ustawienia odtwarza `build.ps1` z tego folderu, test bez gry: `python rebase/m5/x32dbg/test.py` (ok. 1 min, otwiera okno).
+Adres z Ghidry wpisuj bez zmian: baza 0x400000, bez ASLR. Liczby w x32dbg są szesnastkowe.
+
+| Co | MCP | Ręcznie, w wierszu poleceń x32dbg |
+|---|---|---|
+| podłącz do drugiego procesu | `podlacz` (sam odrzuca proces młodszy niż 25 s) | File → Attach, `Driver.exe` działający dłużej niż 25 s |
+| breakpoint na adresie | `breakpoint adres=0x8C0DF0` | `bp 8C0DF0` |
+| kto zapisuje pole | `breakpoint adres=… rodzaj=zapis zatrzymaj=false`, potem `log` | `bphws ADRES, w, 4` |
+| log bez zatrzymania | `breakpoint adres=… log="gaz={f:ecx+C8}"`, potem `log` | `bplog ADRES, "tekst"` i `bpcond ADRES, "0"` (sprzętowy: `bphwlog`, `bphwcond`) |
+| koniec | `odlacz` | `bc`, `bphc`, `run`, `detach` |
+
+- Sprzętowe są najwyżej 4 naraz. Zapis łapie się po fakcie: winna jest instrukcja **przed** EIP, serwer już to uwzględnia.
+- Ręcznie zmieniaj breakpointy tylko przy zatrzymanej grze, inaczej mogą zostać w wątku i wywalić grę po odłączeniu. MCP sam robi pauzę.
+- x32dbg pamięta breakpointy między sesjami. `podlacz` o nich ostrzega, `odlacz` je usuwa.
+- Każde trafienie spowalnia grę. Nie loguj funkcji wołanych tysiące razy na sekundę.
 
 ## 4. Gdy coś się zepsuje
 

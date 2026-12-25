@@ -19,6 +19,12 @@
         "REA_GHIDRA_STARTUP_TIMEOUT_MS": "3000000",
         "REA_MCP_TOOL_FAMILIES": "direct,enhanced,session"
       }
+    },
+    "x32dbg": {
+      "command": "python",
+      "args": [
+        "rebase/m5/x32dbg/mcp_server.py"
+      ]
     }
   }
 }

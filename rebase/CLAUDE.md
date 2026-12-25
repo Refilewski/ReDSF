@@ -19,6 +19,21 @@ Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z orygin
 Podgląd: `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
 `lib/`: używane kopie cudzego kodu (driversf-forza, worldlod z dsf-enhanced, Lua 5.1.2; wszystkie MIT).
 
+## Narzędzia: zadanie w toku (stan 2026-12-25)
+
+Zadanie użytkownika w 5 punktach, tylko narzędzia i workflow. Po każdym punkcie zatrzymać się i napisać: co działa, czego nie sprawdzono, co dalej.
+Granice: bez zmian fizyki, grafiki, silnika, kodu loggera i plików gry; nie włączać gry; pobranie (plik, źródło, rozmiar), commit i push za zgodą; wpisy `rea` i `dsf-fizyka` w `.mcp.json` bez zmian.
+
+- [x] 1. `python rebase/sprawdz.py [jazda|lua|logger] [--zapisz]`: wszystkie testy jedną komendą, punkt odniesienia w `sprawdz.json`.
+- [x] 4. x32dbg z własnym MCP (`m5/x32dbg`, opis w skillu `driver-sf`). Test na programie zastępczym przechodzi. **Z grą niesprawdzone**: czy da się podłączyć i czy zniesie to razem z modem i loggerem.
+- [ ] 2. Nagrywanie jednym kliknięciem, skrypt uruchamia użytkownik: kopia zapisów, start gry, `attach.exe`; gdy log przestaje rosnąć, a gra działa (`Driver.exe` startuje dwa razy), sam podłącza logger ponownie; na końcu nazwa sesji i podsumowanie. Logikę przetestować bez gry.
+- [ ] 3. Ghidra MCP: github.com/bethington/ghidra-mcp, wydanie dokładnie pod Ghidrę 12.2. Java 26 zamiast 25 z dokumentacji: sprawdzić, w razie problemu JDK 25 obok, bez zmiany systemowej. Najpierw kopia projektu `dsf` (`%USERPROFILE%\ghidra\dsf`). Wpis `ghidra` w `.mcp.json`, tylko 127.0.0.1. Sprawdzić `m5/ghidra/dekompiluj.ps1` przy otwartej Ghidrze (blokada projektu). Test: odczyt 0x8C0DF0 bez ponownej analizy.
+- [ ] 5. Skill i dokumenty: lista testów → `sprawdz.py`, ręczne kroki loggera → skrypt z punktu 2, wybór narzędzia (Ghidra MCP: czytanie i nazywanie kodu; REA: inne pliki; x32dbg: „kto to zapisuje”; logger: pomiary), jedno miejsce na każdą informację, `.gitignore`. Bez dziennika.
+
+Znalezione przy okazji, nienaprawione:
+- `node check_drive.js 62 miasto 1` w `m4` pada (ziarna 1, 2, 4): `m1/viewer/vehicle.js:339`, `w.ground` jest null przy `w.touch` ≠ 0. Przez to `sprawdz.py` kończy się kodem 1.
+- `m5/README.md` podaje 0-100 km/h 4,67 s i hamowanie 20,6 m, a test daje 4,40 s i 20,8 m. Przyczyna nieznana.
+
 ## Zasady projektu
 
 - Folder gry tylko do odczytu. Dane z gry są w `.gitignore` i nigdy nie trafiają do repo.
