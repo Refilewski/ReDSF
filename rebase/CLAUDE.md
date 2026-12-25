@@ -13,10 +13,11 @@ Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z orygin
 | `m3/` | oryginalne Lua na atrapach silnika | misja 1 przechodzi do końca |
 | `m4/` | jazda, kolizje z plików, własna fizyka | „jest o wiele lepiej"; z oryginałem nieporównana |
 | `m5/` | logger fizyki z oryginału i serwer MCP `dsf-fizyka` | fizyka liczona w takcie gry i sprawdzona takt po takcie z nagraniami; HUD, kamera i efekty obrazu jak w grze; tej wersji użytkownik jeszcze nie ocenił |
+| `m6/` | ten sam silnik w Ruście, zwykły program (`JEDZ.bat`) | fizyka i obraz zgodne z wersją web, 240 kl./s w 1440p; użytkownik: „jest lepiej niz na stronie” |
 | `share/` | podgląd po angielsku w jednym pliku HTML, bez danych z gry | odbiorca wskazuje folder gry i jedzie, bez instalowania czegokolwiek; działa z dysku w Brave; tekst na Driver Madness w `post.md`, wysyła użytkownik |
 
-**Następny krok:** `m5/README.md`, „Dalej”, punkt 1: ocena użytkownika i wysłanie `share/dist/dsf-remaster.html`.
-Podgląd: `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
+**Następny krok:** `m6/README.md`, „Dalej”. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
+Wersja web (wzorzec dla Rusta i `share/`): `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
 `lib/`: używane kopie cudzego kodu (driversf-forza, worldlod z dsf-enhanced, Lua 5.1.2; wszystkie MIT).
 
 ## Narzędzia: zadanie w toku (stan 2026-12-25)
@@ -24,14 +25,17 @@ Podgląd: `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
 Zadanie użytkownika w 5 punktach, tylko narzędzia i workflow. Po każdym punkcie zatrzymać się i napisać: co działa, czego nie sprawdzono, co dalej.
 Granice: bez zmian fizyki, grafiki, silnika, kodu loggera i plików gry; nie włączać gry; pobranie (plik, źródło, rozmiar), commit i push za zgodą; wpisy `rea` i `dsf-fizyka` w `.mcp.json` bez zmian.
 
-- [x] 1. `python rebase/sprawdz.py [jazda|lua|logger] [--zapisz]`: wszystkie testy jedną komendą, punkt odniesienia w `sprawdz.json`.
+- [x] 1. `python rebase/sprawdz.py [jazda|rust|lua|logger] [--zapisz]`: wszystkie testy jedną komendą, punkt odniesienia w `sprawdz.json`.
 - [x] 4. x32dbg z własnym MCP (`m5/x32dbg`, opis w skillu `driver-sf`). Test na programie zastępczym przechodzi. **Z grą niesprawdzone**: czy da się podłączyć i czy zniesie to razem z modem i loggerem.
-- [ ] 2. Nagrywanie jednym kliknięciem, skrypt uruchamia użytkownik: kopia zapisów, start gry, `attach.exe`; gdy log przestaje rosnąć, a gra działa (`Driver.exe` startuje dwa razy), sam podłącza logger ponownie; na końcu nazwa sesji i podsumowanie. Logikę przetestować bez gry.
-- [ ] 3. Ghidra MCP: github.com/bethington/ghidra-mcp, wydanie dokładnie pod Ghidrę 12.2. Java 26 zamiast 25 z dokumentacji: sprawdzić, w razie problemu JDK 25 obok, bez zmiany systemowej. Najpierw kopia projektu `dsf` (`%USERPROFILE%\ghidra\dsf`). Wpis `ghidra` w `.mcp.json`, tylko 127.0.0.1. Sprawdzić `m5/ghidra/dekompiluj.ps1` przy otwartej Ghidrze (blokada projektu). Test: odczyt 0x8C0DF0 bez ponownej analizy.
+- [x] 2. Nagrywanie jednym kliknięciem: `NAGRAJ.bat` (`m5/nagraj.py`), uruchamia użytkownik. Kopia zapisów, start gry, logger, na końcu nazwa sesji i podsumowanie; do gry już włączonej tylko się podłącza.
+  Pilnuje najnowszego procesu `Driver.exe`, a nie samego przyrostu logu (w menu głównym log stoi). Test na programach zastępczych przechodzi (`m5/check_nagraj.py`). **Z grą niesprawdzone.**
+- [x] 3. Ghidra MCP 7.2.0 (bethington/ghidra-mcp, Apache-2.0) na projekcie `dsf`, Java 26 wystarcza. Najpierw `m5/ghidra/serwer.ps1` (ok. 5 s, bez okna, tylko 127.0.0.1), potem MCP `ghidra`: `connect_instance project=dsf`,
+  kod: `get_functions function=0x… fields=decompiled_code,callers`. Koniec: `serwer.ps1 -Stop` (zapisuje) albo `-Stop -BezZapisu`. Dopóki działa, `dekompiluj.ps1` nie wejdzie do projektu.
+  **Nie używać `--expose facade`**: nieznaną nazwę narzędzia zamienia na podobną i tak `decompile_function` usunęło funkcję (`delete_function`). Kopia projektu sprzed MCP: `%USERPROFILE%\ghidra\dsf-kopia-2026-12-25`.
 - [ ] 5. Skill i dokumenty: lista testów → `sprawdz.py`, ręczne kroki loggera → skrypt z punktu 2, wybór narzędzia (Ghidra MCP: czytanie i nazywanie kodu; REA: inne pliki; x32dbg: „kto to zapisuje”; logger: pomiary), jedno miejsce na każdą informację, `.gitignore`. Bez dziennika.
 
 Znalezione przy okazji, nienaprawione:
-- `node check_drive.js 62 miasto 1` w `m4` pada (ziarna 1, 2, 4): `m1/viewer/vehicle.js:339`, `w.ground` jest null przy `w.touch` ≠ 0. Przez to `sprawdz.py` kończy się kodem 1.
+- `node check_drive.js 62 miasto 1` w `m4` pada (ziarna 1, 2, 4): `m1/viewer/vehicle.js:339`, `w.ground` jest null przy `w.touch` ≠ 0. W Ruście poprawione, w JS nie. Przez to `sprawdz.py` kończy się kodem 1.
 - `m5/README.md` podaje 0-100 km/h 4,67 s i hamowanie 20,6 m, a test daje 4,40 s i 20,8 m. Przyczyna nieznana.
 
 ## Zasady projektu
@@ -48,7 +52,7 @@ Znalezione przy okazji, nienaprawione:
   DRVSF-NX (GPL-3.0, nie kopiować kodu) ma w `app/src/cpu/dsf_native_hooks.cpp` opisane funkcje drogi/kolizji (BSP) i planowania jazdy AI.
   Do odczytu fizyki pierwszy wybór to PC-towy `Driver.exe` w Ghidrze: na nim działa logger i mamy już adresy.
 - dsf-linux nie nadaje się na fork: brak licencji, silnik tylko w binariach (sprawdzone 2026-12-25).
-- Windows SDK nie ma na dysku: C++ buduj clangiem z Windhawk (`m5/build.ps1`, `m3/build_lua.sh`).
-- `Install/san_francisco.dngc` jest zmieniony modem. Oryginał: `_backup/oryginal-mapy/`.
+- Windows SDK nie ma na dysku: C++ buduj clangiem z Windhawk (`m5/build.ps1`, `m3/build_lua.sh`), Rust przez `m6/build.ps1` (rust-lld).
+- `Install/san_francisco.dngc` jest od 2026-12-25 znów oryginalny (kopia w `_backup/oryginal-mapy/`); wcześniej miał podmieniony połysk 5 tekstur dróg.
 - Dokumentacja formatów: `lib/driversf-forza/research/` (dngvehicles, handling, lua-api).
-- Otwarte: Rust + wgpu to propozycja, nie decyzja.
+- Decyzja (2026-12-25): silnik w Ruście, OpenGL 3.3, bez cudzych bibliotek (`m6/README.md`).

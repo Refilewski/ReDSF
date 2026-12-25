@@ -1,4 +1,6 @@
-# m5: fizyka, kamera, HUD i obraz z oryginału (wznów stąd)
+# m5: fizyka, kamera, HUD i obraz z oryginału
+
+Ten sam silnik w Ruście i dalszy plan: `../m6/README.md`.
 
 Logger nagrywa fizykę prawdziwej gry, a podgląd (`m1/viewer`) jest dopasowywany do nagrań i wzorów z `Driver.exe`. Do tego serwer MCP i REA.
 
@@ -12,11 +14,13 @@ Logger nagrywa fizykę prawdziwej gry, a podgląd (`m1/viewer`) jest dopasowywan
   Test: `python check_mcp.py` (po `build.ps1`). To samo z konsoli: `python dsflog.py [sesja [pole,pole]]`, `python asm.py 0x8C0DF0`.
 - **Ghidra 12.2** w `C:\Users\RefilPC\ghidra` (Java 26 z systemu). Cały `Driver.exe` jest już przeanalizowany (projekt `dsf` tam).
   Pseudo-C funkcji, ok. 6 s: `ghidra\dekompiluj.ps1 0x8BD9B0 0x8C0DF0`, wynik w `C:\Users\RefilPC\ghidra\dsf\c`.
+  Przez MCP `ghidra` (czytanie i nazywanie funkcji w projekcie): `ghidra\serwer.ps1`, opis w `../CLAUDE.md`, „Narzędzia”.
   To kod gry: trzymać poza projektem, nie publikować, do silnika pisać własny kod. 16 funkcji fizyki już wypisanych.
 - **REA 7.2.0** (MIT, npm `rea-agents`) w `ghidra\rea` tamże, wpis `rea` w `.mcp.json`, zestaw zawężony przez `REA_MCP_TOOL_FAMILIES`.
   Działa: otwiera `Driver.exe` i dekompiluje (sprawdzone na `0x8BE410`), stałe podaje od razu jako liczby. Na Windowsie REA nie używa gotowego projektu Ghidry:
   każda sesja analizuje plik od zera (nam zajęło to ok. 4,5 min), więc do pojedynczych funkcji lepszy jest skrypt.
-- W folderze gry logger niczego nie zmienia (przed startem kopia zapisów w `_backup\saves-przed-logger-*`).
+- **Nagrywanie**: `..\NAGRAJ.bat` (uruchamia użytkownik; `nagraj.py`, test `check_nagraj.py`). Kopia zapisów w `_backup\saves-przed-nagraniem-*`, start gry, logger, po wyjściu z gry podsumowanie.
+  Z grą jeszcze niesprawdzone. W folderze gry logger poza tą kopią niczego nie zmienia.
 
 ## Dalej (stan 2026-12-25, po przebudowie fizyki na takt gry, HUD i efektach obrazu)
 

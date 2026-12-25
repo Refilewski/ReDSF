@@ -1,0 +1,15 @@
+[package]
+name = "dsf"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# No dependencies on purpose: nothing to download, one small exe. Window, OpenGL loader, PNG and JSON are in src/.
+[dependencies]
+
+[profile.release]
+debug = 1
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1

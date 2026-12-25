@@ -173,5 +173,55 @@
   "liczby": {
    "koszt kroku [us]": 6.9
   }
+ },
+ "rust kroki": {
+  "zapisano": "2026-12-25 23:25",
+  "liczby": {
+   "kolizje różne od wersji web": 0.0,
+   "odcinki różne od wersji web": 0.0
+  }
+ },
+ "rust tor": {
+  "zapisano": "2026-12-25 23:25",
+  "liczby": {
+   "prędkość na postoju [m/s]": 0.0004,
+   "0-50 km/h [s]": 1.64,
+   "0-100 km/h [s]": 4.4,
+   "prędkość maks. [km/h]": 184.7,
+   "hamowanie z 60 mph [m]": 20.8,
+   "ręczny ze skrętem, obrót [st.]": 106.0
+  }
+ },
+ "rust miasto": {
+  "zapisano": "2026-12-25 23:25",
+  "liczby": {
+   "kroki w ścianie": 0.0,
+   "kroki w bryle": 0.0,
+   "powroty z pustki": 0.0,
+   "na dachu": 0.0,
+   "utknięcia": 39.0
+  }
+ },
+ "rust turn": {
+  "zapisano": "2026-12-25 23:25",
+  "liczby": {
+   "62 skręt 1 s z gazem [st./s]": 41.0,
+   "62 skręt 1 s bez gazu [st./s]": 49.0,
+   "62 ręczny 0,6 s, obrót [st.]": 63.0,
+   "62 wyjście z driftu [s]": 3.2,
+   "171 skręt 1 s z gazem [st./s]": 41.0,
+   "171 skręt 1 s bez gazu [st./s]": 49.0,
+   "171 ręczny 0,6 s, obrót [st.]": 66.0,
+   "171 wyjście z driftu [s]": 3.2
+  }
+ },
+ "rust kerb": {
+  "zapisano": "2026-12-25 23:25",
+  "liczby": {
+   "sztuczny: buja się": 0.0,
+   "sztuczny: największe wahnięcie [mm]": 0.1,
+   "miasto: buja się": 0.0,
+   "miasto: największe wahnięcie [mm]": 0.7
+  }
  }
 }

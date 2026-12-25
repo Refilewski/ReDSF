@@ -1,0 +1,4 @@
+# There is no Windows SDK on this machine. build.ps1 puts the import libraries in target/winlib, the linker comes with Rust.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = ["-Clinker-flavor=lld-link", "-Lnative=target/winlib"]

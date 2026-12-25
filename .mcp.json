@@ -25,6 +25,17 @@
       "args": [
         "rebase/m5/x32dbg/mcp_server.py"
       ]
+    },
+    "ghidra": {
+      "command": "C:/Users/RefilPC/ghidra/mcp/env/Scripts/bridge-mcp-ghidra.exe",
+      "args": [
+        "--default-groups",
+        "function,listing,xref"
+      ],
+      "env": {
+        "GHIDRA_MCP_URL": "http://127.0.0.1:8089",
+        "GHIDRA_MCP_PIN_URL": "1"
+      }
     }
   }
 }

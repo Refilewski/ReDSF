@@ -12,6 +12,7 @@ if ($Import) {
 } else {
     if (-not $Adresy) { throw 'Podaj adresy funkcji.' }
     & $headless $proj dsf -process Driver.exe -noanalysis -readOnly -scriptPath $PSScriptRoot -postScript Dekompiluj.java "$proj\c" @Adresy 2>&1 |
-        Select-String 'Dekompiluj.java>|ERROR|Exception'
+        Select-String 'Dekompiluj.java>|ERROR|Exception' | Tee-Object -Variable wynik
+    if ("$wynik" -match 'LockException') { throw 'Projekt dsf jest otwarty: serwer MCP (zamknij: .\serwer.ps1 -Stop) albo okno Ghidry.' }
 }
 exit $LASTEXITCODE

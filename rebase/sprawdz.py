@@ -1,6 +1,6 @@
 """Wszystkie testy rebase jedną komendą, bez włączania gry.
 
-    python rebase/sprawdz.py              wszystkie grupy: jazda, lua, logger
+    python rebase/sprawdz.py              wszystkie grupy: jazda, rust, lua, logger
     python rebase/sprawdz.py jazda lua    wybrane grupy
     python rebase/sprawdz.py --zapisz     zapamiętuje liczby w sprawdz.json; kolejne uruchomienia porównują się z nimi
 
@@ -63,6 +63,10 @@ miasto = z_wzorow(
     ("powroty z pustki", r"powroty z pustki: (\d+)", MNIEJ),
     ("na dachu", r"dach: (\d+)", MNIEJ),
     ("utknięcia", r"utknięcia przy przeszkodzie: (\d+)", MNIEJ),
+)
+kroki = z_wzorow(
+    ("kolizje różne od wersji web", r"^kolizje: \d+ punktów, różnych (\d+)", MNIEJ),
+    ("odcinki różne od wersji web", r"^jazda: .*?różnych (\d+)", MNIEJ),
 )
 koszt = z_wzorow(("koszt kroku [us]", r"^koszt kroku auta gracza: ([\d.]+) us", MNIEJ))
 misja = z_wzorow(
@@ -158,6 +162,9 @@ def testy():
     skrypty = [] if index.exists() or any(GAME.glob("media/Scripts*.fchunk")) else [index]
     lua = {HERE / "m3/out/lua32.exe": "sh build_lua.sh", HERE / "m3/out/natives.tsv": "python natives.py"}
     py, ps = sys.executable, shutil.which("pwsh") or "powershell"
+    skrypt = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"]
+    check, exe = (str(HERE / f"m6/target/release/{n}.exe") for n in ("check", "dsf"))
+    obraz = [HERE / "m1/viewer/hud/hud.js", HERE / "m1/viewer/cars/index.js"] + auta(62) + kolizja + siatka
     return [
         Test("jazda", "check_drive tor", "m4", ["node", "check_drive.js", "62", "tor"], auta(62) + kolizja, liczby=tor),
         Test("jazda", "check_drive miasto", "m4", ["node", "check_drive.js", "62", "miasto", "1"], auta(62) + kolizja, liczby=miasto),
@@ -166,12 +173,21 @@ def testy():
         Test("jazda", "check_kerb", "m4", ["node", "check_kerb.js"], auta(62) + kolizja, dobrze=r"^sztuczny .*buja sie: 0$", liczby=krawezniki),
         Test("jazda", "krok", "m5", [py, "krok.py"], auta(62, 276) + nagrania, liczby=krok),
         Test("jazda", "odtworz", "m5", [py, "odtworz.py"], auta(62, 276) + nagrania, liczby=odtworz),
+        # silnik w Ruście: te same testy co w m4 i zgodność z wersją web krok po kroku
+        Test("rust", "rust build", "m6", skrypt, dobrze=r"^\s*Finished"),
+        Test("rust", "rust kroki", "m6", [check, "kroki"], auta(62, 171, 276) + kolizja, dobrze=r"^Zgodne z wersją web", liczby=kroki),
+        Test("rust", "rust tor", "m6", [check, "tor", "62"], auta(62) + kolizja, liczby=tor),
+        Test("rust", "rust miasto", "m6", [check, "miasto", "62", "1"], auta(62) + kolizja, liczby=miasto),
+        Test("rust", "rust turn", "m6", [check, "turn", "62", "171"], auta(62, 171), liczby=zakrety),
+        Test("rust", "rust kerb", "m6", [check, "kerb", "62"], auta(62) + kolizja, dobrze=r"^sztuczny .*buja sie: 0$", liczby=krawezniki),
+        Test("rust", "rust obraz", "m6", [exe, "--shot", str(WYNIKI / "obraz.png"), "--frames", "120", "--gas", "1"], obraz, dobrze=r"błąd OpenGL 0x0;"),
         # „jedzie” na końcu, żeby out/used.tsv został z ukończonej misji
         Test("lua", "misja 1: stoi", "m3", [py, "run.py", "150", "stoi"], skrypty, lua, dobrze=r"^MISJA 1 NIEUKONCZONA"),
         Test("lua", "misja 1: jedzie", "m3", [py, "run.py", "150", "jedzie"], skrypty, lua, dobrze=r"^MISJA 1 UKONCZONA", liczby=misja),
-        Test("logger", "build.ps1", "m5", [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"], [EXE],
+        Test("logger", "build.ps1", "m5", skrypt, [EXE],
              dobrze=r"^Logger dziala", liczby=koszt),
         Test("logger", "check_mcp", "m5", [py, "check_mcp.py"], [EXE], dobrze=r"^OK\s*\Z"),
+        Test("logger", "check_nagraj", "m5", [py, "check_nagraj.py"], [EXE], dobrze=r"^OK\s*\Z"),
     ]
 
 
@@ -231,8 +247,21 @@ def uruchom(t):
         t.zmierzone = zmierzone
 
 
+def grupa_rust(lista, pula):
+    """Najpierw budowanie, reszta naraz."""
+    if not lista:
+        return []
+    build, *reszta = lista
+    uruchom(build)
+    if build.wynik == "zaliczony":
+        return [pula.submit(uruchom, t) for t in reszta]
+    for t in reszta:
+        t.wynik, t.powod = "pominięty", "silnik się nie zbudował"
+    return []
+
+
 def grupa_logger(lista):
-    """Po kolei i bez innych testów w tle: build mierzy czas, a check_mcp czyta logi, które build właśnie zrobił."""
+    """Po kolei i bez innych testów w tle: build mierzy czas, check_mcp czyta logi, które build właśnie zrobił, a check_nagraj też udaje Driver.exe."""
     if not lista:
         return
     if gra_dziala():  # build podmienia bibliotekę, którą gra może mieć wczytaną
@@ -241,12 +270,14 @@ def grupa_logger(lista):
         return
     obj = HERE / "m5/bin/obj"
     stare = set(obj.rglob("*.dsflog"))
-    build, mcp = lista
+    build, mcp, nagraj = lista
     uruchom(build)
     if build.wynik == "zaliczony":
         uruchom(mcp)
+        uruchom(nagraj)
     else:
         mcp.wynik, mcp.powod = "pominięty", "potrzebuje logów z build.ps1"
+        nagraj.wynik, nagraj.powod = "pominięty", "potrzebuje programów z build.ps1"
     if mcp.wynik == "zaliczony":  # sztuczne logi z tego uruchomienia, ok. 30 MB
         for p in set(obj.rglob("*.dsflog")) - stare:
             p.unlink()
@@ -314,7 +345,7 @@ def zapisz(lista, zapis):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("grupy", nargs="*", metavar="grupa", help="jazda, lua, logger; bez tego wszystkie")
+    a.add_argument("grupy", nargs="*", metavar="grupa", help="jazda, rust, lua, logger; bez tego wszystkie")
     a.add_argument("--zapisz", action="store_true", help="zapamiętaj liczby z tego uruchomienia")
     a = a.parse_args()
     wszystkie = testy()
@@ -325,10 +356,12 @@ def main():
         sys.exit("VEHICLE podstawia inną wersję fizyki, więc nie zapisuję jej liczb. Uruchom bez --zapisz.")
     lista = [t for t in wszystkie if not a.grupy or t.grupa in a.grupy]
     z = {g: [t for t in lista if t.grupa == g] for g in grupy}
+    WYNIKI.mkdir(exist_ok=True)
     start = time.perf_counter()
     # jazda: niezależne, naraz. lua: po kolei, bo oba testy piszą out/used.tsv
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pula:
         prace = [pula.submit(uruchom, t) for t in z["jazda"]] + [pula.submit(lambda: [uruchom(t) for t in z["lua"]])]
+        prace += grupa_rust(z["rust"], pula)
         for p in prace:
             p.result()
     grupa_logger(z["logger"])
@@ -337,7 +370,6 @@ def main():
     tabela = [f"{'grupa':<8}{'test':<{szer + 2}}{'wynik':<11}{'czas':>7}"]
     tabela += [f"{t.grupa:<8}{t.nazwa:<{szer + 2}}{t.wynik:<11}{f'{t.czas:.1f} s' if t.czas else '-':>7}  {t.powod}".rstrip() for t in lista]
     zapis = json.loads(ZAPIS.read_text(encoding="utf-8")) if ZAPIS.exists() else {}
-    WYNIKI.mkdir(exist_ok=True)
     log = WYNIKI / f"{datetime.now():%Y%m%d-%H%M%S}.log"
     log.write_text("\n".join(tabela + opisz_porownanie(lista, zapis, pelne=True)) + "".join(
         f"\n\n===== {t.grupa} / {t.nazwa}: {t.wynik} {t.powod}\n{t.wyjscie}" for t in lista), encoding="utf-8")
