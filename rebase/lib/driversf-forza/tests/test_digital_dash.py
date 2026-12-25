@@ -1,0 +1,427 @@
+"""Checks for src/dsfforza/convert/digital_dash.py and formats/anark.py that need no game files.
+
+uv run python tests/test_digital_dash.py     # or every test: uv run python -m tests digital_dash
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+import numpy as np
+
+from dsfforza.convert import dash_scene as ds
+from dsfforza.convert import digital_dash as dd
+from dsfforza.formats import anark
+
+
+def test_name_hash():
+    # Anark's class and property hashes (h = (h + c) * 65599 from 0; keys keep 24 bits).
+    assert anark.h32("Scene") == 0x068C6274 and anark.h32("Camera") == 0xF36612BB
+    assert anark.h24("position.x") == 0x7C230D
+
+
+def test_digi_data_is_what_the_engine_writes():
+    # FUN_00891670: mph digits units first, (digit + 1) x 23/256, 0 for a leading blank.
+    d = dd.digi_data(107, 3500, 3, 7000)
+    assert abs(d[(2, 0)] - 8 * 23 / 256) < 1e-9 and abs(d[(2, 1)] - 1 * 23 / 256) < 1e-9
+    assert abs(d[(2, 2)] - 2 * 23 / 256) < 1e-9 and d[(2, 3)] == 0.0
+    assert abs(d[(1, 0)] - 0.25) < 1e-9 and abs(d[(6, 0)] - 3 / 7) < 1e-9
+    assert dd.digi_data(5, 0, 0, 7000)[(2, 1)] == 0.0  # 5 mph: the tens cell is blank
+
+
+def _patch():
+    # A 0.2 x 0.1 m display in z = -0.7, UV0 0..1 across it, showing render-target
+    # pixels 100..900 x 200..600 (transform scale 800/1280, 400/720).
+    pts = [(0.0, 0.0, -0.7), (0.2, 0.0, -0.7), (0.2, 0.1, -0.7), (0.0, 0.1, -0.7)]
+    uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+    tris = [(0, 1, 2), (0, 2, 3)]
+    t = (100 / 1280, 800 / 1280, 200 / 720, 400 / 720)
+    return dd.DisplayPatch(
+        "interior", 0, t, [[pts[i] for i in tr] for tr in tris], [[uv[i] for i in tr] for tr in tris], (0, 0, 1)
+    )
+
+
+def test_display_patch_maps_the_scene_onto_the_display():
+    p = _patch()
+    assert p.window() == (100.0, 900.0, 200.0, 600.0)
+    centre = p.point(500, 400)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(centre, (0.1, 0.05, -0.7), strict=True))
+    top_left = p.point(100, 200, lift=0.001)  # render-target y down, display v up
+    assert all(abs(a - b) < 1e-9 for a, b in zip(top_left, (0.0, 0.1, -0.699), strict=True))
+    outside = p.point(1000, 400)  # extrapolated from the nearest triangle
+    assert abs(outside[0] - 0.225) < 1e-9
+
+
+def test_kmh_scene_needles_count_mph():
+    # FER_458Spider_12's km/h scene (#593): its speed needle turns 235.9 deg over
+    # SPEED_MAX 370 km/h. DSF's gauge 2 counts degrees per 80 mph and p605 clamps in mph
+    # (cockpit.geometry.GAUGE_UNITS, SPEED_DIAL_PARAM), so the needle must reach 100 on
+    # the face (100 km/h) at 62.1 mph: 0.6376 deg/km/h is 1.0261 deg/mph, sweep 82
+    # (51 before the fix), and the dial ends at 370 / 1.609344 = 229.9 mph.
+    from dsfforza.convert.cockpit import displays
+    from dsfforza.convert.cockpit.geometry import GAUGE_IDS, GAUGE_UNITS
+
+    per_kmh, top_kmh = 235.9 / 370.0, 370.0
+    per_mph, top_mph = dd.gauge_scale("speed", per_kmh, top_kmh, "kmh")
+    assert abs(per_mph - per_kmh * 1.609344) < 1e-12 and abs(top_mph - 370.0 / 1.609344) < 1e-12
+    assert abs(per_mph * top_mph - 235.9) < 1e-9  # the sweep over the face is the scene's
+    assert dd.gauge_scale("speed", per_kmh, top_kmh, "mph") == (per_kmh, top_kmh)
+    assert dd.gauge_scale("tach", 0.03, 9000.0, "kmh") == (0.03, 9000.0)  # rpm either way
+    p = _patch()
+    needle = {
+        "family": "speed",
+        "patch": p,
+        "pivot": (500.0, 400.0),
+        "pivot3d": p.point(500, 400),
+        "corners": [p.point(x, y, dd.NEEDLE_LIFT) for x, y in ((500, 398), (700, 398), (700, 402), (500, 402))],
+        "colour": (255, 40, 0, 255),
+        "per_unit": per_mph,
+        "rest_deg": 0.0,
+        "reverse": False,
+        "top": top_mph,
+    }
+    plan = dd.DigitalPlan(4, 4, bytearray(64), needles=[needle])
+    [(gauge, cal)] = displays.dash_needles(plan, 2)
+    assert cal.gauge_id == GAUGE_IDS["speed"] and cal.sweep == round(per_kmh * 1.609344 * GAUGE_UNITS["speed"]) == 82
+    assert cal.dial_max == 229.9
+    assert abs(abs(gauge.sweep_deg) - 235.9) < 1e-9
+    # The engine's needle at 100 km/h (62.1 mph) is where the scene's needle is at 100 km/h.
+    engine_deg = cal.sweep * (100 / 1.609344) / GAUGE_UNITS["speed"]
+    assert abs(engine_deg - per_kmh * 100) < 0.2  # within the gauge table's whole degrees
+
+
+def test_preview_draws_the_cells_the_engine_picks():
+    # One digit quad over cell 0 of a strip: the engine's offset shows cell digit + 1.
+    W, H = 64, 512
+    plan = dd.DigitalPlan(W, H, bytearray(W * H * 4))
+    pitch = dd.DIGIT_PITCH * H
+    for k in range(11):
+        plan.fill(0, round(k * pitch) + 2, 8, round((k + 1) * pitch) - 2, (k * 20, 0, 0, 255))
+    q = dd.Quad([(0, 0, 0)] * 4, [(0, 40 / H), (8 / W, 40 / H), (8 / W, 4 / H), (0, 4 / H)], dd.SPEED_DIGITS[0])
+    q.rt = [(0, 10), (10, 10), (10, 0), (0, 0)]
+    plan.quads.append(q)
+    for mph in (3, 7):
+        img = np.asarray(dd.preview(plan, mph, 0, 1, 7000, window=(0, 10, 0, 10), label=False))
+        assert tuple(img[6, 6]) == ((mph + 1) * 20, 0, 0)
+
+
+def _slanted_bar():
+    # A slanted bar of radial-ish stripes 1 px wide, 3 px apart (the S2000's arc): each rpm
+    # step lights a parallelogram of it.
+    yy, xx = np.mgrid[0:60, 0:300]
+    band = (yy > 0.15 * xx - 5) & (yy < 0.15 * xx + 20)
+    stripe = (xx + yy // 4) % 3 == 0
+    steps = np.where(band & stripe, (xx + yy) // 9, -1)
+    ev_step = np.stack([steps, np.full_like(steps, -1)])
+    ev_col = np.zeros((2, 60, 300, 3), np.float32)
+    ev_col[0][steps >= 0] = (1.0, 0.4, 0.0)
+    base = np.zeros((60, 300, 3), np.float32)
+    return base, ev_step, ev_col
+
+
+def test_bar_cells_are_coarse_and_smooth():
+    # Stripes finer than a cell become one flat colour per cell, not stripes: the cells
+    # inside the bar all light, at about the stripes' mean (a third of the lit colour).
+    base, ev_step, ev_col = _slanted_bar()
+    shown = np.ones(base.shape[:2], bool)
+    _rest, colours, steps, drawn = dd.bar_cells(base, ev_step, ev_col, shown, 6)
+    assert steps.shape == (2, 10, 50) and drawn.sum() > 60
+    inner = drawn.copy()
+    inner[1:-1, 1:-1] &= drawn[:-2, 1:-1] & drawn[2:, 1:-1] & drawn[1:-1, :-2] & drawn[1:-1, 2:]
+    red = colours[0][..., 0][inner & np.pad(np.ones((8, 48), bool), 1)]
+    assert len(red) and abs(red.mean() - 1 / 3) < 0.08 and red.std() < 0.05
+    assert (steps[1] == -1).all() and (steps[0][drawn] >= 0).all()
+    # off the displays nothing is drawn, and the blur takes no colour from there
+    shown[:, 150:] = False
+    _, colours2, _, drawn2 = dd.bar_cells(base, ev_step, ev_col, shown, 6)
+    assert not drawn2[:, 25:].any()
+    assert np.allclose(colours2[0][:, :20], colours[0][:, :20], atol=1e-4)
+
+
+def test_lights_and_segments_are_one_piece_each():
+    # Round shift lights on display triangles of their own (the Zonda Cinque's): every cell
+    # round them is mostly off the display, so each light is one piece over its convex
+    # hull (round, not a box), on the display and over nothing else.
+    yy, xx = np.mgrid[0:40, 0:120]
+    shown = np.zeros((40, 120), bool)
+    steps = np.full((40, 120), -1)
+    for k, cx in enumerate((20, 60, 100)):
+        light = (xx - cx) ** 2 + (yy - 20) ** 2 <= 8**2
+        shown |= light
+        steps[light] = k
+    ev_step = np.stack([steps, np.full_like(steps, -1)])
+    ev_col = np.zeros((2, 40, 120, 3), np.float32)
+    ev_col[0][steps >= 0] = (0.1, 0.9, 0.1)
+    base = np.zeros((40, 120, 3), np.float32)
+    _, _, _, drawn = dd.bar_cells(base, ev_step, ev_col, shown, 10)
+    assert not drawn.any()
+    detail = np.zeros((40, 120), bool)
+    pieces, covered = dd.bar_segments(base, ev_step, ev_col, shown, detail, 10)
+    assert [p[3][0] for p in pieces] == [0, 1, 2]
+    for outline, rest, colours, _ in pieces:
+        assert abs(dd._area(outline) - np.pi * 8**2) < 0.15 * np.pi * 8**2  # a disc, not its box
+        assert colours[0][1] > 0.85 and rest.max() == 0
+    assert not (covered & ~shown).sum() > 0.05 * covered.sum()
+    # a segment the cells must stay off: no cell over a covered pixel
+    _, _, _, drawn = dd.bar_cells(base, ev_step, ev_col, np.ones((40, 120), bool), 10, covered)
+    assert not drawn.any()
+
+
+def test_a_bar_along_a_display_edge_leaves_no_slivers():
+    # A bar whose lower rows run off the display: what the cells leave becomes edge
+    # pieces of a cell or more a side, or nothing.
+    base, ev_step, ev_col = _slanted_bar()
+    shown = np.ones(base.shape[:2], bool)
+    shown[33:, :] = False
+    ev_step[:, ~shown] = -1
+    _, _, _, drawn = dd.bar_cells(base, ev_step, ev_col, shown, 6)
+    in_cell = np.repeat(np.repeat(drawn, 6, 0), 6, 1)[:60, :300]
+    for (x0, x1, y0, y1), *_ in dd.edge_pieces(base, ev_step, ev_col, shown, in_cell, 6):
+        assert min(x1 - x0, y1 - y0) >= 6 and not in_cell[y0:y1, x0:x1].any()
+        assert shown[y0:y1, x0:x1].mean() >= dd.EDGE_SHOWN
+
+
+def test_bar_pieces_are_watertight_and_never_overlap():
+    # Runs of cells along rows, with every neighbour's ends on their top and bottom edges:
+    # no T-junction (a vertex rounded off its neighbour's edge opens a crack), no overlap.
+    rng = np.random.default_rng(3)
+    drawn = rng.random((12, 30)) > 0.2
+    step = rng.integers(0, 4, (12, 30))
+    column = rng.integers(0, 2, (12, 30))
+    rows = dd.cell_runs(step, column, drawn)
+    cover = np.zeros(drawn.shape, int)
+    edges = {}  # (y, x0, x1) of every vertex-to-vertex segment along a row line -> count
+    for i, row in enumerate(rows):
+        for run in row:
+            j0, j1, k, c = run
+            assert (step[i, j0:j1] == k).all() and (column[i, j0:j1] == c).all()
+            cover[i, j0:j1] += 1
+            top, bottom = dd.run_outline(rows, i, run)
+            tris = dd.zipper(top, bottom)
+            pts = [(x, i) for x in top] + [(x, i + 1) for x in bottom]
+            area = sum(
+                abs(
+                    (pts[b][0] - pts[a][0]) * (pts[c][1] - pts[a][1])
+                    - (pts[c][0] - pts[a][0]) * (pts[b][1] - pts[a][1])
+                )
+                / 2
+                for a, b, c in tris
+            )
+            assert abs(area - (j1 - j0)) < 1e-9  # the triangles tile the run, none degenerate
+            assert all(len({pts[a], pts[b], pts[c]}) == 3 for a, b, c in tris)
+            for y, chain in ((i, top), (i + 1, bottom)):
+                for x0, x1 in itertools.pairwise(chain):
+                    edges[(y, x0, x1)] = edges.get((y, x0, x1), 0) + 1
+    assert (cover == drawn).all()
+    # where two pieces meet along a row line, they cut it at the same vertices
+    for (y, x0, x1), n in edges.items():
+        if 0 < y < drawn.shape[0] and drawn[y - 1, x0] and drawn[y, x0]:
+            assert n == 2, (y, x0, x1)
+
+
+def test_pixel_size():
+    assert abs(dd.pixel_size([_patch()]) - 0.2 / 800) < 1e-9
+
+
+def test_live_quads_stay_on_the_display():
+    # A round-ish display: its window's corners are off the triangles.
+    p = _patch()
+    p.uv0 = [p.uv0[0]]  # only the lower right triangle
+    p.points = [p.points[0]]
+    assert p.covers(800, 550) and not p.covers(150, 250)
+    shown = dd.coverage([p], (100, 900, 200, 600), 800, 400)
+    assert shown[350, 700] and not shown[50, 50]
+
+
+def test_overlapping_digit_slots_meet_half_way():
+    spans = dd._shown_spans([(20, 40, 0, 10), (0, 24, 0, 10), (38, 60, 0, 10)])
+    assert spans == [(22.0, 39.0), (0, 22.0), (39.0, 60)]
+
+
+def test_digit_cells_keep_to_the_display():
+    # A display whose top edge slants down to the right: a cell over the edge loses the
+    # rows above it (they would draw the black outside over the bezel).
+    shown = np.zeros((40, 40), bool)
+    for x in range(40):
+        shown[10 + x // 4 :, x] = True
+    (x0, x1), (y0, y1) = dd._shown_box(shown, (4.0, 12.0, 0.0, 30.0))
+    assert (x0, x1) == (4.0, 12.0) and y0 == 12 and y1 == 30.0
+    assert shown[int(y0) :, 4:12].all()
+
+
+def test_texture_files():
+    rgba = bytearray(range(256)) * 64  # 64 x 64 texels
+    dxt = dd.dxt5_dds(64, 64, rgba)
+    assert dxt[84:88] == b"DXT5" and len(dxt) == 128 + 64 * 64
+
+
+# --- dash_scene.sample_bilinear -----------------------------------------------------------
+
+
+def _sample_bilinear_reference(tex, u, v):
+    """The original four-gather form."""
+    import numpy as np
+
+    h, w = tex.shape[:2]
+    x = np.clip(u, 0, 1) * w - 0.5
+    y = np.clip(v, 0, 1) * h - 0.5
+    xi = np.floor(x).astype(int)
+    yi = np.floor(y).astype(int)
+    fx = (x - xi)[..., None]
+    fy = (y - yi)[..., None]
+    x0, x1 = np.clip(xi, 0, w - 1), np.clip(xi + 1, 0, w - 1)
+    y0, y1 = np.clip(yi, 0, h - 1), np.clip(yi + 1, 0, h - 1)
+    return (
+        tex[y0, x0] * (1 - fx) * (1 - fy)
+        + tex[y0, x1] * fx * (1 - fy)
+        + tex[y1, x0] * (1 - fx) * fy
+        + tex[y1, x1] * fx * fy
+    )
+
+
+def test_sample_bilinear_matches_the_four_gathers():
+    import numpy as np
+
+    from dsfforza.convert import dash_scene
+
+    rng = np.random.default_rng(11)
+    for (h, w), shape, dtype in (
+        ((32, 64), (5000,), np.float32),
+        ((4, 16), (5000,), np.float32),
+        ((16, 8), (40, 70), np.float64),
+    ):
+        tex = rng.random((h, w, 4), dtype=np.float32)
+        u = (rng.random(shape) * 1.4 - 0.2).astype(dtype)
+        v = (rng.random(shape) * 1.4 - 0.2).astype(dtype)
+        u.flat[:6] = [0.0, 1.0, 0.5, -0.0, 1.0 / w, 1.5 / w]
+        new, old = dash_scene.sample_bilinear(tex, u, v), _sample_bilinear_reference(tex, u, v)
+        assert new.dtype == old.dtype and new.shape == old.shape and new.tobytes() == old.tobytes()
+        clamped = dash_scene.sample_bilinear(tex, u, v, clamp=False)
+        inside = ((u >= 0) & (u <= 1) & (v >= 0) & (v <= 1))[..., None]
+        assert clamped.tobytes() == np.where(inside, old, 0.0).tobytes()
+
+
+def test_cached_quads_draw_what_drawn_quads_draw():
+    import numpy as np
+
+    from dsfforza.convert import dash_scene
+
+    rng = np.random.default_rng(12)
+    textures = [rng.random((16, 32, 4), dtype=np.float32) for _ in range(2)]
+
+    def quads():
+        out = []
+        for k in range(12):
+            m = np.eye(4)
+            m[:2, :2] = rng.uniform(-3, 3, (2, 2))
+            m[3, :2] = rng.uniform(-400, 400, 2)
+            tex = [None, textures[k % 2], ("xform", textures[0], (0.1, 0.0, 2.0, 1.0))][k % 3]
+            out.append((m, [float(c) for c in rng.random(4)], float(rng.random()), tex))
+        return out
+
+    scene = quads()
+    cache = dash_scene.QuadCache()
+    for view in (None, (100, 700, 50, 400)):
+        for _ in range(2):  # the second pass draws from the cache
+            plain, cached = dash_scene.Canvas(320, 2, view), dash_scene.Canvas(320, 2, view, cache)
+            for args in scene:
+                plain.quad(*args)
+                cached.quad(*args)
+            assert plain.rgb.tobytes() == cached.rgb.tobytes() and plain.alpha.tobytes() == cached.alpha.tobytes()
+    textures[1] = textures[1].copy()  # another texture object: not the cached quads
+    scene = [
+        (m, c, o, textures[1] if isinstance(t, np.ndarray) and t is not textures[0] else t) for m, c, o, t in scene
+    ]
+    plain, cached = dash_scene.Canvas(320, 2, None), dash_scene.Canvas(320, 2, None, cache)
+    for args in scene:
+        plain.quad(*args)
+        cached.quad(*args)
+    assert plain.rgb.tobytes() == cached.rgb.tobytes()
+    assert cache.size == sum(dash_scene._layer_bytes(layer) for _, layer in cache.layers.values())
+
+
+# --- blur, static_detail and Canvas.image equivalence ------------------------------------
+
+
+def _blur_reference(a, weight, sigma: float):
+    """The original: each shifted copy taken with np.take."""
+    if sigma <= 0:
+        return a
+    r = int(math.ceil(3 * sigma))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2).astype(np.float32)
+    num, den = a * weight[..., None], weight[..., None].astype(np.float32)
+    for axis in (0, 1):
+        pad = [(0, 0)] * 3
+        pad[axis] = (r, r)
+        pn, pd = np.pad(num, pad), np.pad(den, pad)
+        n = a.shape[axis]
+        num = sum(k[t] * np.take(pn, range(t, t + n), axis=axis) for t in range(2 * r + 1))
+        den = sum(k[t] * np.take(pd, range(t, t + n), axis=axis) for t in range(2 * r + 1))
+    return num / np.maximum(den, 1e-6)
+
+
+def _static_detail_reference(base, ev_step, shown, c: int):
+    """The original: the luminance blurred as three equal channels."""
+    lum = base[..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)
+    lit = (ev_step[0] >= 0).astype(np.float32)
+    near = _blur_reference((lum * lit)[..., None].repeat(3, -1), lit, 2.5 * c)[..., 0]
+    seen = _blur_reference(lit[..., None].repeat(3, -1), np.ones_like(lit), 2.5 * c)[..., 0] > 0.01
+    return shown & (ev_step[0] < 0) & seen & (np.abs(lum - near) >= dd.STATIC_DETAIL)
+
+
+def _dash_scene(rng, h: int, w: int):
+    base = rng.random((h, w, 4), dtype=np.float32)
+    base[rng.random((h, w)) < 0.3] = 0.0
+    ev_step = np.full((dd.CHANGES, h, w), -1, np.int32)
+    lit = rng.random((h, w)) < 0.4
+    ev_step[0][lit] = rng.integers(0, 40, lit.sum())
+    shown = rng.random((h, w)) < 0.9
+    return base, ev_step, shown
+
+
+def test_blur_matches_np_take():
+    rng = np.random.default_rng(1)
+    for h, w, sigma in ((30, 50, 1.5), (64, 17, 4.0), (5, 90, 10.0), (40, 40, 0.0)):
+        a = rng.random((h, w, 3), dtype=np.float32) - 0.25
+        weight = (rng.random((h, w)) < 0.7).astype(np.float32)
+        got, want = dd._blur(a, weight, sigma), _blur_reference(a, weight, sigma)
+        assert got.dtype == want.dtype and got.tobytes() == want.tobytes()
+
+
+def test_static_detail_matches_three_channels():
+    rng = np.random.default_rng(2)
+    for h, w, c in ((40, 120, 1), (60, 90, 4), (33, 71, 6)):
+        base, ev_step, shown = _dash_scene(rng, h, w)
+        assert (dd.static_detail(base, ev_step, shown, c) == _static_detail_reference(base, ev_step, shown, c)).all()
+
+
+def _image_reference(canvas: ds.Canvas, *, alpha: bool):
+    """The original: the whole canvas box-filtered."""
+    from PIL import Image
+
+    c = canvas
+    img = c.rgb.reshape(c.H // c.ss, c.ss, c.W // c.ss, c.ss, 3).mean((1, 3))
+    if not alpha:
+        return Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
+    a = c.alpha.reshape(c.H // c.ss, c.ss, c.W // c.ss, c.ss).mean((1, 3))
+    rgb = np.where(a[..., None] > 1e-6, img / np.maximum(a[..., None], 1e-6), 0.0)
+    out = np.concatenate([np.clip(rgb, 0, 1), np.clip(a, 0, 1)[..., None]], -1)
+    return Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+def test_canvas_image_matches_the_whole_canvas():
+    rng = np.random.default_rng(4)
+    for case in range(60):
+        ss = (1, 2, 4)[case % 3]
+        canvas = ds.Canvas(int(rng.integers(40, 700)), ss)
+        for _ in range(int(rng.integers(0, 5))):
+            h, w = int(rng.integers(1, canvas.H + 1)), int(rng.integers(1, canvas.W + 1))
+            if rng.random() < 0.4:
+                h, w = int(rng.integers(1, 4)), int(rng.integers(1, 4))
+            y0, x0 = int(rng.integers(0, canvas.H - h + 1)), int(rng.integers(0, canvas.W - w + 1))
+            a = rng.random((h, w), dtype=np.float32) * (rng.random((h, w)) < 0.8)
+            canvas.blend(y0, x0, rng.random((h, w, 3), dtype=np.float32) * 1.2, a.astype(np.float32))
+        for alpha in (False, True):
+            got, want = canvas.image(alpha), _image_reference(canvas, alpha=alpha)
+            assert got.mode == want.mode and got.size == want.size and got.tobytes() == want.tobytes()

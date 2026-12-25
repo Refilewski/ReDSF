@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "dsf-fizyka": {
+      "command": "python",
+      "args": [
+        "rebase/m5/mcp_server.py"
+      ]
+    },
+    "rea": {
+      "command": "node",
+      "args": [
+        "C:/Users/RefilPC/ghidra/rea/node_modules/rea-agents/scripts/rea.mjs",
+        "mcp"
+      ],
+      "env": {
+        "GHIDRA_INSTALL_DIR": "C:\\Users\\RefilPC\\ghidra\\ghidra_12.2_PUBLIC",
+        "JAVA_HOME": "C:\\Program Files\\Java\\jdk-26.0.2",
+        "GHIDRA_HEADLESS_MAXMEM": "8G",
+        "REA_GHIDRA_STARTUP_TIMEOUT_MS": "3000000",
+        "REA_MCP_TOOL_FAMILIES": "direct,enhanced,session"
+      }
+    }
+  }
+}

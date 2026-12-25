@@ -1,0 +1,34 @@
+# Gra i wszystko, co z niej wyciągnięte: nigdy do repo
+/Driver San Francisco/
+*.sp
+*.dngc
+*.fchunk
+*.dds
+dsf-data.bin
+
+# OpenNR / OptiScaler: cudze binaria i wagi, zostają tylko na dysku
+opennr-test
+opennr-test/
+*.onnx
+
+# Binaria i wyniki budowania (wyjątek: third_party, potrzebne do budowania moda)
+*.dll
+*.exe
+*.asi
+*.lib
+*.obj
+*.pdb
+!**/third_party/**
+
+# Kopie robocze, zrzuty, logi
+/mod/backups/
+/mod/zrzuty/
+/rebase/zrzuty/
+/mod/src/
+/rebase/lib/driversf-forza/research/img/
+*.log
+
+# Lokalne
+__pycache__/
+.venv/
+.claude/settings.local.json

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver: San Francisco remaster test</title>
+<style id="shell">
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; background: #16130f; color: #eee6da; font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 660px; margin: 0 auto; padding: 48px 24px 64px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; } h2 { font-size: 18px; margin: 32px 0 8px; }
+  p { margin: 0 0 12px; } a { color: #f5b321; } li { margin-bottom: 14px; } ol, ul { padding-left: 22px; }
+  code, pre { font: 14px/1.5 Consolas, monospace; background: #241f19; border-radius: 4px; } code { padding: 1px 5px; } pre { padding: 10px 12px; overflow-x: auto; margin: 6px 0; }
+  button, .pick { display: inline-block; font: 600 16px "Segoe UI", system-ui, sans-serif; color: #1a140a; background: #f5b321; border: 0; border-radius: 6px; padding: 10px 18px; margin: 6px 8px 6px 0; cursor: pointer; }
+  .quiet { background: #3a332a; color: #eee6da; }
+  button:focus-visible, .pick:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
+  .pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #state { min-height: 1.6em; color: #ffb28f; } .small { font-size: 14px; color: #b9ae9f; }
+  details { margin-top: 24px; } summary { cursor: pointer; } details pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Driver: San Francisco remaster test</h1>
+  <p>A fan-made test of a new engine for the game: a piece of the city, six cars, the chase camera and driving physics that follow the PC version's own numbers and formulas.</p>
+  <div id="again" hidden><p>Your game data is already stored in this browser.</p><button id="start">Start driving</button><button id="forget" class="quiet">Remove the stored data</button></div>
+  <h2>First start</h2>
+  <p>This page has no game files in it. It reads them once from your own copy of the PC version. Choose the folder that has <code>Driver.exe</code>:</p>
+  <p><label class="pick">Choose the game folder<input id="folder" type="file" webkitdirectory></label></p>
+  <p id="state" role="status"></p>
+  <p class="small">Your browser may ask whether to "upload" the folder. That is its standard wording: the files are read on your computer and nothing is sent anywhere or changed. The first start needs internet to download the reader (about 10 MB, from cdn.jsdelivr.net) and takes about a minute. After that one click is enough.</p>
+  <p class="small">The browser keeps about 200 MB of the game's models and textures for this page. You need a desktop browser with WebGL2 and a keyboard.</p>
+  <details><summary>It does not work? Do it with Python instead</summary>
+  <ol>
+    <li>Install <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python 3.11 or newer</a>, then run this in a terminal:<pre>python -m pip install numpy pillow</pre></li>
+    <li><button id="tool" class="quiet">Save dsf-extract.pyz</button><br>Run it in the folder where you saved it, with the path to the game folder:<pre>python dsf-extract.pyz "C:\Games\Driver San Francisco"</pre></li>
+    <li>Open the file it made (about 200 MB). It holds the game's models and textures, so please do not share it.<br><label class="pick quiet">Open dsf-data.bin<input id="file" type="file" accept=".bin"></label></li>
+  </ol></details>
+  <details><summary>Credits and licences</summary>
+    <p>Not affiliated with or endorsed by Ubisoft. Driver: San Francisco and the car names are trademarks of their owners.</p>
+    <p>The reader runs on <a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a> (MPL-2.0) with numpy and Pillow. It includes parsers from <a href="https://github.com/xob0t/driversf-forza" target="_blank" rel="noopener">driversf-forza</a> and <a href="https://github.com/xob0t/dsf-enhanced" target="_blank" rel="noopener">dsf-enhanced</a> by xob0t. The meaning of many handling and paint parameters also comes from the driversf-forza research notes.</p>
+    <pre class="licences">@@LICENCES@@</pre></details>
+</main>
+@@PARTS@@
+<script type="text/plain" id="reader">
+// Runs in a worker: Python in the browser with the same data tool that can be saved from the page.
+// Pyodide wants a module worker, and a page opened from disk can start one only from a data: address, not from a blob.
+const CDN = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+onmessage = async (e) => {
+  try {
+    postMessage({ say: "Downloading the reader…" });
+    const { loadPyodide } = await import(CDN + "pyodide.mjs").catch(() => { throw new Error("the reader could not be downloaded from cdn.jsdelivr.net, please check your internet connection and try again."); }), py = await loadPyodide({ indexURL: CDN });
+    await py.loadPackage(["numpy", "pillow"]);
+    py.FS.mkdir("/game"); py.FS.mount(py.FS.filesystems.WORKERFS, { blobs: e.data.files }, "/game"); // the files stay on the disk, only what is needed gets read
+    py.FS.writeFile("/tool.zip", e.data.tool);
+    py.globals.set("say", (text) => postMessage({ say: "Reading your game: " + text }));
+    py.runPython(`
+import sys, zipfile
+from pathlib import Path
+zipfile.ZipFile("/tool.zip").extractall("/tool")
+sys.path.insert(0, "/tool")
+from __main__ import say
+import importlib.util
+spec = importlib.util.spec_from_file_location("extract", "/tool/__main__.py")
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+tool.extract(Path("/game"), Path("/dsf-data.bin"), Path("/tool/remaster"), say)
+`);
+    postMessage({ data: new Blob([py.FS.readFile("/dsf-data.bin")]) });
+  } catch (x) { postMessage({ fail: String(x.message || x).trim().slice(-900) }); }
+};
+</script>
+<script>
+"use strict";
+(() => {
+  const PAGES = { "": "drive", "#cars": "index", "#city": "city" }, $ = (id) => document.getElementById(id), say = (t) => { $("state").textContent = t; };
+  // The data file is kept in the browser's own storage, so it has to be opened only once
+  const store = (mode, act) => new Promise((ok, no) => {
+    const r = indexedDB.open("dsf-remaster", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("data"); r.onerror = () => no(r.error);
+    r.onsuccess = () => { const t = r.result.transaction("data", mode), q = act(t.objectStore("data")); t.oncomplete = () => { r.result.close(); ok(q.result); }; t.onerror = t.onabort = () => { r.result.close(); no(t.error); }; };
+  });
+  const script = (put) => new Promise((ok, no) => { const s = document.createElement("script"); s.onload = ok; s.onerror = () => no(new Error("damaged data file")); put(s); document.head.append(s); });
+
+  async function start(blob) {
+    say("Loading…");
+    const head = new DataView(await blob.slice(0, 12).arrayBuffer());
+    const kind = blob.size < 12 ? "" : new TextDecoder().decode(new Uint8Array(head.buffer, 0, 8));
+    if (kind === "DSFDATA1") throw new Error("this data file is from an older version of the page, please choose the game folder below once more");
+    if (kind !== "DSFDATA2") throw new Error("this is not a dsf-data.bin file");
+    const size = head.getUint32(8, true), files = JSON.parse(await blob.slice(12, 12 + size).text()), base = 12 + size, urls = {};
+    if (Object.values(files).some(([at, n]) => base + at + n > blob.size)) throw new Error("the data is incomplete, please choose the game folder again");
+    window.ASSET = (path) => urls[path] ||= files[path] ? URL.createObjectURL(blob.slice(base + files[path][0], base + files[path][0] + files[path][1], path.endsWith(".js") ? "text/javascript" : path.endsWith(".png") ? "image/png" : "")) : "about:blank#" + path;
+    const page = $("page-" + (PAGES[location.hash] || "drive")), scripts = page.dataset.scripts.split(" ");
+    $("shell").remove(); document.querySelector("main").remove();
+    document.body.prepend(page.content.cloneNode(true));
+    for (const n of scripts) {
+      if (files[n]) await script((s) => { s.src = window.ASSET(n); });
+      else { const s = document.createElement("script"); s.textContent = $("code-" + n).textContent; document.head.append(s); }
+    }
+    addEventListener("hashchange", () => location.reload());
+  }
+  const failed = (e) => { if ($("state")) say("Could not start: " + e.message + "."); throw e; };
+  async function open(file) {
+    if (!file) return;
+    try { await start(file); } catch (e) { failed(e); }
+    store("readwrite", (s) => s.put(file, "file")).catch(() => {}); // no room or no storage: the file is simply asked for next time
+  }
+  $("file").onchange = (e) => open(e.target.files[0]);
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => { e.preventDefault(); if ($("state")) open(e.dataTransfer.files[0]); });
+  const tool = () => Uint8Array.from(atob($("tool-data").textContent.trim()), (c) => c.charCodeAt(0));
+  $("tool").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([tool()], { type: "application/octet-stream" })); a.download = "dsf-extract.pyz"; a.click();
+  };
+  // The game folder: finds the files the reader needs, also when the folder above or below was chosen
+  const NEEDED = @@NEEDED@@, SPARE = "_backup/oryginal-mapy/san_francisco.dngc"; // SPARE: an unmodified map, if someone keeps one there
+  $("folder").onchange = async (e) => {
+    const all = [...e.target.files], path = (f) => "/" + f.webkitRelativePath.toLowerCase(), exe = all.filter((f) => path(f).endsWith("/driver.exe")).sort((a, b) => path(a).length - path(b).length)[0];
+    if (!all.length) return;
+    if (!exe) return say("There is no Driver.exe in that folder. Please choose the main folder of the game.");
+    const root = path(exe).slice(0, -"driver.exe".length), find = (n) => all.find((f) => path(f) === root + n.toLowerCase());
+    const absent = NEEDED.filter((n) => !find(n));
+    if (absent.length) return say("This copy of the game has no " + absent.join(", ") + ".");
+    $("folder").disabled = true;
+    const files = [...NEEDED, SPARE].filter(find).map((name) => ({ name, data: find(name) })), worker = new Worker("data:text/javascript," + encodeURIComponent($("reader").textContent), { type: "module" });
+    const stop = (text) => { worker.terminate(); $("folder").disabled = false; $("folder").value = ""; if (text) say(text); };
+    worker.onmessage = ({ data: m }) => {
+      if (m.say) say(m.say);
+      else if (m.fail) stop("Could not read the game: " + m.fail);
+      else { stop(); open(m.data); }
+    };
+    worker.onerror = (x) => stop("The reader did not start (" + (x.message || "no connection to cdn.jsdelivr.net?") + ").");
+    worker.postMessage({ files, tool: tool() });
+  };
+  store("readonly", (s) => s.get("file")).then((file) => {
+    if (!file) return;
+    if (location.hash in PAGES && location.hash) return start(file).catch(failed); // came here through a link inside the page
+    $("again").hidden = false; $("start").onclick = () => start(file).catch(failed);
+    $("forget").onclick = () => store("readwrite", (s) => s.delete("file")).then(() => { $("again").hidden = true; say("Stored data removed."); });
+  }).catch(() => {});
+})();
+</script>
+</body>
+</html>

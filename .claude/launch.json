@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dsf-viewer",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "rebase/m1/serwer.py",
+        "8138"
+      ],
+      "port": 8138
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSF: car viewer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; background: #14120f; color: #eee6da; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  aside { position: fixed; left: 16px; top: 16px; width: 250px; padding: 14px 16px; background: #1d1a16e6; border: 1px solid #3a342b; border-radius: 6px; }
+  h1 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+  label { display: block; margin: 9px 0; }
+  select, input[type=range] { width: 100%; margin-top: 4px; }
+  select { padding: 5px; background: #2a251f; color: inherit; border: 1px solid #4a4236; border-radius: 4px; font: inherit; }
+  input { accent-color: #d9942f; }
+  #paints { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+  #paints button { width: 24px; height: 24px; padding: 0; border: 2px solid #4a4236; border-radius: 50%; cursor: pointer; }
+  #paints button[aria-pressed=true] { border-color: #eee6da; }
+  #info { margin-top: 10px; padding-top: 9px; border-top: 1px solid #3a342b; color: #b3a898; font-size: 12px; }
+  a { color: #e8ab55; }
+  #err { color: #ff9d80; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<aside>
+  <h1>Cars from dngvehicles.sp</h1>
+  <a href="drive.html">Drive</a> · <a href="city.html">Fly over the city</a>
+  <label>Car<select id="car"></select></label>
+  <div>Paint from the game<div id="paints"></div></div>
+  <label>Sun direction<input id="sun" type="range" min="0" max="360" value="150"></label>
+  <label><input id="grade" type="checkbox" checked> Game color filter</label>
+  <label><input id="inside" type="checkbox" checked> Interior</label>
+  <label><input id="spin" type="checkbox"> Rotate</label>
+  <div id="info">Loading…</div><div id="err"></div>
+</aside>
+<script src="cars/index.js"></script>
+<script src="gl.js"></script>
+<script src="carmodel.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>
