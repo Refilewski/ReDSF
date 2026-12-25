@@ -5,6 +5,7 @@
 // surfaces look as they did. The game's texture is recognised by its content when it is first bound;
 // the game keeps its own. Files go to the GPU a strip a frame, one file at a time: the facade atlas is
 // 320 MB, too much for one frame and for this process's address space.
+// MaxMB bounds what they take together: one more pushes out those not bound for a while, oldest first.
 
 struct TexHd
 {
@@ -20,6 +21,8 @@ struct TexHd
     UINT scale;                   // 2 or 4, from the file
     UINT level, row, rows;        // the strip: rows of blocks
     std::vector<std::uint8_t> strip;
+    std::uint64_t bytes;          // on the GPU, with all mips; from the file's size
+    LONG bound_frame;             // last
 
     UINT FileLevels() const { return scale == 4 ? 2 : 1; }
     TexLayout Layout(UINT l) const { return TexLayoutOf(format, std::max(1u, w * scale >> l), std::max(1u, h * scale >> l)); }
@@ -34,6 +37,11 @@ size_t g_tex_hd_hashed_this_frame = 0;
 ULONGLONG g_tex_hd_log_at = 0;
 constexpr size_t kTexHdStripBytes = 4u << 20;
 constexpr size_t kTexHdHashPerFrame = 2u << 20;   // one larger texture may pass
+UINT g_tex_hd_max_mb = 1024;            // [Textures] MaxMB, 0 without a limit
+unsigned g_tex_hd_pushed_out = 0;
+ULONGLONG g_tex_hd_room_at = 0;         // there was no room: when to look again
+constexpr LONG kTexHdIdleFrames = 600;  // not bound for so long, it may be pushed out
+constexpr double kTexHdKeepFreeMb = 500;   // of this process's address space, for the game
 
 struct TexHdSlot { const void* texture; LONG generation; TexHd* hd; };
 TexHdSlot g_tex_hd_slots[2048] = {};   // render thread
@@ -44,6 +52,7 @@ void LoadTextureReplaceConfig(const char* ini_path)
     if (!g_tex_hd_enable) {
         return;
     }
+    g_tex_hd_max_mb = GetPrivateProfileIntA("Textures", "MaxMB", 1024, ini_path);
     char dir[MAX_PATH] = {};
     BuildGamePath(dir, MAX_PATH, "dsf_enhanced\\textures\\");
     WIN32_FIND_DATAA found = {};
@@ -58,12 +67,16 @@ void LoadTextureReplaceConfig(const char* ini_path)
                 Log("Textures: %s is not a name of a replacement; left out", found.cFileName);
                 continue;
             }
-            g_tex_hd.push_back(std::unique_ptr<TexHd>(new TexHd{hash, w, h, f, std::string(dir) + found.cFileName, TexHd::IDLE, nullptr, nullptr, nullptr, 0, 0, 0, 0, {}}));
+            const std::uint64_t game = TexLayoutOf(f, w, h).Bytes();
+            const std::uint64_t scale = found.nFileSizeHigh != 0 || found.nFileSizeLow > 8 * game ? 4 : 2;
+            g_tex_hd.push_back(std::unique_ptr<TexHd>(new TexHd{hash, w, h, f, std::string(dir) + found.cFileName, TexHd::IDLE, nullptr, nullptr, nullptr,
+                0, 0, 0, 0, {}, game * scale * scale * 4 / 3, 0}));
         } while (FindNextFileA(find, &found));
         FindClose(find);
     }
     g_tex_hd_enable = !g_tex_hd.empty();
-    Log("Textures: %zu replacements in %s%s", g_tex_hd.size(), dir, g_tex_hd.empty() ? "; nothing to do" : "");
+    Log("Textures: %zu replacements in %s, at most %u MB at a time%s", g_tex_hd.size(), dir, g_tex_hd_max_mb,
+        g_tex_hd.empty() ? "; nothing to do" : g_tex_hd_max_mb == 0 ? " (no limit)" : "");
 }
 
 bool TexHdCandidate(UINT w, UINT h, D3DFORMAT format)
@@ -247,9 +260,50 @@ void TexHdSendStrip(TexHd* hd)
     }
     hd->texture = hd->building;
     hd->building = nullptr;
+    hd->bound_frame = g_d5_frame_index;
     TexHdClose(hd);
     hd->state = TexHd::READY;
     g_tex_hd_log_at = GetTickCount64() + 5000;
+}
+
+std::uint64_t TexHdBytes(bool idle_only)
+{
+    std::uint64_t bytes = 0;
+    for (const auto& hd : g_tex_hd) {
+        const bool idle = hd->state == TexHd::READY && g_d5_frame_index - hd->bound_frame > kTexHdIdleFrames;
+        bytes += idle || (!idle_only && (hd->state == TexHd::READY || hd.get() == g_tex_hd_loading)) ? hd->bytes : 0;
+    }
+    return bytes;
+}
+
+// Room for one more. Nothing is pushed out unless that is enough.
+bool TexHdMakeRoom(const TexHd* wanted)
+{
+    static ULONGLONG measured_at = 0;
+    static double free_mb = 0;
+    const ULONGLONG now = GetTickCount64();
+    const std::uint64_t limit = g_tex_hd_max_mb != 0 ? static_cast<std::uint64_t>(g_tex_hd_max_mb) << 20 : ~0ull;
+    if (TexHdBytes(false) - TexHdBytes(true) + wanted->bytes > limit) {
+        return false;
+    }
+    while (TexHdBytes(false) + wanted->bytes > limit) {
+        TexHd* oldest = nullptr;
+        for (const auto& hd : g_tex_hd) {
+            if (hd->state == TexHd::READY && (oldest == nullptr || hd->bound_frame - oldest->bound_frame < 0)) {
+                oldest = hd.get();
+            }
+        }
+        D5SafeRelease(oldest->texture);   // where the game's still is on a stage, the device holds ours until the next one
+        oldest->state = TexHd::IDLE;
+        ++g_tex_hd_pushed_out;
+        InterlockedIncrement(&g_tex_generation);
+    }
+    if (measured_at == 0 || now - measured_at > 1000) {
+        double largest_mb = 0;
+        TexAddressSpace(&free_mb, &largest_mb);
+        measured_at = now;
+    }
+    return free_mb > kTexHdKeepFreeMb;
 }
 
 // What a game texture is replaced with. *settled: the answer holds until g_tex_generation changes.
@@ -297,6 +351,16 @@ TexHd* TexHdResolve(IDirect3DDevice9* device, IDirect3DTexture9* texture, bool* 
         return nullptr;
     }
     if (hd->state == TexHd::IDLE && g_tex_hd_loading == nullptr) {
+        if (!TexHdMakeRoom(hd)) {
+            static bool said = false;
+            if (!said) {
+                said = true;
+                Log("Textures: no room for %08lX (%.0f MB) now, with %.0f MB in use; the game's own shows until others are idle", hd->hash,
+                    hd->bytes / 1048576.0, TexHdBytes(false) / 1048576.0);
+            }
+            g_tex_hd_room_at = GetTickCount64() + 1000;
+            return nullptr;   // settled until TexHdFrameEnd looks again
+        }
         g_tex_hd_loading = hd;
         TexHdQueueRead(hd);
     } else if (hd->state == TexHd::STRIP && hd->building == nullptr) {
@@ -333,6 +397,7 @@ IDirect3DBaseTexture9* TexHdFor(IDirect3DDevice9* device, IDirect3DBaseTexture9*
         return texture;
     }
     g_tex_hd_bound_frame = g_d5_frame_index;
+    slot.hd->bound_frame = g_d5_frame_index;
     return slot.hd->texture;
 }
 
@@ -348,21 +413,23 @@ void TexHdFrameEnd()
             TexHdSendStrip(hd);
         }
     }
+    if (g_tex_hd_room_at != 0 && GetTickCount64() >= g_tex_hd_room_at) {
+        g_tex_hd_room_at = 0;
+        InterlockedIncrement(&g_tex_generation);
+    }
     if (g_tex_hd_log_at == 0 || GetTickCount64() < g_tex_hd_log_at) {
         return;
     }
     g_tex_hd_log_at = 0;
     unsigned ready = 0, failed = 0;
-    std::uint64_t bytes = 0;
     for (const auto& hd : g_tex_hd) {
         ready += hd->state == TexHd::READY ? 1 : 0;
         failed += hd->state == TexHd::FAILED ? 1 : 0;
-        bytes += hd->state == TexHd::READY ? hd->Layout(0).Bytes() * 4 / 3 : 0;
     }
     double free_mb = 0, largest_mb = 0;
     TexAddressSpace(&free_mb, &largest_mb);
-    Log("Textures: %u of %zu replacements in use, %.0f MB, failed %u | free address space %.0f MB, largest block %.0f MB (frame %ld)",
-        ready, g_tex_hd.size(), bytes / 1048576.0, failed, free_mb, largest_mb, static_cast<long>(g_d5_frame_index));
+    Log("Textures: %u of %zu replacements in use, %.0f MB, failed %u, pushed out %u | free address space %.0f MB, largest block %.0f MB (frame %ld)",
+        ready, g_tex_hd.size(), TexHdBytes(false) / 1048576.0, failed, g_tex_hd_pushed_out, free_mb, largest_mb, static_cast<long>(g_d5_frame_index));
 }
 
 // Dlss5OnReset: the default pool goes; the files are read again when their textures are bound next.

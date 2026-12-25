@@ -1,6 +1,7 @@
 // [Textures] Enable (src/texture_replace.inl), outside the game: this exe stands in for Driver.exe. The
 // game's textures are green, a 2x file red, a 4x file blue with a red 2x mip: a quad at each size must
 // show the mip of that size. A large file, sent in strips, has a colour of its own in every row of blocks.
+// One file has its upper half cut out. MaxMB has room for one large file, not for two.
 // Usage: texture_replace_test.exe <dsf_enhanced.asi>. It uses the d3d9.dll beside it, if any (DXVK).
 #define NOMINMAX
 #include "../src/texture_dump.h"
@@ -17,6 +18,7 @@ IDirect3DSurface9* g_read = nullptr;
 
 constexpr UINT kSize = 64;
 constexpr UINT kLarge = 1024;   // 4x: 8 MB and 2 MB of DXT1
+constexpr std::uint8_t kCutOut = 7;
 constexpr WORD kRed = 0xF800, kGreen = 0x07E0, kBlue = 0x001F;
 
 void Check(bool ok, const char* what)
@@ -88,6 +90,10 @@ void WriteReplacement(std::uint8_t mark, UINT side, UINT scale, size_t cut)
             std::memcpy(&data[row * big.row_bytes + x], &colour, 2);
         }
     }
+    for (size_t i = 0; mark == kCutOut && i < data.size() / 2; i += 8) {
+        const std::uint8_t clear[8] = {0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF};   // the three-colour mode's fourth: transparent
+        std::memcpy(&data[i], clear, 8);
+    }
     rect = {static_cast<INT>(big.row_bytes), data.data()};
     TexWriteDds(name, rect, big, side * scale, side * scale, D3DFMT_DXT1);
     std::string all = ReadAll(name);
@@ -115,6 +121,11 @@ DWORD Draw(IDirect3DTexture9* texture, float size, float v0 = 0, float span = 1)
     g_device->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_POINT);
     g_device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
     g_device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    g_device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    g_device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    g_device->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
+    g_device->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    g_device->SetRenderState(D3DRS_ALPHAREF, 128);
     g_device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
     g_device->SetTexture(0, texture);
     g_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
@@ -184,9 +195,11 @@ int main(int argc, char** argv)
     WriteReplacement(4, kSize, 4, 0);
     WriteReplacement(5, kSize, 4, kSize * kSize * 2);   // without its 2x mip
     WriteReplacement(6, kLarge, 4, 0);
+    WriteReplacement(kCutOut, kSize, 2, 0);
+    WriteReplacement(8, kLarge, 4, 0);
     FILE* ini = nullptr;
     fopen_s(&ini, (g_dir + "dsf_enhanced.ini").c_str(), "wb");
-    std::fputs("[General]\r\nLog=1\r\n[Textures]\r\nEnable=1\r\n", ini);
+    std::fputs("[General]\r\nLog=1\r\n[Textures]\r\nEnable=1\r\nMaxMB=12\r\n", ini);
     std::fclose(ini);
     if (LoadLibraryA(argv[1]) == nullptr) {
         std::printf("FAIL: could not load %s (error %lu)\n", argv[1], GetLastError());
@@ -245,6 +258,31 @@ int main(int argc, char** argv)
     Check(strips, "every strip of a large file is in its place");
     Check(Stays(cut, green), "a file cut short leaves the game's texture");
     Check(Stays(other, green), "a texture without a file stays");
+
+    IDirect3DTexture9* holes = Make(kCutOut);
+    bool cut_out = false;
+    for (int i = 0; i < 50 && !cut_out; ++i) {
+        cut_out = Draw(holes, kSize * 1.0f, 0.5f, 0.5f) == red;
+        Sleep(cut_out ? 0 : 10);
+    }
+    Check(cut_out && Draw(holes, kSize * 1.0f, 0, 0.5f) == 0, "a file with cut-out alpha shows what is behind it");
+
+    // A second large file: no room while the first is in sight, then in its place.
+    IDirect3DTexture9* second = Make(8, kLarge);
+    const auto shown = [&](IDirect3DTexture9* t) { return Draw(t, 128.0f, (500 * 4 - 62) / 4096.0f, 128 / 4096.0f) >> 16 == 0xFF; };
+    bool waits = true;
+    for (const DWORD start = GetTickCount(); GetTickCount() - start < 1500;) {
+        waits = shown(large) && !shown(second) && waits;
+    }
+    Check(waits, "over MaxMB the game's texture stays, and what is in sight is not pushed out");
+    bool swapped = false;
+    for (const DWORD start = GetTickCount(); GetTickCount() - start < 15000 && !swapped;) {
+        swapped = shown(second);
+    }
+    Check(swapped, "one not bound for a while makes room");
+    Check(!shown(large) && Becomes(one, red), "it shows the game's again, and a small one still fits");
+    g_device->SetTexture(0, nullptr);
+    Check(holes->Release() == 0 && second->Release() == 0, "no reference to these is kept");
 
     // The same object with new content, then with the replaced content of another file.
     const auto fill = [&](IDirect3DTexture9* t, std::uint8_t mark) {

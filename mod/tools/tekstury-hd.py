@@ -6,6 +6,8 @@ Real-ESRGAN daje ostrosc, a oryginal jasnosc i kolor: po pomniejszeniu wynik ma 
 (samo AI ochladza barwy i wygladza asfalt). Barwa jest poprawiana tylko w plamach wiekszych niz kilka
 pikseli, bo drobne to slad kompresji oryginalu. Alfa (polysk, szyby) bez AI. Plik ma poziomy 4x i 2x,
 mniejsze mod bierze z tekstury gry, wiec z daleka obraz sie nie zmienia.
+Wycieta alfa (liscie, ploty): AI dostaje obraz z kolorem dociagnietym pod dziury, inaczej czern spod nich weszlaby
+na krawedzie. Kontur jest wygladzony bez AI, a powierzchnia lisci i pretow zostaje taka jak w oryginale.
 """
 import glob
 import io
@@ -62,6 +64,35 @@ def popraw(oryginal, ai):
     return ai
 
 
+def czy_wycieta(rgba, format_):
+    """Alfa to wyciecie, a nie polysk: prawie same 0 i 255."""
+    a = rgba[..., 3]
+    if format_ == "DXT1":
+        return bool(a.min() < 255)
+    return bool(((a > 20) & (a < 235)).mean() < 0.06 and (a <= 20).mean() > 0.05 and (a >= 235).mean() > 0.05)
+
+
+def zalej(rgb, m):
+    """Pod dziurami (m == False) kolor z najblizszego otoczenia. Boki sa potegami dwojki."""
+    if m.all():
+        return rgb
+    if min(m.shape) == 1:
+        return np.where(m[..., None], rgb, rgb[m].mean(0) if m.any() else 128).astype("f4")
+    waga = mniej(m[..., None].astype("f4"), 2)
+    male = zalej((mniej(rgb * m[..., None], 2) / np.maximum(waga, 1e-6)).astype("f4"), waga[..., 0] > 0)
+    duze = np.stack([np.asarray(Image.fromarray(male[..., i], "F").resize(m.shape[::-1], Image.BILINEAR)) for i in range(3)], 2)
+    return np.where(m[..., None], rgb, duze).astype("f4")
+
+
+def wygladz_kontur(a, format_, brzeg):
+    """Alfa 0/255 z zapasem -> 4x: gladki kontur, w srodku (bez zapasu) tyle samo powierzchni co w oryginale."""
+    b = (a >= 128).astype("f4")
+    g = rozmyj(wieksze(b[..., None] * 255), 2)
+    n = brzeg * SKALA
+    prog = np.quantile(g[n:-n, n:-n], 1 - b[brzeg:-brzeg, brzeg:-brzeg].mean())
+    return np.where(g >= prog, 255, 0).astype("f4") if format_ == "DXT1" else (128 + 3 * (g - prog)).clip(0, 255)
+
+
 def bloki(x):
     h, w, c = x.shape
     return x.reshape(h // 4, 4, w // 4, 4, c).transpose(0, 2, 1, 3, 4).reshape(-1, 16, c)
@@ -116,6 +147,28 @@ def koduj_kolor(b):
     return np.stack([(c0 | c1 << 16).astype("<u4"), bity.astype("<u4")], 1)
 
 
+def koduj_wyciety(b, dziura):
+    """BC1 w trybie 3 kolorow (c0 <= c1): czwarty indeks to dziura."""
+    w = (~dziura).astype("f4")[..., None]
+    sr = (b * w).sum(1, keepdims=True) / np.maximum(w.sum(1, keepdims=True), 1)
+    b = np.where(dziura[..., None], sr, b)
+    d = b - sr
+    kow = np.einsum("nij,nik->njk", d, d)
+    os_ = np.ones((len(b), 3), "f4")
+    for _ in range(6):
+        os_ = np.einsum("njk,nk->nj", kow, os_)
+        os_ /= np.linalg.norm(os_, axis=1, keepdims=True) + 1e-9
+    t = np.einsum("nij,nj->ni", d, os_)
+    x, y = do565(sr[:, 0] + os_ * t.max(1)[:, None]), do565(sr[:, 0] + os_ * t.min(1)[:, None])
+    c0, c1 = np.minimum(x, y), np.maximum(x, y)
+    p0, p1 = z565(c0), z565(c1)
+    pal = np.stack([p0, p1, (p0 + p1) / 2], 1)
+    idx = ((b[:, :, None] - pal[:, None]) ** 2).sum(3).argmin(2)
+    idx[dziura] = 3
+    bity = (idx.astype("u4") << (2 * np.arange(16, dtype="u4"))).sum(1, dtype="u4")
+    return np.stack([(c0 | c1 << 16).astype("<u4"), bity.astype("<u4")], 1)
+
+
 def koduj_alfe(a):
     a = np.rint(a.clip(0, 255))
     hi, lo = a.max(1), a.min(1)
@@ -143,25 +196,33 @@ def koduj(rgba, format_):
     for i in range(0, len(b), 1 << 15):
         c = b[i:i + (1 << 15)]
         k = koduj_kolor(c[..., :3])
+        dziura = c[..., 3] < 128
+        dziurawe = dziura.any(1)
+        if format_ == "DXT1" and dziurawe.any():
+            k[dziurawe] = koduj_wyciety(c[dziurawe, :, :3], dziura[dziurawe])
         czesci.append(k if format_ == "DXT1" else np.hstack([koduj_alfe(c[..., 3]), k]))
     return np.vstack(czesci).reshape(h // 4, w // 4, -1)
 
 
 def kafelek(zadanie):
     """Jeden kawalek: bloki poziomow 4x i 2x oraz pomiary."""
-    k, plik_ai, format_, brzeg = zadanie
+    k, plik_ai, format_, brzeg, wycieta = zadanie
     o = zawin(k, ZAPAS).astype("f4")
     ai = np.asarray(Image.open(plik_ai).convert("RGB")).astype("f4")
     n = SKALA * ZAPAS
-    x = np.dstack([popraw(o[..., :3], ai), wieksze(o[..., 3:])])[n:-n, n:-n].clip(0, 255)
+    alfa = wygladz_kontur(o[..., 3], format_, ZAPAS) if wycieta else wieksze(o[..., 3:])
+    x = np.dstack([popraw(o[..., :3], ai), alfa])[n:-n, n:-n].clip(0, 255)
     x = zawin(x, brzeg * SKALA)
     o = zawin(k, brzeg).astype("f4")
     poziomy = [koduj(x, format_), koduj(mniej(x, 2), format_)]
     dane = poziomy[0].tobytes()
     z = np.asarray(Image.open(io.BytesIO(naglowek(x.shape[1], x.shape[0], format_, len(dane), 1) + dane)).convert("RGBA")).astype("f4")
+    pokrycie = (z[..., 3] >= 128).mean() - (o[..., 3] >= 128).mean() if wycieta else 0
+    if wycieta:  # pod dziura koloru nie widac, a DXT1 ma tam czern
+        z[..., :3] = np.where(z[..., 3:] >= 128, z[..., :3], x[..., :3])
     m = mniej(z, SKALA)
     y = lambda a: a[..., :3] @ JASNOSC
-    return poziomy, [((z[..., :3] - x[..., :3]) ** 2).mean(), ((y(m) - y(o)) ** 2).mean(), *(m - o).mean((0, 1))]
+    return poziomy, [((z[..., :3] - x[..., :3]) ** 2).mean(), ((y(m) - y(o)) ** 2).mean(), pokrycie, *(m - o).mean((0, 1))[:3]]
 
 
 def main():
@@ -179,20 +240,20 @@ def main():
                 continue
             im = np.asarray(Image.open(pliki[0]).convert("RGBA"))
             format_ = pliki[0][-8:-4]
-            if format_ == "DXT1" and im[..., 3].min() < 255:
-                print("pomijam", h, "- DXT1 z wycieta alfa")
-                continue
+            wycieta = h != ATLAS and czy_wycieta(im, format_)
+            if wycieta:
+                im = np.dstack([zalej(im[..., :3].astype("f4"), im[..., 3] >= 128).clip(0, 255), im[..., 3]]).round().astype("u1")
             kaf = im.reshape(32, 128, 32, 128, 4).transpose(0, 2, 1, 3, 4).reshape(1024, 128, 128, 4)[:, 8:120, 8:120] if h == ATLAS else im[None]
-            zrodla[h] = (os.path.basename(pliki[0]), format_, kaf, im.shape)
+            zrodla[h] = (os.path.basename(pliki[0]), format_, kaf, im.shape, wycieta)
             for i, k in enumerate(kaf):
                 Image.fromarray(zawin(k[..., :3], ZAPAS)).save(os.path.join(we, f"{h}_{i:04}.png"), compress_level=1)
         subprocess.run([os.path.join(ESRGAN, "realesrgan-ncnn-vulkan.exe"), "-i", we, "-o", wy, "-n", "realesrgan-x4plus", "-s", "4",
                         "-m", os.path.join(ESRGAN, "models"), "-g", "0", "-j", "4:2:4"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for h, (nazwa, format_, kaf, (wys, szer, _)) in zrodla.items():
+        for h, (nazwa, format_, kaf, (wys, szer, _), wycieta) in zrodla.items():
             slowa = 2 if format_ == "DXT1" else 4
             poziomy = [np.empty((wys * s // 4, szer * s // 4, slowa), "<u4") for s in (4, 2)]
             miary = []
-            zadania = [(k, os.path.join(wy, f"{h}_{i:04}.png"), format_, 8 if h == ATLAS else 0) for i, k in enumerate(kaf)]
+            zadania = [(k, os.path.join(wy, f"{h}_{i:04}.png"), format_, 8 if h == ATLAS else 0, wycieta) for i, k in enumerate(kaf)]
             for i, (czesci, miara) in enumerate(pula.imap(kafelek, zadania, 4 if h == ATLAS else 1)):
                 miary.append(miara)
                 for cel, c in zip(poziomy, czesci):
@@ -207,7 +268,8 @@ def main():
             m = np.array(miary)
             db = lambda v: 10 * np.log10(255 ** 2 / max(1e-9, v))
             print(f"{nazwa} -> {szer * 4}x{wys * 4}  kompresja {db(m[:, 0].mean()):.1f} dB, jasnosc po pomniejszeniu {db(m[:, 1].mean()):.1f} dB, "
-                  f"najwieksza zmiana sredniej kafelka {np.abs(m[:, 2:]).max():.2f}", flush=True)
+                  f"najwieksza zmiana sredniej kafelka {np.abs(m[:, 3:]).max():.2f}"
+                  + (f", wyciecie: powierzchnia {100 * m[:, 2].mean():+.2f}%" if wycieta else ""), flush=True)
 
 
 if __name__ == "__main__":

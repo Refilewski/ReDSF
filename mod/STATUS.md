@@ -1,9 +1,13 @@
 # Stan prac nad grafiką
 
-Ostatnie wgranie: 2026-12-25 18:04 (`poprawki-obrazu`, tylko mod i ini): odbudowane rozciągnięte ściany i słabsze odbicia. Testy bez gry przeszły, **w grze jeszcze nieuruchomione**, wpływ na FPS niezmierzony.
+Ostatnie wgranie: 2026-12-25 18:04 (`poprawki-obrazu`, tylko mod i ini): odbudowane rozciągnięte ściany i słabsze odbicia. **Test w grze 18:13-18:16, użytkownik: „Obraz jest dobry"** (ogólnie, bez oceny poszczególnych efektów; F6 i F9 w logu nieużyte).
+Log: bez błędów, `poprawki-obrazu` nie kosztuje widocznie FPS. Z post-FX: 38-42 FPS z NR 6, 120 (limit) z NR 0. NR 6 to wybór użytkownika, nie zmieniać.
+Dwa zrzuty z jazdy (inne miejsca, więc porównanie orientacyjne): jezdnia sucha i bez odbić z NR 6 i z NR 0, lakier odbija miękko. NR 6 ochładza jezdnię (R−B 7 zamiast 22), granatowy lakier robi prawie czarnym, a tylną szybę mleczną; to NR, nie post-FX.
+**Klatki F3 z gry jeszcze nie ma**, więc niesprawdzone, czy w prawdziwej grze odbijają tylko szyby budynków i lakier. Naciśnięcie F3 pokazuje na ekranie `FRAME SAVED` i zostawia w logu `Capture:`.
 
-Poprzednia wersja (17:35, `sucha-jezdnia-relief`) działała w grze: 105 shaderów podmienionych, 0 nieudanych, `exposure texture none`. Cztery zrzuty użytkownika, potem słowa: „Najpierw popraw obraz" (bez wskazania, co).
-Moja ocena zrzutów: jezdnia sucha, fasady z głębią, jasność jak bez efektów (różnica do 2%); wady: pasy na bokach wykuszy i za ostre odbicia na lakierze. FPS: 64 z NR 2, ok. 40 z NR 6, 120 bez wszystkiego. NR 6 to wybór użytkownika, nie zmieniać.
+**Niepełne wczytanie miasta** (raz, start 18:08): brak jezdni, chodnika i nieba, pod spodem dalekie budynki. To nie wada efektów: gra utworzyła 634 shadery wierzchołków zamiast 873 i 3 podmiany tekstur zamiast 20, a mapa miała dobrą sumę. Restart tej samej wersji pomógł, przyczyna nieznana.
+Przed oceną obrazu sprawdź w logu `1746 shaders patched (873 …)` i `20 of 24 replacements`. W drugim starcie nie powstało też 5 z 10 shaderów okien spoza atlasu; skutku na obrazie nie zgłoszono.
+
 `bad_module_info` w dzienniku Windows przy zamykaniu gry było już 2026-12-08, nie jest od moda.
 
 Kolejność prac (użytkownik, 2026-12-25): ziarno, potem AO, GI i odbicia, tekstury na samym końcu.
@@ -24,7 +28,7 @@ Kolejność prac (użytkownik, 2026-12-25): ziarno, potem AO, GI i odbicia, teks
 | Kolory | Post Enabled 1.5, własny tone mapper wyłączony | ACES psuł klimat |
 | Połysk dróg | oryginalny plik mapy | Shiny Roads 0.4 cofnięte |
 | Wyostrzanie RCAS | `[Sharpen]` | działa |
-| Menu | Insert | otwiera się; w jeździe niesprawdzone |
+| Menu | Insert | działa w jeździe: zmiana NR 6 → 0 → 6 trwa ok. 1 s |
 
 F9 przełącza cały post-FX. Przed oceną obrazu sprawdź `[DlssNr]` w `opennr-test\OptiScaler.ini`, bo użytkownik zmienia moc.
 
@@ -48,11 +52,11 @@ Wydajność w 1440p: bez FSR i NR ok. 120 FPS, z NR KLIMAT i post-FX ok. 65. NR 
   `mod\build\helper\dsf-dlss5-offscreen.exe --replay <plik> --out <folder> [--effects 0x7] [--param gi.0=0.8]`. Wypisuje też, ile powierzchni odbija i ile to szyby aut.
 - **Klatki z mapy w przeglądarce** (pomysł użytkownika): `tools/klatki-z-mapy.py`, prawdziwe ulice, od teraz z wypukłymi ścianami i znacznikiem odbić. Ekspozycja nie jest jak w grze. Kamerę spoza auta ustawiaj, zmieniając tablicę `eye` w miejscu, inaczej shader liczy odległość od auta i relief znika. Gdy strona nie wczyta miasta (`ERR_NO_BUFFER_SPACE`), uruchom podgląd od nowa.
 
-**Następny krok:** jazda użytkownika: boki wykuszy (F6 przełącza), lakier i szyby, jezdnia, FPS. Potem F3 za autem i sprawdzenie w `--replay`, czy znacznik działa w prawdziwej grze (na mapie: odbija ok. 15-18%, szyby aut ok. 2%).
+**Następny krok:** tekstury HD, etap 2: ocena porównania przez użytkownika (niżej). Klatkę F3 użytkownik pominął; przy okazji: na mapie odbija ok. 15-18%, szyby aut ok. 2%.
 
 ## Do sprawdzenia w grze przy okazji
 
-- Menu: strzałki nie skręcają autem, zmiana poziomu NR działa (`Menu: NR level … running` w `dsf_enhanced.log`).
+- Menu: czy strzałki nie skręcają autem.
 - GI: klimat, smugi światła za autami. Za jasno: 0.5.
 - Fasady: za mocno `Relief=0.6`. Przycięcie przy pierwszym wczytaniu ulicy może być od mapy wysokości (`height map loaded` w logu podaje czas).
 - Cienie kontaktowe: czy zniknęły czarne kreski. W razie kłopotu wyłączyć.
@@ -74,7 +78,12 @@ Co jest czym (hash = początek nazwy pliku, rozpoznane z wyglądu):
 - Plik ma poziomy 4x i 2x, mniejsze mipy są kopią z gry, więc daleki obraz jest bez zmian. Do karty idzie po 4 MB na klatkę, jeden plik naraz (atlas ok. 80 klatek). Pliki 2x nadal działają. Prawdziwy atlas sprawdzony poza grą na DXVK z gry: 341 MB, bez przycięć.
 - Powiększania nie puszczać razem z grą ani testami: raz Real-ESRGAN przerwał pracę, a testy podmiany padły; osobno jedno i drugie przechodzi.
 
-Etap 2 (po efektach): najpierw tekstury z obecnego zrzutu (ściany, trawa, płoty, drzewa, auta), potem jazda z `Dump=1` po reszcie dzielnic. Do zrobienia przy tym: DXT1 z wyciętą alfą (liście, płoty) i limit pamięci.
+**Etap 2, w toku** (2026-12-25 wieczór, nic z tego nie jest wgrane do gry; mod przechodzi 13 testów):
+- Mod: `[Textures] MaxMB=1024`. Gdy brakuje miejsca, wypadają podmiany niewidziane od 600 klatek, najstarsze pierwsze; gdy wszystkie są w kadrze, zostaje tekstura gry. Poniżej 500 MB wolnej przestrzeni adresowej nowych nie wczytuje.
+- Wycięta alfa (DXT1 i DXT5 z samym 0/255): robi ją `tekstury-hd.py`, mod przepuszcza format bez zmian. Powierzchnia liści i prętów jak w oryginale (różnica do 0,8%).
+- 14 próbek w `zrzuty\tekstury-etap2` (tylko na dysku), średni kolor zmienia się najwyżej o 0,44/255. Najlepsze: cegła, tynk, deski, siatka, napisy i lampy aut. Słabsze: trawa 349B9D97 (drobny ukośny wzór), krata D74498E9 (plamki, których nie było), poprzeczki płotu 97D7A517 (ciemna obwódka), korony drzew (mała różnica).
+- Użytkownik (2026-12-25): „po prostu wszystko po kolei”, **nie chce jeździć po dzielnicach**. Dalej: reszta ze zrzutu, wgranie z kopią, a pozostałe dzielnice bez jazdy, z plików gry (`san_francisco.dngc`), jeśli się da.
+- Białe 512x512 DXT5 z czarnymi plamami to wypalone AO budynków: nie powiększać.
 
 Obejścia ryzyk: szum upscalera przycinać, tekstury od razu skompresowane i wczytywane w tle, każdy kafelek osobno z zapasem kilku pikseli, alfa bez AI, średni kolor jak w oryginale, przy braku pamięci tylko drogi i parter fasad.
 
