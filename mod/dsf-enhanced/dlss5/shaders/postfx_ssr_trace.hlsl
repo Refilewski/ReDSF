@@ -2,16 +2,16 @@
 //
 // Screen-space reflections, ray march at half resolution: one ray per texel and frame, reflected off a
 // slightly tilted normal (g.ssrTune.y, the width of the lobe) so that the temporal pass and the filter
-// average a blurred reflection, longer towards the viewer as on real wet asphalt.
+// average a blurred reflection, longer towards the viewer.
 //
 // The ray is marched along its line on the screen, where 1 / view depth is linear, in up to kSteps steps
 // that grow with the distance (contact reflections need the short ones) and start at a per-frame
 // dither. A step behind the depth buffer after one in front of it is refined by bisection and counts as
 // a hit only when the ray then lies within the thickness behind the surface; otherwise the ray passed
 // behind something in front and marches on. What lies in the reflecting surface's own plane never
-// counts: at shallow angles a pixel of road spans metres of depth and would reflect itself.
-// A ray that finds nothing (sky, off screen, hidden) leaves the pixel as the game drew it: the road's
-// own shading already holds the sky's light.
+// counts: at shallow angles a pixel of it spans metres of depth and would reflect itself.
+// A ray that finds nothing (sky, off screen, hidden) leaves the pixel as the game drew it, with
+// the reflection of its own cube map.
 //
 // t0 depth slot, t1 normalDepth, t2 colorHalf, t3 colorLow; u0 ssrRaw (rgb reflected colour times
 // confidence, a confidence), u1 ssrHit (x view depth of the reflecting surface, 0 = does not reflect,
@@ -64,8 +64,8 @@ void SsrTraceCS(uint2 id : SV_DispatchThreadID) {
   const float hardwareDepth = t_depth.Load(int3(p, 0));
   if (!IsSurface(hardwareDepth)) return;
   const float viewZ = LinearDepth(hardwareDepth);
-  const float3 n = t_normalDepth.Load(int3(p, 0)).xyz;
-  if (SsrSurface(n, viewZ) <= 0.0) return;
+  if (SsrSurface(t_colorHalf.Load(int3(id, 0)).a > 0.5, viewZ) <= 0.0) return;
+  const float3 n = SmoothNormal(t_normalDepth, p, float4(t_normalDepth.Load(int3(p, 0)).xyz, viewZ));
   u_hit[id] = float2(viewZ, 0.0);
 
   const float3 position = ViewPosition(float2(p) + 0.5, viewZ);

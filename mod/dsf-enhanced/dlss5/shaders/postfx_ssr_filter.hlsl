@@ -7,13 +7,14 @@
 // surface lies from the pixel's tangent plane. The history is premultiplied with its confidence, so a
 // texel without a hit lowers the weight and does not darken the colour.
 //
-// t0 this frame's SSR history, t1 its info, t2 normalDepth; u0 ssrFull.
+// t0 this frame's SSR history, t1 its info, t2 normalDepth, t3 colour slot; u0 ssrFull.
 
 #include "postfx_ssr.hlsli"
 
 Texture2D<float4> t_history : register(t0);
 Texture2D<float2> t_info : register(t1);
 Texture2D<float4> t_normalDepth : register(t2);
+Texture2D<float4> t_color : register(t3);
 RWTexture2D<float4> u_ssrFull : register(u0);
 
 static const int kRadius = 2;
@@ -22,7 +23,7 @@ static const int kRadius = 2;
 void SsrFilterCS(uint2 id : SV_DispatchThreadID) {
   if (any(id >= uint2(g.size.xy))) return;
   const float4 nd = t_normalDepth.Load(int3(id, 0));
-  const float surface = SsrSurface(nd.xyz, nd.w);
+  const float surface = SsrSurface(IsReflective(t_color.Load(int3(id, 0)).a), nd.w);
   if (surface <= 0.0) {
     u_ssrFull[id] = 0.0;
     return;
@@ -56,6 +57,6 @@ void SsrFilterCS(uint2 id : SV_DispatchThreadID) {
     return;
   }
   const float confidence = saturate(sum.a / weightSum);
-  const float cosine = dot(nd.xyz, -normalize(position));
+  const float cosine = dot(SmoothNormal(t_normalDepth, int2(id), nd), -normalize(position));
   u_ssrFull[id] = float4(Sanitize(sum.rgb / sum.a), saturate(confidence * g.ssr.x * SsrFresnel(cosine) * surface));
 }

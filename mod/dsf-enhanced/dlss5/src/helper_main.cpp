@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "dsf_dlss5_pipe.h"
+#include "capture.h"
 #include "d3d12_util.h"
 #include "fsr_d3d12.h"
 #include "log.h"
@@ -122,7 +123,7 @@ class Session {
     out->helper_pid = GetCurrentProcessId();
     out->ngx_result = 1;
     // FRAME_PARAMS are understood whether or not post-FX can run here: they also carry FSR's camera.
-    out->capabilities = DSF_DLSS5_CAP_FRAME_PARAMS | DSF_DLSS5_CAP_SUN;
+    out->capabilities = DSF_DLSS5_CAP_FRAME_PARAMS | DSF_DLSS5_CAP_SUN | DSF_DLSS5_CAP_CAPTURE;
     if (helloSeen_) {
       Reply(out, DSF_DLSS5_ERR_PROTOCOL, "HELLO was already sent on this connection");
       return;
@@ -506,6 +507,47 @@ class Session {
       Log("%s frame %llu evaluated, %.2f ms", FeatureName(feature), static_cast<unsigned long long>(in.frame), gpuMs);
     }
     if (postFx != PostFxRun::kNone) AddPassTimes(gpu_.Spans(), bypass);
+    // Before the ACK: the game does not touch the slots until it has it.
+    if ((in.flags & DSF_DLSS5_FRAME_CAPTURE) != 0) WriteCapture(st, in, params);
+  }
+
+  // The frame's inputs to dsf_enhanced\captures next to the log. A failure costs the file, not the frame.
+  void WriteCapture(const FeatureState& st, const DsfDlss5Frame& in, const DsfDlss5FrameParams* params) {
+    Capture c;
+    c.header.width = st.width;
+    c.header.height = st.height;
+    c.header.configFlags = st.flags;
+    c.header.frameFlags = in.flags;
+    std::copy(in.jitter, in.jitter + 2, c.header.jitter);
+    std::copy(in.mv_scale, in.mv_scale + 2, c.header.mvScale);
+    c.header.hasParams = params != nullptr;
+    if (params != nullptr) c.params = *params;
+    const uint32_t slots[3] = {DSF_DLSS5_SLOT_COLOR, DSF_DLSS5_SLOT_DEPTH, DSF_DLSS5_SLOT_MOTION};
+    const D3D12_RESOURCE_STATES kCommon = D3D12_RESOURCE_STATE_COMMON;
+    for (int i = 0; i < 3; ++i) {
+      ID3D12Resource* texture = st.textures[slots[i]].Get();
+      Gpu::Transition(gpu_.Begin(), texture, kCommon, D3D12_RESOURCE_STATE_COPY_SOURCE);
+      bool ok = gpu_.SubmitAndWait() && gpu_.Readback(texture, kCaptureBytesPerPixel[i], &c.slots[i]);
+      Gpu::Transition(gpu_.Begin(), texture, D3D12_RESOURCE_STATE_COPY_SOURCE, kCommon);
+      ok = gpu_.SubmitAndWait() && ok;
+      if (!ok) {
+        Log("capture of frame %llu: slot %u could not be read back", static_cast<unsigned long long>(in.frame), slots[i]);
+        return;
+      }
+    }
+    std::wstring path = args_.logPath.substr(0, args_.logPath.find_last_of(L"\\/") + 1) + L"dsf_enhanced";
+    CreateDirectoryW(path.c_str(), nullptr);
+    path += L"\\captures";
+    CreateDirectoryW(path.c_str(), nullptr);
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t name[64];
+    swprintf_s(name, L"\\%04u%02u%02u-%02u%02u%02u-%llu.dsfcap", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
+               static_cast<unsigned long long>(in.frame));
+    path += name;
+    const bool saved = SaveCapture(path, c);
+    Log("capture of frame %llu, %ux%u%s: %s %ls", static_cast<unsigned long long>(in.frame), st.width, st.height,
+        params != nullptr ? "" : ", without a camera", saved ? "wrote" : "COULD NOT WRITE", path.c_str());
   }
 
   // DSF_DLSS5_MSG_FRAME_PARAMS: kept for the feature's next FRAME, which uses them if they name it.

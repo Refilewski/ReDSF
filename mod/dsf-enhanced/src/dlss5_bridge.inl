@@ -2085,6 +2085,13 @@ bool D5FrameInputs(IDirect3DDevice9* device, IDirect3DTexture9* depth, UINT w, U
     return g_d5_inputs_have_motion;
 }
 
+bool g_d5_capture = false;   // the next anti-aliasing frame's inputs go to a file
+
+bool D5HelperHasCapture()
+{
+    return (static_cast<DWORD>(g_d5_helper_caps) & DSF_DLSS5_CAP_CAPTURE) != 0;
+}
+
 DsfDlss5Frame D5MakeFrame(const D5Feature& f, std::uint64_t n)
 {
     DsfDlss5Frame frame = {};
@@ -2143,6 +2150,14 @@ bool D5ExchangeFrame(D5Feature& f, std::uint64_t n, bool* ack_ok, DsfDlss5FrameA
                 return false;
             }
         }
+    }
+    if (g_d5_capture && f.id != DSF_DLSS5_FEATURE_NR) {   // [PostFX] CaptureKey (toggles.inl)
+        g_d5_capture = false;
+        if (D5HelperHasCapture()) {
+            frame.flags |= DSF_DLSS5_FRAME_CAPTURE;
+        }
+        Log("Capture: %s frame %llu %s", f.name, static_cast<unsigned long long>(n),
+            D5HelperHasCapture() ? "goes to dsf_enhanced\\captures (see the helper's log)" : "not written: this helper is too old for it");
     }
     if (!dsf_dlss5::PipeSend(g_d5_pipe, DSF_DLSS5_MSG_FRAME, frame, kD5FrameTimeoutMs) ||
         !dsf_dlss5::PipeReceive(g_d5_pipe, DSF_DLSS5_MSG_FRAME_ACK, ack, kD5FrameTimeoutMs, &error)) {
@@ -2660,6 +2675,7 @@ void Dlss5OnReset()
     D5ReleasePassTimers();
     g_d5_shaders_failed = false;
     D5ResetStencilShadows();
+    WpOnReset();
     // Reset releases every default-pool resource: forget the targets and textures the hooks saw,
     // so nothing calls into a freed surface before the game binds new ones.
     g_d5.rt0 = nullptr;

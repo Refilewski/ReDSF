@@ -1,20 +1,28 @@
 # Stan prac nad grafiką
 
-Ostatnia zmiana w grze: 2026-12-11 19:24. 2026-12-25 folder wszedł do monorepo `redsf` jako `mod/`; helper z FSR i post-FX przeszedł test bez gry w 1440p z nowej ścieżki, w samej grze jeszcze niesprawdzone.
+Ostatnie wgranie: 2026-12-25 18:04 (`poprawki-obrazu`, tylko mod i ini): odbudowane rozciągnięte ściany i słabsze odbicia. Testy bez gry przeszły, **w grze jeszcze nieuruchomione**, wpływ na FPS niezmierzony.
+
+Poprzednia wersja (17:35, `sucha-jezdnia-relief`) działała w grze: 105 shaderów podmienionych, 0 nieudanych, `exposure texture none`. Cztery zrzuty użytkownika, potem słowa: „Najpierw popraw obraz" (bez wskazania, co).
+Moja ocena zrzutów: jezdnia sucha, fasady z głębią, jasność jak bez efektów (różnica do 2%); wady: pasy na bokach wykuszy i za ostre odbicia na lakierze. FPS: 64 z NR 2, ok. 40 z NR 6, 120 bez wszystkiego. NR 6 to wybór użytkownika, nie zmieniać.
+`bad_module_info` w dzienniku Windows przy zamykaniu gry było już 2026-12-08, nie jest od moda.
+
+Kolejność prac (użytkownik, 2026-12-25): ziarno, potem AO, GI i odbicia, tekstury na samym końcu.
 
 ## Co jest wgrane
 
 | Efekt | Ustawienie | Stan |
 |---|---|---|
-| FSR 4.1.2 + NR | poziom 2 KLIMAT | działa; F11 |
-| AO + relief | `AOStrength=1.3`, `Relief=1.2` | działa, użytkownik: „o wiele lepiej" |
-| SSR | `0.6`, mokrość `0.4` | działa, użytkownik: „zajebiście" |
-| Wgłębione okna | `Depth=0.12` | działa; F6 |
-| GI | `GIStrength=0.5` | wgrane, brak oceny |
+| FSR 4.1.2 + NR | poziom 6 (użytkownik) | działa; F11 |
+| Usuwanie ziarna | `[Grain] Removal=0.9`; F4 | na zrzucie niebo gładkie (drobny kontrast 0,005 zamiast 0,017, razem z FSR) |
+| AO + relief | `AOStrength=1.1`, `Relief=1.2` | przy 1.3 użytkownik: „o wiele lepiej"; nowa, dokładniejsza wersja niesprawdzona w grze |
+| Odbicia (SSR) | `0.5`, `SSRGloss=0.3` | osłabione z 0.8 i 0.5: na klatkach z mapy zmieniają obraz o połowę mniej. Tylko szyby budynków i lakier. Jezdnia i chodnik nie odbijają nic: użytkownik nie chce „plastikowej", mokrej podłogi |
+| Wypukłe fasady | `[Windows] Relief=1.0`, `Depth=0.10`; F6 | ramy, parapety, gzymsy, deski i fugi; odbudowa rozciągniętych ścian |
+| GI | `0.8`, promienie 12 m, nasycenie 1,2 | nowe ustawienie (było 0,5 i 6 m), cieplejsze odbite światło |
 | Smugi słońca | `SunShaftsStrength=0.25` | wgrane, przy zwykłej jeździe się nie włączają: słońce jest 49,5° nad horyzontem, kadr sięga ok. 23° |
+| Mapy cieni słońca | `ShadowMapSize=4096` (było 3072) | wgrane, brak oceny |
 | Cienie kontaktowe | `ContactStrength=0.35` | poprawione 2026-12-11 (tylko na podłożu, bez kresek na autach), brak oceny |
 | Kolory | Post Enabled 1.5, własny tone mapper wyłączony | ACES psuł klimat |
-| Połysk dróg | Shiny Roads zmieszane 0.4 | wgrane, brak oceny |
+| Połysk dróg | oryginalny plik mapy | Shiny Roads 0.4 cofnięte |
 | Wyostrzanie RCAS | `[Sharpen]` | działa |
 | Menu | Insert | otwiera się; w jeździe niesprawdzone |
 
@@ -22,34 +30,53 @@ F9 przełącza cały post-FX. Przed oceną obrazu sprawdź `[DlssNr]` w `opennr-
 
 Wydajność w 1440p: bez FSR i NR ok. 120 FPS, z NR KLIMAT i post-FX ok. 65. NR z trzema przebiegami: ok. 28 FPS, ziarno, twardy kontrast i ciemni przechodnie. To wina NR, nie post-FX.
 
+## Odbicia, relief i GI (2026-12-25, wieczór)
+
+- Mokrą jezdnię robiły trzy rzeczy: SSR działające tylko na powierzchniach poziomych, połysk Shiny Roads i relief 1,2 na ziarnie asfaltu. Teraz relief z post-FX ma na ziemi 1/4 siły, na szkle i lakierze zero.
+- **Znacznik w alfie sceny**: nieprzezroczyste shadery gry piszą tam 1 − z/w (zawsze > 0), a po scenie nikt jej nie czyta. Mod daje: poniżej 0 = odbija (szyby budynków, lakier), 0 = szyba auta. Na szybach aut nie ma już AO, GI ani cieni od wnętrza.
+- **Mapa wysokości** atlasu fasad: `tools/wypuklosci.py` zgaduje ją z rysunku kafelków, wynik `GAME\dsf_enhanced\facade_height.dds` (44 MB). Obejmuje wszystkie 55 shaderów atlasu, też ściany bez szyb. Obrys budynku zostaje prosty, na małych przedmiotach relief prawie znika.
+- **Pasy na bokach wykuszy to dane gry**: ok. 1% powierzchni ścian ma jedną kolumnę kafelka na całą szerokość. Prolog w `window_parallax.h` prowadzi tam teksturę dalej wzdłuż ściany (±0,04 kafelka, tam i z powrotem), jeśli obok wygląda ona podobnie; inaczej zostaje jak w grze (ok. 1/4 takich ścian). Drobna warstwa ziarna biegnie dalej zawsze. Działa do 60 m.
+  Położenie na ścianie bierze z kamery względem obiektu (stała PS c63, `WpSetEye`). Sprawdzone: drewniany dom ze zrzutu (x -2399, z 1099) na mapie, a w teście `--gpu` wzór nie pływa przy ruchu kamery.
+- Z ok. 2 m i pod ostrym kątem krawędzie ram okien są ząbkowane (widać na klatkach z mapy, w grze niesprawdzone).
+- Na klatkach z mapy (4 miejsca, 1440p) średnia jasność −1,8 do −3,0% względem gry bez efektów (przedtem −6,1 i −5,7% w dwóch pierwszych).
+
+## Ziarno, AO i narzędzia
+
+- Ziarno dodaje tone map gry (PS `2F0359F4`, stała `g_NoiseParams2.x` = 0,25), a RCAS je wzmacnia. Mod zmniejsza tę stałą na czas tego rysowania; zostaje 1/10, żeby niebo nie miało pasów.
+- AO: 16 kroków w 2 kierunkach, ok. 0,5 ms w 1440p. Historia ograniczona do otoczenia z bieżącej klatki, więc za autem nie zostają smugi (sprawdzone na jeździe z mapy, ok. 110 km/h).
+- **Zrzut klatki**: F3 w grze zapisuje kolor, głębię, ruch i kamerę do `GAME\dsf_enhanced\captures`. Strojenie bez gry:
+  `mod\build\helper\dsf-dlss5-offscreen.exe --replay <plik> --out <folder> [--effects 0x7] [--param gi.0=0.8]`. Wypisuje też, ile powierzchni odbija i ile to szyby aut.
+- **Klatki z mapy w przeglądarce** (pomysł użytkownika): `tools/klatki-z-mapy.py`, prawdziwe ulice, od teraz z wypukłymi ścianami i znacznikiem odbić. Ekspozycja nie jest jak w grze. Kamerę spoza auta ustawiaj, zmieniając tablicę `eye` w miejscu, inaczej shader liczy odległość od auta i relief znika. Gdy strona nie wczyta miasta (`ERR_NO_BUFFER_SPACE`), uruchom podgląd od nowa.
+
+**Następny krok:** jazda użytkownika: boki wykuszy (F6 przełącza), lakier i szyby, jezdnia, FPS. Potem F3 za autem i sprawdzenie w `--replay`, czy znacznik działa w prawdziwej grze (na mapie: odbija ok. 15-18%, szyby aut ok. 2%).
+
 ## Do sprawdzenia w grze przy okazji
 
 - Menu: strzałki nie skręcają autem, zmiana poziomu NR działa (`Menu: NR level … running` w `dsf_enhanced.log`).
-- GI: klimat, smugi światła za autami. Za jasno: 0.3, za słabo: 0.8.
+- GI: klimat, smugi światła za autami. Za jasno: 0.5.
+- Fasady: za mocno `Relief=0.6`. Przycięcie przy pierwszym wczytaniu ulicy może być od mapy wysokości (`height map loaded` w logu podaje czas).
 - Cienie kontaktowe: czy zniknęły czarne kreski. W razie kłopotu wyłączyć.
 
-## Następne zadanie: tekstury HD (decyzja użytkownika 2026-12-11, kod niezaczęty)
+## Na koniec: tekstury HD (etap 1 gotowy)
 
 Mod zrzuca tekstury gry, upscaler AI powiększa wybrane 2x, mod podmienia je w locie po hashu zawartości. Plików gry nie ruszać.
 
-Wiadomo:
-- `Driver.exe` ma flagę LAA (4 GB).
-- Hash jest gotowy: `ReplayFilmHash` w `src/replay_film.inl`. Podmiana w hooku `D5SetTexture` (`src/dlss5_feed.inl`). Hook `D5CreateTexture` rejestruje dziś tylko RT i głębię, zwykłe tekstury trzeba dopisać.
-- Atlas fasad: 4096x4096 DXT5 w `san_francisco.dngc` (offset 0xE3B060), kafelki 128 px, alfa = maska szkła dla okien.
+- Atlas fasad: 4096x4096 DXT5 w `san_francisco.dngc` (offset 0xE3B060), kafelki 128 px (środek 112 zawija się, 8 px brzegu z każdej strony), alfa = maska szkła dla okien.
+- Tekstury sceny są w puli MANAGED, prawie same DXT1/DXT5, pisane przez LockRect. Doczytywanie miasta tworzy nowe obiekty, ale adresy się powtarzają: podmianę kasować w `TexNoteCreate`.
+- Zrzut z 3 min jazdy (310 plików, część dzielnic): `GAME\dsf_enhanced\texture_dump`; `Dump` w ini jest wyłączony.
 
-Najpierw sprawdzić logiem z jednej jazdy: pule i formaty tekstur, czy dane idą przez LockRect czy D3DX, czy doczytywanie miasta używa tych samych obiektów ponownie.
+Co jest czym (hash = początek nazwy pliku, rozpoznane z wyglądu):
+- Asfalt, chodniki i atlas fasad: listy w `tools/tekstury-hd.py`.
+- **Nie powiększać**: 528x528 DXT1 (wypalone światło i cień z góry), białe 512 DXT5 na stage 2 (wypalone AO budynków), niebieskie i zielone (normalne, maski).
 
-Etap 1: zrzut w ini (DDS z hashem w nazwie, tylko tekstury sceny, plansza zbiorcza) → asfalt, chodnik i 2-3 fasady → 2x → podmiana (D3DPOOL_DEFAULT) → klawisz porównania i pozycja w menu → pomiar FPS i wolnej przestrzeni adresowej. Etap 2 dopiero po ocenie użytkownika.
+**Wersja 4x** (użytkownik: „Tak"), wgrana 2026-12-25, **działa w grze**: 20 z 20 podmian, 416 MB, wolna przestrzeń adresowa 2029 MB, 120 FPS (limit) z F5 i bez. Zrzuty użytkownika (słownej oceny brak): krata bramy, klamka, deski i cegły wyraźnie ostrzejsze, barwa bez zmian. Przy wczytywaniu miasta pojedyncze klatki do 125 ms, przyczyna (gra czy podmiana) nierozdzielona. Cofnięcie do 2x: `GAME\_backup\tekstury-4x-2026-12-25-164109\undo.ps1`.
+- 20 tekstur: 6 asfaltu, 13 chodników, cały atlas fasad 16384x16384. Lista i sposób w `tools/tekstury-hd.py`: ostrość z AI, jasność z oryginału, barwa z oryginału tylko rozmyta (drobne plamy to ślad DXT).
+- Plik ma poziomy 4x i 2x, mniejsze mipy są kopią z gry, więc daleki obraz jest bez zmian. Do karty idzie po 4 MB na klatkę, jeden plik naraz (atlas ok. 80 klatek). Pliki 2x nadal działają. Prawdziwy atlas sprawdzony poza grą na DXVK z gry: 341 MB, bez przycięć.
+- Powiększania nie puszczać razem z grą ani testami: raz Real-ESRGAN przerwał pracę, a testy podmiany padły; osobno jedno i drugie przechodzi.
 
-Uzgodnione obejścia ryzyk:
-- Ziarno: relief czyta rozmytą jasność, szum upscalera przycinać.
-- Zacięcia: tekstury od razu skompresowane, wczytywane w tle.
-- Szwy: każdy kafelek 128 px osobno, z zapasem kilku pikseli.
-- Alfa (połysk, szyby): zwykła interpolacja, bez AI.
-- Kolor: średnia każdej tekstury jak w oryginale.
-- Brak pamięci: tylko drogi i parter fasad.
+Etap 2 (po efektach): najpierw tekstury z obecnego zrzutu (ściany, trawa, płoty, drzewa, auta), potem jazda z `Dump=1` po reszcie dzielnic. Do zrobienia przy tym: DXT1 z wyciętą alfą (liście, płoty) i limit pamięci.
 
-Upscaler: kandydat Real-ESRGAN ncnn-vulkan (GitHub xinntao/Real-ESRGAN). Pobranie za zgodą, po podaniu pliku i rozmiaru.
+Obejścia ryzyk: szum upscalera przycinać, tekstury od razu skompresowane i wczytywane w tle, każdy kafelek osobno z zapasem kilku pikseli, alfa bez AI, średni kolor jak w oryginale, przy braku pamięci tylko drogi i parter fasad.
 
 ## Otwarte
 

@@ -30,8 +30,11 @@ Texture2D<float> t_depth : register(t0);
 Texture2D<float4> t_normalDepth : register(t1);
 RWTexture2D<float2> u_aoRaw : register(u0);
 
-static const uint kSlices = 3;
-static const uint kSteps = 6;
+// Many steps on few slices: the steps find the occluders (6 of them left contacts too open, 0.11 off the ray traced
+// reference where occluded against 0.07 with 16), the slices' noise is gone after the temporal pass (3 slices measure
+// the same as 2).
+static const uint kSlices = 2;
+static const uint kSteps = 16;
 
 // acos to about 1e-3 rad over [-1, 1] (Lagarde's first-order fit), much cheaper than the intrinsic.
 float FastAcos(float x) {

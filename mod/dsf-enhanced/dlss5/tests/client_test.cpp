@@ -24,7 +24,7 @@
 // must announce DSF_DLSS5_CAP_FRAME_PARAMS; every frame then sends FRAME_PARAMS with the synthetic
 // camera and asks for AO, GI and SSR. Afterwards, with AO alone, on a still camera with BYPASS + POSTFX (post-FX into Output, no
 // FSR), the output read back as f16 must equal the input bit for bit on the sky and be darker where
-// the ray-traced AO is dark; GI alone may only add light and SSR alone must change the ground, neither the sky. FRAME_PARAMS for another frame or another feature must give the plain
+// the ray-traced AO is dark; GI alone may only add light and SSR alone must change what reflects, neither the sky. FRAME_PARAMS for another frame or another feature must give the plain
 // path (BYPASS: Output = Color exactly) with status OK, and FSR frames without matching FRAME_PARAMS
 // must still run.
 //
@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "dsf_dlss5_pipe.h"
+#include "../src/capture.h"
 #include "../src/image_io.h"
 #include "synthetic_scene.h"
 
@@ -338,11 +339,10 @@ class Client {
     p.ao[0] = 1.0f;
     p.ao[1] = 1.5f;
     p.ao[2] = 0.6f;
-    // And for SSR: strength 0.5, 60 m, wetness 0.3, surfaces within about 25 degrees of level.
+    // And for SSR: strength 0.5, 60 m, gloss 0.3.
     p.ssr[0] = 0.5f;
     p.ssr[1] = 60.0f;
     p.ssr[2] = 0.3f;
-    p.ssr[3] = 0.9f;
     // GI at strength 1, 6 m rays, half res.
     p.gi[0] = 1.0f;
     p.gi[1] = 6.0f;
@@ -509,8 +509,11 @@ bool PostFxChecks(const Options& o, Client& client, uint64_t* last) {
     checks &= Expect(brighter > static_cast<size_t>(w) * h / 50 && darker == 0 && skyChanged == 0 && nonFinite == 0,
                      "GI adds light, not in the sky; no NaN or Inf");
   }
-  // SSR alone, on the same frame: it changes the road and nothing in the sky.
+  // SSR alone, on the same frame with every surface marked as reflecting (alpha below 0): nothing in the sky changes.
   effects = DSF_DLSS5_FX_SSR;
+  synthetic::Frame mirrors = s;
+  for (size_t i = 3; i < mirrors.linear.size(); i += 4) mirrors.linear[i] = -1.0f;
+  client.Prepare(mirrors);
   ok = true;
   for (int f = 0; f < 8 && ok; ++f) ok = run(true, 0, fsr, kBypassPostFx | (f == 0 ? DSF_DLSS5_FRAME_RESET : 0), &out);
   checks &= Expect(ok, "8 frames with BYPASS + POSTFX, SSR alone");
@@ -518,13 +521,14 @@ bool PostFxChecks(const Options& o, Client& client, uint64_t* last) {
     size_t skyChanged = 0, changed = 0, nonFinite = 0;
     for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
       for (int k = 0; k < 4; ++k) nonFinite += !std::isfinite(DirectX::PackedVector::XMConvertHalfToFloat(out[i * 4 + k]));
-      const bool differs = std::memcmp(&out[i * 4], &input[i * 4], 8) != 0;
+      const bool differs = std::memcmp(&out[i * 4], &input[i * 4], 6) != 0;
       changed += differs;
       skyChanged += differs && s.depth[i] >= 1.0f;
     }
     Say("  SSR alone: %zu pixels changed (%.1f%%), sky %zu, NaN/Inf %zu", changed, 100.0 * changed / (static_cast<double>(w) * h), skyChanged, nonFinite);
-    checks &= Expect(changed > static_cast<size_t>(w) * h / 20 && skyChanged == 0 && nonFinite == 0, "SSR changes the ground, not the sky; no NaN or Inf");
+    checks &= Expect(changed > static_cast<size_t>(w) * h / 20 && skyChanged == 0 && nonFinite == 0, "SSR changes what reflects, not the sky; no NaN or Inf");
   }
+  client.Prepare(s);
   // The sun's effects: shafts (the sun ahead) only add, contact shadows only take away, and FRAME_PARAMS of
   // the size without the sun's fields are taken and give neither.
   for (const bool shafts : {true, false}) {
@@ -566,6 +570,25 @@ bool PostFxChecks(const Options& o, Client& client, uint64_t* last) {
   // the camera only (no POSTFX).
   checks &= Expect(run(true, 5, fsr, DSF_DLSS5_FRAME_POSTFX, &out), "FSR with POSTFX and FRAME_PARAMS for another frame: status OK");
   checks &= Expect(run(true, 0, fsr, 0, &out), "FSR with FRAME_PARAMS and without POSTFX (camera only): status OK");
+  // The capture: the frame's inputs in a file next to the helper's log, the frame itself as always.
+  std::vector<uint16_t> captured;
+  checks &= Expect(run(true, 0, fsr, kBypassPostFx | DSF_DLSS5_FRAME_CAPTURE, &captured), "a FRAME with CAPTURE: status OK");
+  {
+    const std::wstring dir = o.outDir + L"\\dsf_enhanced\\captures\\";
+    wchar_t pattern[32];
+    swprintf_s(pattern, L"*-%llu.dsfcap", static_cast<unsigned long long>(n));
+    WIN32_FIND_DATAW found = {};
+    const HANDLE search = FindFirstFileW((dir + pattern).c_str(), &found);
+    Capture c;
+    const bool read = search != INVALID_HANDLE_VALUE && LoadCapture(dir + found.cFileName, &c);
+    if (search != INVALID_HANDLE_VALUE) FindClose(search);
+    checks &= Expect(read && c.header.width == w && c.header.height == h && c.header.hasParams == 1 && c.params.frame == n &&
+                         std::memcmp(c.params.view_proj, cam.viewProj, sizeof(cam.viewProj)) == 0,
+                     "the capture has the frame's size and camera");
+    checks &= Expect(read && c.slots[0].size() == input.size() * 2 && std::memcmp(c.slots[0].data(), input.data(), c.slots[0].size()) == 0 &&
+                         std::memcmp(c.slots[1].data(), s.depth.data(), c.slots[1].size()) == 0,
+                     "the capture's colour and depth are the game's, bit for bit");
+  }
   // And post-FX come back with matching FRAME_PARAMS.
   checks &= Expect(run(true, 0, fsr, kBypassPostFx, &out) && !sameAsInput(out), "matching FRAME_PARAMS again: post-FX change Output");
   return checks;

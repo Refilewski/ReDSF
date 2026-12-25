@@ -36,7 +36,11 @@
 //             sun's direction when known) lights upper edges and shades lower ones
 // Small height steps count in full, big ones (shadow edges, road markings, signs) fade out (Soft). Taps
 // on another surface count as flat. A ring smaller than a pixel fades out with distance. The term is
-// luminance only and around 1, so hue and overall brightness stay.
+// luminance only and around 1, so hue and overall brightness stay. Asphalt and pavement get g.relief.z of it,
+// or their grain glitters like wet stone; glass and car paint none.
+//
+// Car windows (IsCarWindow) are blended over the interior and leave no depth: what is computed from depth
+// there belongs to the seats behind them, so AO, relief, contact shadows and GI leave them alone.
 //
 // Contact shadows (postfx_contact_*.hlsl) take away sunlight, and what already lies in a shadow has none:
 // pixels clearly darker than their surroundings lose nothing, so the game's own shadows get no second one.
@@ -153,7 +157,8 @@ float ReliefTerm(float2 pixel, float4 nd) {
     gradient += fade * ringGradient * (2.0 / float(kReliefTaps));
   }
 
-  const float strength = g.relief.x;
+  const float ground = g.upView.w > 0.5 ? smoothstep(0.8, 0.95, dot(n, g.upView.xyz)) : 0.0;
+  const float strength = g.relief.x * lerp(1.0, g.relief.z, ground);
   // Ridges gain half of what grooves lose.
   const float cavityStops = -strength * 1.6 * (cavity > 0.0 ? cavity : 0.5 * cavity);
   const float3 tilted = normalize(n - strength * 1.5 * (gradient.x * t1 + gradient.y * t2));
@@ -225,11 +230,12 @@ void CompositeCS(uint2 id : SV_DispatchThreadID) {
     return;
   }
   float3 lit = colour.rgb;
-  if ((effects & PFX_FX_AO) != 0u) lit *= AoTerm(id, colour.rgb, nd.xyz);
-  if (g.relief.x > 0.0) lit *= ReliefTerm(float2(id) + 0.5, nd);
+  const bool solid = !IsCarWindow(colour.a);
+  if (solid && (effects & PFX_FX_AO) != 0u) lit *= AoTerm(id, colour.rgb, nd.xyz);
+  if (solid && g.relief.x > 0.0 && !IsReflective(colour.a)) lit *= ReliefTerm(float2(id) + 0.5, nd);
   // The effect bits in g.frame.y are set only for the effects that ran.
-  if ((effects & PFX_FX_CONTACT) != 0u) lit *= ContactTerm(id, colour.rgb);
-  if ((effects & PFX_FX_GI) != 0u) {
+  if (solid && (effects & PFX_FX_CONTACT) != 0u) lit *= ContactTerm(id, colour.rgb);
+  if (solid && (effects & PFX_FX_GI) != 0u) {
     const float4 gi = t_gi.Load(int3(id, 0));
     lit += gi.rgb * gi.a;
   }

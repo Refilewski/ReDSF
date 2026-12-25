@@ -39,16 +39,16 @@ static_assert(menu::kSoloCount == PFX_SOLO_COUNT, "SOLO names postfx.inl's PfxSo
 
 struct MenuState
 {
-    bool aa, postfx, ao, relief, gi, ssr, shafts, contact, sun_relief, windows, sharpen, tonemap;
-    float ao_s, relief_s, gi_s, ssr_s, shafts_s, contact_s, sharpen_stops;
+    bool aa, postfx, ao, relief, gi, ssr, shafts, contact, sun_relief, windows, textures, grain, sharpen, tonemap;
+    float ao_s, relief_s, gi_s, ssr_s, shafts_s, contact_s, grain_s, sharpen_stops;
     int preview, solo;
 };
 
 MenuState MenuCapture()
 {
     return {g_dlaa_on, g_postfx_on, g_postfx_ao, g_postfx_relief_on, g_postfx_gi, g_postfx_ssr, g_postfx_shafts, g_postfx_contact,
-        g_postfx_sun_relief, g_wp_on, g_sharpen_on, g_tm_on, g_postfx_ao_params[0], g_postfx_relief[0], g_postfx_gi_params[0],
-        g_postfx_ssr_params[0], g_postfx_shafts_params[0], g_postfx_contact_params[0], g_sharpen_stops, g_postfx_debug, g_postfx_solo};
+        g_postfx_sun_relief, g_wp_on, g_tex_hd_on, g_grain_on, g_sharpen_on, g_tm_on, g_postfx_ao_params[0], g_postfx_relief[0], g_postfx_gi_params[0],
+        g_postfx_ssr_params[0], g_postfx_shafts_params[0], g_postfx_contact_params[0], g_grain_removal, g_sharpen_stops, g_postfx_debug, g_postfx_solo};
 }
 
 void MenuApply(const MenuState& s)
@@ -63,6 +63,8 @@ void MenuApply(const MenuState& s)
     g_postfx_contact = s.contact;
     g_postfx_sun_relief = s.sun_relief;
     g_wp_on = s.windows;
+    g_tex_hd_on = s.textures;
+    g_grain_on = s.grain;
     g_sharpen_on = s.sharpen;
     g_tm_on = s.tonemap;
     g_postfx_ao_params[0] = s.ao_s;
@@ -71,6 +73,7 @@ void MenuApply(const MenuState& s)
     g_postfx_ssr_params[0] = s.ssr_s;
     g_postfx_shafts_params[0] = s.shafts_s;
     g_postfx_contact_params[0] = s.contact_s;
+    g_grain_removal = s.grain_s;
     g_sharpen_stops = s.sharpen_stops;
     g_postfx_debug = s.preview;
     g_postfx_solo = s.solo;
@@ -89,17 +92,19 @@ struct MenuStrength
     bool* on;
     float* value;
     float low, high, step;
-    const char* key_on;      // [PostFX], for SAVE TO INI (nullptr: the relief, off as Relief=0)
+    const char* section;     // for SAVE TO INI
+    const char* key_on;      // [PostFX], (nullptr: off is saved as strength 0, or not at all outside [PostFX])
     const char* key_value;
 };
 
 const MenuStrength kMenuStrengths[] = {
-    {menu::ROW_AO, &g_postfx_ao, &g_postfx_ao_params[0], 0.0f, 2.0f, 0.1f, "AO", "AOStrength"},
-    {menu::ROW_RELIEF, &g_postfx_relief_on, &g_postfx_relief[0], 0.0f, 2.0f, 0.1f, nullptr, "Relief"},
-    {menu::ROW_GI, &g_postfx_gi, &g_postfx_gi_params[0], 0.0f, 4.0f, 0.1f, "GI", "GIStrength"},
-    {menu::ROW_SSR, &g_postfx_ssr, &g_postfx_ssr_params[0], 0.0f, 1.0f, 0.05f, "SSR", "SSRStrength"},
-    {menu::ROW_SHAFTS, &g_postfx_shafts, &g_postfx_shafts_params[0], 0.0f, 2.0f, 0.05f, "SunShafts", "SunShaftsStrength"},
-    {menu::ROW_CONTACT, &g_postfx_contact, &g_postfx_contact_params[0], 0.0f, 1.0f, 0.05f, "ContactShadows", "ContactStrength"},
+    {menu::ROW_AO, &g_postfx_ao, &g_postfx_ao_params[0], 0.0f, 2.0f, 0.1f, "PostFX", "AO", "AOStrength"},
+    {menu::ROW_RELIEF, &g_postfx_relief_on, &g_postfx_relief[0], 0.0f, 2.0f, 0.1f, "PostFX", nullptr, "Relief"},
+    {menu::ROW_GI, &g_postfx_gi, &g_postfx_gi_params[0], 0.0f, 4.0f, 0.1f, "PostFX", "GI", "GIStrength"},
+    {menu::ROW_SSR, &g_postfx_ssr, &g_postfx_ssr_params[0], 0.0f, 1.0f, 0.05f, "PostFX", "SSR", "SSRStrength"},
+    {menu::ROW_SHAFTS, &g_postfx_shafts, &g_postfx_shafts_params[0], 0.0f, 2.0f, 0.05f, "PostFX", "SunShafts", "SunShaftsStrength"},
+    {menu::ROW_CONTACT, &g_postfx_contact, &g_postfx_contact_params[0], 0.0f, 1.0f, 0.05f, "PostFX", "ContactShadows", "ContactStrength"},
+    {menu::ROW_GRAIN, &g_grain_on, &g_grain_removal, 0.0f, 1.0f, 0.1f, "Grain", nullptr, "Removal"},
 };
 
 const MenuStrength* MenuStrengthOf(int row)
@@ -127,6 +132,8 @@ bool* MenuSwitchOf(int row)
         return &g_postfx_sun_relief;
     case menu::ROW_WINDOWS:
         return &g_wp_on;
+    case menu::ROW_TEXTURES:
+        return &g_tex_hd_on;
     case menu::ROW_SHARPEN:
         return &g_sharpen_on;
     case menu::ROW_TONEMAP:
@@ -139,8 +146,8 @@ bool* MenuSwitchOf(int row)
 }
 
 // EVERYTHING: the switches it turns, those the session has.
-bool* const kMenuMainSwitches[] = {&g_dlaa_on, &g_postfx_on, &g_sharpen_on, &g_wp_on, &g_tm_on};
-const bool* const kMenuMainEnables[] = {&g_dlaa_enable, &g_postfx_enable, &g_sharpen_enable, &g_wp_enable, &g_tm_enable};
+bool* const kMenuMainSwitches[] = {&g_dlaa_on, &g_postfx_on, &g_sharpen_on, &g_wp_on, &g_tex_hd_on, &g_grain_on, &g_tm_on};
+const bool* const kMenuMainEnables[] = {&g_dlaa_enable, &g_postfx_enable, &g_sharpen_enable, &g_wp_enable, &g_tex_hd_enable, &g_grain_enable, &g_tm_enable};
 
 bool MenuAllOn()
 {
@@ -190,6 +197,10 @@ bool MenuRowAvailable(int row)
         return g_dlaa_enable && g_d5_helper && g_menu_nr_applied != -2;
     case menu::ROW_WINDOWS:
         return g_wp_enable;
+    case menu::ROW_TEXTURES:
+        return g_tex_hd_enable;
+    case menu::ROW_GRAIN:
+        return g_grain_enable;
     case menu::ROW_SHARPEN:
         return g_sharpen_enable;
     case menu::ROW_TONEMAP:
@@ -393,10 +404,12 @@ bool MenuSaveIni()
     }
     for (const MenuStrength& s : kMenuStrengths) {
         if (s.key_on != nullptr) {
-            menu::IniSet(&text, "PostFX", s.key_on, *s.on ? "1" : "0");
-            menu::IniSet(&text, "PostFX", s.key_value, menu::FormatNumber(*s.value));
+            menu::IniSet(&text, s.section, s.key_on, *s.on ? "1" : "0");
+            menu::IniSet(&text, s.section, s.key_value, menu::FormatNumber(*s.value));
+        } else if (s.row == menu::ROW_GRAIN) {
+            menu::IniSet(&text, s.section, s.key_value, menu::FormatNumber(*s.value));
         } else {
-            menu::IniSet(&text, "PostFX", s.key_value, menu::FormatNumber(*s.on ? *s.value : 0.0f));
+            menu::IniSet(&text, s.section, s.key_value, menu::FormatNumber(*s.on ? *s.value : 0.0f));
         }
     }
     menu::IniSet(&text, "PostFX", "SunRelief", g_postfx_sun_relief ? "1" : "0");
@@ -489,6 +502,8 @@ void MenuAct(int row, int dir)
             g_postfx_on = g_menu_before_off.postfx;
             g_sharpen_on = g_menu_before_off.sharpen;
             g_wp_on = g_menu_before_off.windows;
+            g_tex_hd_on = g_menu_before_off.textures;
+            g_grain_on = g_menu_before_off.grain;
             g_tm_on = g_menu_before_off.tonemap;
         } else {
             for (bool* on : kMenuMainSwitches) {

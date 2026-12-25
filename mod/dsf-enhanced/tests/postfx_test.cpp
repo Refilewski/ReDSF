@@ -476,6 +476,11 @@ void TestToneMapRecognition()
     CHECK(!pfx::EncodesSrgb(vanilla.data()));
     const std::vector<std::uint32_t> graded = Compile(kGameLayout1, "ps_3_0");
     CHECK(pfx::ToneMapLayout(graded.data()) == pfx::kToneMapGraded);
+    CHECK(pfx::FindFloatRegister(graded.data(), "g_NoiseParams2") == 2);
+    CHECK(pfx::FindFloatRegister(graded.data(), "g_NoiseParams") == -1);
+    CHECK(pfx::FindFloatRegister(graded.data(), "g_samNoise") == -1);   // a sampler
+    CHECK(pfx::FindFloatRegister(vanilla.data(), "g_NoiseParams2") == -1);
+    CHECK(pfx::FindFloatRegister(nullptr, "g_NoiseParams2") == -1);
     CHECK(!pfx::EncodesSrgb(graded.data()));
     const std::vector<std::uint32_t> encoded = Compile(WithDefines(kGameLayout1, "#define ENCODE\n").c_str(), "ps_3_0");
     CHECK(pfx::ToneMapLayout(encoded.data()) == pfx::kToneMapGraded);

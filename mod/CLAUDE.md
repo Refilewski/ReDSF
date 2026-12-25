@@ -25,10 +25,13 @@ Gra PC 1.04, 32-bit D3D9. Karta RX 9070, **tylko AMD**: DLSS i NGX nie działaj�
 |---|---|
 | Kod moda | `dsf-enhanced\`: git subtree z https://github.com/xob0t/dsf-enhanced (MIT), baza `47316b2`, nasze zmiany od commita `6e5d6c5` |
 | Post-FX w modzie | `src\postfx*.{inl,h}`, `menu.inl`, `menu_model.h`, `window_parallax.*`, `dlss5_bridge.inl`, `dlss5_feed.inl` |
+| Ziarno | `src\film_grain.inl`, test `film_grain_test.cpp`, `[Grain]` |
+| Tekstury HD | podmiana 2x lub 4x `src\texture_replace.inl`, zrzut `texture_survey.inl` i `texture_dump.h`, testy `tests\texture_*_test.cpp`, ustawienia `[Textures]`; powiększanie `tools\tekstury-hd.py` (Real-ESRGAN w `%USERPROFILE%\realesrgan`); pliki `GAME\dsf_enhanced\textures` |
+| Wypukłe fasady, odbudowa rozciągniętych ścian i znacznik odbić | `src\window_parallax.{h,inl}`, test `window_parallax_test.cpp` (też `--gpu`), `[Windows]`; mapa wysokości: `tools\wypuklosci.py` |
 | Helper | `dlss5\src\postfx_d3d12.cpp`, `fsr_d3d12.cpp`, `helper_main.cpp`, shadery `dlss5\shaders\`, protokół `dlss5\include\dsf_dlss5_protocol.h` |
 | Helper używany w grze | `opennr-test\dsf-dlss5-helper.exe` (wariant `-AppLocalDlls`), wskazany w `GAME\dsf_enhanced.ini`: `HelperPath`, `HelperRuntime` |
 | Helper bez NR | `GAME\dlss5\` |
-| Skrypty | `tools\` (`install-postfx-test.ps1` wgrywa z kopią i `undo.ps1`; `start-gra.ps1` to `START-GRA.bat`) |
+| Skrypty | `tools\` (`klatki-z-mapy.py`: klatki testowe z mapy rebase w przeglądarce, opis w pliku; `install-postfx-test.ps1` wgrywa z kopią i `undo.ps1`; `start-gra.ps1` to `START-GRA.bat`) |
 | Analizy kodu gry i SDK | `backups\postfx-reports\` (tylko na dysku, poza repo) |
 | Pełna historia | `backups\md-2026-12-25\` (`REPORT.md`, `POSTFX-STATUS.md`, `PLAN-DSF-AMD.md`), czytaj tylko w razie potrzeby |
 
@@ -36,18 +39,21 @@ Nowsza wersja autora: `git subtree pull --prefix=mod/dsf-enhanced https://github
 
 ## Budowanie i testy
 
-- Mod x86: `dsf-enhanced\build.ps1` (z testami). Helper x64: `dlss5\build.ps1` i `dlss5\build.ps1 -AppLocalDlls`.
-- **Uwaga (2026-12-25): na dysku nie ma Windows SDK 10.0.26100**, więc te buildy najpewniej staną na `windows.h`. Trzeba go doinstalować (za zgodą).
-  Do tego czasu nie usuwaj `dsf-enhanced\build`, `dist`, `dlss5\build` ani `dlss5\external`: nie ma ich w repo i nie da się ich odtworzyć.
-- Bez gry: `dlss5\build\x64\dsf-dlss5-offscreen.exe --postfx --relief 1.2` oraz
-  `dlss5\build\x86\dsf-dlss5-client-test.exe --helper opennr-test\dsf-dlss5-helper.exe --runtime opennr-test\OptiScaler --feature fsr --postfx --width 2560 --height 1440 --out <istniejący folder>` (pełne ścieżki; ok. 20-65 s).
+- **Mod x86: `tools\build-mod.ps1`** (ok. 5 s, z 13 testami, wynik w `mod\build`). Kompilator z Visual Studio 18, nagłówki Windows z `%USERPROFILE%\winsdk` (paczki NuGet, bez instalacji w systemie).
+  Wgranie: `tools\install-postfx-test.ps1 -AsiOnly -Asi <pełna ścieżka mod\build\dsf_enhanced.asi>`.
+- **Helper x64: `tools\build-helper.ps1`** (ok. 5 s, shadery i oba warianty, wynik w `mod\build\helper`, dla `opennr-test` podfolder `applocal`).
+  Wgranie wszystkiego: `install-postfx-test.ps1 -Asi … -Helper build\helper\dsf-dlss5-helper.exe -HelperNr build\helper\applocal\dsf-dlss5-helper.exe` (pełne ścieżki).
+- Skrypty autora (`dsf-enhanced\build.ps1`, `dlss5\build.ps1`) szukają SDK w systemie, więc bez przeróbki nie ruszą.
+  Nie usuwaj `dsf-enhanced\build`, `dist`, `dlss5\build` ani `dlss5\external`: nie ma ich w repo. `build.ps1` autora sam kasuje `build` i `dist`.
+- Bez gry (programy z `mod\build\helper`): `dsf-dlss5-offscreen.exe --postfx --relief 1.2` (samo AO: `--ao-only`; klatka z gry: `--replay`) oraz
+  `dsf-dlss5-client-test.exe --helper opennr-test\dsf-dlss5-helper.exe --runtime opennr-test\OptiScaler --feature fsr --postfx --width 2560 --height 1440 --out <istniejący folder>` (pełne ścieżki; ok. 20-65 s).
   Bez istniejącego `--out` test pada na `HELLO failed`, bo helper nie może otworzyć logu.
 - Gotowe testy moda: `dsf-enhanced\build\*_test.exe`.
 - Logi w `GAME`: `dsf_enhanced.log`, `dsf-dlss5-helper.log`, `Driver_d3d9.log`, `Driver.log`. NR: `opennr-test\OptiScaler.log`, `mochizuki_nr.log`.
 
 ## Zasady projektu
 
-- Shiny Roads i DriverNGToolkit (źródła w `src\`) usunięto 2026-12-25. `install-klimat.ps1` i `build-drivernghook.ps1` wymagają ich ponownego pobrania.
+- Shiny Roads i DriverNGToolkit (źródła w `src\`) usunięto 2026-12-25, a mapa w grze jest znów oryginalna. `install-klimat.ps1` i `build-drivernghook.ps1` wymagają ich ponownego pobrania.
 - Kod moda jest na licencji MIT: nie kopiuj kodu GPL z OpenNR i OptiScalera. DLL-i NVIDII nie dodawaj.
 - Globalnych warstw Vulkan nie ruszaj (ReShade używają inne gry). `dxvk.conf` zmieniaj tylko za zgodą, z kopią.
 
@@ -60,4 +66,5 @@ Nowsza wersja autora: `git subtree pull --prefix=mod/dsf-enhanced https://github
 - Kierunek „world up" po wczytaniu przeskakuje na kilka sekund z +Y na -X. Helper to ignoruje (`TrackUp`).
 - Start przez launcher uruchamia `Driver.exe` dwa razy; zniknięcie pierwszego procesu to nie awaria.
 - `Map failed` w kliencie testowym 1440p oznaczało zapełnione 2 GB; pomaga `/LARGEADDRESSAWARE` w `build.ps1`.
-- FSR FG, sprzętowy RT, POM i wyjście HDR: nie robić. Generator klatek to AFMF 2 w Adrenalinie, bez kodu.
+- Alfa sceny to znacznik dla helpera: < 0 odbija, 0 szyba auta, > 0 reszta. Jezdnia i chodnik mają nie odbijać: użytkownik nie chce mokrej, „plastikowej" podłogi.
+- FSR FG, sprzętowy RT i wyjście HDR: nie robić. POM tylko na fasadach (`[Windows] Relief`). Generator klatek to AFMF 2 w Adrenalinie, bez kodu.

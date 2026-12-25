@@ -175,7 +175,7 @@ static void TestPicture(const char* bmp)
     std::vector<menu::Line> lines;
     lines.push_back({std::string(t.title) + "   81 FPS", "", menu::kTitle, menu::kTitle});
     const char* values[menu::ROW_COUNT] = {"WL", "WL", "< 2 KLIMAT >", "WL", "WL  1.30", "WL  1.20", "WL  0.50", "WL  0.50", "WL  0.25",
-        "WL  0.35", "WYL", "WL", "WL  25%", "WL", "< WYL >", "< WYL >", "WL", "ENTER", "ENTER"};
+        "WL  0.35", "WYL", "WL", "WL", "WL  0.90", "WL  25%", "WL", "< WYL >", "< WYL >", "WL", "ENTER", "ENTER"};
     for (int row = 0; row < menu::ROW_COUNT; ++row) {
         menu::Line line;
         line.left = t.row[row];

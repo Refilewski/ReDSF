@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // Post-FX colour downsample: colour -> colorHalf (2x2 average, for later passes) and colorLow (16x16
-// average, the composite's local brightness reference). One thread per colorHalf texel, one group (8x8
+// average, the composite's local brightness reference). colorHalf's alpha is 1 where the texel's first pixel,
+// the one SSR and GI stand on, is a reflecting surface (IsReflective), else 0. One thread per colorHalf texel, one group (8x8
 // of them, 16x16 full-res pixels) per colorLow texel.
 //
 // t0 colour slot; u0 colorHalf, u1 colorLow.
@@ -30,7 +31,7 @@ void DownsampleCS(uint2 id : SV_DispatchThreadID, uint2 group : SV_GroupID, uint
       }
     }
     const float3 average = sum / max(count, 1.0);
-    u_colorHalf[id] = float4(average, 1.0);
+    u_colorHalf[id] = float4(average, IsReflective(t_color.Load(int3(id * 2, 0)).a) ? 1.0 : 0.0);
     // The local reference is a brightness level, so one very bright texel (the sun, a lamp) must not
     // pull up a whole block: weight by 1 / (1 + luma) (Karis's average).
     const float w = 1.0 / (1.0 + max(Luma(average), 0.0));

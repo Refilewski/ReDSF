@@ -56,21 +56,21 @@ constexpr float kDefaultAoRadius = 1.5f;      // metres
 constexpr float kDefaultReliefSize = 0.04f;  // m: grout, brick courses, window frames
 constexpr float kDefaultHistoryWeight = 0.9f;
 constexpr float kMaxHistoryWeight = 0.98f;
-constexpr float kFalloffWidth = 0.4f;         // of the radius, centred on it
-constexpr float kThicknessBlend = 0.15f;      // see postfx_gtao.hlsl
+constexpr float kFalloffWidth = 0.2f;         // of the radius, centred on it
+constexpr float kThicknessBlend = 0.10f;      // see postfx_gtao.hlsl
 constexpr float kMaxRadiusFraction = 0.25f;   // of the height, in pixels
 constexpr float kMinRadiusPx = 2.0f;          // AO fades out below this screen radius
 constexpr float kMaxHistoryFrames = 32.0f;
 constexpr float kHistoryDepthTolerance = 0.05f;  // relative
+constexpr float kReliefGround = 0.25f;         // of the relief on roads and pavements
 constexpr float kFilterPlaneTolerance = 0.02f;   // relative to the view depth
 
-// SSR tuning. FRAME_PARAMS carry one number for the material, the wetness; F0, the Fresnel term at
-// grazing angles and the width of the reflection follow from it (dry asphalt .. standing water).
+// SSR tuning. FRAME_PARAMS carry one number for the material, the gloss; F0, the Fresnel term at
+// grazing angles and the width of the reflection follow from it (dull paint .. a mirror).
 constexpr float kDefaultSsrDistance = 60.0f;  // metres
-constexpr float kDefaultSsrMinUp = 0.9f;
-constexpr float kSsrF0[2] = {0.02f, 0.2f};
-constexpr float kSsrF90[2] = {0.12f, 0.9f};
-constexpr float kSsrLobe[2] = {0.16f, 0.015f};  // slope of the normal's tilt
+constexpr float kSsrF0[2] = {0.03f, 0.2f};
+constexpr float kSsrF90[2] = {0.5f, 0.9f};
+constexpr float kSsrLobe[2] = {0.05f, 0.01f};  // slope of the normal's tilt
 constexpr float kSsrFadeStart = 60.0f;          // view depth in metres: the reflecting surface fades out ...
 constexpr float kSsrFadeEnd = 160.0f;           // ... and is left to the haze from here
 
@@ -244,8 +244,7 @@ float GiSaturation(const DsfDlss5FrameParams& p) { return std::clamp(p.gi[2], 0.
 bool GiFullRes(const DsfDlss5FrameParams& p) { return p.gi[3] >= 0.5f; }
 float SsrStrength(const DsfDlss5FrameParams& p) { return std::clamp(p.ssr[0], 0.0f, 1.0f); }
 float SsrDistance(const DsfDlss5FrameParams& p) { return p.ssr[1] > 0.0f ? std::clamp(p.ssr[1], 1.0f, 500.0f) : kDefaultSsrDistance; }
-float SsrWetness(const DsfDlss5FrameParams& p) { return std::clamp(p.ssr[2], 0.0f, 1.0f); }
-float SsrMinUp(const DsfDlss5FrameParams& p) { return p.ssr[3] > 0.0f ? std::min(p.ssr[3], 0.999f) : kDefaultSsrMinUp; }
+float SsrGloss(const DsfDlss5FrameParams& p) { return std::clamp(p.ssr[2], 0.0f, 1.0f); }
 bool AoFullRes(const DsfDlss5FrameParams& p) { return p.ao[3] >= 0.5f; }
 bool SunKnown(const DsfDlss5FrameParams& p) { return p.sun_dir[3] > 0.5f; }
 float ShaftsStrength(const DsfDlss5FrameParams& p) { return std::clamp(p.shafts[0], 0.0f, 2.0f); }
@@ -513,8 +512,7 @@ std::string PostFx::Describe(const DsfDlss5FrameParams& p) {
     described += text;
   }
   if ((p.effects & DSF_DLSS5_FX_SSR) != 0) {
-    std::snprintf(text, sizeof(text), "; SSR strength %.2f, up to %.0f m, wetness %.2f, surfaces with up >= %.2f%s", SsrStrength(p), SsrDistance(p),
-                  SsrWetness(p), SsrMinUp(p), p.world_up[3] > 0.5f ? "" : " (world up not known yet)");
+    std::snprintf(text, sizeof(text), "; SSR strength %.2f, up to %.0f m, gloss %.2f", SsrStrength(p), SsrDistance(p), SsrGloss(p));
     described += text;
   }
   const char* sun = SunKnown(p) ? "" : " (the sun is not known: off)";
@@ -595,13 +593,13 @@ PostFxConstants PostFx::MakeConstants(const PostFxFrame& f, uint32_t effects, ui
   c.ao = {AoStrength(p), AoRadius(p), std::clamp(p.ao[2], 0.0f, 1.0f), fullRes ? 1.0f : 0.0f};
   c.aoTune = {kFalloffWidth, kThicknessBlend, std::max(64.0f, kMaxRadiusFraction * h), kMinRadiusPx};
   c.temporal = {HistoryWeight(p), kMaxHistoryFrames, kHistoryDepthTolerance, kFilterPlaneTolerance};
-  c.relief = {ReliefStrength(p), ReliefSize(p), 0.0f, 0.0f};
+  c.relief = {ReliefStrength(p), ReliefSize(p), kReliefGround, 0.0f};
   c.gi = {GiStrength(p), GiRayLength(p), GiSaturation(p), GiFullRes(p) ? 1.0f : 2.0f};
   c.giTune = {kGiFadeStart, kGiFadeEnd, kGiMaxRelativeLuma, kGiBlurRadius};
-  const float wetness = SsrWetness(p);
-  auto wet = [&](const float (&range)[2]) { return range[0] + (range[1] - range[0]) * wetness; };
-  c.ssr = {SsrStrength(p), SsrDistance(p), wet(kSsrF0), SsrMinUp(p)};
-  c.ssrTune = {wet(kSsrF90), wet(kSsrLobe), kSsrFadeStart, kSsrFadeEnd};
+  const float gloss = SsrGloss(p);
+  auto glossy = [&](const float (&range)[2]) { return range[0] + (range[1] - range[0]) * gloss; };
+  c.ssr = {SsrStrength(p), SsrDistance(p), glossy(kSsrF0), 0.0f};
+  c.ssrTune = {glossy(kSsrF90), glossy(kSsrLobe), kSsrFadeStart, kSsrFadeEnd};
   return c;
 }
 
@@ -670,9 +668,9 @@ void PostFx::Record(ID3D12GraphicsCommandList* list, Gpu& gpu, const PostFxFrame
   // The AO debug view shows AO even when the effect itself is off.
   const bool runAo = (p.effects & DSF_DLSS5_FX_AO) != 0 || debugView == DSF_DLSS5_DEBUG_AO;
   const bool runGi = ((p.effects & DSF_DLSS5_FX_GI) != 0 && GiStrength(p) > 0.0f) || debugView == DSF_DLSS5_DEBUG_GI;
-  // SSR likewise; without a world up there is nothing it could run on.
+  // SSR likewise.
   TrackUp(p);
-  const bool runSsr = worldUp_[3] > 0.5f && (((p.effects & DSF_DLSS5_FX_SSR) != 0 && SsrStrength(p) > 0.0f) || debugView == DSF_DLSS5_DEBUG_SSR);
+  const bool runSsr = ((p.effects & DSF_DLSS5_FX_SSR) != 0 && SsrStrength(p) > 0.0f) || debugView == DSF_DLSS5_DEBUG_SSR;
   // The sun effects have no history: they run on the frames that name them and know the sun.
   const bool wantShafts = ((p.effects & DSF_DLSS5_FX_SHAFTS) != 0 && ShaftsStrength(p) > 0.0f) || debugView == DSF_DLSS5_DEBUG_SHAFTS;
   const bool runContact =
@@ -791,8 +789,8 @@ void PostFx::Record(ID3D12GraphicsCommandList* list, Gpu& gpu, const PostFxFrame
     Use(info, kRead);
     gpu.Mark("ssr-temporal");
     Use(PostFxTexture::kSsrFull, kWrite);
-    Dispatch(list, kSsrFilter, constants, {Srv(history), Srv(info), Srv(PostFxTexture::kNormalDepth)}, {Uav(PostFxTexture::kSsrFull)}, width_,
-             height_);
+    Dispatch(list, kSsrFilter, constants, {Srv(history), Srv(info), Srv(PostFxTexture::kNormalDepth), kColorSrv}, {Uav(PostFxTexture::kSsrFull)},
+             width_, height_);
     Use(PostFxTexture::kSsrFull, kRead);
     gpu.Mark("ssr-filter");
     ssrParity_ ^= 1;

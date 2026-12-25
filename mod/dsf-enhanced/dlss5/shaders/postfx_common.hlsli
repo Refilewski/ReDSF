@@ -34,6 +34,12 @@ float3 ViewPosition(float2 pixelPos, float viewZ) {
   return float3(ndc * g.proj.zw * viewZ, viewZ);
 }
 
+// The scene's alpha says what a surface is. The game's opaque shaders write 1 - z/w, always above 0, and
+// nothing reads it after the scene; the mod's versions of the glass and car paint shaders turn the sign
+// (src/window_parallax.h), and the draws of car windows, which leave no depth, set it to 0.
+bool IsReflective(float alpha) { return alpha < 0.0; }
+bool IsCarWindow(float alpha) { return alpha == 0.0; }
+
 float Luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 
 // Non-finite values become 0 and the rest stay within f16 range, so nothing written here can carry a

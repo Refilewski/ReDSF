@@ -1,0 +1,214 @@
+"""Powieksza 4x wybrane tekstury ze zrzutu ([Textures] Dump=1) do dsf_enhanced\\textures.
+
+python -I mod/tools/tekstury-hd.py <folder zrzutu> <folder wynikow> [hash ...]
+
+Real-ESRGAN daje ostrosc, a oryginal jasnosc i kolor: po pomniejszeniu wynik ma byc taki jak oryginal
+(samo AI ochladza barwy i wygladza asfalt). Barwa jest poprawiana tylko w plamach wiekszych niz kilka
+pikseli, bo drobne to slad kompresji oryginalu. Alfa (polysk, szyby) bez AI. Plik ma poziomy 4x i 2x,
+mniejsze mod bierze z tekstury gry, wiec z daleka obraz sie nie zmienia.
+"""
+import glob
+import io
+import multiprocessing
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+ESRGAN = os.path.expanduser(r"~\realesrgan\ncnn")
+ATLAS = "67A8DA72"  # fasady: kafelki 128, srodek 112 zawija sie (sprawdzone na wszystkich 1024)
+ASFALT = ["EFB38AFF", "AFD0F45D", "B8ACA224", "B4D7F305", "3EDF0769", "39E7D7F6"]
+CHODNIKI = ["91BF40D2", "D75A15A5", "2F677198", "1566300B", "751AFB24", "5ED594EC", "CC54E522",
+            "2C039DCE", "9F19384F", "8F1EC0A5", "1CE040D8", "236D5DD4", "7BF0BDAE"]
+ZAPAS = 24
+SKALA = 4
+JASNOSC = np.array([0.299, 0.587, 0.114], "f4")
+
+
+def mniej(x, n):
+    h, w, c = x.shape
+    return x.reshape(h // n, n, w // n, n, c).mean((1, 3))
+
+
+def wieksze(x):
+    h, w, c = x.shape
+    return np.stack([np.asarray(Image.fromarray(x[..., i], "F").resize((w * SKALA, h * SKALA), Image.BICUBIC)) for i in range(c)], 2)
+
+
+def rozmyj(x, sigma=5):
+    r = 3 * sigma
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2).astype("f4")
+    k /= k.sum()
+    for os_ in (0, 1):
+        p = np.pad(x, [(r, r) if i == os_ else (0, 0) for i in range(3)], "edge")
+        x = sum(k[i] * p.take(range(i, i + x.shape[os_]), os_) for i in range(2 * r + 1))
+    return x
+
+
+def zawin(x, n):
+    return np.pad(x, ((n, n), (n, n), (0, 0)), "wrap")
+
+
+def popraw(oryginal, ai):
+    """Wynik Real-ESRGAN (4x) zmieniony tak, zeby po pomniejszeniu mial jasnosc i barwe oryginalu."""
+    for _ in range(2):
+        r = oryginal - mniej(ai, SKALA)
+        y = (r @ JASNOSC)[..., None]
+        ai = ai + wieksze(y + rozmyj(r - y))
+    return ai
+
+
+def bloki(x):
+    h, w, c = x.shape
+    return x.reshape(h // 4, 4, w // 4, 4, c).transpose(0, 2, 1, 3, 4).reshape(-1, 16, c)
+
+
+def do565(c):
+    q = np.rint(c.clip(0, 255) * (np.array([31, 63, 31], "f4") / 255)).astype("u4")
+    return q[:, 0] << 11 | q[:, 1] << 5 | q[:, 2]
+
+
+def z565(v):
+    r, g, b = v >> 11, v >> 5 & 63, v & 31
+    return np.stack([r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2], 1).astype("f4")
+
+
+def koduj_kolor(b):
+    """BC1 w trybie 4 kolorow: os glowna, potem jedna poprawka najmniejszych kwadratow."""
+    sr = b.mean(1, keepdims=True)
+    d = b - sr
+    kow = np.einsum("nij,nik->njk", d, d)
+    os_ = np.ones((len(b), 3), "f4")
+    for _ in range(6):
+        os_ = np.einsum("njk,nk->nj", kow, os_)
+        os_ /= np.linalg.norm(os_, axis=1, keepdims=True) + 1e-9
+    t = np.einsum("nij,nj->ni", d, os_)
+    konce = [sr[:, 0] + os_ * t.max(1)[:, None], sr[:, 0] + os_ * t.min(1)[:, None]]
+    najl = None
+    for proba in range(2):
+        c0, c1 = do565(konce[0]), do565(konce[1])
+        c0, c1 = np.maximum(c0, c1), np.minimum(c0, c1)
+        p0, p1 = z565(c0), z565(c1)
+        pal = np.stack([p0, p1, (2 * p0 + p1) / 3, (p0 + 2 * p1) / 3], 1)
+        blad = ((b[:, :, None] - pal[:, None]) ** 2).sum(3)
+        idx = blad.argmin(2)
+        idx[c0 == c1] = 0  # inaczej tryb 3 kolorow
+        suma = np.take_along_axis(blad, idx[..., None], 2).sum((1, 2))
+        if najl is None:
+            najl = [c0, c1, idx, suma]
+        else:
+            lepsze = suma < najl[3]
+            for i, nowe in enumerate((c0, c1, idx, suma)):
+                najl[i][lepsze] = nowe[lepsze]
+        w = np.array([1, 0, 2 / 3, 1 / 3], "f4")[idx]
+        aa, bb, ab = (w * w).sum(1), ((1 - w) ** 2).sum(1), (w * (1 - w)).sum(1)
+        wyz = aa * bb - ab * ab
+        ok = wyz > 1e-3
+        x, y = np.einsum("ni,nij->nj", w, b), np.einsum("ni,nij->nj", 1 - w, b)
+        m = np.where(ok, wyz, 1)[:, None]
+        konce = [np.where(ok[:, None], (x * bb[:, None] - y * ab[:, None]) / m, p0), np.where(ok[:, None], (y * aa[:, None] - x * ab[:, None]) / m, p1)]
+    c0, c1, idx, _ = najl
+    bity = (idx.astype("u4") << (2 * np.arange(16, dtype="u4"))).sum(1, dtype="u4")
+    return np.stack([(c0 | c1 << 16).astype("<u4"), bity.astype("<u4")], 1)
+
+
+def koduj_alfe(a):
+    a = np.rint(a.clip(0, 255))
+    hi, lo = a.max(1), a.min(1)
+    krok = np.where(hi > lo, hi - lo, 1)[:, None]
+    n = np.rint((a - lo[:, None]) / krok * 7).astype("u8")  # 0 = lo, 7 = hi
+    idx = np.where(n == 7, 0, np.where(n == 0, 1, 8 - n)).astype("u8")
+    idx[hi == lo] = 0
+    v = hi.astype("u8") | lo.astype("u8") << np.uint64(8)
+    for i in range(16):
+        v |= idx[:, i] << np.uint64(16 + 3 * i)
+    return v.astype("<u8").view("<u4").reshape(-1, 2)
+
+
+def naglowek(w, h, format_, bajty, poziomy):
+    n = struct.pack("<4s7I44x2I4s5I5I", b"DDS ", 124, 0xA1007, h, w, bajty, 0, poziomy, 32, 4, format_.encode(), 0, 0, 0, 0, 0, 0x401008, 0, 0, 0, 0)
+    assert len(n) == 128
+    return n
+
+
+def koduj(rgba, format_):
+    """Bloki obrazu: [wiersz, kolumna, slowa 32-bitowe]."""
+    h, w, _ = rgba.shape
+    b = bloki(rgba.astype("f4"))
+    czesci = []
+    for i in range(0, len(b), 1 << 15):
+        c = b[i:i + (1 << 15)]
+        k = koduj_kolor(c[..., :3])
+        czesci.append(k if format_ == "DXT1" else np.hstack([koduj_alfe(c[..., 3]), k]))
+    return np.vstack(czesci).reshape(h // 4, w // 4, -1)
+
+
+def kafelek(zadanie):
+    """Jeden kawalek: bloki poziomow 4x i 2x oraz pomiary."""
+    k, plik_ai, format_, brzeg = zadanie
+    o = zawin(k, ZAPAS).astype("f4")
+    ai = np.asarray(Image.open(plik_ai).convert("RGB")).astype("f4")
+    n = SKALA * ZAPAS
+    x = np.dstack([popraw(o[..., :3], ai), wieksze(o[..., 3:])])[n:-n, n:-n].clip(0, 255)
+    x = zawin(x, brzeg * SKALA)
+    o = zawin(k, brzeg).astype("f4")
+    poziomy = [koduj(x, format_), koduj(mniej(x, 2), format_)]
+    dane = poziomy[0].tobytes()
+    z = np.asarray(Image.open(io.BytesIO(naglowek(x.shape[1], x.shape[0], format_, len(dane), 1) + dane)).convert("RGBA")).astype("f4")
+    m = mniej(z, SKALA)
+    y = lambda a: a[..., :3] @ JASNOSC
+    return poziomy, [((z[..., :3] - x[..., :3]) ** 2).mean(), ((y(m) - y(o)) ** 2).mean(), *(m - o).mean((0, 1))]
+
+
+def main():
+    zrzut, wynik = sys.argv[1:3]
+    hashe = sys.argv[3:] or ASFALT + CHODNIKI + [ATLAS]
+    os.makedirs(wynik, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp, multiprocessing.Pool(max(1, os.cpu_count() // 2)) as pula:
+        we, wy = os.path.join(tmp, "we"), os.path.join(tmp, "wy")
+        os.makedirs(we), os.makedirs(wy)
+        zrodla = {}
+        for h in hashe:
+            pliki = glob.glob(os.path.join(zrzut, h + "_*.dds"))
+            if len(pliki) != 1:
+                print("pomijam", h, "- brak w zrzucie")
+                continue
+            im = np.asarray(Image.open(pliki[0]).convert("RGBA"))
+            format_ = pliki[0][-8:-4]
+            if format_ == "DXT1" and im[..., 3].min() < 255:
+                print("pomijam", h, "- DXT1 z wycieta alfa")
+                continue
+            kaf = im.reshape(32, 128, 32, 128, 4).transpose(0, 2, 1, 3, 4).reshape(1024, 128, 128, 4)[:, 8:120, 8:120] if h == ATLAS else im[None]
+            zrodla[h] = (os.path.basename(pliki[0]), format_, kaf, im.shape)
+            for i, k in enumerate(kaf):
+                Image.fromarray(zawin(k[..., :3], ZAPAS)).save(os.path.join(we, f"{h}_{i:04}.png"), compress_level=1)
+        subprocess.run([os.path.join(ESRGAN, "realesrgan-ncnn-vulkan.exe"), "-i", we, "-o", wy, "-n", "realesrgan-x4plus", "-s", "4",
+                        "-m", os.path.join(ESRGAN, "models"), "-g", "0", "-j", "4:2:4"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for h, (nazwa, format_, kaf, (wys, szer, _)) in zrodla.items():
+            slowa = 2 if format_ == "DXT1" else 4
+            poziomy = [np.empty((wys * s // 4, szer * s // 4, slowa), "<u4") for s in (4, 2)]
+            miary = []
+            zadania = [(k, os.path.join(wy, f"{h}_{i:04}.png"), format_, 8 if h == ATLAS else 0) for i, k in enumerate(kaf)]
+            for i, (czesci, miara) in enumerate(pula.imap(kafelek, zadania, 4 if h == ATLAS else 1)):
+                miary.append(miara)
+                for cel, c in zip(poziomy, czesci):
+                    y, x = (i // 32 * c.shape[0], i % 32 * c.shape[1]) if h == ATLAS else (0, 0)
+                    cel[y:y + c.shape[0], x:x + c.shape[1]] = c
+            cel = os.path.join(wynik, nazwa)
+            with open(cel + ".tmp", "wb") as f:
+                f.write(naglowek(szer * 4, wys * 4, format_, poziomy[0].nbytes, 2))
+                for p in poziomy:
+                    p.tofile(f)
+            os.replace(cel + ".tmp", cel)
+            m = np.array(miary)
+            db = lambda v: 10 * np.log10(255 ** 2 / max(1e-9, v))
+            print(f"{nazwa} -> {szer * 4}x{wys * 4}  kompresja {db(m[:, 0].mean()):.1f} dB, jasnosc po pomniejszeniu {db(m[:, 1].mean()):.1f} dB, "
+                  f"najwieksza zmiana sredniej kafelka {np.abs(m[:, 2:]).max():.2f}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

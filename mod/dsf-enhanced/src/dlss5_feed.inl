@@ -103,11 +103,21 @@ extern bool g_postfx_sun;   // an effect of [PostFX] needs the sun
 void PfxNoteSunShader(const void* shader, const DWORD* function);
 void PfxSunDraw(IDirect3DDevice9* device);
 IDirect3DPixelShader9* PfxToneMapFor(IDirect3DDevice9* device, const void* shader);
+// [Grain] (film_grain.inl)
+extern bool g_grain_enable;
+void GrainNotePixelShader(const void* shader, const DWORD* function);
+void GrainSetPixelShader(const void* shader);
+bool GrainBeforeDraw(IDirect3DDevice9* device);
+void GrainAfterDraw(IDirect3DDevice9* device);
 // [Windows] (window_parallax.inl)
 extern bool g_wp_enable;
 extern bool g_wp_on;
+bool WpWanted();
 void WpNotePixelShader(IDirect3DDevice9* device, const void* shader, const DWORD* function);
-IDirect3DPixelShader9* WpTwinFor(const void* shader);
+IDirect3DPixelShader9* WpTwinFor(IDirect3DDevice9* device, const void* shader);
+void WpBeforeDraw(IDirect3DDevice9* device, bool scene);
+bool WpNoteBlendState(D3DRENDERSTATETYPE state, DWORD value);
+void WpOnReset();
 // Hotkeys (toggles.inl)
 extern bool g_d5_nr_on;
 extern bool g_dlaa_on;
@@ -116,6 +126,18 @@ void TogglesFrameEnd(IDirect3DDevice9* device);
 extern bool g_replay_disable_film;
 bool ReplayFilmSkipDraw(IDirect3DDevice9* device);
 void ReplayFilmFrameEnd();
+// [Textures] (texture_survey.inl)
+bool TexturesWanted();
+void TexNoteCreate(IDirect3DTexture9* texture, UINT w, UINT h, D3DFORMAT format, D3DPOOL pool, const void* caller);
+void TexNoteBind(IDirect3DBaseTexture9* texture, DWORD stage);
+void TexFrameEnd();
+IDirect3DBaseTexture9* TexHdFor(IDirect3DDevice9* device, IDirect3DBaseTexture9* texture);
+void TexHdOnReset(IDirect3DDevice9* device);
+bool TexHdGone();
+bool TexHdShowing();
+extern bool g_tex_hd_enable;
+extern bool g_tex_hd_on;
+void InstallTextureHooks(IDirect3DDevice9* device);
 // The game's render resolution: the back buffer size it asked for (BorderlessWindowed makes the
 // swap chain the monitor's size), else the back buffer's.
 UINT D5RenderWidth()
@@ -174,7 +196,7 @@ bool D5TracksDraws()
 
 bool Dlss5Wanted()
 {
-    return D5TracksDraws() || g_replay_disable_film || g_wp_enable;
+    return D5TracksDraws() || g_replay_disable_film || g_wp_enable || TexturesWanted();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1334,6 +1356,7 @@ void D5BeforeDraw(IDirect3DDevice9* device, UINT prims, UINT vertices)
         DlaaBeforeDraw(device);
     }
     ++g_d5_pass_draws;
+    WpBeforeDraw(device, D5IsScenePass() && !g_d5_scene_done);
     if (D5IsScenePass()) {
         ++g_d5_scene_draws_this_frame;
         const int bucket = D5AddViewProjCandidate();
@@ -1572,6 +1595,7 @@ void D5LeavePass(IDirect3DDevice9* device)
         if (g_d5_helper && g_d5_object_motion) {
             D5EndSceneTagging(device);
         }
+        WpBeforeDraw(device, false);
         D5FinishViewProj();
         if (g_d5_helper && g_d5_object_motion) {
             D5FinishObjects();
@@ -1792,6 +1816,7 @@ void D5FrameEnd(IDirect3DDevice9* device)
     D5FrameTimeTick();
     TogglesFrameEnd(device);   // after the HUD; before DLAA decides the next frame's jitter
     ReplayFilmFrameEnd();
+    TexFrameEnd();
     DlaaFrameEnd(device);
     InterlockedIncrement(&g_d5_frame_index);
     g_d5_frame_best_rt = nullptr;
@@ -1871,6 +1896,8 @@ HRESULT STDMETHODCALLTYPE D5CreateTexture(IDirect3DDevice9* device, UINT w, UINT
             ReleaseSRWLockExclusive(&g_d5_resource_lock);
             surface->Release();
         }
+    } else if (SUCCEEDED(hr) && out != nullptr && *out != nullptr) {
+        TexNoteCreate(*out, w, h, format, pool, _ReturnAddress());
     }
     return hr;
 }
@@ -2002,6 +2029,9 @@ HRESULT STDMETHODCALLTYPE D5SetRenderState(IDirect3DDevice9* device, D3DRENDERST
     if (g_d5_internal) {
         return g_d5_set_render_state(device, state, value);
     }
+    if (WpNoteBlendState(state, value)) {
+        return D3D_OK;
+    }
     if (state == D3DRS_ALPHABLENDENABLE) {
         g_d5.blend = value;
     } else if (state == D3DRS_ZENABLE) {
@@ -2044,7 +2074,8 @@ HRESULT STDMETHODCALLTYPE D5SetTexture(IDirect3DDevice9* device, DWORD stage, ID
     } else if (stage >= D3DVERTEXTEXTURESAMPLER0 && stage <= D3DVERTEXTEXTURESAMPLER3) {
         g_d5.vertex_bound[stage - D3DVERTEXTEXTURESAMPLER0] = texture;
     }
-    return g_d5_set_texture(device, stage, texture);
+    TexNoteBind(texture, stage);
+    return g_d5_set_texture(device, stage, TexHdFor(device, texture));
 }
 
 // The scene candidate: the busiest render target this frame that draws with a depth surface, is
@@ -2117,7 +2148,11 @@ HRESULT STDMETHODCALLTYPE D5DrawPrimitive(IDirect3DDevice9* device, D3DPRIMITIVE
     D5NoteBusiestPass();
     g_d5_draw_key = g_d5_trace_frame != nullptr ? D5DrawKey(start, prims, 0, 1) : 0;
     D5BeforeDraw(device, prims, 0);
+    const bool grain = GrainBeforeDraw(device);   // last before the draw: D5BeforeDraw may draw on its own
     const HRESULT hr = g_d5_draw_primitive(device, type, start, prims);
+    if (grain) {
+        GrainAfterDraw(device);
+    }
     D5AfterDraw(device);
     return hr;
 }
@@ -2141,7 +2176,11 @@ HRESULT STDMETHODCALLTYPE D5DrawIndexedPrimitive(IDirect3DDevice9* device, D3DPR
     D5NoteBusiestPass();
     g_d5_draw_key = g_d5_trace_frame != nullptr ? D5DrawKey(static_cast<DWORD>(base), start, prims, vertices) : 0;
     D5BeforeDraw(device, prims, vertices);
+    const bool grain = GrainBeforeDraw(device);   // last before the draw: D5BeforeDraw may draw on its own
     const HRESULT hr = g_d5_draw_indexed_primitive(device, type, base, min_index, vertices, start, prims);
+    if (grain) {
+        GrainAfterDraw(device);
+    }
     D5AfterDraw(device);
     return hr;
 }
@@ -2164,7 +2203,11 @@ HRESULT STDMETHODCALLTYPE D5DrawPrimitiveUP(IDirect3DDevice9* device, D3DPRIMITI
     D5NoteBusiestPass();
     g_d5_draw_key = g_d5_trace_frame != nullptr ? D5DrawKey(prims, stride, 0, 2) : 0;
     D5BeforeDraw(device, prims, 0);
+    const bool grain = GrainBeforeDraw(device);   // last before the draw: D5BeforeDraw may draw on its own
     const HRESULT hr = g_d5_draw_primitive_up(device, type, prims, data, stride);
+    if (grain) {
+        GrainAfterDraw(device);
+    }
     D5AfterDraw(device);
     return hr;
 }
@@ -2188,7 +2231,11 @@ HRESULT STDMETHODCALLTYPE D5DrawIndexedPrimitiveUP(IDirect3DDevice9* device, D3D
     D5NoteBusiestPass();
     g_d5_draw_key = g_d5_trace_frame != nullptr ? D5DrawKey(prims, vertices, stride, 3) : 0;
     D5BeforeDraw(device, prims, vertices);
+    const bool grain = GrainBeforeDraw(device);   // last before the draw: D5BeforeDraw may draw on its own
     const HRESULT hr = g_d5_draw_indexed_primitive_up(device, type, min_index, vertices, prims, indices, index_format, data, stride);
+    if (grain) {
+        GrainAfterDraw(device);
+    }
     D5AfterDraw(device);
     return hr;
 }
@@ -2261,11 +2308,14 @@ HRESULT STDMETHODCALLTYPE D5CreatePixelShader(IDirect3DDevice9* device, const DW
         if (g_tm_enable) {
             PfxNotePixelShader(device, *out, function);   // the game's tone map, by its constants
         }
+        if (g_grain_enable) {
+            GrainNotePixelShader(*out, function);   // a tone map with film grain, by its constants
+        }
         if (g_postfx_sun) {
             PfxNoteSunShader(*out, function);   // where it keeps the sun's light
         }
-        if (g_wp_enable) {
-            WpNotePixelShader(device, *out, function);   // building glass, by its samplers
+        if (WpWanted()) {
+            WpNotePixelShader(device, *out, function);   // walls and car paint, by their constants
         }
     }
     return hr;
@@ -2289,14 +2339,17 @@ HRESULT STDMETHODCALLTYPE D5SetPixelShader(IDirect3DDevice9* device, void* shade
         return g_d5_set_pixel_shader(device, shader);
     }
     g_d5.ps = shader;   // the game's, also when ours is bound in its place: the traces see the game's
+    if (g_grain_enable) {
+        GrainSetPixelShader(shader);
+    }
     if (g_tm_enable && g_tm_on) {
         IDirect3DPixelShader9* replacement = PfxToneMapFor(device, shader);
         if (replacement != nullptr) {
             return g_d5_set_pixel_shader(device, replacement);
         }
     }
-    if (g_wp_enable && g_wp_on) {
-        IDirect3DPixelShader9* twin = WpTwinFor(shader);
+    if (WpWanted()) {
+        IDirect3DPixelShader9* twin = WpTwinFor(device, shader);
         if (twin != nullptr) {
             return g_d5_set_pixel_shader(device, twin);
         }
@@ -2368,6 +2421,8 @@ void InstallDlss5Hooks(IDirect3DDevice9* device)
     D5Hook(vtable, 94, reinterpret_cast<void*>(&D5SetVsConstantF), reinterpret_cast<void**>(&g_d5_set_vs_constant_f), "SetVertexShaderConstantF");
     D5Hook(vtable, 106, reinterpret_cast<void*>(&D5CreatePixelShader), reinterpret_cast<void**>(&g_d5_create_pixel_shader), "CreatePixelShader");
     D5Hook(vtable, 107, reinterpret_cast<void*>(&D5SetPixelShader), reinterpret_cast<void**>(&g_d5_set_pixel_shader), "SetPixelShader");
+
+    InstallTextureHooks(device);
 
     IDirect3DSwapChain9* chain = nullptr;
     if (SUCCEEDED(device->GetSwapChain(0, &chain)) && chain != nullptr) {

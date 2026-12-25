@@ -10,6 +10,11 @@
 // the depth it has now (it moves with the camera, like the player's car in the chase view). Off-screen
 // and rejected history, camera cuts and new configurations start over from the raw value.
 //
+// What casts the AO moves too: the road behind a car keeps its place and depth while the car's shade
+// leaves it, and up to 5% nearer or farther (a bumper over the road) still counts as the same surface.
+// So the history is held to what this frame's raw AO says around the texel: the mean of 5x5 texels at a
+// like depth, give or take kClipSigmas of their deviation. A history far outside starts over sooner.
+//
 // t0 aoRaw, t1 last frame's history, t2 motion slot, t3 normalDepth; u0 this frame's history.
 
 #include "postfx_common.hlsli"
@@ -19,6 +24,9 @@ Texture2D<float4> t_history : register(t1);
 Texture2D<float2> t_motion : register(t2);
 Texture2D<float4> t_normalDepth : register(t3);
 RWTexture2D<float4> u_history : register(u0);
+
+static const float kClipSigmas = 1.0;
+static const float kClipDepth = 0.1;  // relative
 
 [numthreads(8, 8, 1)]
 void AoTemporalCS(uint2 id : SV_DispatchThreadID) {
@@ -62,7 +70,23 @@ void AoTemporalCS(uint2 id : SV_DispatchThreadID) {
         weightSum += w;
       }
       if (weightSum > 0.01) {
-        const float4 history = sum / weightSum;
+        float4 history = sum / weightSum;
+        float3 moments = 0.0;
+        [loop] for (int y = -2; y <= 2; ++y) {
+          [loop] for (int x = -2; x <= 2; ++x) {
+            const int2 t = int2(id) + int2(x, y);
+            if (any(t < 0) || any(t >= int2(aoSize))) continue;
+            const float2 r = t_aoRaw.Load(int3(t, 0));
+            if (r.y <= 0.0 || abs(r.y - viewZ) > kClipDepth * viewZ) continue;
+            moments += float3(1.0, r.x, r.x * r.x);
+          }
+        }
+        const float mean = moments.y / moments.x;
+        const float reach = kClipSigmas * sqrt(max(moments.z / moments.x - mean * mean, 0.0)) + 0.01;
+        const float clipped = clamp(history.x, mean - reach, mean + reach);
+        // Clipped by more than the noise explains: few frames of it are worth keeping.
+        history.z *= saturate(1.0 - 4.0 * abs(history.x - clipped));
+        history.x = clipped;
         frames = min(history.z + 1.0, g.temporal.y);
         const float alpha = max(1.0 / frames, 1.0 - g.temporal.x);
         ao = lerp(history.x, raw.x, alpha);

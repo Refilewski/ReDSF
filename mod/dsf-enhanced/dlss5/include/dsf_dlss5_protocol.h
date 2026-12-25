@@ -200,11 +200,14 @@ enum DsfDlss5Status {
 #define DSF_DLSS5_FRAME_GPU_TIME 0x4u       // report the evaluate's GPU time in FRAME_ACK::gpu_ms
 #define DSF_DLSS5_FRAME_BYPASS 0x8u         // copy Color to Output without the feature (A/B)
 #define DSF_DLSS5_FRAME_POSTFX 0x10u        // run the post-FX named by the matching FRAME_PARAMS
+#define DSF_DLSS5_FRAME_CAPTURE 0x20u       // also write this frame's inputs to a file (dlss5/src/capture.h); only
+                                            // with DSF_DLSS5_CAP_CAPTURE
 
 // HELLO_ACK capabilities
 #define DSF_DLSS5_CAP_FRAME_PARAMS 0x1u     // understands DSF_DLSS5_MSG_FRAME_PARAMS and FRAME_POSTFX
 #define DSF_DLSS5_CAP_SUN 0x2u              // takes FRAME_PARAMS with the sun fields at its end (below) and has
                                             // DSF_DLSS5_FX_SHAFTS and DSF_DLSS5_FX_CONTACT
+#define DSF_DLSS5_CAP_CAPTURE 0x4u          // takes DSF_DLSS5_FRAME_CAPTURE
 
 // FRAME_PARAMS effects
 #define DSF_DLSS5_FX_AO 0x1u    // ambient occlusion (GTAO class, screen space)
@@ -302,7 +305,7 @@ typedef struct DsfDlss5FrameParams {
   float sun_dir[4];          // xyz world direction towards the sun (unit), w = 1 when known (also without CAP_SUN)
   float ao[4];               // x strength 0..2, y radius (m, 0 = 1.5), z sunlit protection 0..1, w 1 = full resolution
   float gi[4];               // x strength 0..4, y ray length (m), z colour saturation 0..2, w 1 = full resolution
-  float ssr[4];              // x strength 0..1, y max distance (m), z F0 / wetness 0..1, w min cos(normal, up)
+  float ssr[4];              // x strength 0..1, y max distance (m), z gloss 0..1, w reserved
   float post[4];             // x temporal history weight 0..0.98 (0 = default), y surface relief strength 0..2 (0 = off),
                              // z relief feature size (m, 0 = 0.04), w reserved (0)
   uint32_t debug_view;       // DsfDlss5DebugView

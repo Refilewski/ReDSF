@@ -68,8 +68,8 @@ struct PostFxConstants {
                         // spatial filter plane tolerance (relative)
   PFX_UINT4 frame;      // frame number (noise), effects that run (PFX_FX_*), debug view (PFX_DEBUG_*), flags (PFX_FLAG_*)
   PFX_FLOAT4 gi;        // strength 0..4, ray length (m), saturation 0..2, full-res pixels per GI texel (2 = half, 1 = full)
-  PFX_FLOAT4 ssr;       // strength 0..1, max distance (m), F0, min cos(normal, up); defaults and range applied
-  PFX_FLOAT4 relief;    // surface relief: strength 0..2, feature size (m), 0, 0
+  PFX_FLOAT4 ssr;       // strength 0..1, max distance (m), F0, unused; defaults and range applied
+  PFX_FLOAT4 relief;    // surface relief: strength 0..2, feature size (m), share of it on the ground, 0
   PFX_FLOAT4 ssrTune;   // Fresnel at 90 degrees, lobe width (slope), view depth (m) where SSR starts to fade, and is gone
   PFX_FLOAT4 prevX;     // like prevW: dot(prevX, (view position, 1)) / dot(prevW, ...) = the point's NDC x last frame
   PFX_FLOAT4 prevY;     // ... and NDC y

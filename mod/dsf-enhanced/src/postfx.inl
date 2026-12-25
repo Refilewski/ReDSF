@@ -27,7 +27,7 @@ bool g_postfx_gi = true;
 bool g_postfx_ssr = true;
 float g_postfx_ao_params[4] = {1.0f, 1.5f, 0.6f, 0.0f};    // strength, radius (m), sunlit protection, full resolution
 float g_postfx_gi_params[4] = {1.0f, 6.0f, 1.0f, 0.0f};    // strength, ray length (m), saturation, full resolution
-float g_postfx_ssr_params[4] = {0.5f, 60.0f, 0.3f, 0.9f};  // strength, max distance (m), wetness, min cos(normal, up)
+float g_postfx_ssr_params[4] = {0.5f, 60.0f, 0.3f, 0.0f};  // strength, max distance (m), gloss, reserved
 float g_postfx_temporal = 0.0f;  // history weight, 0 = the helper's default
 float g_postfx_relief[2] = {0.0f, 0.04f};  // strength, feature size (m)
 bool g_postfx_shafts = true;
@@ -91,8 +91,7 @@ void LoadPostFxConfig(const char* ini_path)
     g_postfx_ssr = GetPrivateProfileIntA("PostFX", "SSR", 1, ini_path) != 0;
     g_postfx_ssr_params[0] = PfxReadFloat("PostFX", "SSRStrength", 0.5f, 0.0f, 1.0f, ini_path);
     g_postfx_ssr_params[1] = PfxReadFloat("PostFX", "SSRMaxDistance", 60.0f, 1.0f, 500.0f, ini_path);
-    g_postfx_ssr_params[2] = PfxReadFloat("PostFX", "SSRWetness", 0.3f, 0.0f, 1.0f, ini_path);
-    g_postfx_ssr_params[3] = PfxReadFloat("PostFX", "SSRMinUp", 0.9f, 0.0f, 1.0f, ini_path);
+    g_postfx_ssr_params[2] = PfxReadFloat("PostFX", "SSRGloss", 0.3f, 0.0f, 1.0f, ini_path);
     g_postfx_temporal = PfxReadFloat("PostFX", "TemporalWeight", 0.0f, 0.0f, 0.98f, ini_path);
     g_postfx_relief[0] = PfxReadFloat("PostFX", "Relief", 0.0f, 0.0f, 2.0f, ini_path);
     g_postfx_relief[1] = PfxReadFloat("PostFX", "ReliefSize", 0.04f, 0.005f, 0.5f, ini_path);
@@ -114,13 +113,13 @@ void LoadPostFxConfig(const char* ini_path)
     g_postfx_sun = g_postfx_enable && (g_postfx_shafts || g_postfx_contact || g_postfx_sun_relief || g_postfx_debug >= DSF_DLSS5_DEBUG_SHAFTS);
     if (g_postfx_enable) {
         Log("PostFX: Enable=1 AO=%d (strength %.2f, radius %.2f m, sunlit protection %.2f, %s resolution) GI=%d (strength %.2f, rays %.1f m, "
-            "saturation %.2f, %s resolution) SSR=%d (strength %.2f, up to %.0f m, wetness %.2f, surfaces with up >= %.2f) TemporalWeight=%.2f%s "
+            "saturation %.2f, %s resolution) SSR=%d (strength %.2f, up to %.0f m, gloss %.2f on glass and car paint) TemporalWeight=%.2f%s "
             "Debug=%s, by the helper before %s",
             g_postfx_ao ? 1 : 0, static_cast<double>(g_postfx_ao_params[0]), static_cast<double>(g_postfx_ao_params[1]),
             static_cast<double>(g_postfx_ao_params[2]), g_postfx_ao_params[3] != 0.0f ? "full" : "half", g_postfx_gi ? 1 : 0,
             static_cast<double>(g_postfx_gi_params[0]), static_cast<double>(g_postfx_gi_params[1]), static_cast<double>(g_postfx_gi_params[2]),
             g_postfx_gi_params[3] != 0.0f ? "full" : "half", g_postfx_ssr ? 1 : 0, static_cast<double>(g_postfx_ssr_params[0]),
-            static_cast<double>(g_postfx_ssr_params[1]), static_cast<double>(g_postfx_ssr_params[2]), static_cast<double>(g_postfx_ssr_params[3]),
+            static_cast<double>(g_postfx_ssr_params[1]), static_cast<double>(g_postfx_ssr_params[2]),
             static_cast<double>(g_postfx_temporal), g_postfx_temporal == 0.0f ? " (the helper's default)" : "", kPfxDebugNames[g_postfx_debug],
             g_aa_name);
         Log("PostFX: Relief %.2f, feature size %.3f m", static_cast<double>(g_postfx_relief[0]), static_cast<double>(g_postfx_relief[1]));
@@ -176,7 +175,7 @@ void LoadPostFxConfig(const char* ini_path)
 // (PostFX), the shader hooks (ToneMap).
 bool PfxWantsDeviceHooks()
 {
-    return g_postfx_enable || g_tm_enable || g_sharpen_enable;
+    return g_postfx_enable || g_tm_enable || g_sharpen_enable || g_grain_enable;
 }
 
 // Skips, by reason: the first three and every 1000th, with the count.

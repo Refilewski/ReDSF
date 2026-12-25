@@ -54,9 +54,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
+#include "../src/capture.h"
 #include "../src/d3d12_util.h"
 #include "../src/fsr_d3d12.h"
 #include "../src/image_io.h"
@@ -109,11 +111,15 @@ struct Options {
   float signX = 1.0f, signY = 1.0f;
   // --postfx
   bool postFx = false;
+  std::vector<std::wstring> replay;  // --replay: captures from the game, consecutive frames when several
+  std::vector<std::pair<std::wstring, float>> params;  // --param name.index=value
+  int effects = -1;     // --effects: DSF_DLSS5_FX_*, -1 the capture's
   bool aoFullRes = false;
   int aoRays = 64;
+  bool aoOnly = false;  // stop after the AO's metrics: for tuning it
   float relief = 0.0f;  // surface relief strength
   bool sunKnown = false;
-  float ssrStrength = 0.5f, ssrWetness = 0.3f;  // the last SSR run; the game's defaults
+  float ssrStrength = 0.5f, ssrGloss = 0.3f;  // the last SSR run; the game's defaults
   float giStrength = 0.5f;                      // the last GI run
   float shaftsStrength = 0.25f;                 // the last shafts run
   float contactStrength = 0.35f;                // the last contact shadow run
@@ -173,10 +179,19 @@ bool ParseArgs(int argc, wchar_t** argv, Options* o) {
       o->sizeGiven = true;
     }
     else if (a == L"--ao-full") o->aoFullRes = true;
+    else if (a == L"--replay") o->replay.push_back(next());
+    else if (a == L"--effects") o->effects = static_cast<int>(wcstol(next(), nullptr, 0));
+    else if (a == L"--param") {
+      const std::wstring value = next();
+      const size_t equals = value.find(L'=');
+      if (equals == std::wstring::npos) return false;
+      o->params.push_back({value.substr(0, equals), static_cast<float>(_wtof(value.c_str() + equals + 1))});
+    }
+    else if (a == L"--ao-only") o->aoOnly = true;
     else if (a == L"--ao-rays") o->aoRays = std::max(1, _wtoi(next()));
     else if (a == L"--sun") o->sunKnown = true;
     else if (a == L"--ssr") {
-      if (swscanf_s(next(), L"%f,%f", &o->ssrStrength, &o->ssrWetness) != 2) return false;
+      if (swscanf_s(next(), L"%f,%f", &o->ssrStrength, &o->ssrGloss) != 2) return false;
     }
     else if (a == L"--gi") o->giStrength = static_cast<float>(_wtof(next()));
     else if (a == L"--gi-full") o->giFullRes = true;
@@ -638,7 +653,7 @@ bool LargestAdapter(LUID* luid, std::wstring* name) {
 //                     idles while the CPU traces the next frame, so its clocks are low), and warm:
 //                     kWarmFrames more frames on the last inputs, back to back, averaged over the
 //                     last kWarmFrames - 20.
-// Then SSR alone on both paths, at wetness 1 and strength 1 (close to a mirror, so that the scene's own
+// Then SSR alone on both paths, the ground marked as reflecting, at gloss 1 and strength 1 (close to a mirror, so that the scene's own
 // mirror ray is a reference; synthetic::Extras::reflectionDistance), on the last frame:
 //   found             of the upward-facing pixels whose mirror ray ends on something the camera also sees
 //                     (screen space can find it), away from the screen's borders: how many got a weight;
@@ -648,7 +663,7 @@ bool LargestAdapter(LUID* luid, std::wstring* name) {
 //   walls             pixels that do not face up (normal y < 0.85) but got any weight: must be 0;
 //   shimmer           still camera only: mean |difference| of the lit image's luma between the last two
 //                     frames where SSR has a weight, relative to the luma (the jitter alone: the input's);
-// and the game's defaults (strength 0.5, wetness 0.3; or --ssr strength,wetness) once for the mean luminance change and a picture.
+// and the game's defaults (strength 0.5, gloss 0.3; or --ssr strength,gloss) once for the mean luminance change and a picture.
 // Then GI alone on both paths, at strength 1 and 6 m rays, on the last frame. The reference is ray traced
 // (synthetic::Extras::giRays) and counts only light from points the camera sees, as screen space does. Both
 // are averaged over 16x16 pixels, over blocks of surface within 45 m, before the albedo is applied (giBlur):
@@ -704,6 +719,204 @@ constexpr double kMaxShaftsNear = 0.15;
 constexpr double kMaxShaftsShimmer = 0.005;        // above the input's
 constexpr double kMaxShaftsLuminanceChange = 0.08;  // at the game strength; shafts only add
 constexpr int kWarmFrames = 120;
+// --replay capture.dsfcap: post-FX on a frame from the game (src/capture.h), as if the camera stood still:
+// the same inputs --frames times with no motion, so what needs motion (reprojection, ghosting) is not in it.
+//   --effects 0x1f               which effects (DSF_DLSS5_FX_*), instead of the capture's
+//   --param ao.1=3.0             one of FRAME_PARAMS' ao, gi, ssr, post, shafts, contact, by index 0..3; repeatable
+// Several --replay are consecutive frames of a drive: they run once each, in order, with their own cameras, and the
+// last one is compared with the same frame standing still (what ghosts, trails or has not settled is the difference).
+// A capture without motion vectors gets the camera's, from its depth and matrices.
+// PNGs: replay_input, replay_lit (tone mapped with one exposure, the input's mean to a middle grey), replay_diff
+// (|lit - input| x4) and replay_<debug view>, and with several captures replay_move_<the same>. Also the GPU times and what the effects do to the luminance.
+int RunReplay(const Options& o) {
+  std::vector<Capture> frames(o.replay.size());
+  for (size_t i = 0; i < frames.size(); ++i) {
+    if (!LoadCapture(FullPath(o.replay[i]), &frames[i]) || frames[i].header.hasParams == 0 ||
+        frames[i].header.width != frames[0].header.width || frames[i].header.height != frames[0].header.height) {
+      Log("%ls: not a capture with a camera, or not the size of the first one", o.replay[i].c_str());
+      return 2;
+    }
+  }
+  Capture& c = frames.back();
+  const uint32_t width = c.header.width, height = c.header.height;
+  const size_t pixels = static_cast<size_t>(width) * height;
+  DsfDlss5FrameParams params = c.params;
+  if (o.effects >= 0) params.effects = static_cast<uint32_t>(o.effects);
+  for (const auto& [name, value] : o.params) {
+    const std::pair<const wchar_t*, float*> fields[] = {{L"ao", params.ao}, {L"gi", params.gi}, {L"ssr", params.ssr},
+                                                        {L"post", params.post}, {L"shafts", params.shafts}, {L"contact", params.contact}};
+    const size_t dot = name.find(L'.');
+    const auto field = std::find_if(std::begin(fields), std::end(fields), [&](const auto& f) { return name.substr(0, dot) == f.first; });
+    const int index = dot == std::wstring::npos ? -1 : _wtoi(name.c_str() + dot + 1);
+    if (field == std::end(fields) || index < 0 || index > 3) {
+      Log("--param %ls: no such parameter", name.c_str());
+      return 2;
+    }
+    field->second[index] = value;
+  }
+  LUID luid = {};
+  std::wstring adapterName;
+  std::string error;
+  Gpu gpu;
+  PostFx postFx;
+  if (!LargestAdapter(&luid, &adapterName) || !gpu.Create(luid, &error, true) || !postFx.Initialize(gpu.Device())) {
+    Log("D3D12 or post-FX: %s %s", error.c_str(), postFx.LastError().c_str());
+    return 5;
+  }
+  const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+  const D3D12_RESOURCE_STATES kUav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+  const DXGI_FORMAT formats[3] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT};
+  for (Capture& f : frames) {
+    if (std::any_of(f.slots[2].begin(), f.slots[2].end(), [](uint8_t b) { return b != 0; })) continue;
+    // Previous minus current position in pixels, y down, of the surface under each pixel.
+    const float* z = reinterpret_cast<const float*>(f.slots[1].data());
+    uint16_t* mv = reinterpret_cast<uint16_t*>(f.slots[2].data());
+    const float* inverse = f.params.inv_view_proj;
+    const float* previous = f.params.prev_view_proj;
+    for (size_t i = 0; i < pixels; ++i) {
+      const float px = static_cast<float>(i % width) + 0.5f, py = static_cast<float>(i / width) + 0.5f;
+      const float clip[4] = {2.0f * px / width - 1.0f, 1.0f - 2.0f * py / height, z[i], 1.0f};
+      float p[4] = {}, q[4] = {};
+      for (int row = 0; row < 4; ++row) for (int k = 0; k < 4; ++k) p[row] += inverse[row * 4 + k] * clip[k];
+      for (int row = 0; row < 4; ++row) for (int k = 0; k < 4; ++k) q[row] += previous[row * 4 + k] * p[k] / p[3];
+      if (!(q[3] > 0.0f)) continue;
+      mv[i * 2] = XMConvertFloatToHalf((q[0] / q[3] * 0.5f + 0.5f) * width - px);
+      mv[i * 2 + 1] = XMConvertFloatToHalf((0.5f - q[1] / q[3] * 0.5f) * height - py);
+    }
+  }
+  const std::vector<uint8_t> noMotion(c.slots[2].size(), 0);
+  ComPtr<ID3D12Resource> slots[3];
+  for (int i = 0; i < 3; ++i) {
+    slots[i] = gpu.CreateTexture(width, height, formats[i], D3D12_RESOURCE_FLAG_NONE, kRead);
+    if (!slots[i]) return 5;
+  }
+  auto upload = [&](const Capture& f, bool still) {
+    ID3D12GraphicsCommandList* list = gpu.Begin();
+    for (const auto& slot : slots) Gpu::Transition(list, slot.Get(), kRead, D3D12_RESOURCE_STATE_COPY_DEST);
+    for (int i = 0; i < 3; ++i) gpu.Upload(slots[i].Get(), still && i == 2 ? noMotion.data() : f.slots[i].data(), kCaptureBytesPerPixel[i]);
+    for (const auto& slot : slots) Gpu::Transition(list, slot.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kRead);
+    return gpu.SubmitAndWait();
+  };
+  ComPtr<ID3D12Resource> output = gpu.CreateTexture(width, height, formats[0], D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, kUav);
+  if (!output || !postFx.Configure(gpu, width, height, {slots[0].Get(), slots[1].Get(), slots[2].Get(), output.Get()},
+                                   (c.header.configFlags & DSF_DLSS5_CONFIG_DEPTH_INVERTED) != 0)) {
+    Log("post-FX configure: %s", postFx.LastError().c_str());
+    return 7;
+  }
+  uint64_t n = 0;
+  std::map<std::string, double> times;
+  // The last capture --frames times, or all of them once (moving); the image after the last one, linear.
+  auto run = [&](uint32_t view, bool moving, std::vector<float>* image) {
+    if (!moving && !upload(c, true)) return false;
+    const int count = moving ? static_cast<int>(frames.size()) : o.frames;
+    for (int f = 0; f < count; ++f) {
+      if (moving && !upload(frames[f], false)) return false;
+      const DsfDlss5FrameParams& camera = moving ? frames[f].params : c.params;
+      std::memcpy(params.view_proj, camera.view_proj, sizeof(params.view_proj));
+      std::memcpy(params.inv_view_proj, camera.inv_view_proj, sizeof(params.inv_view_proj));
+      std::memcpy(params.prev_view_proj, moving ? camera.prev_view_proj : camera.view_proj, sizeof(params.prev_view_proj));
+      std::memcpy(params.view, camera.view, sizeof(params.view));
+      std::memcpy(params.proj, camera.proj, sizeof(params.proj));
+      params.debug_view = view;
+      params.frame = ++n;
+      PostFxFrame frame;
+      frame.params = &params;
+      frame.frame = n;
+      std::copy(c.header.jitter, c.header.jitter + 2, frame.jitter);
+      std::copy(c.header.mvScale, c.header.mvScale + 2, frame.mvScale);
+      frame.reset = f == 0;
+      postFx.Record(gpu.Begin(), gpu, frame, PostFxTarget::kOutput);
+      if (!gpu.SubmitAndWait()) return false;
+      if (view == DSF_DLSS5_DEBUG_OFF && !moving && f >= o.frames / 2) {
+        for (const Gpu::Span& span : gpu.Spans()) times[span.name] += span.ms / (o.frames - o.frames / 2);
+      }
+    }
+    std::vector<uint8_t> raw;
+    Gpu::Transition(gpu.Begin(), output.Get(), kUav, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    bool ok = gpu.SubmitAndWait() && gpu.Readback(output.Get(), 8, &raw);
+    Gpu::Transition(gpu.Begin(), output.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, kUav);
+    ok = gpu.SubmitAndWait() && ok;
+    const uint16_t* halves = reinterpret_cast<const uint16_t*>(raw.data());
+    image->resize(pixels * 4);
+    for (size_t i = 0; i < image->size() && ok; ++i) (*image)[i] = XMConvertHalfToFloat(halves[i]);
+    return ok;
+  };
+  std::vector<float> input(pixels * 4), lit;
+  for (size_t i = 0; i < input.size(); ++i) input[i] = XMConvertHalfToFloat(reinterpret_cast<const uint16_t*>(c.slots[0].data())[i]);
+  if (!run(DSF_DLSS5_DEBUG_OFF, false, &lit)) return 9;
+  double logSum = 0.0, before = 0.0, after = 0.0;
+  size_t nonFinite = 0;
+  auto luma = [](const float* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; };
+  for (size_t i = 0; i < pixels; ++i) {
+    logSum += std::log(std::max(luma(&input[i * 4]), 1e-6));
+    before += luma(&input[i * 4]);
+    after += luma(&lit[i * 4]);
+    nonFinite += !std::isfinite(lit[i * 4]) || !std::isfinite(lit[i * 4 + 1]) || !std::isfinite(lit[i * 4 + 2]);
+  }
+  const float exposure = static_cast<float>(0.18 / std::exp(logSum / static_cast<double>(pixels)));
+  std::string line;
+  for (const auto& [name, ms] : times) {
+    char item[64];
+    std::snprintf(item, sizeof(item), "%s%s %.3f", line.empty() ? "" : ", ", name.c_str(), ms);
+    line += item;
+  }
+  size_t surfaces = 0, reflecting = 0, windows = 0;
+  for (size_t i = 0; i < pixels; ++i) {
+    if (reinterpret_cast<const float*>(c.slots[1].data())[i] >= 1.0f) continue;
+    ++surfaces;
+    reflecting += input[i * 4 + 3] < 0.0f;
+    windows += input[i * 4 + 3] == 0.0f;
+  }
+  Log("scene alpha, of the surfaces: %.1f%% reflect, %.1f%% car windows", 100.0 * reflecting / std::max<size_t>(surfaces, 1),
+      100.0 * windows / std::max<size_t>(surfaces, 1));
+  Log("replay %ux%u, effects 0x%X, jitter %.3f %.3f, sun %s: mean luminance %+.2f%%, NaN/Inf %zu, shown with exposure %.3f", width, height,
+      params.effects, c.header.jitter[0], c.header.jitter[1], params.sun_dir[3] > 0.5f ? "known" : "unknown", 100.0 * (after / before - 1.0),
+      nonFinite, exposure);
+  Log("ao %.2f %.2f %.2f %.0f; gi %.2f %.2f %.2f %.0f; ssr %.2f %.2f %.2f %.2f; post %.2f %.2f %.3f; shafts %.2f; contact %.2f", params.ao[0],
+      params.ao[1], params.ao[2], params.ao[3], params.gi[0], params.gi[1], params.gi[2], params.gi[3], params.ssr[0], params.ssr[1],
+      params.ssr[2], params.ssr[3], params.post[0], params.post[1], params.post[2], params.shafts[0], params.contact[0]);
+  Log("GPU ms per pass: %s", line.c_str());
+  auto exposed = [&](std::vector<float> image) {
+    for (float& v : image) v *= exposure;
+    return ToRgba8(ToneMapped(image), width, height);
+  };
+  const Rgba8Image inputImage = exposed(input), litImage = exposed(lit);
+  Rgba8Image diff = litImage;
+  for (size_t i = 0; i < diff.pixels.size(); ++i) {
+    diff.pixels[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(std::min(255, 4 * std::abs(litImage.pixels[i] - inputImage.pixels[i])));
+  }
+  Save(o.outDir + L"\\replay_input.png", inputImage);
+  Save(o.outDir + L"\\replay_lit.png", litImage);
+  Save(o.outDir + L"\\replay_diff.png", diff);
+  const std::pair<uint32_t, const wchar_t*> views[] = {{DSF_DLSS5_DEBUG_AO, L"ao"}, {DSF_DLSS5_DEBUG_NORMALS, L"normals"},
+                                                       {DSF_DLSS5_DEBUG_GI, L"gi"}, {DSF_DLSS5_DEBUG_SSR, L"ssr"}};
+  for (const auto& [view, name] : views) {
+    std::vector<float> image, moved;
+    if (!run(view, false, &image)) return 9;
+    Save(o.outDir + L"\\replay_" + name + L".png", ToRgba8(image, width, height));
+    if (frames.size() < 2) continue;
+    if (!run(view, true, &moved)) return 9;
+    Save(o.outDir + L"\\replay_move_" + name + L".png", ToRgba8(moved, width, height));
+    double sum = 0.0, difference = 0.0;
+    std::vector<float> each(pixels);
+    for (size_t i = 0; i < pixels; ++i) {
+      sum += luma(&image[i * 4]);
+      each[i] = static_cast<float>(std::fabs(luma(&moved[i * 4]) - luma(&image[i * 4])));
+      difference += each[i];
+    }
+    std::nth_element(each.begin(), each.begin() + pixels * 99 / 100, each.end());
+    Log("%ls after %zu frames of the drive against standing still: mean difference %.4f (mean value %.4f), p99 %.4f", name, frames.size(),
+        difference / static_cast<double>(pixels), sum / static_cast<double>(pixels), each[pixels * 99 / 100]);
+  }
+  if (frames.size() > 1) {
+    std::vector<float> moved;
+    if (!run(DSF_DLSS5_DEBUG_OFF, true, &moved)) return 9;
+    Save(o.outDir + L"\\replay_move_lit.png", exposed(moved));
+  }
+  postFx.Shutdown();
+  return nonFinite == 0 ? 0 : 10;
+}
+
 int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
   // The scene and its reference AO are ray traced on every core; stay out of the way of whatever else runs.
   SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
@@ -811,6 +1024,9 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
     pass = pass && ok;
   };
 
+  // The scene's alpha (postfx_common.hlsli): 1 the game's surfaces, or everywhere a car window (0), or the ground a
+  // mirror (-1, and 1 elsewhere). The last one needs the frame's normals.
+  enum class Alpha { kPlain, kCarWindow, kMirrorGround } alpha = Alpha::kPlain;
   // Records one frame the way the helper's Frame does and submits it.
   auto runFrame = [&](const synthetic::Frame& s, const synthetic::CameraParams& cam, float jx, float jy, bool reset,
                       PostFxTarget target, bool withFsr, std::vector<Gpu::Span>* spans, bool upload = true) {
@@ -832,6 +1048,11 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
       list = gpu.Begin();
       for (ID3D12Resource* r : {color.Get(), depth.Get(), motion.Get()}) Gpu::Transition(list, r, kRead, D3D12_RESOURCE_STATE_COPY_DEST);
       for (size_t i = 0; i < s.linear.size(); ++i) colorHalves[i] = XMConvertFloatToHalf(s.linear[i]);
+      for (size_t i = 0; i < pixels && alpha != Alpha::kPlain; ++i) {
+        const float* n3 = alpha == Alpha::kMirrorGround ? &s.normal[i * 3] : nullptr;
+        const bool ground = n3 != nullptr && n3[0] * cam.view[1] + n3[1] * cam.view[5] + n3[2] * cam.view[9] > 0.85f;
+        colorHalves[i * 4 + 3] = XMConvertFloatToHalf(ground ? -1.0f : n3 != nullptr ? 1.0f : 0.0f);
+      }
       gpu.Upload(color.Get(), colorHalves.data(), 8);
       gpu.Upload(depth.Get(), s.depth.data(), 4);
       for (size_t i = 0; i < s.motion.size(); ++i) motionHalves[i] = XMConvertFloatToHalf(s.motion[i]);
@@ -986,18 +1207,30 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
     }
   }
 
-  // SSR alone: wet (against the reference), then the game's defaults.
+  if (o.aoOnly) {
+    std::string times;
+    for (const PassTime& t : warmTimes) {
+      char text[64];
+      std::snprintf(text, sizeof(text), "%s%s %.3f", times.empty() ? "" : ", ", t.name, t.ms / std::max(t.frames, 1));
+      times += text;
+    }
+    Log("GPU ms per pass, warm: %s", times.c_str());
+    return pass ? 0 : 10;
+  }
+
+  // SSR alone, with the ground as the one reflecting surface: a mirror (against the reference), then the game's defaults.
   params.effects = DSF_DLSS5_FX_SSR;
+  alpha = Alpha::kMirrorGround;
   params.post[1] = 0.0f;
   for (const int run : {0, 1, 2}) {
     const bool moving = run != 0;
     const bool defaults = run == 2;
     params.ssr[0] = defaults ? o.ssrStrength : 1.0f;
     params.ssr[1] = 60.0f;
-    params.ssr[2] = defaults ? o.ssrWetness : 1.0f;
-    params.ssr[3] = 0.9f;
+    params.ssr[2] = defaults ? o.ssrGloss : 1.0f;
     synthetic::Extras mirror;
     mirror.normals = true;
+    synthetic::Extras normals = mirror;
     mirror.reflectionDistance = 0.7f * params.ssr[1];  // beyond it SSR fades out
     synthetic::Frame s;
     synthetic::CameraParams cam;
@@ -1007,7 +1240,7 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
       float jx = 0.0f, jy = 0.0f;
       synthetic::HaltonJitter(f % 16, &jx, &jy);
       const bool last = f == o.frames - 1;
-      synthetic::Render(width, height, moving ? f : 0, jx, jy, &s, path, last ? mirror : synthetic::Extras());
+      synthetic::Render(width, height, moving ? f : 0, jx, jy, &s, path, last ? mirror : normals);
       if (!moving) std::fill(s.motion.begin(), s.motion.end(), 0.0f);
       synthetic::CameraParamsAt(width, height, moving ? f : 0, moving ? f - 1 : 0, path, &cam);
       std::vector<Gpu::Span> spans;
@@ -1077,13 +1310,13 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
     shimmer /= std::max<size_t>(weighted, 1);
     shimmerInput /= std::max<size_t>(weighted, 1);
     const double lumaChange = lumaIn > 0.0 ? lumaOut / lumaIn - 1.0 : 0.0;
-    Log("SSR, %s camera, strength %.1f, wetness %.1f: %zu pixels reflect; found %.1f%% of %zu, error %.3f; false %.2f%% of %zu; walls %zu; "
+    Log("SSR, %s camera, strength %.1f, gloss %.1f: %zu pixels reflect; found %.1f%% of %zu, error %.3f; false %.2f%% of %zu; walls %zu; "
         "shimmer %.4f (input %.4f); NaN/Inf %zu; sky pixels changed %zu; mean luminance %+.2f%%",
         moving ? "moving" : "still", params.ssr[0], params.ssr[2], weighted, 100.0 * foundPart, findable, error, 100.0 * falsePart, empty, walls,
         shimmer, shimmerInput, nonFinite, skyChanged, 100.0 * lumaChange);
     check(nonFinite == 0, "SSR without NaN or Inf");
     check(skyChanged == 0, "SSR leaves the sky unchanged");
-    check(walls == 0, "SSR only on surfaces that face up");
+    check(walls == 0, "SSR only on surfaces that reflect");
     if (!defaults) {
       check(findable > 0 && foundPart >= kMinSsrFound, "SSR finds what is on screen");
       check(error <= kMaxSsrError, "SSR error against the mirror ray");
@@ -1098,6 +1331,8 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
     Save(prefix + L"reflection.png", ToRgba8(ToneMapped(shown), width, height));
     Save(prefix + L"reference.png", ToRgba8(ToneMapped(reference), width, height));
   }
+
+  alpha = Alpha::kPlain;
 
   // GI alone: strength 1 against the reference, then the game strength.
   params.effects = DSF_DLSS5_FX_GI;
@@ -1475,6 +1710,25 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
         same ? "the input" : "CHANGED");
     check(same, "no sun, no change");
   }
+  // Nothing reflects, and car windows have no depth of their own: every effect but the shafts leaves the image as it is.
+  for (const bool window : {false, true}) {
+    synthetic::SetSunDirection();
+    synthetic::Frame s;
+    synthetic::CameraParams cam;
+    synthetic::Render(width, height, 0, 0.0f, 0.0f, &s, path);
+    synthetic::CameraParamsAt(width, height, 0, 0, path, &cam);
+    sunKnown = true;
+    alpha = window ? Alpha::kCarWindow : Alpha::kPlain;
+    params.effects = DSF_DLSS5_FX_SSR | (window ? DSF_DLSS5_FX_AO | DSF_DLSS5_FX_GI | DSF_DLSS5_FX_CONTACT : 0u);
+    params.post[1] = window ? 1.2f : 0.0f;
+    std::vector<uint8_t> raw;
+    if (!runFrame(s, cam, 0.0f, 0.0f, true, PostFxTarget::kOutput, false, nullptr) || !readBack(output.Get(), kUav, 8, &raw)) return 9;
+    const bool same = raw.size() == colorHalves.size() * 2 && std::memcmp(raw.data(), colorHalves.data(), raw.size()) == 0;
+    Log("%s: the image is %s", window ? "every effect on car windows" : "reflections with nothing that reflects", same ? "the input" : "CHANGED");
+    check(same, "surfaces without the effect keep their colour");
+    alpha = Alpha::kPlain;
+    params.post[1] = 0.0f;
+  }
   // The known sun must not reach AO and relief unless it is meant to (sun_color[3] = 0).
   {
     synthetic::SetSunDirection();
@@ -1527,10 +1781,13 @@ int RunPostFx(const Options& o, uint32_t width, uint32_t height) {
   synthetic::SetSunDirection(0.12f, 0.24f, 1.0f);
   synthetic::Frame s;
   synthetic::CameraParams cam;
-  synthetic::Render(width, height, 0, 0.0f, 0.0f, &s, path);
+  synthetic::Extras normals;
+  normals.normals = true;
+  synthetic::Render(width, height, 0, 0.0f, 0.0f, &s, path, normals);
   synthetic::CameraParamsAt(width, height, 0, -1, path, &cam);
   for (const auto& v : views) {
     params.debug_view = v.view;
+    alpha = v.view == DSF_DLSS5_DEBUG_SSR ? Alpha::kMirrorGround : Alpha::kPlain;
     std::vector<uint8_t> raw;
     if (!runFrame(s, cam, 0.0f, 0.0f, true, PostFxTarget::kOutput, false, nullptr) || !readBack(output.Get(), kUav, 8, &raw)) return 9;
     const std::vector<float> image = halvesToFloats(raw);
@@ -1572,6 +1829,7 @@ int wmain(int argc, wchar_t** argv) {
   o.outDir = FullPath(o.outDir);
   CreateDirectoryW(o.outDir.c_str(), nullptr);
   OpenLogFile((o.outDir + L"\\offscreen_test.log").c_str());
+  if (!o.replay.empty()) return RunReplay(o);
   if (o.postFx) return RunPostFx(o, o.width, o.height);
   if (o.dlaa || o.fsr) {
     if (o.frames < 16) {

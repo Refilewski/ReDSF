@@ -438,6 +438,40 @@ inline int ToneMapLayout(const void* bytecode)
     return kToneMapNone;
 }
 
+// The register of a float4 constant in a ps_3_0 shader's table, -1 without it.
+inline int FindFloatRegister(const void* bytecode, const char* wanted)
+{
+    if (bytecode == nullptr) {
+        return -1;
+    }
+    const auto* tokens = static_cast<const std::uint32_t*>(bytecode);
+    if (tokens[0] != kPs30Version) {
+        return -1;
+    }
+    for (std::size_t i = 1; i < kMaxShaderTokens && (tokens[i] & 0xFFFFu) == 0xFFFEu;) {
+        const std::uint32_t length = (tokens[i] >> 16) & 0x7FFFu;
+        if (length < 8 || tokens[i + 1] != 0x42415443u /* 'CTAB' */) {
+            i += 1 + length;
+            continue;
+        }
+        const auto* table = reinterpret_cast<const std::uint8_t*>(&tokens[i + 2]);
+        const std::size_t size = (length - 1) * sizeof(std::uint32_t);
+        const std::uint32_t count = ReadU32(table + 12);
+        const std::uint32_t info_offset = ReadU32(table + 16);
+        for (std::uint32_t c = 0; c < count && c < 256 && info_offset < size && info_offset + (c + 1) * 20u <= size; ++c) {
+            const std::uint8_t* entry = table + info_offset + c * 20u;
+            const std::uint32_t name_offset = ReadU32(entry);
+            const int index = ReadU16(entry + 6);
+            if (name_offset < size && ReadU16(entry + 4) == 2 /* D3DXRS_FLOAT4 */ && index < 224 &&
+                std::strncmp(reinterpret_cast<const char*>(table + name_offset), wanted, size - name_offset) == 0) {
+                return index;
+            }
+        }
+        return -1;
+    }
+    return -1;
+}
+
 // ---------------------------------------------------------------------------------------
 // The sun. Most of the game's lit pixel shaders have its light in two shared float4 constants, each
 // shader in registers of its own: s_LightDirectionalDirection, the way the light travels (world space;

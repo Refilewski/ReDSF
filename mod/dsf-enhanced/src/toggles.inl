@@ -18,6 +18,8 @@
 // ToggleKey (F9), [ToneMap] ToggleKey (F8), [Sharpen] ToggleKey (F7), each only with its Enable.
 // [PostFX] DebugKey (none by default) steps the helper's debug view through off, AO, GI, SSR,
 // normals and depth; its line reads "DEBUG AO" and the like.
+// [PostFX] CaptureKey (F3) writes the next frame's inputs to dsf_enhanced\captures for tuning the
+// effects without the game (dsf-dlss5-offscreen --replay); its line reads "FRAME SAVED".
 
 bool g_d5_nr_on = true;       // DLSS 5 runs (its hotkey turns it off)
 bool g_dlaa_on = true;        // DLAA (or FSR in its place) runs
@@ -35,7 +37,10 @@ enum ToggleId : int
     TOGGLE_SHARPEN = 4,
     TOGGLE_DEBUG = 5,     // steps g_postfx_debug, no on and off
     TOGGLE_WINDOWS = 6,
-    TOGGLE_COUNT = 7,
+    TOGGLE_TEXTURES = 7,
+    TOGGLE_GRAIN = 8,
+    TOGGLE_CAPTURE = 9,   // one frame to a file, no on and off
+    TOGGLE_COUNT = 10,
 };
 
 struct ToggleKey
@@ -123,6 +128,11 @@ const char* ToggleIndicatorMode()
     return g_toggle_indicator == 2 ? "while running" : g_toggle_indicator == 1 ? "on" : "off";
 }
 
+int ToggleIdOf(const ToggleKey& key)
+{
+    return static_cast<int>(&key - g_toggle_keys);
+}
+
 // After LoadDlss5Config, LoadDlaaConfig and LoadPostFxConfig.
 void LoadToggleConfig(const char* ini_path)
 {
@@ -139,6 +149,7 @@ void LoadToggleConfig(const char* ini_path)
         ToggleReadKey(debug, "PostFX", "Debug", nullptr, "", ini_path, "DebugKey");
         debug.step = &g_postfx_debug;
         debug.step_count = kPfxDebugCount;   // DsfDlss5DebugView
+        ToggleReadKey(g_toggle_keys[TOGGLE_CAPTURE], "PostFX", "Frame capture", &g_d5_capture, "F3", ini_path, "CaptureKey");
     }
     if (g_tm_enable) {
         ToggleReadKey(g_toggle_keys[TOGGLE_TONEMAP], "ToneMap", "ToneMap", &g_tm_on, "F8", ini_path);
@@ -149,11 +160,19 @@ void LoadToggleConfig(const char* ini_path)
     if (g_wp_enable) {
         ToggleReadKey(g_toggle_keys[TOGGLE_WINDOWS], "Windows", "Windows", &g_wp_on, "F6", ini_path);
     }
+    if (g_tex_hd_enable) {
+        ToggleReadKey(g_toggle_keys[TOGGLE_TEXTURES], "Textures", "Textures", &g_tex_hd_on, "F5", ini_path);
+    }
+    if (g_grain_enable) {
+        ToggleReadKey(g_toggle_keys[TOGGLE_GRAIN], "Grain", "Grain removal", &g_grain_on, "F4", ini_path);
+    }
     for (const ToggleKey& key : g_toggle_keys) {
         if (key.vk == 0) {
             continue;
         }
-        if (key.step != nullptr) {
+        if (ToggleIdOf(key) == TOGGLE_CAPTURE) {
+            Log("Toggle: %s writes a frame's inputs to dsf_enhanced\\captures", key.name);
+        } else if (key.step != nullptr) {
             Log("Toggle: PostFX debug view steps with %s (virtual key 0x%02X), indicator %s", key.name, key.vk, ToggleIndicatorMode());
         } else {
             Log("Toggle: %s on and off with %s (virtual key 0x%02X), indicator %s", key.feature, key.name, key.vk, ToggleIndicatorMode());
@@ -177,14 +196,12 @@ bool ToggleGameInFront()
     return window != nullptr && GetWindowThreadProcessId(window, &pid) != 0 && pid == GetCurrentProcessId();
 }
 
-int ToggleIdOf(const ToggleKey& key)
-{
-    return static_cast<int>(&key - g_toggle_keys);
-}
-
 // On: the feature's switch, or a debug view other than off.
 bool ToggleIsOn(const ToggleKey& key)
 {
+    if (ToggleIdOf(key) == TOGGLE_CAPTURE) {
+        return true;   // its line is green
+    }
     return key.on != nullptr ? *key.on : key.step != nullptr && *key.step != 0;
 }
 
@@ -201,6 +218,12 @@ bool ToggleFeatureGone(const ToggleKey& key)
         return PfxSharpenGone();
     case TOGGLE_WINDOWS:
         return WpGone();
+    case TOGGLE_TEXTURES:
+        return TexHdGone();
+    case TOGGLE_GRAIN:
+        return false;
+    case TOGGLE_CAPTURE:
+        return !D5HelperHasCapture();
     default:
         break;
     }
@@ -226,6 +249,12 @@ bool ToggleFeatureShowing(const ToggleKey& key)
         return PfxSharpenShowing();
     case TOGGLE_WINDOWS:
         return WpShowing();
+    case TOGGLE_TEXTURES:
+        return TexHdShowing();
+    case TOGGLE_GRAIN:
+        return GrainShowing();
+    case TOGGLE_CAPTURE:
+        return false;
     default:
         break;
     }
@@ -270,7 +299,9 @@ int ToggleTextRects(const char* text, LONG x, LONG y, LONG scale, D3DRECT* rects
 // Upper case: the font has no lower case.
 void ToggleLineText(const ToggleKey& key, char* text, size_t size)
 {
-    if (key.step != nullptr) {
+    if (ToggleIdOf(key) == TOGGLE_CAPTURE) {
+        std::snprintf(text, size, D5HelperHasCapture() ? "FRAME SAVED" : "NO CAPTURE");
+    } else if (key.step != nullptr) {
         std::snprintf(text, size, "DEBUG %s", kPfxDebugNames[std::max(0, std::min(*key.step, kPfxDebugCount - 1))]);
     } else if (g_toggle_indicator == 2) {
         std::snprintf(text, size, "%s", key.feature);
@@ -378,6 +409,8 @@ void TogglesFrameEnd(IDirect3DDevice9* device)
                 *key.step = (*key.step + 1) % key.step_count;
                 Log("Toggle: PostFX debug view %s (%s) from frame %ld%s", kPfxDebugNames[*key.step], key.name,
                     static_cast<long>(g_d5_frame_index + 1), *key.step != 0 && !g_postfx_on ? ", shown once PostFX is on" : "");
+            } else if (ToggleIdOf(key) == TOGGLE_CAPTURE) {
+                g_d5_capture = true;
             } else {
                 *key.on = !*key.on;
                 const int id = ToggleIdOf(key);

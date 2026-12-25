@@ -12,6 +12,7 @@ param(
   [string]$HelperNr,      # domyslnie $Repo\dlss5\build\x64-applocal\dsf-dlss5-helper.exe
   [string]$Label = "postfx",
   [hashtable]$Set = @{},
+  [hashtable]$Extra = @{}, # inne pliki gry: sciezka wzgledem folderu gry = zrodlo (nowe przy cofaniu ida do replaced-<czas>)
   [switch]$AsiOnly,       # tylko dsf_enhanced.asi i ini, helpery bez zmian
   [switch]$HelpersOnly    # tylko oba helpery i ini, dsf_enhanced.asi bez zmian
 )
@@ -24,6 +25,7 @@ if (-not $Asi) { $Asi = Join-Path $Repo "build\dsf_enhanced.asi" }
 if (-not $Helper) { $Helper = Join-Path $Repo "dlss5\build\x64\dsf-dlss5-helper.exe" }
 if (-not $HelperNr) { $HelperNr = Join-Path $Repo "dlss5\build\x64-applocal\dsf-dlss5-helper.exe" }
 $needed = if ($AsiOnly) { @($Asi) } elseif ($HelpersOnly) { @($Helper, $HelperNr) } else { @($Asi, $Helper, $HelperNr) }
+$needed += @($Extra.Values)
 foreach ($p in $needed) { if (-not (Test-Path -LiteralPath $p)) { throw "brak $p" } }
 
 $stamp = Get-Date -Format "yyyy-MM-dd-HHmmss"
@@ -38,6 +40,7 @@ if (-not $AsiOnly) {
   $files[(Join-Path $Game "dlss5\dsf-dlss5-helper.exe")] = $Helper
   $files[(Join-Path $NrDir "dsf-dlss5-helper.exe")] = $HelperNr
 }
+foreach ($name in $Extra.Keys) { $files[(Join-Path $Game $name)] = $Extra[$name] }
 function Describe([string]$state, [string]$path) {
   $item = Get-Item -LiteralPath $path
   [pscustomobject]@{ stan = $state; plik = $path; bajty = $item.Length
@@ -53,15 +56,15 @@ foreach ($target in @($files.Keys) + (Join-Path $Game "dsf_enhanced.ini") + (Joi
     $old = Join-Path $backup ("previous\{0:D2}-{1}" -f $i, (Split-Path -Leaf $target))
     Copy-Item -LiteralPath $target -Destination $old
     [IO.File]::AppendAllText((Join-Path $backup "previous\map.txt"), "$old|$target`r`n")
-  }
+  } else { [IO.File]::AppendAllText((Join-Path $backup "previous\map.txt"), "|$target`r`n") }
 }
-foreach ($target in $files.Keys) { Copy-Item -LiteralPath $files[$target] -Destination $target -Force }
+foreach ($target in $files.Keys) { New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null; Copy-Item -LiteralPath $files[$target] -Destination $target -Force }
 
 # ini: dopisz brakujace sekcje z repo, potem ustaw wartosci.
 $ini = Join-Path $Game "dsf_enhanced.ini"
 $text = [IO.File]::ReadAllText($ini)
 $repoIni = [IO.File]::ReadAllText((Join-Path $Repo "src\dsf_enhanced.ini"))
-foreach ($section in "PostFX", "ToneMap", "Sharpen", "Windows", "Menu") {
+foreach ($section in "PostFX", "ToneMap", "Grain", "Sharpen", "Windows", "Menu", "Textures") {
   if ($text -notmatch "(?m)^\[$section\]") {
     $m = [regex]::Match($repoIni, "(?ms)^\[$section\]\r?\n.*?(?=^\[|\z)")
     if (-not $m.Success) { throw "w ini z repo nie ma sekcji [$section]" }
@@ -86,6 +89,7 @@ $keep = Join-Path $PSScriptRoot ("replaced-" + (Get-Date -Format "yyyyMMdd-HHmms
 New-Item -ItemType Directory -Path $keep | Out-Null
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot "previous\map.txt")) {
   $old, $target = $line.Split("|")
+  if (-not $old) { if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination $keep }; continue }
   if (Test-Path -LiteralPath $target) { Copy-Item -LiteralPath $target -Destination (Join-Path $keep (Split-Path -Leaf $old)) }
   Copy-Item -LiteralPath $old -Destination $target -Force
 }

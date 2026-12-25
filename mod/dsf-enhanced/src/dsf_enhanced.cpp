@@ -18,6 +18,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <new>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -445,6 +449,10 @@ void LoadMenuConfig(const char* ini_path);   // [Menu] (menu.inl)
 void LoadWorldBaseConfig(const char* ini_path);
 void WorldBaseFrameEnd(IDirect3DDevice9* device);
 void LoadReplayConfig(const char* ini_path);
+void LoadTexturesConfig(const char* ini_path);
+// [Grain] (film_grain.inl)
+void LoadGrainConfig(const char* ini_path);
+void TexHdOnReset(IDirect3DDevice9* device);
 void DlaaApplyPresentation(D3DPRESENT_PARAMETERS* pp, const char* source);
 DWORD DlaaSamplerLodBias(DWORD sampler, DWORD value);
 void Dlss5Shutdown();
@@ -635,6 +643,8 @@ void LoadConfig()
     LoadDlaaConfig(ini_path);
     LoadPostFxConfig(ini_path);   // after [DLAA]/[FSR] (post-FX need one), before the hotkeys
     LoadWindowsConfig(ini_path);
+    LoadTexturesConfig(ini_path);
+    LoadGrainConfig(ini_path);
     LoadToggleConfig(ini_path);
     LoadMenuConfig(ini_path);   // after the hotkeys
     LoadWorldBaseConfig(ini_path);
@@ -2389,6 +2399,7 @@ HRESULT STDMETHODCALLTYPE ProxyReset(IDirect3DDevice9* device, D3DPRESENT_PARAME
     ApplyPresentationTweaks(presentation_parameters, GetPresentationWindow(presentation_parameters, nullptr), "Reset");
     ApplyUltrawideInstrumentation();
     Dlss5OnReset();
+    TexHdOnReset(device);
     const HRESULT result = g_real_reset(device, presentation_parameters);
     if (SUCCEEDED(result)) {
         ApplySamplerQuality(device, "Reset");
@@ -2401,10 +2412,12 @@ HRESULT STDMETHODCALLTYPE ProxyReset(IDirect3DDevice9* device, D3DPRESENT_PARAME
 #include "dlss5_bridge.inl"
 #include "dlaa.inl"
 #include "postfx.inl"
+#include "film_grain.inl"
 #include "window_parallax.inl"
 #include "toggles.inl"
 #include "menu.inl"
 #include "replay_film.inl"
+#include "texture_survey.inl"
 #include "file_redirect.inl"
 
 bool HookDeviceVTable(void** vtable, size_t index, void* replacement, void** original, const char* name)
