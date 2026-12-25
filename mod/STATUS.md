@@ -1,6 +1,6 @@
 # Stan prac nad grafiką
 
-**Ostatnie wgranie: 2026-12-25 18:31 (`tekstury-etap2`)**: mod z limitem pamięci tekstur i 90 nowych tekstur 4x. **W grze jeszcze nieuruchomione**: wygląd, FPS i przycięcia niesprawdzone. Cofnięcie: `GAME\_backup\tekstury-etap2-2026-12-25-183157\undo.ps1`.
+**Ostatnie wgranie: 2026-12-25 18:31 (`tekstury-etap2`)**: mod z limitem pamięci tekstur i 90 nowych tekstur 4x. **Test w grze 18:36, użytkownik po wielu przełączeniach F5: „nie widzę żadnych zmian”.** W logu 53 podmiany w użyciu, 457 MB, `failed 0`, miasto całe, ok. 46 FPS z NR 6. Cofnięcie: `GAME\_backup\tekstury-etap2-2026-12-25-183157\undo.ps1`.
 
 Wcześniej, 18:04 (`poprawki-obrazu`, tylko mod i ini): odbudowane rozciągnięte ściany i słabsze odbicia. **Test w grze 18:13-18:16, użytkownik: „Obraz jest dobry"** (ogólnie, bez oceny poszczególnych efektów; F6 i F9 w logu nieużyte).
 Log: bez błędów, `poprawki-obrazu` nie kosztuje widocznie FPS. Z post-FX: 38-42 FPS z NR 6, 120 (limit) z NR 0. NR 6 to wybór użytkownika, nie zmieniać.
@@ -54,7 +54,7 @@ Wydajność w 1440p: bez FSR i NR ok. 120 FPS, z NR KLIMAT i post-FX ok. 65. NR 
   `mod\build\helper\dsf-dlss5-offscreen.exe --replay <plik> --out <folder> [--effects 0x7] [--param gi.0=0.8]`. Wypisuje też, ile powierzchni odbija i ile to szyby aut.
 - **Klatki z mapy w przeglądarce** (pomysł użytkownika): `tools/klatki-z-mapy.py`, prawdziwe ulice, od teraz z wypukłymi ścianami i znacznikiem odbić. Ekspozycja nie jest jak w grze. Kamerę spoza auta ustawiaj, zmieniając tablicę `eye` w miejscu, inaczej shader liczy odległość od auta i relief znika. Gdy strona nie wczyta miasta (`ERR_NO_BUFFER_SPACE`), uruchom podgląd od nowa.
 
-**Następny krok:** zwykłe włączenie gry i rzut oka na płoty, drzewa, ściany i auta (F5 włącza i wyłącza tekstury), w logu `replacements in use … failed 0, pushed out N`. Potem reszta dzielnic z plików gry, bez jazdy.
+**Następny krok (nowa sesja):** zapytać użytkownika, czy kończymy z teksturami (pytanie zostało bez odpowiedzi) i czy robić światło: cienie, GI, mgła, tak żeby zmianę było widać z jazdy, w ciepłym klimacie. Nic nie jest w trakcie. Moja rada: nie robić tekstur dla reszty dzielnic. Poziomy 4x i 2x karta bierze dopiero z bliska (szacunek: drzewa i auta poniżej ok. 15 m, płoty i ściany poniżej ok. 20-25 m, pełne 4x od ok. 3-6 m), dalej rysuje mipy gry, więc zza auta różnicy prawie nie ma.
 Klatkę F3 użytkownik pominął; przy okazji: na mapie odbija ok. 15-18%, szyby aut ok. 2%.
 
 ## Do sprawdzenia w grze przy okazji
