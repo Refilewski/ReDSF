@@ -1,15 +1,16 @@
 //! Driving in the city, straight from the files of the user's own copy of the game. From m1/viewer/drive.js. Stopping the camera at walls is mine, not the game's.
 //!   dsf.exe                       the window
 //!   dsf.exe --shot picture.png [--size 1280x720] [--car 62] [--paint 0] [--body 0] [--place 0 | --at x,z,heading] [--camera 0 [--look yaw,pitch]] [--steps 480] [--hit x,y,z,nx,ny,nz,speed;... [--then 240] [--hurt]] [--gas 1] [--brake 1] [--steer 1] [--plain] [--mph] [--wide] [--frames 300 [--slide | --stop]] [--style "rays=0 blur=1 edges=2 scale=0.67"]
+//!   dsf.exe --pack file.exe       one program with the game's files and the larger textures inside (bundle.rs)
 #![windows_subsystem = "windows"]
-use dsf::{camera::Chase, carmodel::{CarPainter, Model, Pose}, cars::{Car, Garage}, city::City, collision::*, damage::Damage, data::{self, Name}, gpu::{self, gpu}, hud::Hud, jobs::Jobs, math::*, media::{Media, MOODS}, pack::Res, png, render::{self, Screen}, smoke::{Random, Smoke}, vehicle::*, win::{self, key, Event, Item, Window}};
+use dsf::{bundle, camera::Chase, carmodel::{CarPainter, Model, Pose}, cars::{Car, Garage}, city::City, collision::*, damage::Damage, data::{self, Name}, gpu::{self, gpu}, hud::Hud, jobs::Jobs, math::*, media::{Media, MOODS}, pack::Res, png, render::{self, Screen}, smoke::{Random, Smoke}, vehicle::*, win::{self, key, Event, Item, Window}};
 use std::{collections::HashSet, f64::consts::PI, fs::File, io::{BufWriter, Write}, path::Path, sync::Arc, time::Instant};
 
 const SPOTS: [(&str, V3, f64); 4] = [ // x, height to look from, z; heading. The height itself comes from the collision data
     ("Ambulance mission start", [-432.7, 45., 2009.1], 120.), ("Downtown street", [-320.2, 45., 1947.9], 120.), ("Freeway ramp", [-972., 58., 1324.], 18.), ("Long downhill", [-672., 94., 2788.], 102.),
 ];
 const RAD: f64 = PI / 180.;
-const KEYS: &str = "W\tgas\nS\tbrake and reverse\nA, D\tsteer (or the arrow keys)\nSpace\thandbrake\nC\tcamera: chase, bonnet, bumper\nF3\tDLSS 5: redrawn by a neural network (OpenNR, slow)\nF4\tframe generation: one more picture between two\nF5\ttextures four times larger or those of the game\nF6\tvolumetric clouds or the painted sky of the game\nF7\tnext mood of the game\nF8\tpicture: PS3 post process, fine grain, PC as sold\nF9\tnew light or the light of the original game\nP\tnext paint\nB\tnext body version (some cars)\nR\tback on wheels and repaired\nT\tback to start\nN\trecord the drive\nTab\twider map\n~ or H\thide the menu\nF11\tfull screen\n\nDrag the mouse to look around.";
+const KEYS: &str = "W\tgas\nS\tbrake and reverse\nA, D\tsteer (or the arrow keys)\nSpace\thandbrake\nC\tcamera: chase, bonnet, bumper\nF3\tDLSS 5: redrawn by a neural network (GeForce RTX 50, or OpenNR on a Radeon; slow)\nF4\tframe generation: one more picture between two\nF5\ttextures four times larger or those of the game\nF6\tvolumetric clouds or the painted sky of the game\nF7\tnext mood of the game\nF8\tpicture: PS3 post process, fine grain, PC as sold\nF9\tnew light or the light of the original game\nP\tnext paint\nB\tnext body version (some cars)\nR\tback on wheels and repaired\nT\tback to start\nN\trecord the drive\nTab\twider map\n~ or H\thide the menu\nF11\tfull screen\n\nDrag the mouse to look around.";
 mod id { pub const CAR: u32 = 1000; pub const PAINT: u32 = 314; pub const BODY: u32 = 315; pub const PLACE: u32 = 200; pub const KMH: u32 = 300; pub const MPH: u32 = 301; pub const EFFECTS: u32 = 302; pub const FOG: u32 = 303; pub const MAP: u32 = 304; pub const CAMERA: u32 = 305; pub const FULL: u32 = 306; pub const HIDE: u32 = 307;
     pub const RECORD: u32 = 308; pub const FLIP: u32 = 309; pub const START: u32 = 310; pub const KEYS: u32 = 311; pub const SWITCH: u32 = 400; pub const EDGES: u32 = 420; pub const SCALE: u32 = 430; pub const SYNC: u32 = 440; pub const FILM: u32 = 450; pub const MOOD: u32 = 460; pub const ABOUT: u32 = 312; pub const EXIT: u32 = 313; }
 
@@ -186,8 +187,8 @@ fn shot(game: &Path, a: &[String]) -> Res<()> {
 }
 
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect(); let quiet = a.iter().any(|x| x == "--shot");
-    let done = if quiet { data::need_game().and_then(|d| shot(&d, &a)) } else { start() };
+    let a: Vec<String> = std::env::args().skip(1).collect(); let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let quiet = pack.is_some() || a.iter().any(|x| x == "--shot");
+    let done = if let Some(to) = pack { to.ok_or("--pack needs a file name".to_string()).and_then(|to| { let all = data::everything(&data::need_game()?)?; println!("{} plików, {} bajtów", all.len(), bundle::pack(Path::new(to), &all)?); Ok(()) }) } else if quiet { data::need_game().and_then(|d| shot(&d, &a)) } else { start() };
     if let Err(e) = done { if quiet { eprintln!("Error: {e}"); } else { win::complain(&e); } std::process::exit(1); }
 }
 fn start() -> Res<()> {

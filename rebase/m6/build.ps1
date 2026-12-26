@@ -1,9 +1,9 @@
 # Buduje silnik: target\release\dsf.exe (gra) i check.exe (testy). Bez pobierania i bez Windows SDK:
-# biblioteki importu bierze z Windhawka, a start programu (msvcrt.lib, vcruntime.lib) z Visual Studio.
+# biblioteki importu bierze z Windhawka, a start programu (libcmt.lib, libvcruntime.lib) z Visual Studio.
 $ErrorActionPreference = "Stop"
 $lib = Join-Path $PSScriptRoot "target\winlib"
 $mingw = "$env:ProgramFiles\Windhawk\Compiler\x86_64-w64-mingw32\lib"
-if (-not (Test-Path "$lib\ok")) {
+if (-not (Test-Path "$lib\ok2")) {
     if (-not (Test-Path $mingw)) { throw "Brak kompilatora Windhawka: $mingw" }
     $vc = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\lib\x64\msvcrt.lib" | Sort-Object FullName | Select-Object -Last 1
     if (-not $vc) { throw "Brak msvcrt.lib z Visual Studio (VC\Tools\MSVC)" }
@@ -11,8 +11,8 @@ if (-not (Test-Path "$lib\ok")) {
     foreach ($n in "kernel32", "ntdll", "userenv", "ws2_32", "dbghelp", "synchronization", "user32", "gdi32", "ucrt") {
         Copy-Item "$mingw\lib$n.a" "$lib\$n.lib"
     }
-    Copy-Item $vc.FullName, (Join-Path $vc.DirectoryName "vcruntime.lib") $lib
-    New-Item -ItemType File "$lib\ok" | Out-Null
+    Copy-Item (@("msvcrt.lib", "vcruntime.lib", "libcmt.lib", "libvcruntime.lib") | ForEach-Object { Join-Path $vc.DirectoryName $_ }) $lib
+    New-Item -ItemType File "$lib\ok2" | Out-Null
 }
 # shadery: src\shaders -> target\spv. Kompilator z Vulkan SDK (vulkan.lunarg.com), wersja "dalej" (FORWARD) i mapa (MAP) z tych samych plikow
 $sdk = Get-ChildItem "$env:USERPROFILE\VulkanSDK\*\Bin\glslc.exe", "C:\VulkanSDK\*\Bin\glslc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1

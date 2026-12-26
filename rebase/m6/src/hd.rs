@@ -1,10 +1,10 @@
 //! Textures four times larger than in the game: hd.py makes them from the user's own copy. When they are not there, the game's own are used.
-use crate::{gpu::*, pack::{Dds, Res, Uid}};
-use std::{env, fs, path::{Path, PathBuf}};
+use crate::{gpu::*, bundle, pack::{Dds, Pack, Res, Uid}};
+use std::{env, path::{Path, PathBuf}};
 
-/// DSF_HD_DIR or a folder "hd" next to the program or above it
-pub fn folder() -> Option<PathBuf> { env::var_os("DSF_HD_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("hd")).find(|d| d.is_dir())) }
-pub fn read(dir: &Path, u: Uid) -> Option<Dds> { let bytes = fs::read(dir.join(format!("{u:016x}.dds"))).ok()?; (bytes.len() > 128 && bytes.starts_with(b"DDS ")).then_some(Dds { bytes }) }
+/// DSF_HD_DIR, the program itself (bundle.rs) or a folder "hd" next to the program or above it
+pub fn folder() -> Option<PathBuf> { env::var_os("DSF_HD_DIR").map(PathBuf::from).or_else(|| bundle::folder("hd")).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("hd")).find(|d| d.is_dir())) }
+pub fn read(dir: &Path, u: Uid) -> Option<Dds> { let bytes = Pack::open(&dir.join(format!("{u:016x}.dds"))).ok()?.whole().ok()?; (bytes.len() > 128 && bytes.starts_with(b"DDS ")).then_some(Dds { bytes }) }
 
 /// A texture that goes to the graphics card a bit in every frame
 pub struct Slow { pub image: Image, file: Dds, levels: Vec<(usize, usize)>, level: usize, row: usize }

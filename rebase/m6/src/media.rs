@@ -1,7 +1,7 @@
 //! Small things from the game's media folder: fonts, car names and plates, garages, the picture's colour tables and grain, the moods, smoke and the map's arrow.
 //! Fonts, texts and scripts: formats from driversf-forza (MIT, Copyright (c) 2026 xob0t), game/{gui_assets,game_data}.py and formats/lua_scripts.py; the rest from m1/export_hud.py and export_car.py.
 use crate::{pack::*, png::Image, render::Air};
-use std::{collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, path::Path};
 
 /// A letter or a picture on a sheet: x, y, width, height; where it stands on the line and the step to the next one
 #[derive(Clone, Copy, Debug)]
@@ -117,7 +117,7 @@ fn garages(b: &[u8]) -> Res<Vec<(String, [f64; 2])>> {
 impl Media {
     pub fn load(game: &Path) -> Res<Media> { guarded("The game's media", || Media::read(game)) }
     fn read(game: &Path) -> Res<Media> {
-        let file = |n: &str| { let p = game.join("media").join(n); fs::read(&p).map_err(|e| format!("{}: {e}", p.display())) }; let mut fonts = fonts(game)?; let mut font = |n: &str| { let k = fonts.keys().find(|k| k.starts_with(n)).cloned().ok_or(format!("no font {n}"))?; fonts.remove(&k).ok_or(format!("no font {n}")) };
+        let file = |n: &str| { let p = game.join("media").join(n); Pack::open(&p)?.whole() }; let mut fonts = fonts(game)?; let mut font = |n: &str| { let k = fonts.keys().find(|k| k.starts_with(n)).cloned().ok_or(format!("no font {n}"))?; fonts.remove(&k).ok_or(format!("no font {n}")) };
         let misc = file("SfxMisc.fchunk")?; let at = |id: [u8; 8]| find(&misc, &id, 0).and_then(|o| find(&misc, b"DDS ", o)).ok_or("no colour table or grain in SfxMisc.fchunk"); // found by the ids Driver.exe asks for
         let colours = |i: usize| -> Res<Vec<u8>> { let [a, b, c] = *TABLES.get(i).ok_or("a mood with an unknown colour table")?; Ok(misc.get(at([0x00, 0x12, 0xe1, a, b, c, 0x8c, 0x2d])? + 128..).and_then(|b| b.get(..16384)).ok_or("the colour table ends too early")?.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect()) };
         let noise = Dds::after(&misc, at([0x00, 0x13, 0x12, 0x03, 0x6e, 0xd5, 0x22, 0x2b])?)?.rgba()?; if (noise.w, noise.h) != (128, 128) { return Err("the film grain has an unknown size".into()); }

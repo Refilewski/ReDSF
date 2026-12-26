@@ -16,7 +16,7 @@ Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z orygin
 | `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, niebo z gry i chmury przestrzenne z cieniem, ok. 150 kl./s w 1440p; obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F6-F9); tekstury 4x, własne generowanie klatek i dlss5 przez OpenNR (F3-F5). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu, nieba, chmur i F3-F5 jeszcze nie ocenił |
 | `share/` | podgląd po angielsku w jednym pliku HTML, bez danych z gry | odbiorca wskazuje folder gry i jedzie, bez instalowania czegokolwiek; działa z dysku w Brave; tekst na Driver Madness w `post.md`, wysyła użytkownik |
 
-**Następny krok:** `m6/README.md`, „Dalej”. **Od 2026-12-26 tylko Rust (`m6/`)**: wersja web i JS w `m1/`, `m4/` i `m5/` porzucone decyzją użytkownika, nie rozwijać ich i nie naprawiać. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
+**Wstrzymane 2026-12-26 decyzją użytkownika**, wznawiać na jego prośbę. **Następny krok:** `m6/README.md`, „Dalej” (tam też opinie z Discorda o wyglądzie). **Od 2026-12-26 tylko Rust (`m6/`)**: wersja web i JS w `m1/`, `m4/` i `m5/` porzucone decyzją użytkownika, nie rozwijać ich i nie naprawiać. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
 Stara wersja web, z której powstaje `share/`: `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
 `lib/`: używane kopie cudzego kodu (driversf-forza, worldlod z dsf-enhanced, Lua 5.1.2; wszystkie MIT).
 

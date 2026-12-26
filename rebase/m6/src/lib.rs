@@ -3,7 +3,7 @@ pub mod math;
 pub mod json;
 pub mod png;
 pub mod jobs;
-pub mod pack;
+pub mod bundle; pub mod pack;
 pub mod map;
 pub mod cars;
 pub mod media;

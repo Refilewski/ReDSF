@@ -8,7 +8,7 @@ layout(push_constant,scalar) uniform Push { Frame f; uint src, to, past, keep, w
 float depth_(uint t, ivec2 p){ float z=texelFetch(tex2[t],p,0).r; return HALF_==2?max(z,f.near/1500.):z; }
 ivec2 whole(ivec2 p, uint frame){ return HALF_!=0?min(p*2+quarter(frame),ivec2(f.size)-1):p; }
 void main(){
-  ivec2 size=HALF_!=0?(ivec2(f.size)+1)/2:ivec2(f.size), h=ivec2(gl_GlobalInvocationID.xy), p=whole(h,f.frame); if(any(greaterThanEqual(h,size))) return; float z=depth_(f.depth,p); vec4 now=texelFetch(tex2[src],h,0);
+  ivec2 size=HALF_!=0?(ivec2(f.size)+1)/2:ivec2(f.size), h=ivec2(gl_GlobalInvocationID.xy), p=whole(h,f.frame); if(any(greaterThanEqual(h,size))) return; float z=depth_(f.depth,p); vec4 now=texelFetch(tex2[src],h,0); if(any(isnan(now))||any(isinf(now))) now=vec4(0.); // would stay in the past for ever
   if(z<=0.){ imageStore(img2[to],h,now); if(WHAT==0){ imageStore(img2[keep],h,vec4(now.rgb,0.)); if(HALF_!=0) imageStore(img2[sums],h,vec4(0.)); } return; }
   vec3 R=place(f,p,z), g=unoct(texelFetch(tex2[f.normal],p,0).zw); float far=length(R);
   if(WHAT==0){
@@ -20,7 +20,7 @@ void main(){
     }
     float age=0., edge=0.; if(all>.01){ past_/=all; sum/=all; age=past_.a; }
     if(HALF_==0){ // shadows move with the car: the past may not differ from what is around now
-      float mid=0.; for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) mid+=texelFetch(tex2[src],clamp(h+ivec2(x,y)*2,ivec2(0),size-1),0).r/25.; edge=sqrt(mid*(1.-mid)); float c=clamp(past_.r,mid-edge,mid+edge); if(c!=past_.r) age=min(age,4.); past_.r=c;
+      float mid=0.; for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) mid+=texelFetch(tex2[src],clamp(h+ivec2(x,y)*2,ivec2(0),size-1),0).r/25.; mid=clamp(mid,0.,1.); edge=sqrt(mid*(1.-mid)); float c=clamp(past_.r,mid-edge,mid+edge); if(c!=past_.r) age=min(age,4.); past_.r=c;
       edge=mid*(1.-mid);
     }
     age=min(age+1.,most); vec4 o=mix(past_,now,1./age); float l=luma(now.rgb), v;

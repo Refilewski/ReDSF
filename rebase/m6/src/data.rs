@@ -1,5 +1,5 @@
 //! The user's own copy of the game: where it is and what is read from it. Nothing is ever written there.
-use crate::{cars::Garage, map::Map, math::V3, media::Label, pack::Res};
+use crate::{bundle, cars::Garage, map::Map, math::V3, media::Label, pack::Res};
 use std::{env, fs, path::{Path, PathBuf}};
 
 /// What the physics needs to know about a car
@@ -8,7 +8,7 @@ pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: 
 
 const NEEDED: [&str; 9] = ["Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
 /// The first file of the game that is not there
-pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| !game.join(f).is_file()) }
+pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !p.is_file() }) }
 /// Next to the program: the folder chosen by the user
 fn note() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("game-folder.txt")) }
 pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, game.to_string_lossy().as_bytes()); } }
@@ -16,9 +16,9 @@ pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, ga
 /// Settings of the picture, next to the program
 pub fn style() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("graphics.txt")) }
 
-/// DSF_GAME_DIR, the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
+/// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
 pub fn find_game() -> Option<PathBuf> {
-    let mut list: Vec<PathBuf> = env::var_os("DSF_GAME_DIR").map(PathBuf::from).into_iter().collect(); list.extend(note().and_then(|n| fs::read_to_string(n).ok()).map(|s| PathBuf::from(s.trim())));
+    let mut list: Vec<PathBuf> = env::var_os("DSF_GAME_DIR").map(PathBuf::from).into_iter().chain(bundle::folder("")).collect(); list.extend(note().and_then(|n| fs::read_to_string(n).ok()).map(|s| PathBuf::from(s.trim())));
     for s in [env::current_exe().ok(), env::current_dir().ok()].iter().flatten() { for d in s.ancestors() { list.extend([d.join("Driver San Francisco"), d.to_path_buf()]); } }
     list.into_iter().find(|d| missing(d).is_none())
 }
@@ -26,8 +26,15 @@ pub fn need_game() -> Res<PathBuf> { find_game().ok_or_else(|| "The game was not
 
 pub fn garage(game: &Path) -> Res<Garage> { Garage::open(&game.join("Install/dngvehicles.sp")) }
 /// The original map, also when a mod has changed the installed one and left a copy
-pub fn map(game: &Path) -> Res<Map> {
-    let kept = game.join("_backup/oryginal-mapy/san_francisco.dngc"); let p = env::var_os("DSF_MAP").map(PathBuf::from).unwrap_or(if kept.is_file() { kept } else { game.join("Install/san_francisco.dngc") }); Map::open(&p)
+pub fn map(game: &Path) -> Res<Map> { Map::open(&map_file(game)) }
+fn map_file(game: &Path) -> PathBuf {
+    let kept = game.join("_backup/oryginal-mapy/san_francisco.dngc"); env::var_os("DSF_MAP").map(PathBuf::from).unwrap_or(if kept.is_file() { kept } else { game.join("Install/san_francisco.dngc") })
+}
+/// Everything the program reads, for bundle.rs: the path inside and the file
+pub fn everything(game: &Path) -> Res<Vec<(String, PathBuf)>> {
+    let mut all: Vec<_> = NEEDED.iter().map(|f| (f.to_string(), if f.ends_with(".dngc") { map_file(game) } else { game.join(f) })).collect(); let dir = crate::hd::folder().ok_or("no larger textures: folder hd")?;
+    let mut big: Vec<_> = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|f| f.ok()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "dds")).collect(); big.sort();
+    all.extend(big.into_iter().filter_map(|p| Some((format!("hd/{}", p.file_name()?.to_str()?), p)))); Ok(all)
 }
 
 /// For the recordings: m5/logs of the project, or a folder next to the program

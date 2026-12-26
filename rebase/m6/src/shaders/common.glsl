@@ -59,24 +59,25 @@ vec3 clearSky(vec3 d){
   vec3 g = mix(vec3(.20,.18,.16), vec3(.07,.065,.06), clamp(-d.y*2.,0.,1.));
   return mix(g, s, smoothstep(-.03,.03,d.y));
 }
+float turn(vec3 d){ return atan(d.x,d.x==0.&&d.z==0.?1.:d.z)/6.283185; } // straight up there is no direction, and every graphics card would answer something else
 float luma(vec3 c){ return dot(c,vec3(.2125,.7154,.0721)); }
 // The sky of the game: a dome with a picture. Its shape and formula are in skies.sp (Sky_PS), what a mood does to it in Driver.exe (0x595260). d: at the horizon or above it, cone: how wide the seen part is
 vec3 dome(Frame f, vec3 d, float cone){
   const vec3 R[5]=vec3[5](vec3(.3090,.9511,0.),vec3(.5878,.8090,.1917),vec3(.8090,.5878,.4127),vec3(.9511,.3090,.6912),vec3(1.,-.01,1.)); // rings: how far to the side, how high, row of the picture
   float v=0., lod=max(0.,log2(cone*326.)); vec2 q=vec2(length(d.xz),d.y);
   if(d.y<.9511){ int i=d.y>.8090?0:d.y>.5878?1:d.y>.3090?2:3; float a=R[i].x*q.y-R[i].y*q.x, b=R[i+1].x*q.y-R[i+1].y*q.x; v=mix(R[i].z,R[i+1].z,clamp(a/(a-b),0.,1.)); } else lod=max(lod,6.*smoothstep(.9511,1.,d.y)); // straight up there is only one row, blurred here
-  float edge=.5*exp2(lod)/512.; vec3 c=textureLod(TEX(f.air.sky,TILES),vec2(atan(d.x,d.z)/6.283185+f.air.skyTurn,clamp(v,edge,1.-edge)),lod).rgb;
+  float edge=.5*exp2(lod)/512.; vec3 c=textureLod(TEX(f.air.sky,TILES),vec2(turn(d)+f.air.skyTurn,clamp(v,edge,1.-edge)),lod).rgb;
   c=mix(c,f.air.skyTo,f.air.skyMix)*f.air.skyUp; return min(mix(c,vec3(luma(c)),f.air.skyGrey),6.);
 }
 // The same sky without the clouds that are painted on it
 vec3 clearDome(Frame f, vec3 d){
-  vec3 c=textureLod(TEX(f.air.clear,TILES),vec2(atan(d.x,d.z)/6.283185+f.air.skyTurn,clamp(asin(clamp(d.y,0.,1.))/1.570796,.5/64.,1.-.5/64.)),0.).rgb;
+  vec3 c=textureLod(TEX(f.air.clear,TILES),vec2(turn(d)+f.air.skyTurn,clamp(asin(clamp(d.y,0.,1.))/1.570796,.5/64.,1.-.5/64.)),0.).rgb;
   c=mix(c,f.air.skyTo,f.air.skyMix)*f.air.skyUp; return min(mix(c,vec3(luma(c)),f.air.skyGrey),6.);
 }
 const float CLOUDS_LOW=950., CLOUDS_HIGH=2300., CLOUDS_WIDE=9000.;
 // Light of the clouds in a direction and how much is seen through them. The maps were made from other places: the direction is moved as for something in the middle of the clouds
 vec4 veil(Frame f, vec3 d, float cone){
-  vec4 o[2]; float lod=max(0.,log2(cone*652.)), edge=.5*exp2(lod)/1024.; for(int i=0;i<2;i++){ vec3 q=normalize(d*((1400.-f.eye.y)/max(d.y,.01))+f.eye-f.veil[i].from); o[i]=textureLod(TEX(f.veil[i].map,TILES),vec2(atan(q.x,q.z)/6.283185,clamp(sqrt(asin(clamp(q.y,0.,1.))/1.570796),edge,1.-edge)),lod); }
+  vec4 o[2]; float lod=max(0.,log2(cone*652.)), edge=.5*exp2(lod)/1024.; for(int i=0;i<2;i++){ vec3 q=normalize(d*((1400.-f.eye.y)/max(d.y,.01))+f.eye-f.veil[i].from); o[i]=textureLod(TEX(f.veil[i].map,TILES),vec2(turn(q),clamp(sqrt(asin(clamp(q.y,0.,1.))/1.570796),edge,1.-edge)),lod); }
   return mix(o[0],o[1],f.veilMix);
 }
 // The sun on a point of the world after the clouds

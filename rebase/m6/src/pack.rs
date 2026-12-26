@@ -21,13 +21,14 @@ pub fn guarded<T>(what: &str, f: impl FnOnce() -> Res<T>) -> Res<T> {
 
 /// Where the bytes come from: the file itself, or a part of it read into memory. Positions are always positions in the file.
 pub trait Source { fn get(&self, at: u64, n: usize) -> Res<Cow<'_, [u8]>>; }
-pub struct Pack { file: File, pub path: PathBuf, pub size: u64 }
+pub struct Pack { file: File, from: u64, pub path: PathBuf, pub size: u64 }
 pub struct Part { bytes: Vec<u8>, at: u64 }
 
 impl Pack {
     pub fn open(path: &Path) -> Res<Pack> {
-        let bad = |e: std::io::Error| format!("{}: {e}", path.display()); let file = File::open(path).map_err(bad)?; let size = file.metadata().map_err(bad)?.len(); Ok(Pack { file, path: path.into(), size })
+        let bad = |e: std::io::Error| format!("{}: {e}", path.display()); let (file, from, size) = crate::bundle::open(path).map_err(bad)?; Ok(Pack { file, from, path: path.into(), size })
     }
+    pub fn whole(&self) -> Res<Vec<u8>> { Ok(self.get(0, self.size as usize)?.into_owned()) }
     /// One read into memory, for places where many small ones would be slow
     pub fn part(&self, e: &Entry) -> Res<Part> { Ok(Part { bytes: self.get(e.at, e.size)?.into_owned(), at: e.at }) }
 }
@@ -35,7 +36,7 @@ impl Source for Pack {
     fn get(&self, at: u64, n: usize) -> Res<Cow<'_, [u8]>> {
         if at + n as u64 > self.size { return Err(format!("{}: the file ends too early", self.path.display())); }
         let mut b = vec![0; n]; let mut done = 0;
-        while done < n { match self.file.seek_read(&mut b[done..], at + done as u64) { Ok(0) => return Err(format!("{}: the file ends too early", self.path.display())), Ok(k) => done += k, Err(e) => return Err(format!("{}: {e}", self.path.display())) } }
+        while done < n { match self.file.seek_read(&mut b[done..], self.from + at + done as u64) { Ok(0) => return Err(format!("{}: the file ends too early", self.path.display())), Ok(k) => done += k, Err(e) => return Err(format!("{}: {e}", self.path.display())) } }
         Ok(b.into())
     }
 }

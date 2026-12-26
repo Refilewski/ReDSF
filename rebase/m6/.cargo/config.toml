@@ -1,4 +1,5 @@
 # There is no Windows SDK on this machine. build.ps1 puts the import libraries in target/winlib, the linker comes with Rust.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
-rustflags = ["-Clinker-flavor=lld-link", "-Lnative=target/winlib"]
+# crt-static: no VCRUNTIME140.dll needed; ucrt stays a DLL, it is a part of Windows and its static version comes only with the SDK
+rustflags = ["-Clinker-flavor=lld-link", "-Lnative=target/winlib", "-Ctarget-feature=+crt-static", "-Clink-arg=/NODEFAULTLIB:libucrt.lib", "-Clink-arg=/DEFAULTLIB:ucrt.lib", "-Clink-arg=/IGNORE:4099"]
