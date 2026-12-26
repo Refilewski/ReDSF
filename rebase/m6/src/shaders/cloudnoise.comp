@@ -1,0 +1,14 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// What the clouds are made of, once at the start: 128^3, repeats on all sides. r: puffs (soft noise in the holes between round cells), g: small round cells for the edges, b: large soft noise, where there are clouds at all
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { uint to; };
+vec3 random(ivec3 c, int n, uint s){ uvec3 v=uvec3((c%n+n)%n)+s*uvec3(131u,57u,23u); v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return vec3(v)/4294967296.; }
+float cells(vec3 p, int n, uint s){ p*=float(n); ivec3 c=ivec3(floor(p)); float m=1.; for(int i=0;i<27;i++){ ivec3 q=c+ivec3(i%3,i/3%3,i/9)-1; vec3 r=vec3(q)+random(q,n,s)-p; m=min(m,dot(r,r)); } return 1.-sqrt(m); }
+float soft(vec3 p, int n, uint s){ p*=float(n); ivec3 c=ivec3(floor(p)); vec3 r=p-vec3(c), k=r*r*r*(r*(r*6.-15.)+10.); float o=0.; for(int i=0;i<8;i++){ ivec3 e=ivec3(i&1,i>>1&1,i>>2); vec3 w=mix(1.-k,k,vec3(e)); o+=w.x*w.y*w.z*dot(normalize(random(c+e,n,s)*2.-1.+1e-4),r-vec3(e)); } return o; }
+void main(){
+  ivec3 p=ivec3(gl_GlobalInvocationID.x,gl_GlobalInvocationID.y%128u,gl_GlobalInvocationID.y/128u); vec3 q=(vec3(p)+.5)/128.;
+  float a=cells(q,6,1u)*.6+cells(q,12,2u)*.28+cells(q,24,3u)*.12, b=clamp(.5+.9*(soft(q,4,4u)+.5*soft(q,8,5u)+.25*soft(q,16,6u)),0.,1.);
+  imageStore(img3[to],p,vec4(mix(a,1.,b*.6),cells(q,12,7u)*.6+cells(q,24,8u)*.28+cells(q,48,9u)*.12,clamp(.5+1.1*(soft(q,3,10u)+.5*soft(q,6,11u)+.25*soft(q,12,12u)),0.,1.),1.));
+}

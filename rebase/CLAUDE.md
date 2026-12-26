@@ -13,7 +13,7 @@ Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z orygin
 | `m3/` | oryginalne Lua na atrapach silnika | misja 1 przechodzi do końca |
 | `m4/` | jazda, kolizje z plików, własna fizyka | „jest o wiele lepiej"; z oryginałem nieporównana |
 | `m5/` | logger fizyki z oryginału i serwer MCP `dsf-fizyka` | fizyka liczona w takcie gry i sprawdzona takt po takcie z nagraniami; HUD, kamera i efekty obrazu jak w grze; tej wersji użytkownik jeszcze nie ocenił |
-| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, ok. 150 kl./s w 1440p; obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F7-F9). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu jeszcze nie ocenił |
+| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, niebo z gry i chmury przestrzenne z cieniem, ok. 150 kl./s w 1440p; obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F6-F9). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu, nieba i chmur jeszcze nie ocenił |
 | `share/` | podgląd po angielsku w jednym pliku HTML, bez danych z gry | odbiorca wskazuje folder gry i jedzie, bez instalowania czegokolwiek; działa z dysku w Brave; tekst na Driver Madness w `post.md`, wysyła użytkownik |
 
 **Następny krok:** `m6/README.md`, „Dalej”. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).

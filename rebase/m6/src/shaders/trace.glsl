@@ -27,15 +27,15 @@ Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
     CarMaterial m=CarMaterials(f.carMaterials).m[r.material]; Words v=p.verts; vec3 n=vec3(0.); vec2 T=vec2(0.); float ao=0.;
     for(int k=0;k<3;k++){ uint i=c[k]*9; n+=w[k]*vec3(uintBitsToFloat(v.w[i+3]),uintBitsToFloat(v.w[i+4]),uintBitsToFloat(v.w[i+5])); T+=w[k]*vec2(uintBitsToFloat(v.w[i+6]),uintBitsToFloat(v.w[i+7])); ao+=w[k]*uintBitsToFloat(v.w[i+8]); }
     h.n=normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true))*n); if(dot(h.n,d)>0.) h.n=-h.n; lod_=log2(max(h.t*cone,1e-4)*.3); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,max(dot(h.n,-d),0.));
-    Cell e=Cells(f.cells).c[f.carCell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.)*SUN; return h;
+    Cell e=Cells(f.cells).c[f.carCell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.)*SUN*shade(f,h.P); return h;
   }
   Material m=Materials(f.materials).m[r.material]; Vertex A=point(p.verts,c.x), B=point(p.verts,c.y), C=point(p.verts,c.z);
   if((m.flags&LEAF)!=0) lod_=-7.; else { vec2 u=B.uv.xy-A.uv.xy, v=C.uv.xy-A.uv.xy; lod_=.5*log2(max(abs(u.x*v.y-u.y*v.x),1e-9)/max(length(cross(B.pos-A.pos,C.pos-A.pos)),1e-9)); }
   lod_+=log2(max(h.t*cone,1e-4)/max(.2,abs(dot(d,normalize(A.nrm+vec3(0.,1e-4,0.))))));
   Surface s=city(f,m,Cells(f.cells).c[p.cell],h.P,A.uv*w.x+B.uv*w.y+C.uv*w.z,A.uv3*w.x+B.uv3*w.y+C.uv3*w.z,A.light*w.x+B.light*w.y+C.light*w.z,A.h*w.x+B.h*w.y+C.h*w.z,A.nrm*w.x+B.nrm*w.y+C.nrm*w.z,front);
-  h.n=dot(s.n,d)>0.?-s.n:s.n; h.albedo=s.albedo; h.light=m.light==4?vec3(1.):s.amb*ambient(s.n)+baked(m,s)*SUN; return h;
+  h.n=dot(s.n,d)>0.?-s.n:s.n; h.albedo=s.albedo; h.light=m.light==4?vec3(1.):s.amb*ambient(s.n)+baked(m,s)*SUN*shade(f,h.P); return h;
 }
 // What is seen in a mirror. P: on the surface, g: its real direction, cone: how much the mirror spreads the picture, for example because it is bent
 vec3 mirror(vec3 P, vec3 g, vec3 d, float far, float cone, uint mask){
-  if(dot(d,g)<0.02) d=normalize(d+g*(.02-dot(d,g))); Hit h=trace(P+g*(.004+far*.0008),d,.02,1200.,cone,mask); return h.t<0.?sky(vec3(d.x,max(d.y,.0),d.z)):haze(f,h.albedo*h.light,h.t);
+  if(dot(d,g)<0.02) d=normalize(d+g*(.02-dot(d,g))); Hit h=trace(P+g*(.004+far*.0008),d,.02,1200.,cone,mask); return h.t<0.?heaven(f,vec3(d.x,max(d.y,0.),d.z),max(cone,.005)):haze(f,h.albedo*h.light,h.t);
 }

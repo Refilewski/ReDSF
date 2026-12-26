@@ -6,7 +6,7 @@ use std::{env, fs, path::{Path, PathBuf}};
 #[derive(Clone)]
 pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3 } // wheels: hub, radius
 
-const NEEDED: [&str; 8] = ["Install/dngvehicles.sp", "Install/san_francisco.dngc", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
+const NEEDED: [&str; 9] = ["Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
 /// The first file of the game that is not there
 pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| !game.join(f).is_file()) }
 /// Next to the program: the folder chosen by the user

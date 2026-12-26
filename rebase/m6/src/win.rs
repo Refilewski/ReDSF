@@ -33,7 +33,7 @@ pub fn now() -> SYSTEMTIME { let mut t = SYSTEMTIME::default(); unsafe { GetLoca
 
 /// Keys by their place on the keyboard (scan code, +256: extended), so other layouts work the same
 pub mod key {
-    pub const W: u16 = 0x11; pub const A: u16 = 0x1E; pub const S: u16 = 0x1F; pub const D: u16 = 0x20; pub const C: u16 = 0x2E; pub const R: u16 = 0x13; pub const T: u16 = 0x14; pub const N: u16 = 0x31; pub const P: u16 = 0x19; pub const B: u16 = 0x30; pub const F7: u16 = 0x41; pub const F8: u16 = 0x42; pub const F9: u16 = 0x43; pub const H: u16 = 0x23;
+    pub const W: u16 = 0x11; pub const A: u16 = 0x1E; pub const S: u16 = 0x1F; pub const D: u16 = 0x20; pub const C: u16 = 0x2E; pub const R: u16 = 0x13; pub const T: u16 = 0x14; pub const N: u16 = 0x31; pub const P: u16 = 0x19; pub const B: u16 = 0x30; pub const F6: u16 = 0x40; pub const F7: u16 = 0x41; pub const F8: u16 = 0x42; pub const F9: u16 = 0x43; pub const H: u16 = 0x23;
     pub const SPACE: u16 = 0x39; pub const TAB: u16 = 0x0F; pub const TILDE: u16 = 0x29; pub const F11: u16 = 0x57; pub const ESC: u16 = 0x01; pub const UP: u16 = 0x148; pub const DOWN: u16 = 0x150; pub const LEFT: u16 = 0x14B; pub const RIGHT: u16 = 0x14D;
 }
 pub enum Event { Down(u16), Up(u16), Lost, Grab(bool), Move(i32, i32), Menu(u32), Close }

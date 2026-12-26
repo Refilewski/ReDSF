@@ -2,7 +2,7 @@
 
     python dane.py [N]      co N-te auto i co N-ta komórka miasta; 1 = wszystko (ok. minuty), bez liczby co 12.
 
-Porównuje siatki, tekstury, materiały, lakiery, koła i parametry jazdy aut oraz siatki, materiały i kolizje miasta.
+Porównuje siatki, tekstury, materiały, lakiery, koła i parametry jazdy aut oraz siatki, materiały i kolizje miasta oraz nieba.
 Dane z silnika zapisuje `check zrzut` do folderu tymczasowego, który na końcu znika.
 """
 import collections, importlib.util, os, re, shutil, struct, subprocess, sys, tempfile
@@ -118,6 +118,39 @@ def materialy(path, liscie, wszystko):
     return zle
 
 
+def nieba(tmp):
+    """Kopuły nieba czytane tu od nowa z Install/skies.sp (rebase/lib nie ma do nich parsera): obrazy, obrót i to, czy pierścienie w common.glsl pasują do siatki z gry"""
+    import numpy as np
+    b = (Path(os.environ.get("DSF_GAME_DIR", HERE.parents[1] / "Driver San Francisco")) / "Install/skies.sp").read_bytes(); zle, ile = [], 0
+
+    def chunki(at, n):
+        if n < 16 or b[at:at + 4] != b"CHNK": return
+        for o in range(at + 16, at + 16 + struct.unpack_from("<I", b, at + 8)[0] * 16, 16):
+            typ, gdzie, rozmiar = b[o:o + 4], at + struct.unpack_from("<I", b, o + 4)[0], struct.unpack_from("<I", b, o + 12)[0]
+            yield typ, gdzie, rozmiar; yield from chunki(gdzie, rozmiar)
+
+    def dxt1(at, w, h):
+        q = np.frombuffer(b, np.dtype([("c", "<u2", 2), ("i", "<u4")]), w * h // 16, at); c = q["c"].astype(int)
+        p = np.stack([(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31], 2); a, z = p[:, 0], p[:, 1]; cztery = (c[:, 0] > c[:, 1])[:, None]
+        kolory = np.stack([a, z, np.where(cztery, (2 * a + z) / 3, (a + z) / 2), np.where(cztery, (a + 2 * z) / 3, 0)], 1); i = q["i"][:, None] >> 2 * np.arange(16, dtype="<u4") & 3
+        return np.take_along_axis(kolory, i[:, :, None].astype(int), 1).reshape(h // 4, w // 4, 4, 4, 3).transpose(0, 2, 1, 3, 4).reshape(h, w, 3)
+    glsl = re.search(r"R\[5\]=vec3\[5\]\((.*?)\);", (HERE / "src/shaders/common.glsl").read_text(encoding="utf-8"))[1]
+    R = np.array([[float(x) for x in t.split(",")] for t in re.findall(r"vec3\(([^)]*)\)", glsl)]); wys = np.degrees(np.arctan2(R[:, 1], R[:, 0]))
+    for typ, at, n in chunki(0, len(b)):
+        if typ != b"SPOI": continue
+        q = [*chunki(at, n)]; daj = lambda t: [x[1:] for x in q if x[0] == t]; (m, mn), = daj(b"MATX")[:1]; nazwa = b[m:m + mn].decode("latin1").split("\\")[-2]; plik = tmp / f"niebo-{nazwa}"
+        if not plik.exists(): continue  # tego nieba nie używa żaden nastrój
+        ile += 1; mam = plik.read_bytes(); obrot = struct.unpack_from("<f", mam)[0]; px = np.frombuffer(mam, "<f2", offset=4).reshape(512, 2048, 4)[..., :3].astype(float)
+        kolor, jasno = daj(b"DXTC"); swiatlo = (dxt1(kolor[0] + 128, 2048, 512) / 255 * (np.frombuffer(b, np.uint8, 2048 * 512, jasno[0] + 128).reshape(512, 2048, 1) / 255) * 4) ** 2
+        # kolory pośrednie DXT1 każdy dekoder zaokrągla po swojemu: do 1 z 255 na składową
+        if (r := np.abs(np.sqrt(px) - np.sqrt(swiatlo)).max()) > 4 * 1.5 / 255: zle.append(f"niebo {nazwa}: obraz inny o {r:.3g}")
+        v = np.frombuffer(b, "<f4", 149 * 5, daj(b"VXDT")[0][0]).reshape(-1, 5).astype(float); t = np.frombuffer(b, "<u2", 720, daj(b"IXDT")[0][0]).reshape(-1, 3)
+        v = v[np.unique(t[(v[t, 1] > 0).any(1)])]; bok = np.hypot(v[:, 0], v[:, 2]); wiersz = np.interp(np.degrees(np.arctan2(v[:, 1], bok)), wys[::-1], R[::-1, 2])
+        du = v[:, 3] - np.arctan2(v[:, 0], v[:, 2]) / (2 * np.pi) - obrot; du = np.abs(du - np.round(du))[bok > 1].max(); dv = np.abs(wiersz - v[:, 4]).max()
+        if du > 2e-3 or dv > 2e-3: zle.append(f"niebo {nazwa}: kształt inny o {du:.3g}, {dv:.3g}")
+    return ile, zle
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8"); co = int(sys.argv[1]) if len(sys.argv) > 1 else 12
     tmp = Path(tempfile.mkdtemp(prefix="dsf-dane-"))
@@ -127,12 +160,13 @@ def main():
         auta = [(p, int(p.name[5:])) for p in sorted(tmp.glob("auto-*")) if int(p.name[5:]) not in ZAPASOWE]; kom = [p for p in sorted(tmp.glob("komorka-*")) if (tmp / p.name).exists()]; ile = min(8, os.cpu_count() or 4)
         with ProcessPoolExecutor(ile) as pula, ProcessPoolExecutor(ile) as druga:  # osobne, bo m1 i m2 mają własne pliki common.py
             a = pula.map(auto, auta, chunksize=2); k = list(druga.map(komorki, [kom[i::ile * 3] for i in range(ile * 3) if kom[i::ile * 3]])); a = list(a)
-        komorki(kom[:1]); m = materialy(tmp / "materialy", set().union(*(q[1] for q in k)), co == 1); k = [x for q in k for x in q[0]]
+        n, zn = nieba(tmp); komorki(kom[:1]); m = materialy(tmp / "materialy", set().union(*(q[1] for q in k)), co == 1); k = [x for q in k for x in q[0]]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"auta: {len(a)}, trójkątów {sum(x[2] for x in a)}, różnych {sum(bool(x[1]) for x in a)}; pominięte {len(ZAPASOWE)} aut z kołem zapasowym w nadwoziu (błąd parsera)")
     print(f"miasto: {len(k)} komórek, trójkątów {sum(x[2] for x in k)}, różnych {sum(bool(x[1]) for x in k)}; materiałów różnych {len(m)}")
-    zle = [f"  {n}: {z}" for n, q, _ in a + k for z in q] + [f"  {z}" for z in m]
+    print(f"nieba: {n}, różnych {len(zn)}")
+    zle = [f"  {n}: {z}" for n, q, _ in a + k for z in q] + [f"  {z}" for z in m + zn]
     print("\n".join(zle[:40])); print("Zgodne z parserami Pythona" if not zle else f"ROZNICE: {len(zle)}"); return bool(zle)
 
 

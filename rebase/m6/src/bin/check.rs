@@ -292,7 +292,7 @@ fn main() {
             "turn" => { for i in 1..a.len().max(2) { turns(id(i), garage.list.iter().find(|c| c.id == id(i)).map_or("", |c| c.class.as_str()), &drive(id(i))?); } Ok(true) }
             "kerb" => { let c = nine(&data::map(&game)?)?; let mins: Vec<P2> = c.iter().map(|c| c.min).collect(); kerb(&drive(id(1))?, &World::new(c), &mins) }
             "auta" => cars(&garage),
-            "zrzut" => dump(&garage, &data::map(&game)?, arg(1), arg(2).parse().unwrap_or(1)),
+            "zrzut" => { dump(&garage, &data::map(&game)?, arg(1), arg(2).parse().unwrap_or(1))?; for q in &dsf::media::Media::load(&game)?.skies { let b = q.turn.to_le_bytes().iter().chain(dsf::gpu::bytes(&q.px)).copied().collect::<Vec<u8>>(); std::fs::write(std::path::Path::new(arg(1)).join(format!("niebo-{}", q.name)), b).map_err(|e| e.to_string())?; } Ok(true) }
             "kroki" if arg(1).is_empty() => {
                 let file = std::env::temp_dir().join(format!("dsf-kroki-{}.json", std::process::id())); let path = file.to_string_lossy();
                 let ran = std::process::Command::new("node").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/kroki.js")).arg(&file).status().map_err(|e| format!("node: {e}"))?;

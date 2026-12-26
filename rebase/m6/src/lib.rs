@@ -17,6 +17,7 @@ pub mod gpu;
 pub mod win;
 pub mod relief;
 pub mod render;
+pub mod clouds;
 pub mod city;
 pub mod carmodel;
 pub mod smoke;

@@ -18,7 +18,7 @@ void main(){
     else if((f.mode&PATHS)==0){ t=s.t; c=s.albedo*s.light; } // the light baked by the game
     else { // the whole way of the light, without anything baked
       vec3 left=vec3(1.); t=s.t; for(int i=0;i<4;i++){
-        left*=s.albedo; float nl=dot(s.n,SUNDIR); if(nl>0. && blocked(s.P+s.n*.01,SUNDIR,.01,1500.,CITY|CAR)<0.) c+=left*nl*SUN; if(i==3) break;
+        left*=s.albedo; float nl=dot(s.n,SUNDIR); if(nl>0. && blocked(s.P+s.n*.01,SUNDIR,.01,1500.,CITY|CAR)<0.) c+=left*nl*SUN*shade(f,s.P); if(i==3) break;
         vec2 e=dots(f,h,5u+uint(i)*2u).xy; float r=sqrt(e.x), a=e.y*6.2832; d=normalize(around(s.n)*vec3(r*cos(a),r*sin(a),sqrt(max(1.-e.x,0.)))); s=trace(s.P+s.n*.01,d,.01,400.,.5,CITY|CAR); if(s.t<0.){ c+=left*skyLight(d); break; }
       }
     } c*=min(1.,5./max(luma(c),1e-3));
