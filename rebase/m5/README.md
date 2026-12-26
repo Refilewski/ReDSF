@@ -92,7 +92,7 @@ Kolejność i wzory z shaderów w `SfxMisc.fchunk`, wartości nastroju „ClearD
 - **Ekspozycja**: średnia z logarytmów jasności, 2 w ciemnym i 1,5 w jasnym obrazie, dochodzi powoli (0,0247 na klatkę; przyjęte 60 klatek na sekundę).
 - **Poświata**: część jaśniejsza od średniej + 0,5, rozmyta i dodana z wagą 0,1. Rozmiary obrazów z cudzej dokumentacji; szerokość rozmycia (2 i 3) i droga powrotna to hipoteza.
 - Krzywa jasności i tabela barw jak przedtem.
-- **Mod `PostProcess_Enable_v1.5`** jest wgrany w grze użytkownika. Czysta wersja PC ma jeden z shaderów bez tabeli barw, ziarna i ramki; mod podmienia dokładnie ten jeden.
+- **Mod `PostProcess_Enable_v1.5`** jest wgrany w grze użytkownika. Czysta wersja PC ma końcowy shader bez tabeli barw, ziarna, ramki i korekcji jasności; mod podmienia tylko jego (dwie kopie).
   Odtwarzamy obraz z modem, czyli taki, jaki użytkownik widzi.
 - Nie ma: rozmycia z głębi i rozmycia od prędkości. Gra ma do nich shadery, ale nie wiadomo, kiedy je włącza; na zrzutach z jazdy ich nie widać.
 

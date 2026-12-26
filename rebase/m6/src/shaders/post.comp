@@ -1,11 +1,10 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-// Picture effects of the game. Order and formulas: its post-processing shaders in SfxMisc.fchunk, values of the "ClearDay" mood.
+// Picture effects of the game. Order and formulas: its post-processing shaders in SfxMisc.fchunk, values from its moods (f.air). The version for PC was sold without the colour table, grain and dark frame.
 layout(local_size_x=8,local_size_y=8) in;
 layout(constant_id=0) const int WHAT=0;
-layout(push_constant,scalar) uniform Push { Frame f; uint src, to, mean, glow, lut, full; vec2 size, dir, tap[4]; float k, grain; vec2 shift; };
-const float GREY=1.5, DARK=2., CLAMP=.3, WHITE=5., BLOOM=.1, VIGNETTE=.6, BORDER=40., GRAIN_FROM=.3;
+layout(push_constant,scalar) uniform Push { Frame f; uint src, to, mean, glow, film, full; vec2 size, dir, tap[4]; float k, grain; vec2 shift; };
 float srgb(float c){ return c<.0031308?c*12.92:1.055*pow(c,1./2.4)-.055; }
 vec3 see(vec2 q){ return textureLod(TEX(src,SMOOTH),q,0.).rgb; }
 // The finished picture in full size, with the chosen correction
@@ -23,25 +22,25 @@ vec3 view(vec2 q){
 vec3 flare(vec2 q){
   vec4 s=f.vp*vec4(SUNDIR,0.); if(s.w<=0.) return vec3(0.); vec2 n=s.xy/s.w; if(any(greaterThan(abs(n),vec2(1.15)))) return vec3(0.); vec2 at=vec2(n.x,-n.y)*.5+.5; float seen=0.; for(int i=0;i<8;i++){ float a=float(i)*.785; seen+=textureLod(TEX(f.depth,POINT),at+vec2(cos(a)*.6,sin(a))*.012,0.).r<=0.?.125:0.; }
   vec2 k=vec2(size.x/size.y,1.), way=(vec2(.5)-at)*k, here=(q-at)*k; vec3 c=vec3(1.,.8,.5)*.05/(1.+60.*dot(here,here)); const vec4 G[5]=vec4[5](vec4(.6,.05,.10,1.),vec4(1.25,.09,.05,2.),vec4(1.5,.03,.12,0.),vec4(1.9,.13,.04,1.),vec4(2.3,.06,.06,2.));
-  for(int i=0;i<5;i++){ float r=length(here-way*G[i].x)/G[i].y; c+=(i%3==0?vec3(1.,.7,.4):i%3==1?vec3(.5,.9,.6):vec3(.5,.6,1.))*G[i].z*.35*smoothstep(1.,.8,r)*(.4+.6*r); } return c*seen*smoothstep(1.15,.9,max(abs(n.x),abs(n.y)));
+  for(int i=0;i<5;i++){ float r=length(here-way*G[i].x)/G[i].y; c+=(i%3==0?vec3(1.,.7,.4):i%3==1?vec3(.5,.9,.6):vec3(.5,.6,1.))*G[i].z*.35*smoothstep(1.,.8,r)*(.4+.6*r); } return c*SUNTINT*seen*smoothstep(1.15,.9,max(abs(n.x),abs(n.y)));
 }
 void main(){
   ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(size)))) return; vec2 q=(vec2(p)+.5)/size; vec4 o=vec4(0.,0.,0.,1.);
   if(WHAT==0) o=vec4(log(dot(min(see(q),6.),vec3(.2125,.7154,.0721))+1e-5));               // average brightness: mean of the logarithms, the smallest version is the result
   else if(WHAT==1) o=vec4(mix(imageLoad(img2[to],p).r,exp(textureLod(TEX(src,EDGE),vec2(.5),8.).r),k));
-  else if(WHAT==2){ vec3 c=min(see(q),6.); float y=max(dot(c,vec3(.299,.587,.114)),1e-4); o.rgb=c*clamp(y-texelFetch(tex2[mean],ivec2(0),0).r-.5,0.,1.)/y; } // what glows: only the part brighter than the average + 0.5
+  else if(WHAT==2){ vec3 c=min(see(q),6.); float y=max(dot(c,vec3(.299,.587,.114)),1e-4); o.rgb=c*clamp(y-texelFetch(tex2[mean],ivec2(0),0).r-f.air.glowFrom,0.,1.)/y; } // what glows: only the part brighter than the average + 0.5, on most days
   else if(WHAT==3){ o.rgb=see(q)*tap[0].y; for(int i=1;i<4;i++) o.rgb+=(see(q+dir*tap[i].x)+see(q-dir*tap[i].x))*tap[i].y; }
   else if(f.set3.w>0.) o.rgb=see(q);
   else {
     vec3 c=view(q); if((f.mode&FRINGE)!=0){ vec2 r=(q-.5)*dot(q-.5,q-.5)*.006; c.r=see(q+r).r; c.b=see(q-r).b; } if((f.mode&FLARE)!=0) c+=flare(q); c=min(c,6.); float e=1.7;
-    if(full!=0){ c+=textureLod(TEX(glow,SMOOTH),q,0.).rgb*BLOOM; e=DARK+(GREY-DARK)*clamp(1.5-CLAMP/(2.*max(texelFetch(tex2[mean],ivec2(0),0).r,1e-4)),0.,1.); }
-    float L=luma(c); c=clamp(c*e*(1.+e*L/(WHITE*WHITE))/(1.+e*L),0.,1.);
-    if(full!=0){
-      c=textureLod(sampler3D(tex3[lut],smp[SMOOTH]),c*15./16.+.5/16.,0.).rgb;
-      c*=1.+grain*(textureLod(TEX(f.noise,TILES),(vec2(p)+.5)/128.+shift,0.).r*2.-1.)/(luma(c)+GRAIN_FROM); // film grain, stronger in the dark
-      vec2 g=vec2(p)+.5, d=max(max(1.-g/BORDER,1.-(size-g)/BORDER),0.); float v=clamp(1.-VIGNETTE*dot(d,d),0.,1.); c*=v*v; // dark frame, 40 pixels
+    if(full!=0){ c+=textureLod(TEX(glow,SMOOTH),q,0.).rgb*f.air.bloom; e=f.air.tone.y+(f.air.tone.x-f.air.tone.y)*clamp(1.5-f.air.tone.z/(2.*max(texelFetch(tex2[mean],ivec2(0),0).r,1e-4)),0.,1.); }
+    float L=luma(c); c=clamp(c*e*(1.+e*L/(f.air.tone.w*f.air.tone.w))/(1.+e*L),0.,1.);
+    if(film==1){
+      c=textureLod(sampler3D(tex3[f.air.lut],smp[SMOOTH]),c*15./16.+.5/16.,0.).rgb;
+      c*=1.+grain*f.air.grain*(textureLod(TEX(f.noise,TILES),(vec2(p)+.5)/128.+shift,0.).r*2.-1.)/(luma(c)+f.air.grainFrom); // film grain, stronger in the dark
+      vec2 g=vec2(p)+.5, d=max(max(1.-g/f.air.border.y,1.-(size-g)/f.air.border.y),0.); float v=clamp(1.-f.air.border.x*dot(d,d),0.,1.); c*=v*v; // dark frame, 40 pixels on most days
     }
-    o=vec4(srgb(c.r),srgb(c.g),srgb(c.b),1.);
+    o=vec4(film==2?c:vec3(srgb(c.r),srgb(c.g),srgb(c.b)),1.); // the version for PC puts linear numbers on the screen, hence its dark, strong contrast
   }
   imageStore(img2[to],p,o);
 }

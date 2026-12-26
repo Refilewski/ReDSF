@@ -29,6 +29,8 @@ struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; 
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer CarMaterials { CarMaterial m[]; };
 struct Move { mat4 now, old; }; // places of the car's body and wheels, seen from the camera now and a frame ago
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Moves { Move m[]; };
+// Light, sky, haze and picture of a mood of the game, see Air in render.rs. Of the ambient light: the middle, and half of the way from the side in the shade
+struct Air { vec3 sun; float skyUp; vec3 spec; float skyMix; vec3 carSpec; float hazeNear; vec3 around; float hazeMost; vec3 half_; uint lut; vec3 haze; float grain; vec3 skyTo; float grainFrom; vec3 bloom; float glowFrom; vec4 tone; vec2 border; };
 layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   mat4 vp, old;                                                    // from the camera (without its place) to the screen; a frame ago
   vec3 rx; float near; vec3 ry; float time; vec3 rz; uint frame;    // the ray of a pixel: x*rx + y*ry + rz
@@ -40,18 +42,22 @@ layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   vec3 rxOld; uint depthOld; vec3 ryOld; uint normalOld; vec3 rzOld; uint blue; // the last frame
   uint shadow, bounce, shaft, history;                             // finished light from the rays; the last picture
   vec4 set0, set1, set2, set3;                                     // strengths of the effects, see render.rs
+  Air air;
 };
 const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128; // mode, the same in render.rs
 
-const vec3 SUN=vec3(3.,2.923,2.554), SPEC=vec3(3.,2.93,2.26), CARSPEC=vec3(40.,39.125,30.194);
+#define SUN f.air.sun
+#define SPEC f.air.spec
+#define CARSPEC f.air.carSpec
+#define SUNTINT (f.air.sun/vec3(3.,2.923,2.554)) // against the clear day the colours of the effects were chosen for
 const vec3 SUNDIR=normalize(vec3(.25,.76,-.6)), AMBDIR=normalize(vec3(.25,.76,.6)), SPECDIR=normalize(vec3(.384,.768,-.512));
-const vec3 HAZE=vec3(.646,.767,1.)*vec3(1.05,1.,.86);
-vec3 ambient(vec3 n){ return vec3(.147,.170,.2)*dot(n,AMBDIR)+vec3(.454,.517,.6); }
-vec3 sky(vec3 d){
+#define ambient(n) (f.air.half_*dot(n,AMBDIR)+f.air.around)
+vec3 clearSky(vec3 d){
   vec3 s = mix(vec3(.75,.80,.86), vec3(.20,.33,.58), pow(clamp(d.y,0.,1.),.55));
   vec3 g = mix(vec3(.20,.18,.16), vec3(.07,.065,.06), clamp(-d.y*2.,0.,1.));
   return mix(g, s, smoothstep(-.03,.03,d.y));
 }
+#define sky(d) mix(clearSky(d)*f.air.skyUp,f.air.skyTo,f.air.skyMix)
 float luma(vec3 c){ return dot(c,vec3(.2125,.7154,.0721)); }
 vec2 oct(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z); return n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.); }
 vec3 unoct(vec2 e){ vec3 n=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y); if(n.y<0.) n.xz=(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.); return normalize(n); }
@@ -68,4 +74,4 @@ ivec2 quarter(uint frame){ return ivec2(frame&1u,(frame>>1u^frame)&1u); }       
 // Evenly spread random numbers, other ones for each pixel, frame and use
 vec4 dots(Frame f, ivec2 p, uint use){ return fract(texelFetch(tex2[f.blue],(p+ivec2(use*19u,use*37u))&63,0)+float(f.frame&1023u)*vec4(.8566749,.7338919,.6287067,.5385973)); }
 mat3 around(vec3 n){ float s=n.z>=0.?1.:-1., a=-1./(s+n.z), b=n.x*n.y*a; return mat3(vec3(1.+s*n.x*n.x*a,s*b,-s*n.x),vec3(b,s+n.y*n.y*a,-n.y),n); }
-vec3 skyLight(vec3 d){ return sky(d)*vec3(1.39,1.29,1.11); }                                          // as much of it as the ambient light of the game under an open sky
+#define skyLight(d) (clearSky(d)*vec3(3.058,2.495,1.85)*f.air.around)                                       // as much of it as the ambient light of the game under an open sky

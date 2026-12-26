@@ -183,7 +183,7 @@ def testy():
         Test("rust", "rust auta", "m6", [check, "auta"], gra, dobrze=r"^auta: 150 z 150 jeździ"),
         Test("rust", "rust dane", "m6", [py, "dane.py"], gra, dobrze=r"^Zgodne z parserami Pythona"),
         Test("rust", "rust obraz", "m6", [exe, "--shot", str(WYNIKI / "obraz.png"), "--frames", "120", "--gas", "1"], gra, dobrze=r"błędy Vulkana: 0;"),
-        Test("rust", "rust obraz bez promieni", "m6", [exe, "--shot", str(WYNIKI / "obraz-dawny.png"), "--frames", "120", "--gas", "1", "--style", "rays=0"], gra, dobrze=r"błędy Vulkana: 0;"),
+        Test("rust", "rust obraz bez promieni", "m6", [exe, "--shot", str(WYNIKI / "obraz-dawny.png"), "--frames", "120", "--gas", "1", "--style", "rays=0 film=2 mood=Fog"], gra, dobrze=r"błędy Vulkana: 0;"),
         # „jedzie” na końcu, żeby out/used.tsv został z ukończonej misji
         Test("lua", "misja 1: stoi", "m3", [py, "run.py", "150", "stoi"], skrypty, lua, dobrze=r"^MISJA 1 NIEUKONCZONA"),
         Test("lua", "misja 1: jedzie", "m3", [py, "run.py", "150", "jedzie"], skrypty, lua, dobrze=r"^MISJA 1 UKONCZONA", liczby=misja),

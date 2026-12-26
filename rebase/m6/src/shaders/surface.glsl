@@ -1,5 +1,5 @@
-// What a point of the city or the car is made of. The formulas are written from how the game's GPU programs behave; the light constants are the "ClearDay" ones
-// from driversf-forza (MIT), research/paint-re.md. Used by drawing and by rays: with RAYS_ the textures get an explicit level.
+// What a point of the city or the car is made of. The formulas are written from how the game's GPU programs behave; the light constants come from
+// the game's mood (f.air), which ones is known from driversf-forza (MIT), research/paint-re.md. Used by drawing and by rays: with RAYS_ the textures get an explicit level.
 #ifdef RAYS_
 float lod_=0.; // for a texture one pixel wide
 #define TAP(t,s,uv) textureLod(TEX(t,s),uv,max(0.,lod_+log2(float(textureSize(tex2[nonuniformEXT(t)],0).x))))
@@ -53,7 +53,7 @@ vec3 original(Material m, Surface s, vec3 E){
   if(m.spec.x>0.){ float r=max(dot(reflect(-SPECDIR,s.n),E),1e-4); c+=s.gloss*sun*SPEC*(pow(r,m.spec.x)+m.spec.y*pow(r,m.spec.z)); }
   return c;
 }
-vec3 haze(Frame f, vec3 c, float far){ return mix(c,HAZE,f.fog*.85*smoothstep(60.,1900.,far)); }
+vec3 haze(Frame f, vec3 c, float far){ return mix(c,f.air.haze,min(f.fog*f.air.hazeMost*smoothstep(60.,1900.,far*f.air.hazeNear),1.)); }
 
 struct Skin { vec3 albedo; float gloss, back, alpha; }; // gloss: strength of the highlight, back: of the reflection (paint: how much of it is paint)
 Skin car(Frame f, CarMaterial m, vec4 t, float ne){

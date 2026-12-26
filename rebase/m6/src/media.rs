@@ -1,6 +1,6 @@
-//! Small things from the game's media folder: fonts, car names and plates, garages, the picture's colour table and grain, smoke and the map's arrow.
+//! Small things from the game's media folder: fonts, car names and plates, garages, the picture's colour tables and grain, the moods, smoke and the map's arrow.
 //! Fonts, texts and scripts: formats from driversf-forza (MIT, Copyright (c) 2026 xob0t), game/{gui_assets,game_data}.py and formats/lua_scripts.py; the rest from m1/export_hud.py and export_car.py.
-use crate::{pack::*, png::Image};
+use crate::{pack::*, png::Image, render::Air};
 use std::{collections::HashMap, fs, path::Path};
 
 /// A letter or a picture on a sheet: x, y, width, height; where it stands on the line and the step to the next one
@@ -9,8 +9,15 @@ pub struct Glyph { pub from: [f64; 4], pub at: [f64; 2], pub step: f64 }
 pub struct Font { pub sheet: Image, pub glyphs: HashMap<u32, Glyph> }
 #[derive(Clone, Default, Debug)]
 pub struct Label { pub make: String, pub model: String, pub year: String, pub badge: Option<Glyph>, pub plate: Option<Glyph> }
-/// lut: colour table 16^3, blue slowest; noise: 128 x 128, one channel
-pub struct Media { pub lut: Vec<u8>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, pub garages: Vec<(String, [f64; 2])>, pub labels: HashMap<u32, Label> }
+/// Moods of the game: name in its scripts, and for the menu, when the game uses it (chaptermoods.lua, missionmoods.lua)
+pub const MOODS: [(&str, &str); 19] = [("Coma", "Story: most of the game"), ("ClearDay", "Before the crash: clear day"), ("JericohLite", "Chapter 8: Jericho"), ("JericohFull", "Jericho takes over"), ("Frozen", "Something weird: frozen city"), ("LastChapter", "Epilogue"), ("Fog", "Fog"),
+    ("Challenge_Escape", "Challenge: escape"), ("Challenge_WhiteStripe", "Challenge: white stripe"), ("Challenge_Bullitt", "Challenge: Bullitt"), ("Challenge_LAConnexion", "Challenge: LA connection"), ("Challenge_Blues", "Challenge: Blues"), ("Challenge_Cannonball", "Challenge: Cannonball"),
+    ("Challenge_Dukes", "Challenge: Dukes"), ("Challenge_Vanishing", "Challenge: vanishing"), ("Challenge_TheDriver", "Challenge: The Driver"), ("Challenge_LuckyBandit", "Challenge: lucky bandit"), ("Challenge_BelViaggio", "Challenge: bel viaggio"), ("Challenge_RufStuff", "Challenge: Ruf stuff")];
+/// Colour tables in SfxMisc.fchunk by the number in a mood: the three bytes of the id that differ, from the list in Driver.exe (file offset 0x9E42F0). 1 and 3 checked on pictures of the game
+const TABLES: [[u8; 3]; 29] = [[0x07, 0xcd, 0xd7], [0x09, 0xa4, 0xd8], [0x35, 0x0a, 0xdd], [0x25, 0x43, 0xdc], [0x1f, 0xc7, 0xdb], [0x1d, 0x7b, 0xdb], [0x1b, 0xca, 0xda], [0x19, 0x97, 0xda], [0x17, 0x5f, 0xda], [0x15, 0x37, 0xda], [0x0b, 0xcd, 0xd8], [0x0d, 0xf2, 0xd8], [0x45, 0xe8, 0xdd], [0x43, 0xd6, 0xdd], [0x41, 0xb9, 0xdd],
+    [0x3f, 0xa6, 0xdd], [0x3d, 0x90, 0xdd], [0x3b, 0x76, 0xdd], [0x39, 0x57, 0xdd], [0x37, 0x37, 0xdd], [0x33, 0xf0, 0xdc], [0x31, 0xda, 0xdc], [0x2f, 0xc2, 0xdc], [0x2d, 0xa4, 0xdc], [0x2b, 0x8e, 0xdc], [0x29, 0x73, 0xdc], [0x27, 0x57, 0xdc], [0x13, 0x13, 0xda], [0x11, 0xf4, 0xd9]];
+/// moods: in the order of MOODS, with the colour table (16^3, RGBA, blue slowest); noise: 128 x 128, one channel
+pub struct Media { pub moods: Vec<(Air, Vec<u8>)>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, pub garages: Vec<(String, [f64; 2])>, pub labels: HashMap<u32, Label> }
 
 fn fonts(game: &Path) -> Res<HashMap<String, Font>> {
     let s = Pack::open(&game.join("media/Fonts.fchunk"))?; let mut out = HashMap::new();
@@ -26,9 +33,16 @@ fn strings(game: &Path) -> Res<HashMap<u32, String>> {
     Ok(list.chunks_exact(8).map(|q| (u32_(q, 4), char::decode_utf16(all[u32_(q, 0) as usize..].chunks_exact(2).map(|c| u16_(c, 0)).take_while(|c| *c != 0)).map(|c| c.unwrap_or('?')).collect())).collect())
 }
 
-/// A script that only builds a table of constants: the values of `name[number].key`, as text
-fn table(b: &[u8], name: &str) -> Res<HashMap<u32, HashMap<String, String>>> {
-    #[derive(Clone)] enum Value { Nil, Text(String), Table(usize) }
+#[derive(Clone)] enum Value { Nil, Text(String), Table(usize) }
+/// What a script made: its tables and which of them has a name
+struct Made { tables: Vec<Vec<(String, Value)>>, names: HashMap<String, usize> }
+impl Made {
+    fn get(&self, t: usize, key: &str) -> Option<&Value> { self.tables[t].iter().rev().find(|e| e.0 == key).map(|e| &e.1) }
+    /// A value in the table or in the tables inside it
+    fn deep(&self, t: usize, key: &str) -> Option<&Value> { self.get(t, key).or_else(|| self.tables[t].iter().find_map(|e| if let Value::Table(t) = e.1 { self.deep(t, key) } else { None })) }
+}
+/// Runs a script that only builds tables of constants. Numbers become text, vector(x, y, z, w) a table with the keys 1 to 4
+fn script(b: &[u8]) -> Res<Made> {
     if !b.starts_with(b"\x1bLuaQ") || b[6] != 1 || b[7..11] != [4, 4, 4, 4] { return Err("not a compiled script of the game".into()); }
     let mut at = 12; let string = |at: &mut usize| { let n = u32_(b, *at) as usize; *at += 4 + n; if n == 0 { String::new() } else { text(&b[*at - n..*at]) } };
     string(&mut at); at += 8; let stack = b[at + 3] as usize; at += 4; let n = u32_(b, at) as usize; let code: Vec<u32> = (0..n).map(|i| u32_(b, at + 4 + i * 4)).collect(); at += 4 + n * 4; let n = u32_(b, at); at += 4; let mut k = vec![];
@@ -36,17 +50,31 @@ fn table(b: &[u8], name: &str) -> Res<HashMap<u32, HashMap<String, String>>> {
         let kind = b[at]; at += 1;
         k.push(match kind { 0 => Value::Nil, 1 => { at += 1; Value::Text((b[at - 1] != 0).to_string()) } 3 => { at += b[10] as usize; Value::Text(if b[10] == 4 { f32_(b, at - 4).to_string() } else { f64::from_bits(u64_(b, at - 8)).to_string() }) } 4 => Value::Text(string(&mut at)), t => return Err(format!("a constant of an unknown type {t}")) });
     }
-    let mut r = vec![Value::Nil; stack.max(2)]; let mut tables: Vec<Vec<(String, Value)>> = vec![]; let mut found = None;
+    let mut r = vec![Value::Nil; stack.max(2)]; let mut tables: Vec<Vec<(String, Value)>> = vec![]; let mut names = HashMap::new();
     for i in code {
         let (op, a, c, b, bx) = (i & 63, (i >> 6 & 255) as usize, (i >> 14 & 511) as usize, (i >> 23) as usize, (i >> 14) as usize); let rk = |r: &[Value], x: usize| if x & 256 != 0 { k[x & 255].clone() } else { r[x].clone() };
         match op {
-            0 => r[a] = r[b].clone(), 1 => r[a] = k[bx].clone(), 2 => r[a] = Value::Text((b != 0).to_string()), 3 => r[a..=b].fill(Value::Nil), 7 => if let (Value::Text(n), Value::Table(t)) = (&k[bx], &r[a]) { if n == name { found = Some(*t); } },
+            0 => r[a] = r[b].clone(), 1 => r[a] = k[bx].clone(), 2 => r[a] = Value::Text((b != 0).to_string()), 3 => r[a..=b].fill(Value::Nil), 7 => if let (Value::Text(n), Value::Table(t)) = (&k[bx], &r[a]) { names.insert(n.clone(), *t); },
+            5 => { let Value::Text(n) = &k[bx] else { return Err("a global without a name".into()) }; r[a] = names.get(n).map_or(Value::Text(n.clone()), |t| Value::Table(*t)); } 6 => r[a] = match (&r[b], rk(&r, c)) { (Value::Table(t), Value::Text(n)) => tables[*t].iter().rev().find(|e| e.0 == n).map_or(Value::Nil, |e| e.1.clone()), (_, n) => n },
+            28 => { if b == 0 || !matches!(&r[a], Value::Text(n) if n == "vector") { return Err("a script that is not only constants".into()); } tables.push((1..b).map(|i| (i.to_string(), r[a + i].clone())).collect()); r[a] = Value::Table(tables.len() - 1); }
             9 => { let (Value::Table(t), Value::Text(n)) = (&r[a], rk(&r, b)) else { return Err("a script that is not only constants".into()) }; let v = rk(&r, c); tables[*t].push((n, v)); } 10 => { tables.push(vec![]); r[a] = Value::Table(tables.len() - 1); } 30 => break,
             _ => return Err(format!("instruction {op} in a table of constants")),
         }
     }
-    let plain = |t: usize| tables[t].iter().filter_map(|(n, v)| if let Value::Text(v) = v { Some((n.clone(), v.clone())) } else { None }).collect();
-    Ok(tables[found.ok_or(format!("no {name}"))?].iter().filter_map(|(n, v)| if let Value::Table(t) = v { Some((n.parse().ok()?, plain(*t))) } else { None }).collect())
+    Ok(Made { tables, names })
+}
+/// The values of `name[number].key`, as text
+fn table(b: &[u8], name: &str) -> Res<HashMap<u32, HashMap<String, String>>> {
+    let Made { tables, names } = script(b)?; let plain = |t: usize| tables[t].iter().filter_map(|(n, v)| if let Value::Text(v) = v { Some((n.clone(), v.clone())) } else { None }).collect();
+    Ok(tables[*names.get(name).ok_or(format!("no {name}"))?].iter().filter_map(|(n, v)| if let Value::Table(t) = v { Some((n.parse().ok()?, plain(*t))) } else { None }).collect())
+}
+/// One of the game's moods and the number of its colour table. The names are the game's. The share of the glossy light on the city and the haze are fitted to the clear day; that the fog grows to its value at its distance is a guess
+fn mood(m: &Made, name: &str) -> Res<(Air, usize)> {
+    let Some(Value::Table(t)) = m.names.get("moodList").and_then(|l| m.get(*l, name)) else { return Err(format!("the game has no mood {name}")) }; let said = |k: &str| format!("the mood {name} has no {k}"); let number = |v: Option<&Value>| if let Some(Value::Text(s)) = v { s.parse::<f32>().ok() } else { None };
+    let n = |k: &str| number(m.deep(*t, k)).ok_or_else(|| said(k)); let c = |k: &str| if let Some(Value::Table(v)) = m.deep(*t, k) { let p = ["1", "2", "3"].map(|i| number(m.get(*v, i))); if let [Some(x), Some(y), Some(z)] = p { Ok([x, y, z]) } else { Err(said(k)) } } else { Err(said(k)) };
+    let (lo, hi, fog) = (c("ambientColourLowerBound")?, c("ambientColourUpperBound")?, c("fogColour")?); let both = |f: fn(f32, f32) -> f32| [0, 1, 2].map(|i| f(lo[i], hi[i]));
+    Ok((Air { sun: c("directionalLightColour")?, sky_up: n("SkyParameters_fDbgExposureControl")? / 3.5, spec: c("specularLightColour")?.map(|x| x * 0.3), sky_mix: n("SkyParameters_fBlendingLevel")?, car_spec: c("vehSpecularLightColour")?, haze_near: 1000. / n("fogFarDistance")?.max(1.), around: both(|a, b| (a + b) / 2.), haze_most: 0.85 * n("fogFarValue")? / 40., half: both(|a, b| (b - a) / 2.),
+        lut: 0, haze: [fog[0] * 1.05, fog[1], fog[2] * 0.86], grain: n("ppeFilmGrain")? / 2., sky_to: c("SkyParameters_vBlendingTargetColour")?, grain_from: n("ppeFilmGrainThreshold")?, bloom: c("bloomTintColour")?, glow_from: n("bloomThreshold")?, tone: [n("middlegrey")?, n("PostProcessParameters_HDRTonemapOffset")?, n("PostProcessParameters_HDRTonemapClampMax")?, n("maxluminance")?], border: [n("ppeEdgeVignette")?, n("ppeEdgeVignetteBorder")?.max(1.)] }, n("idColourGrading")? as usize))
 }
 /// Names and places (x, z) of the garages: constants of the compiled script garages/data/data.lua, in order. A value used before is not repeated, hence the choice of z.
 fn garages(b: &[u8]) -> Res<Vec<(String, [f64; 2])>> {
@@ -63,16 +91,17 @@ impl Media {
     fn read(game: &Path) -> Res<Media> {
         let file = |n: &str| { let p = game.join("media").join(n); fs::read(&p).map_err(|e| format!("{}: {e}", p.display())) }; let mut fonts = fonts(game)?; let mut font = |n: &str| { let k = fonts.keys().find(|k| k.starts_with(n)).cloned().ok_or(format!("no font {n}"))?; fonts.remove(&k).ok_or(format!("no font {n}")) };
         let misc = file("SfxMisc.fchunk")?; let at = |id: [u8; 8]| find(&misc, &id, 0).and_then(|o| find(&misc, b"DDS ", o)).ok_or("no colour table or grain in SfxMisc.fchunk"); // found by the ids Driver.exe asks for
-        let lut = misc.get(at([0x00, 0x12, 0xe1, 0x09, 0xa4, 0xd8, 0x8c, 0x2d])? + 128..).and_then(|b| b.get(..16384)).ok_or("the colour table ends too early")?.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+        let colours = |i: usize| -> Res<Vec<u8>> { let [a, b, c] = *TABLES.get(i).ok_or("a mood with an unknown colour table")?; Ok(misc.get(at([0x00, 0x12, 0xe1, a, b, c, 0x8c, 0x2d])? + 128..).and_then(|b| b.get(..16384)).ok_or("the colour table ends too early")?.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect()) };
         let noise = Dds::after(&misc, at([0x00, 0x13, 0x12, 0x03, 0x6e, 0xd5, 0x22, 0x2b])?)?.rgba()?; if (noise.w, noise.h) != (128, 128) { return Err("the film grain has an unknown size".into()); }
         let gui = file("GUI_SinglePlayer.fchunk")?; let mut o = 0; let arrows = loop { let q = find(&gui, b"DDS \x7c\0\0\0", o).ok_or("no arrow for the map")?; if (u32_(&gui, q + 12), u32_(&gui, q + 16)) == (128, 256) { break Dds::after(&gui, q)?.rgba()?; } o = q + 4; };
         let puffs = file("SfxParticles.fchunk")?; let smoke = Dds::after(&puffs, find(&puffs, b"TemplateFrame4x1burnout", 0).ok_or("no smoke")?)?.rgba()?;
-        let scripts = file("ScriptsLuaScripts.fchunk")?; let mut o = 0; let stats = loop { let q = find(&scripts, b"vehiclestats\\vehiclestats.lua\0", o).ok_or("no list of cars in the scripts")?; let head = scripts[..q].windows(5).rposition(|w| w == b"\x1bLuaQ"); if let Some(h) = head.filter(|h| q - h < 400) { break table(&scripts[h..], "vehicleStats")?; } o = q + 4; };
+        let scripts = file("ScriptsLuaScripts.fchunk")?; let part = |name: &str| -> Res<&[u8]> { let mut o = 0; loop { let q = find(&scripts, format!("{name}\0").as_bytes(), o).ok_or(format!("no {name} in the scripts"))?; if let Some(h) = scripts[q.saturating_sub(400)..q].windows(5).rposition(|w| w == b"\x1bLuaQ") { return Ok(&scripts[q.saturating_sub(400) + h..]); } o = q + 4; } };
+        let stats = table(part("vehiclestats\\vehiclestats.lua")?, "vehicleStats")?; let made = script(part("moods\\data\\moods.lua")?)?; let moods = MOODS.iter().map(|m| { let (air, i) = mood(&made, m.0)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>()?;
         let (plates, texts) = (font("vehicles_font")?, strings(game)?);
         let labels = stats.into_iter().map(|(id, s)| {
             let said = |k: &str| s.get(k).and_then(|v| v.strip_prefix("ID:")).and_then(|n| n.parse().ok()).and_then(|n: u32| texts.get(&n)).cloned().unwrap_or_default(); let plate = |k: &str| s.get(k).and_then(|v| v.parse().ok()).and_then(|n: u32| plates.glyphs.get(&n)).copied().filter(|g| g.from[2] > 0. && g.from[3] > 0.);
             (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model") })
         }).collect();
-        Ok(Media { lut, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: font("Agency")?, plates: plates.sheet, arrows, smoke, garages: garages(&scripts)?, labels })
+        Ok(Media { moods, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: font("Agency")?, plates: plates.sheet, arrows, smoke, garages: garages(&scripts)?, labels })
     }
 }

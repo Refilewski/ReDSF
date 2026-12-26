@@ -13,7 +13,7 @@ Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z orygin
 | `m3/` | oryginalne Lua na atrapach silnika | misja 1 przechodzi do końca |
 | `m4/` | jazda, kolizje z plików, własna fizyka | „jest o wiele lepiej"; z oryginałem nieporównana |
 | `m5/` | logger fizyki z oryginału i serwer MCP `dsf-fizyka` | fizyka liczona w takcie gry i sprawdzona takt po takcie z nagraniami; HUD, kamera i efekty obrazu jak w grze; tej wersji użytkownik jeszcze nie ocenił |
-| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, ok. 150 kl./s w 1440p; F9 wraca do wyglądu oryginału. Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu jeszcze nie ocenił |
+| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, ok. 150 kl./s w 1440p; obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F7-F9). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu jeszcze nie ocenił |
 | `share/` | podgląd po angielsku w jednym pliku HTML, bez danych z gry | odbiorca wskazuje folder gry i jedzie, bez instalowania czegokolwiek; działa z dysku w Brave; tekst na Driver Madness w `post.md`, wysyła użytkownik |
 
 **Następny krok:** `m6/README.md`, „Dalej”. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
@@ -59,4 +59,5 @@ Znalezione przy okazji, nienaprawione:
   po nazwie: `City` (`Install\san_francisco.dngc`), `CityAIData` (`Media\san_franciscoAI.fchunk`, 4,4 MB, dane AI dróg), `CityLockingPackage` (`Install\citylocking.sp`), `SpooledVehicles` (`Install\dngvehicles.sp`), `SkyPackage`, `Challenges` i inne.
   Jest też wpis „City Art Dev” z osobnym miastem, AI i blokadami (tych plików w wydanej grze nie ma). Hipoteza: nowy `configEntry` wystarczy, żeby gra wczytała własne miasto bez podmiany oryginału; w grze niesprawdzone. Dla rebase: `san_franciscoAI.fchunk` to miejsce na drogi dla ruchu ulicznego.
 - Decyzja (2026-12-26): silnik w Ruście i Vulkanie 1.3, bez cudzych bibliotek (`m6/README.md`). Do budowania shaderów potrzebny Vulkan SDK (`%USERPROFILE%\VulkanSDK`, zainstalowany bez wpisów w rejestrze).
+- **Nastroje gry** (`moods.lua`, potwierdzone na plikach i filmach): fabuła to „Coma” (ciepła sepia), czas sprzed wypadku to „ClearDay”, wyzwania filmowe mają własne. Każdy podaje światło, niebo, mgłę, ekspozycję i numer tabeli barw; spis 32 tabel jest w `Driver.exe` (0x9E42F0 w pliku). Wersja web i `share/` mają nadal tylko „ClearDay”.
 - Mapa światła ulic (528 × 528) obejmuje **600 m**: komórkę 512 m i po 44 m z każdej strony. Potwierdzone na plikach: cienie z promieni zgadzają się z wypalonymi w 97-99 %. Wcześniej cienie leżały nawet 30 m obok. Estakady gra oświetla bez tej mapy.
