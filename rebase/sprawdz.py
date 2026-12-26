@@ -159,8 +159,10 @@ def testy():
         Test("rust", "rust turn", "m6", [check, "turn", "62", "171"], gra, liczby=zakrety),
         Test("rust", "rust kerb", "m6", [check, "kerb", "62"], gra, dobrze=r"^sztuczny .*buja sie: 0$", liczby=krawezniki),
         Test("rust", "rust auta", "m6", [check, "auta"], gra, dobrze=r"^auta: 150 z 150 jeździ"),
+        Test("rust", "rust wyglad", "m6", [check, "wyglad"], gra, dobrze=r"^wygląd: zapis i odczyt zgodne"),
         Test("rust", "rust dane", "m6", [py, "dane.py"], gra, dobrze=r"^Zgodne z parserami Pythona"),
         Test("rust", "rust obraz", "m6", [exe, "--shot", str(WYNIKI / "obraz.png"), "--frames", "120", "--gas", "1"], gra, dobrze=r"błędy Vulkana: 0;"),
+        Test("rust", "rust obraz oryginał", "m6", [exe, "--shot", str(WYNIKI / "oryginal.png"), "--frames", "120", "--gas", "1", "--style", "look=original"], gra, dobrze=r"błędy Vulkana: 0;"),
         Test("rust", "rust obraz bez promieni", "m6", [exe, "--shot", str(WYNIKI / "obraz-dawny.png"), "--frames", "120", "--gas", "1", "--style", "rays=0 film=2 mood=Fog"], gra, dobrze=r"błędy Vulkana: 0;"),
         # „jedzie” na końcu, żeby out/used.tsv został z ukończonej misji
         Test("lua", "misja 1: stoi", "m3", [py, "run.py", "150", "stoi"], skrypty, lua, dobrze=r"^MISJA 1 NIEUKONCZONA"),
@@ -229,13 +231,14 @@ def uruchom(t):
 
 
 def grupa_rust(lista, pula):
-    """Najpierw budowanie, reszta naraz."""
+    """Najpierw budowanie, reszta naraz. Testy obrazu po kolei: każdy bierze ok. 2 GB pamięci i całą kartę graficzną."""
     if not lista:
         return []
     build, *reszta = lista
     uruchom(build)
     if build.wynik == "zaliczony":
-        return [pula.submit(uruchom, t) for t in reszta]
+        obrazy = [t for t in reszta if "obraz" in t.nazwa]
+        return [pula.submit(lambda: [uruchom(t) for t in obrazy])] + [pula.submit(uruchom, t) for t in reszta if t not in obrazy]
     for t in reszta:
         t.wynik, t.powod = "pominięty", "silnik się nie zbudował"
     return []

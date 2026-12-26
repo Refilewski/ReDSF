@@ -9,7 +9,7 @@ layout(push_constant,scalar) uniform Push { Frame f; uint piece; };
 #else
 #include "surface.glsl"
 #endif
-layout(location=0) in vec3 R; layout(location=1) in vec3 N; layout(location=2) in vec2 T; layout(location=3) in float A; layout(location=4) flat in uint D; layout(location=5) in vec4 was; layout(location=6) in vec4 is; layout(location=7) in vec3 H;
+layout(location=0) in vec3 R; layout(location=1) in vec3 N; layout(location=2) in vec2 T; layout(location=3) in float A; layout(location=4) flat in uint D; layout(location=5) in vec4 was; layout(location=6) in vec4 is; layout(location=7) in vec3 H; layout(location=8) flat in uint G;
 #ifdef FORWARD
 layout(location=0) out vec4 o;
 #else
@@ -19,9 +19,9 @@ void main(){
 #ifdef TRACE
   lod_=log2(max(max(length(dFdx(T)),length(dFdy(T))),1e-7));
 #endif
-  CarMaterial m=CarMaterials(f.carMaterials).m[D]; vec3 E=normalize(-R), n=normalize(N); if(dot(n,E)<0. && !gl_FrontFacing) n=-n;
-  float ne=clamp(dot(n,E),0.,1.), ao=clamp(A,0.,1.); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,ne); scratch(f,m,H,s);
-  Cell c=Cells(f.cells).c[f.carCell]; vec2 q=textureLod(TEX(c.top,EDGE),(R.xz+f.eye.xz-c.corner+44.)/600.,0.).rg; float dir=(1.+.66*(ao-1.))*min(q.g*2.,1.); ao*=q.r;
+  CarMaterial m=CarMaterials(f.carMaterials).m[D]; vec3 E=normalize(-R), n=normalize(N); if(!PLAIN && dot(n,E)<0. && !gl_FrontFacing) n=-n;
+  float ne=clamp(dot(n,E),0.,1.), ao=PLAIN&&m.prog==1?1.:clamp(A,0.,1.); vec4 t=m.tex!=NONE?TAPS(m.tex,m.filters,T,m.sharper):vec4(m.base,1.); Skin s=car(f,m,t,ne); scratch(f,m,H,s);
+  Cell c=Cells(f.cells).c[f.carCell]; vec2 q=textureLod(TEX(c.top,EDGE),(R.xz+f.eye.xz-c.corner+44.)/600.,0.).rg; float dir=(1.+.66*(ao-1.))*min(q.g*2.,1.); ao*=PLAIN?.6+.4*q.r:q.r; // the city takes at most 40 % of the light around in the game
 #ifdef FORWARD
   if(m.prog==3 && s.alpha<.02) discard; // g_hAlphaTestRefValue from the GLOBAL_props material
 #ifdef TRACE
@@ -30,11 +30,14 @@ void main(){
   if(m.prog==1||m.reflect_.x*s.back>.01) env=mirror(P,g,reflect(-E,n),length(R),clamp(2.*max(length(dFdx(n)),length(dFdy(n))),.002,.3),CITY|CAR);
   vec3 light=about+max(dot(n,SUNDIR),0.)*SUN*sun; o=vec4(carLight(f,m,s,n,E,ao,sun,light,env),s.alpha);
 #else
-  vec3 light=ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir; o=vec4(carLight(f,m,s,n,E,ao,dir,light,sky(reflect(-E,n))),s.alpha);
+  vec3 light=ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir; o=vec4(carLight(f,m,s,n,E,ao,dir,light,shown(f,reflect(-E,n))),s.alpha);
 #endif
+  if(PLAIN) o.rgb=haze(f,o.rgb,is.w);
+  if(PLAIN&&m.prog==1){ if(s.alpha<.01) discard; o.a=max(s.alpha,s.back*pow(max(dot(reflect(-E,n),SPECDIR),1e-4),1500.)); o.rgb*=o.a; }
   if(m.prog==3) o.rgb*=s.alpha;
 #else
   vec3 g=normalize(cross(dFdx(R),dFdy(R))); if(dot(g,E)<0.) g=-g;
-  o0=vec4(s.albedo,s.gloss); o1=vec4(oct(n),oct(g)); o2=vec4(ao,dir,clamp(A,0.,1.),s.back); o3=(is.xy/is.w-was.xy/was.w)*.5; o4=0x8000u|D;
+  // o2 of a lamp: how much light it gives and its colour; read only for the light of the original game
+  o0=vec4(s.albedo,s.gloss); o1=vec4(oct(n),oct(g)); o2=vec4(ao,dir,clamp(A,0.,1.),s.back); if(m.lamp!=0) o2.xy=vec2(G>0?sqrt(min(t.a*lamp(f,G)/8.,1.)):0.,float(G>>5)/7.); o3=(is.xy/is.w-was.xy/was.w)*.5; o4=0x8000u|D;
 #endif
 }

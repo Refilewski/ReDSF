@@ -1,11 +1,22 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-// Puts the light on everything solid. Without rays: the light of the original game. With rays (TRACE): the shadow, the light from around and the reflections come from them
+// Puts the light on everything solid. Without rays: the light of the original game; with NEAR its sharp shadows on the ground close to the camera too. With rays (TRACE): the shadow, the light from around and the reflections come from them
 layout(local_size_x=8,local_size_y=8) in;
 layout(push_constant,scalar) uniform Push { Frame f; uint to; };
 #define RAYS_
 #include "surface.glsl"
+#ifdef NEAR
+#include "trace.glsl"
+// The sun close to the camera. The game has a shadow map there, up to 42-60 m, and further away only the light baked into the city (old). Here four rays, always from the same places inside the pixel, so nothing flickers
+// off: how far towards the sun it starts; in the game a car takes no shadow from what is closer than 1.53 m, and it does not matter which way its side is turned
+// f.reach: the game's shadow map ends this far towards the sun from the middle of what it covers, 30.5 m in front of the camera: whatever stands farther throws no shadow. 149 m, more where tall buildings stand
+float close_(ivec2 p, vec3 R, vec3 g, float far, float deep, float old, uint mask, float off){
+  float gone=clamp((deep-42.)/18.,0.,1.), s=0.; if(gone>=1.) return old; float reach=max(f.reach+30.5*dot(normalize(f.rz),SUNDIR)-dot(R,SUNDIR),.02); const vec2 O[4]=vec2[4](vec2(.125,.375),vec2(-.375,.125),vec2(.375,-.125),vec2(-.125,-.375)); mat3 b=around(SUNDIR); float rg=dot(R,g);
+  if(off>0.||dot(g,SUNDIR)>0.) for(int i=0;i<4;i++){ vec3 q=look(f,vec2(p)+.5+O[i]); float d=dot(q,g); vec3 P=abs(d)>.02*length(q)?q*(rg/d):R; if(distance(P,R)>.02*far+.01) P=R; if(blocked(P+f.eye+(off>0.?SUNDIR*off:g*(.004+far*.0008)),normalize(SUNDIR+(b[0]*O[i].x+b[1]*O[i].y)*.0015),.01,reach,mask)<0.) s+=.25; }
+  return mix(s,old,gone);
+}
+#endif
 #ifdef TRACE
 #include "trace.glsl"
 // How much the direction changes from pixel to pixel, on the same material
@@ -50,10 +61,17 @@ void main(){
     c=carLight(f,m,s,n,E,m.prog==0?1.:ao,m.prog==0?mix(.75,1.,dir):dir,ao*about+max(dot(n,SUNDIR),0.)*SUN*dir,env);
     if(m.lamp!=0) c+=a.rgb*(clamp((a.r-1.7*max(a.g,a.b))*8.,0.,1.)*f.set1.x); // the red ones light up with the brake
 #else
-    c=carLight(f,m,s,n,E,ao,dir,ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir,sky(reflect(-E,n)));
+    Cell e=Cells(f.cells).c[f.carCell]; vec2 l=textureLod(TEX(e.top,EDGE),(P.xz-e.corner+44.)/600.,0.).rg; ao=k.z*(.6+.4*l.r); dir=m.sharp.w>0.?1.:1.+.66*(k.z-1.); // the city takes at most 40 % of the light around
+#ifdef NEAR
+    dir*=close_(p,R,g,far,0.,1.,CITY,1.53); // no shadow of the car's own parts
+#else
+    dir*=min(l.g*2.,1.);
+#endif
+    c=carLight(f,m,s,n,E,ao,dir,ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir,shown(f,reflect(-E,n))); if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),4)]*(k.x*k.x*8.),6.);
+    c=haze(f,c,f.near/z);
 #endif
   } else {
-    Material m=Materials(f.materials).m[id]; Surface s; s.albedo=a.rgb; s.gloss=a.a; s.n=n; s.amb=k.x; s.sun=k.y; s.extra=k.z;
+    Material m=Materials(f.materials).m[id]; Surface s; s.albedo=a.rgb; s.gloss=a.a; s.n=n; s.amb=k.x; s.sun=k.y; s.extra=k.z; s.pane=k.a;
 #ifdef TRACE
     if(m.light==4) c=s.albedo;
     else {
@@ -64,9 +82,13 @@ void main(){
       if((m.flags&ATLAS)!=0 && s.gloss>.25 && abs(g.y)<.5 && far<900.){ float w=smoothstep(.25,.7,s.gloss)*(.10+.9*pow(1.-ne,5.))*f.set0.x*(1.-smoothstep(600.,900.,far)); c=mix(c,mirror(P,g,reflect(-E,n),far,.004,CITY|CAR),min(w,.9)); } // windows
     }
 #else
+#ifdef NEAR
+    if((m.flags&SHADOWED)!=0){ float nl=(m.flags&FACING)!=0?1.:max(dot(n,SUNDIR),0.); bool angle=m.light<2; // FACING: patches and marks on the road, lit as if they faced the sun
+      s.sun=close_(p,R,g,far,f.near/z,angle?(nl>.02?min(s.sun/nl,1.):0.):s.sun,CITY|CAR,0.)*(angle?nl:1.); } // houses, trees and small things have only the baked light
+#endif
     c=original(m,s,E);
 #endif
-    c=min(haze(f,c,far),6.);
+    c=min(haze(f,c,PLAIN?f.near/z+((m.flags&(WINDOW|LEAF))==0?s.extra*HAZED:0.):far),6.);
   }
 #ifdef TRACE
   c=air(p,c,far);

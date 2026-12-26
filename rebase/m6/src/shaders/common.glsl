@@ -5,13 +5,13 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_shader_image_load_formatted : require
-layout(set=0,binding=0) uniform sampler smp[6];
+layout(set=0,binding=0) uniform sampler smp[10];
 layout(set=0,binding=1) uniform texture2D tex2[];
 layout(set=0,binding=1) uniform texture3D tex3[];
 layout(set=0,binding=1) uniform utexture2D texu[];
 layout(set=0,binding=2) uniform image2D img2[];
 layout(set=0,binding=2) uniform image3D img3[];
-const int REPEAT=0, EDGE=1, SMOOTH=2, POINT=3, TILES=4, TILES_POINT=5; // samplers: 0, 1 with smaller versions and anisotropy; 4: smaller versions; 2, 3: none
+const int REPEAT=0, EDGE=1, SMOOTH=2, POINT=3, TILES=4, TILES_POINT=5; // samplers: 0, 1 with smaller versions and anisotropy; 4, 6, 7: smaller versions, anisotropy 0, 4 and 8 as in the game; 8, 9: anisotropy 4 and 8, no blending of the smaller versions; 2, 3: none
 #define TEX(t,s) sampler2D(tex2[nonuniformEXT(t)],smp[s])
 const uint NONE=0xFFFFFFFFu;
 
@@ -22,15 +22,15 @@ struct Piece { Words verts, index; Draws draws; uint cell, car; }; // car: its p
 layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Pieces { Piece p[]; };
 struct Cell { uint top, walls; vec2 corner; }; // light maps
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Cells { Cell c[]; };
-const uint LEAF=1, ATLAS=2, TWO=4, BLEND=8;
-struct Material { uint diffuse, diffuse2, lines, marks, detail, flags; int light; float alphaRef; vec4 detailUv; vec3 tint; float push; vec3 spec; float shine; vec2 fade; uint height; float depth; };
+const uint LEAF=1, ATLAS=2, TWO=4, BLEND=8, GROUND=16, SHADOWED=32, WINDOW=64, STAINED=128, TINTED=256, WORLD=512, ABOVE=1024, EVEN=2048, DULL=4096, MASKED=8192, SHAPED=16384, FACING=32768; // SHADOWED: the game puts its shadow map on it, WINDOW: glass that reflects a picture, STAINED: large spots on the ground, TINTED: its points have a colour, ABOVE: the plain ground far away, in the original look with the picture of the whole city from above in lines2 and its light in filters, EVEN: leaves (grass) that the game lights without asking where they are turned
+struct Material { uint diffuse, diffuse2, lines, marks, detail, flags; int light; float alphaRef; vec4 detailUv; vec3 tint; float push; vec3 spec; float shine; vec2 fade; uint height, lines2, filters; float sharper; }; // lines2: the lines read as the game does it, as sRGB. Leaves have in detailUv: height of the middle of the crown, how much higher it is than the lowest leaves, wind: pace and metres
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Materials { Material m[]; };
-struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal
+struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; vec4 shine, sharp; uint filters; float sharper; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer CarMaterials { CarMaterial m[]; };
 struct Move { mat4 now, old; }; // places of the car's body and wheels, seen from the camera now and a frame ago
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Moves { Move m[]; };
 // Light, sky, haze and picture of a mood of the game, see Air in render.rs. Of the ambient light: the middle, and half of the way from the side in the shade
-struct Air { vec3 sun; float skyUp; vec3 spec; float skyMix; vec3 carSpec; float hazeNear; vec3 around; float hazeMost; vec3 half_; uint lut; vec3 haze; float grain; vec3 skyTo; float grainFrom; vec3 bloom; float glowFrom; vec4 tone; vec2 border; uint sky; float skyTurn; vec3 skySun; float skyGrey; uint clear; };
+struct Air { vec3 sun; float skyUp; vec3 spec; float skyMix; vec3 carSpec; float hazeNear; vec3 around; float hazeMost; vec3 half_; uint lut; vec3 haze; float grain; vec3 skyTo; float grainFrom; vec3 bloom; float glowFrom; vec4 tone; vec2 border; uint sky; float skyTurn; vec3 skySun; float skyGrey; uint clear; vec3 mirror; float boost, pane; };
 struct Veil { uint map, shade; vec3 from; }; // clouds: the sky seen from a point, and the sun that gets to the ground around it
 layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   mat4 vp, old;                                                    // from the camera (without its place) to the screen; a frame ago
@@ -44,14 +44,18 @@ layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   uint shadow, bounce, shaft, history;                             // finished light from the rays; the last picture
   vec4 set0, set1, set2, set3;                                     // strengths of the effects, see render.rs
   Air air; Veil veil[2]; float veilMix;                            // clouds a moment ago and now
+  uint scene;                                                      // the last picture before the picture effects, small; NONE: there is none
+  uint cube, panes, stains; float reach;                           // only for the original look: what the windows reflect (six sides of a cube in a row), how much each pane differs, spots on the ground, how far shadows are thrown from [m]
 };
 const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256; // mode, the same in render.rs
 
+#define PLAIN ((f.mode&RAYS)==0) // the light of the original game
 #define SUN f.air.sun
 #define SPEC f.air.spec
 #define CARSPEC f.air.carSpec
+#define MIRROR ((f.air.mirror.x*dir+f.air.mirror.y*ao+.25)*f.air.mirror.z) // how much a car shows of the picture around it: less in the shade (g_vecShadowModifier), times the mood's vehEnvmapmultiplier
 #define SUNTINT (f.air.sun/vec3(3.,2.923,2.554)) // against the clear day the colours of the effects were chosen for
-const vec3 SUNDIR=normalize(vec3(.25,.76,-.6)), AMBDIR=normalize(vec3(.25,.76,.6)), SPECDIR=normalize(vec3(.384,.768,-.512));
+const vec3 SUNDIR=normalize(vec3(.25,.76,-.6)), AMBDIR=normalize(vec3(.25,.76,.6)), SPECDIR=normalize(vec3(.384,.768,-.512)), CITYSPEC=normalize(vec3(1.5,.9,-4.)); // SPECDIR: for cars in the game, in the modern look also for the city
 #define ambient(n) (f.air.half_*dot(n,AMBDIR)+f.air.around)
 // A smooth sky: only for the light from around, see skyLight
 vec3 clearSky(vec3 d){

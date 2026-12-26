@@ -1,5 +1,7 @@
 //! Tests without the window. sprawdz.py reads the numbers from the output.
 //!   check gra                 beat by beat against driving recorded in the game (m5/logs), and the road under its wheels
+//!   check takt FILE 62        every beat of one recording, the game next to ours (porownaj writes such files)
+//!   check uderzenia 62 FILES  blows against walls in such recordings, the game next to ours
 //!   check tor 62              measurements on a flat plane
 //!   check miasto 62 1         15 minutes of random driving, seed 1
 //!   check turn 62 171         turns on a flat plane
@@ -181,19 +183,54 @@ fn beats(file: &[u8]) -> Result<Vec<Beat<'_>>, String> {
 /// Which of the game's wheels is which of ours: the nearest one
 fn pairs(c: &Vehicle, m: &[u8]) -> Vec<usize> { c.wheels.iter().map(|w| (0..4).min_by(|&i, &j| { let d = |k| { let q = v3(m, at(k, 0xE8)); (q[0] - w.at[0]).hypot(q[2] - w.at[2]) }; d(i).total_cmp(&d(j)) }).unwrap()).collect() }
 
+fn gear(m: &[u8]) -> i32 { match int(m, 0x178) { 0 => -1, g => g } }
+fn stand(c: &mut Vehicle, m: &[u8]) { c.pos = v3(m, 0x30); c.x = v3(m, 0); c.y = v3(m, 0x10); c.z = v3(m, 0x20); c.vel = v3(m, 0x40); c.ang = v3(m, 0x50); c.stick = -fl(m, 0xDC); }
+/// The whole state of the car before a beat (a) and where its wheels touched the road in that beat (b)
+fn recall(c: &mut Vehicle, a: &[u8], b: &[u8], mine: &[usize]) {
+    stand(c, a); c.steer = -fl(a, 0xBC) * RAW; c.hold = fl(a, 0xA0); c.bal = fl(a, 0xD20); c.side = fl(a, 0xD24); c.react = fl(a, 0xD30); c.gx = fl(a, 0xD54); c.push = [fl(a, 0xD64), fl(a, 0xD68)]; c.was = v3(a, 0xD34); c.shoe = [fl(a, 0x84), fl(a, 0x88)];
+    c.clutch = fl(a, 0x170); c.rpm = fl(a, 0x174); c.shaft = fl(a, 0x17C); c.axle = c.shaft * c.conv; c.gear = gear(a); c.open = a[0x16D] != 0; c.auto = a[0x1A4] != 0; c.shift = int(a, 0x194) as f64;
+    for (w, &k) in c.wheels.iter_mut().zip(mine) {
+        let f = |o| fl(a, at(k, o)); let q = v3(a, at(k, 0xE8)); w.at = [q[0], w.at[1], q[2]]; w.refp = q; w.rim = f(0x134); w.lag = [-f(0x130), f(0x13C)]; w.heat = f(0x140); w.slip = f(0x12C); w.ratio = f(0x138); w.slide = 0.;
+        let kind = int(b, at(k, 0x3C)); w.c = fl(b, at(k, 0xE4)); w.touch = kind != -2 && w.c > -0.3; w.contact = w.touch.then(|| v3(b, at(k, 0x1C))); w.ground = w.touch.then(|| Surface { h: fl(b, at(k, 0x20)), n: v3(b, at(k, 0x2C)), kind }); w.brush = v3(b, at(k, 0x118));
+    }
+}
+
+/// Blows against walls in recordings: what the game did to the car, and what our `collide` does from the same place two beats earlier
+fn blows(d: &Drive, m: &Map, files: &[String]) -> Res {
+    let (mut all, mut n) = ([0.; 3], 0.);
+    for name in files {
+        let file = std::fs::read(name).map_err(|e| format!("{name}: {e}"))?; let r = beats(&file)?; let near: std::collections::HashSet<_> = r.iter().flat_map(|q| { let p = v3(q.a, 0x30); let (x, z) = cell_key(p[0], p[2]); (-1..2).flat_map(move |i| (-1..2).map(move |j| (x + i, z + j))) }).collect();
+        let w = World::new(m.collision(|c| near.contains(&cell_key(c.min[0] + 1., c.min[1] + 1.)))?); let mut c = Vehicle::new(d, &Flat); let mine = pairs(&c, r[0].a); let input = |i: usize| Input { gas: fl(r[i].a, 0xC8).max(0.), brake: fl(r[i].a, 0xCC).max(0.), steer: -fl(r[i].a, 0xDC), hand: r[i].b[0xD0] != 0 };
+        println!("{}", name.rsplit(['/', '\\']).next().unwrap_or("")); let mut i = 1; let mut last = 0;
+        while i + 5 < r.len() {
+            let (a, next) = (r[i].a, r[i + 1].a); if len(v3(a, 0x40)) < 0.5 { i += 1; continue; } recall(&mut c, a, r[i].b, &mine); c.forces(input(i)); let own = |v: V3| [dot(v, c.x), dot(v, c.y), dot(v, c.z)];
+            let (jump, turn) = (own(sub(v3(next, 0x40), c.vel)), dot(sub(v3(next, 0x50), c.ang), c.y)); if jump[0].hypot(jump[2]) < 0.4 { i += 1; continue; }
+            // where the push crosses the front of the car, from what it did to the turning
+            let iy = c.p(16) * c.p(26) / c.mass; let at = (jump[0] * c.hi[2] - turn * iy) / jump[2]; let h = c.heading(); let push = (c.x[0] * jump[0] + c.z[0] * jump[2]).atan2(c.x[2] * jump[0] + c.z[2] * jump[2]) * D;
+            print!("  {i:3} {:5.1} km/h bok {:5.1} kier {h:6.1} obrot {:6.1} | gra: dv {:6.2} {:6.2} dw {:7.1} pchniecie {push:6.1} st. miejsce x {at:5.2} (auto {:.2} {:.2})", dot(v3(a, 0x40), c.z) * 3.6, dot(v3(a, 0x40), c.x) * 3.6, dot(v3(a, 0x50), c.y) * D, jump[0], jump[2], turn * D, c.hi[0], c.hi[2]);
+            if i > last + 4 || last == 0 { // from two beats before to three after
+                let s = i - 1; recall(&mut c, r[s].a, r[s].b, &mine); let e = i + 4; let mut seen = vec![];
+                c.q = quat(c.x, c.y, c.z); for k in s..e { if k > s { let u = input(k); c.stick = u.steer; c.beat(&w, u); } else { c.forces(input(k)); } for _ in 0..10 { c.go(&w, TICK / 10.); if let Some(b) = c.blows.first() { seen.push(format!("[{:.2} {:.2} n {:.0} v {:.1}]", b.0[0] - c.com[0], b.0[2] - c.com[2], { let n = add(mulk(c.x, b.1[0]), c.z, b.1[2]); n[0].atan2(n[2]) * D }, b.2)); } } }
+                let (gv, gw) = (v3(r[e].a, 0x40), dot(v3(r[e].a, 0x50), v3(r[e].a, 0x10)) * D); let (ov, ow) = (c.vel, dot(c.ang, c.y) * D); let own = |v: V3| [dot(v, v3(r[e].a, 0)) * 3.6, dot(v, v3(r[e].a, 0x20)) * 3.6]; let (g, o) = (own(gv), own(ov));
+                print!("\n      po 4 taktach gra {:5.1} {:5.1} obrot {gw:6.1} | nasz {:5.1} {:5.1} obrot {ow:6.1} | {}", g[1], g[0], o[1], o[0], seen.iter().take(5).cloned().collect::<Vec<_>>().join(" ")); all[0] += (g[0] - o[0]).hypot(g[1] - o[1]); all[1] += (gw - ow).abs(); n += 1.; last = i;
+            }
+            println!(); i += 1;
+        }
+    }
+    println!("uderzenia: {n}, sredni blad predkosci {:.1} km/h, obrotu {:.1} st./s", all[0] / n, all[1] / n); Ok(true)
+}
+fn quat(x: V3, y: V3, z: V3) -> [f64; 4] {
+    let t = [x[0] - y[1] - z[2], y[1] - x[0] - z[2], z[2] - x[0] - y[1], x[0] + y[1] + z[2]]; let i = (0..4).max_by(|&a, &b| t[a].total_cmp(&t[b])).unwrap(); let s = (t[i] + 1.).max(0.).sqrt() / 2.; let k = 0.25 / s; let (a, b, c) = (y[2] - z[1], z[0] - x[2], x[1] - y[0]); let (d, e, f) = (x[1] + y[0], x[2] + z[0], y[2] + z[1]);
+    match i { 0 => [s, d * k, e * k, a * k], 1 => [d * k, s, f * k, b * k], 2 => [e * k, f * k, s, c * k], _ => [a * k, b * k, c * k, s] }
+}
+
 /// One beat with the whole state of the car taken from the recording; every result next to that of the game
-fn beat_by_beat(name: &str, d: &Drive, r: &[Beat], bad: &mut Vec<String>) {
+fn beat_by_beat(name: &str, d: &Drive, r: &[Beat], bad: &mut Vec<String>, show: bool) {
     let mut c = Vehicle::new(d, &Flat); let mine = pairs(&c, r[0].a); let mut e: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
     for i in 1..r.len() - 1 {
         let (a, b, next) = (r[i].a, r[i].b, r[i + 1].a); let vel = v3(a, 0x40); if vel[0] == 0. && vel[2] == 0. { continue; }
         let mut err = |k: String, ours: f64, game: f64| e.entry(k).or_default().push(((ours - game).abs(), game.abs()));
-        let pose = |c: &mut Vehicle, m: &[u8]| { c.pos = v3(m, 0x30); c.x = v3(m, 0); c.y = v3(m, 0x10); c.z = v3(m, 0x20); c.vel = v3(m, 0x40); c.ang = v3(m, 0x50); c.stick = -fl(m, 0xDC); }; pose(&mut c, a);
-        c.steer = -fl(a, 0xBC) * RAW; c.hold = fl(a, 0xA0); c.bal = fl(a, 0xD20); c.side = fl(a, 0xD24); c.react = fl(a, 0xD30); c.gx = fl(a, 0xD54); c.push = [fl(a, 0xD64), fl(a, 0xD68)]; c.was = v3(a, 0xD34); c.shoe = [fl(a, 0x84), fl(a, 0x88)];
-        let gear = |m| match int(m, 0x178) { 0 => -1, g => g }; c.clutch = fl(a, 0x170); c.rpm = fl(a, 0x174); c.shaft = fl(a, 0x17C); c.axle = c.shaft * c.conv; c.gear = gear(a); c.open = a[0x16D] != 0; c.auto = a[0x1A4] != 0; c.shift = int(a, 0x194) as f64;
-        for (w, &k) in c.wheels.iter_mut().zip(&mine) {
-            let f = |o| fl(a, at(k, o)); let q = v3(a, at(k, 0xE8)); w.at = [q[0], w.at[1], q[2]]; w.refp = q; w.rim = f(0x134); w.lag = [-f(0x130), f(0x13C)]; w.heat = f(0x140); w.slip = f(0x12C); w.ratio = f(0x138); w.slide = 0.;
-            let kind = int(b, at(k, 0x3C)); w.c = fl(b, at(k, 0xE4)); w.touch = kind != -2 && w.c > -0.3; w.contact = w.touch.then(|| v3(b, at(k, 0x1C))); w.ground = w.touch.then(|| Surface { h: fl(b, at(k, 0x20)), n: v3(b, at(k, 0x2C)), kind }); w.brush = v3(b, at(k, 0x118));
-        }
+        recall(&mut c, a, b, &mine);
         c.forces(Input { gas: fl(a, 0xC8).max(0.), brake: fl(a, 0xCC).max(0.), steer: -fl(a, 0xDC), hand: b[0xD0] != 0 });
         err("balans".into(), c.bal, fl(b, 0xD20)); err("strona".into(), c.side, fl(b, 0xD24)); err("silnik".into(), c.rpm, fl(b, 0x174)); err("wal".into(), c.shaft, fl(b, 0x17C)); err("sprzeglo".into(), c.clutch, fl(b, 0x170)); err("bieg".into(), c.gear as f64, gear(b) as f64);
         for (w, &k) in c.wheels.iter().zip(&mine) {
@@ -203,11 +240,15 @@ fn beat_by_beat(name: &str, d: &Drive, r: &[Beat], bad: &mut Vec<String>) {
         }
         if r[i + 1].t - r[i].t > 0.06 { continue; }
         let (dv, our) = (sub(v3(next, 0x40), vel), sub(c.vel, vel)); let axes = [c.x, c.y, c.z];
+        if show { // the game | ours: change of speed across and along [m/s], turning [deg/s] before and its change, what the pedals became, driven wheels, engine
+            let w0 = v3(a, 0x50); let row = |dv: V3, w: V3, m: [f64; 7]| format!("{:7.3}{:7.3} {:7.2} | {:4.2} {:4.2} {:3}{:6.0}{:6.2} |{:7.2} {:5.3}", dot(dv, axes[0]), dot(dv, axes[2]), dot(sub(w, w0), axes[1]) * D, m[0], m[1], m[2], m[3], m[4], m[5], m[6]); let back = mine.iter().zip(&c.wheels).position(|(_, w)| !w.front).unwrap_or(0);
+            println!("{i:4}{:7.1}{:7.1}{:7.1} | {} || {}", dot(vel, axes[2]) * 3.6, dot(vel, axes[0]) * 3.6, dot(w0, axes[1]) * D, row(dv, v3(next, 0x50), [fl(b, 0xD4), fl(b, 0xD8), gear(b) as f64, fl(b, 0x174), fl(b, 0x170), fl(b, at(mine[back], 0x134)), fl(b, 0xD20)]), row(our, c.ang, [c.pedal[0], c.pedal[1], c.gear as f64, c.rpm, c.clutch, c.wheels[back].rim, c.bal]));
+        }
         if len(sub(dv, our)) < 0.6 { // more is a collision
             for (n, q) in ["bok", "gora", "przod"].iter().zip(axes) { err(format!("dV {n}"), dot(our, q), dot(dv, q)); }
             if fl(next, 0xA4) == 0. { let (dw, ow) = (sub(v3(next, 0x50), v3(a, 0x50)), sub(c.ang, v3(a, 0x50))); let fly = if c.down < c.wheels.len() { " w locie" } else { "" }; for (n, q) in ["pochylenie", "obrot", "przechyl"].iter().zip(axes) { err(format!("{n}{fly}"), dot(ow, q) * D * 25., dot(dw, q) * D * 25.); } }
         }
-        pose(&mut c, next); c.steer = -fl(b, 0xBC) * RAW;
+        stand(&mut c, next); c.steer = -fl(b, 0xBC) * RAW;
         for (w, &k) in c.wheels.iter_mut().zip(&mine) { let v = v3(b, at(k, 0xF8)); w.vel = Some(v); w.slide = (fl(b, at(k, 0x128)) - fl(b, at(k, 0x134))).hypot(dot(v, v3(b, at(k, 0x54)))); }
         let slip = dot(c.vel, c.x).atan2(c.speed().abs().max(0.5)); c.steering(slip, TICK); err("skret kol st".into(), c.steer * D, -fl(next, 0xBC) * RAW * D);
     }
@@ -283,7 +324,7 @@ fn road(name: &str, m: &Map, r: &[Beat], bad: &mut Vec<String>) -> Result<(), St
 fn recorded(drive: &dyn Fn(u32) -> Result<Drive, String>, map: &Map) -> Res {
     let (mut bad, mut done) = (vec![], vec![]);
     for (name, id, file) in [("62", 62, "20261225-014342"), ("62-2", 62, "20261225-022952"), ("276", 276, "20261225-013610")] { // 62-2: a later drive, not used when the formulas were written
-        let file = data::logs().join(format!("{file}.dsflog")); let file = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?; let d = drive(id)?; beat_by_beat(name, &d, &beats(&file)?, &mut bad); done.push((name, d, file));
+        let file = data::logs().join(format!("{file}.dsflog")); let file = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?; let d = drive(id)?; beat_by_beat(name, &d, &beats(&file)?, &mut bad, false); done.push((name, d, file));
     }
     println!("\nOdcinki po 1,5 s"); for (name, d, file) in &done { stretches(name, d, &beats(file)?); }
     println!(); for (name, _, file) in &done { road(name, map, &beats(file)?, &mut bad)?; }
@@ -322,7 +363,7 @@ fn dump(g: &dsf::cars::Garage, m: &Map, dir: &str, step: usize) -> Res {
         for q in [m.detail(n)?, m.plain(n, Shells::All)?] { one(&mut b, &q.groups.iter().flat_map(|g| m.materials[g.material].uid.to_le_bytes().into_iter().chain((g.first as u32).to_le_bytes()).chain((g.count as u32).to_le_bytes())).collect::<Vec<u8>>()); one(&mut b, &q.verts); one(&mut b, bytes(&q.index)); }
         save(format!("komorka-{}", c.name), b)
     }) { r?; }
-    let mut b = vec![]; for q in &m.materials { let v = |n: &str, or| q.four(n, or); one(&mut b, format!("{:016x}|{}|{}|{}", q.uid, q.path, q.light, q.leaf).as_bytes());
+    let mut b = vec![]; for q in m.materials.iter().filter(|q| q.light != dsf::map::light::FAR) { let v = |n: &str, or| q.four(n, or); one(&mut b, format!("{:016x}|{}|{}|{}", q.uid, q.path, q.light, q.leaf).as_bytes());
         one(&mut b, &words(&[q.number("g_hAlphaTestRefValue", -1.), q.blend() as i32 as f64, q.atlas() as i32 as f64, q.number("g_hSpecularPower", 0.)].into_iter().chain(v("g_vecClosedupDetailedMapParams", [1., 1., 1., 0.])).chain(v("g_vec3LinesTint", [1.; 4])).collect::<Vec<_>>())); } save("materialy".into(), b)?;
     for c in m.collision(|_| true)?.iter().step_by(step) { let mut b = vec![]; one(&mut b, &words(&c.min)); one(&mut b, &c.terrain); one(&mut b, &words(c.boxes.concat().as_slice())); save(format!("kolizja-{}-{}", c.min[0], c.min[1]), b)?; }
     println!("zapisane: co {step}. z {} aut i {} komórek", g.list.len(), m.cells.len()); Ok(true)
@@ -331,13 +372,19 @@ fn dump(g: &dsf::cars::Garage, m: &Map, dir: &str, step: usize) -> Res {
 /// Files for hd.py: the textures as they are in the game and spis.tsv: number, where from, kind of use, smallest alpha that is drawn, which material
 fn sheets(g: &dsf::cars::Garage, m: &Map, dir: &str) -> Res {
     let dir = std::path::Path::new(dir); std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; let mut list: BTreeMap<u64, [String; 4]> = BTreeMap::new(); let save = |u: u64, d: &dsf::pack::Dds| std::fs::write(dir.join(format!("{u:016x}.dds")), &d.bytes).map_err(|e| e.to_string());
-    for q in &m.materials { for (k, slot) in dsf::city::SLOTS.iter().enumerate() { let u = q.texture(slot); let Some(e) = m.textures.get(&u) else { continue }; let cut = q.number("g_hAlphaTestRefValue", -1.);
+    for q in m.materials.iter().filter(|q| q.light != dsf::map::light::FAR) { for (k, slot) in dsf::city::SLOTS.iter().enumerate() { let u = q.texture(slot); let Some(e) = m.textures.get(&u) else { continue }; let cut = q.number("g_hAlphaTestRefValue", -1.);
         let l = list.entry(u).or_insert_with(|| ["miasto".into(), String::new(), String::new(), q.path.clone()]); if l[1].is_empty() { save(u, &m.texture(*e)?)?; } for (i, x) in [(1, format!("{k}{}{}{}", if q.leaf { "l" } else { "" }, if q.blend() { "b" } else { "" }, if q.atlas() { "a" } else { "" })), (2, format!("{cut}"))] { if !l[i].split(' ').any(|y| y == x) { if !l[i].is_empty() { l[i].push(' '); } l[i] += &x; } } } }
     for r in dsf::jobs::all(g.list.len(), |i| g.load(g.list[i].id, dsf::cars::ALL)) { let c = r?; for (i, (u, d)) in c.textures.iter().enumerate() { if list.contains_key(u) { continue; } save(*u, d)?; let q: Vec<&dsf::cars::Material> = c.materials.iter().filter(|q| q.tex == Some(i)).collect();
         list.insert(*u, ["auto".into(), (if q.iter().any(|q| q.packed) { "kanały" } else { "obraz" }).into(), String::new(), q[0].name.clone()]); } }
     let text: String = list.iter().map(|(u, l)| format!("{u:016x}\t{}\n", l.join("\t"))).collect(); std::fs::write(dir.join("spis.tsv"), text).map_err(|e| e.to_string())?; println!("tekstury: {}", list.len()); Ok(true)
 }
 
+/// The file with the two looks: read back as written, and one from before them is all modern
+fn looks() -> bool {
+    use dsf::render::{Looks, Style}; let mut a = Looks::new(); a.change(Style { edges: 0, sync: 2, lag: false, ..a.style() }); a.now = 0; a.change(Style { film: 1, ..a.style() }); let mut b = Looks::new(); b.read(&a.text());
+    let mut old = Looks::new(); old.read(&Style { paths: true, mood: 3, ..Style::new() }.text()); let new = Looks::new();
+    let ok = [a == b, a.both[1].edges == 0 && a.both[0].edges == 1, a.both[1].sync == 2 && a.both[0].sync == 2, old.now == 1 && old.style().paths && old.both[0] == new.both[0]]; println!("wygląd: {}", if ok.iter().all(|x| *x) { "zapis i odczyt zgodne".into() } else { format!("{ok:?}") }); ok.iter().all(|x| *x)
+}
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let arg = |i: usize| a.get(i).map(|s| s.as_str()).unwrap_or(""); let id = |i: usize| arg(i).parse().unwrap_or(62);
     let go = || -> Res {
@@ -348,10 +395,13 @@ fn main() {
             "turn" => { for i in 1..a.len().max(2) { turns(id(i), garage.list.iter().find(|c| c.id == id(i)).map_or("", |c| c.class.as_str()), &drive(id(i))?); } Ok(true) }
             "kerb" => { let c = nine(&data::map(&game)?)?; let mins: Vec<P2> = c.iter().map(|c| c.min).collect(); kerb(&drive(id(1))?, &World::new(c), &mins) }
             "auta" => cars(&garage),
+            "wyglad" => Ok(looks()),
             "tekstury" => sheets(&garage, &data::map(&game)?, arg(1)),
             "zrzut" => { dump(&garage, &data::map(&game)?, arg(1), arg(2).parse().unwrap_or(1))?; for q in &dsf::media::Media::load(&game)?.skies { let b = q.turn.to_le_bytes().iter().chain(dsf::gpu::bytes(&q.px)).copied().collect::<Vec<u8>>(); std::fs::write(std::path::Path::new(arg(1)).join(format!("niebo-{}", q.name)), b).map_err(|e| e.to_string())?; } Ok(true) }
+            "takt" => { let file = std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?; beat_by_beat("takt", &drive(id(2))?, &beats(&file)?, &mut vec![], true); Ok(true) }
+            "uderzenia" => blows(&drive(id(1))?, &data::map(&game)?, &a[2..]),
             "gra" => recorded(&drive, &data::map(&game)?),
-            _ => Err("check gra | tor [car] | miasto [car] [seed] | turn [cars] | kerb [car] | auta | zrzut FOLDER [n]".into()),
+            _ => Err("check gra | takt FILE [car] | uderzenia CAR FILES | tor [car] | miasto [car] [seed] | turn [cars] | kerb [car] | auta | wyglad | zrzut FOLDER [n]".into()),
         }
     };
     match go() { Ok(true) => {} Ok(false) => std::process::exit(1), Err(e) => { eprintln!("Błąd: {e}"); std::process::exit(2) } }

@@ -6,6 +6,12 @@
         "rebase/m5/mcp_server.py"
       ]
     },
+    "dsf-para": {
+      "command": "python",
+      "args": [
+        "rebase/porownaj/mcp_server.py"
+      ]
+    },
     "rea": {
       "command": "node",
       "args": [

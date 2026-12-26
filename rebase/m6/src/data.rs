@@ -4,9 +4,9 @@ use std::{env, fs, path::{Path, PathBuf}};
 
 /// What the physics needs to know about a car
 #[derive(Clone)]
-pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3 } // wheels: hub, radius
+pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3, pub shell: Option<(V3, V3)> } // wheels: hub, radius; shell: the box the game uses in collisions
 
-const NEEDED: [&str; 9] = ["Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
+const NEEDED: [&str; 10] = ["Install/MegaMesh.sp", "Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
 /// The first file of the game that is not there
 pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !p.is_file() }) }
 /// Next to the program: the folder chosen by the user
@@ -26,7 +26,7 @@ pub fn need_game() -> Res<PathBuf> { find_game().ok_or_else(|| "The game was not
 
 pub fn garage(game: &Path) -> Res<Garage> { Garage::open(&game.join("Install/dngvehicles.sp")) }
 /// The original map, also when a mod has changed the installed one and left a copy
-pub fn map(game: &Path) -> Res<Map> { Map::open(&map_file(game)) }
+pub fn map(game: &Path) -> Res<Map> { Map::open(&map_file(game), &game.join("Install/MegaMesh.sp")) }
 fn map_file(game: &Path) -> PathBuf {
     let kept = game.join("_backup/oryginal-mapy/san_francisco.dngc"); env::var_os("DSF_MAP").map(PathBuf::from).unwrap_or(if kept.is_file() { kept } else { game.join("Install/san_francisco.dngc") })
 }
@@ -36,6 +36,11 @@ pub fn everything(game: &Path) -> Res<Vec<(String, PathBuf)>> {
     let mut big: Vec<_> = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|f| f.ok()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "dds")).collect(); big.sort();
     all.extend(big.into_iter().filter_map(|p| Some((format!("hd/{}", p.file_name()?.to_str()?), p)))); Ok(all)
 }
+
+/// When the program was built: the window looks whether there is a newer one
+pub fn born() -> Option<std::time::SystemTime> { fs::metadata(env::current_exe().ok()?).ok()?.modified().ok() }
+/// The tool that puts the real game in the same place (porownaj/). It is only in the project, not next to a program given to someone
+pub fn twin() -> Option<PathBuf> { env::current_exe().ok()?.ancestors().map(|d| d.join("porownaj/para.py")).find(|p| p.is_file()) }
 
 /// For the recordings: m5/logs of the project, or a folder next to the program
 pub fn logs() -> PathBuf {

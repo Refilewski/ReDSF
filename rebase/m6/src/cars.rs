@@ -39,25 +39,27 @@ pub enum Kind { Paint, Glass, Trim, Tyre, Chrome, Lights, Gloss, Chassis, Decal 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mask { None, Green, Alpha }
 /// Vertices: position, normal, uv, sky light. groups: wheel (-1: body, always the first one), first vertex, count. bend: for the vertices of the body
-pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, pub packed: bool, pub inside: bool, pub spec: f64, pub spec_power: f64, pub mask: Mask, pub reflect: f64, pub f0: f64, pub fresnel: f64, pub colour: V3, pub verts: Vec<f32>, pub groups: Vec<(i32, i32, i32)>, pub bend: Vec<Bend> }
+pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, pub packed: bool, pub inside: bool, pub spec: f64, pub spec_power: f64, pub mask: Mask, pub reflect: f64, pub f0: f64, pub fresnel: f64, /* the original look: reflection (amount, least, bias, power), highlight (strength, power, mask), how the picture is read (anisotropy, smaller versions blended, how many levels sharper) */ pub shine: [f64; 4], pub filter: (u32, bool, f32), pub sharp: (f64, f64, Mask), pub colour: V3, pub verts: Vec<f32>, pub groups: Vec<(i32, i32, i32)>, pub bend: Vec<Bend> }
 /// What damage does to a point of the body: where it goes when fully crushed, the angles of its normal and how they change, its place on the sheet of scratches,
 /// which panel's damage it takes and which loose panel it moves with (NONE: none)
+/// lamp: what kind of lamp it is a part of (the game's number, 5 bits) and its colour (3 bits: red, two ambers, white, xenon), 0: none
 #[derive(Clone, Copy)]
-pub struct Bend { pub to: [f32; 3], pub turn: [f32; 4], pub scratch: [f32; 2], pub panel: u16, pub part: u16 }
+pub struct Bend { pub to: [f32; 3], pub turn: [f32; 4], pub scratch: [f32; 2], pub panel: u16, pub part: u16, pub lamp: u8 }
 pub const NONE: u16 = u16::MAX;
 /// A panel with its own damage (UPVH, records with a body). role: 4 bonnet, 5 boot, 8 glass, 31-34 and 54-55 doors and wings, 35-36 bumpers, 38 the shell. over: the panel it hangs on. hinge: point, axis, limit. loose: it can come off
 #[derive(Clone, Debug)]
 pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3 }
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
-pub struct Car { pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive }
+/// shade: triangles (points only) of the simpler body that throws the shadow in the game
+pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive }
 
 /// One car of the list. class: the game's own label, like "Cop Car 04"
 pub struct Info { pub id: u32, pub model: String, pub class: String }
 
 struct Params(HashMap<String, (u32, [u8; 16])>);
 impl Params {
-    fn add(&mut self, b: &[u8]) { self.0.entry(text(&b[..32])).or_insert((u32_(b, 48), b[32..48].try_into().unwrap())); }
+    fn add(&mut self, b: &[u8]) { let mut n = text(&b[..32]); if n.starts_with("ss_") { n += &format!(" {:08x}", u32_(b, 36)); } self.0.entry(n).or_insert((u32_(b, 48), b[32..48].try_into().unwrap())); }
     fn number(&self, n: &str) -> Option<f64> { self.0.get(n).filter(|p| p.0 == 1).map(|p| f32_(&p.1, 0) as f64) }
     fn colour(&self, n: &str) -> Option<V3> { self.0.get(n).filter(|p| p.0 == 3).map(|p| [0, 4, 8].map(|o| f32_(&p.1, o) as f64)) }
 }
@@ -80,10 +82,10 @@ impl Buffer {
 }
 struct Sub { material: Uid, vb: Uid, base: usize, ib: Uid, first: usize, count: usize }
 /// Parts: their submodels at every level of detail
-struct Shape { vbs: HashMap<Uid, Buffer>, ibs: HashMap<Uid, Vec<u16>>, subs: Vec<Sub>, parts: Vec<(Uid, Vec<usize>)> }
+struct Shape { vbs: HashMap<Uid, Buffer>, ibs: HashMap<Uid, Vec<u16>>, subs: Vec<Sub>, parts: Vec<(Uid, Vec<usize>)>, shade: Vec<usize> }
 
 fn shape(s: &impl Source, car: Entry) -> Res<Shape> {
-    let mut m = Shape { vbs: HashMap::new(), ibs: HashMap::new(), subs: vec![], parts: vec![] }; let mut names = HashMap::new();
+    let mut m = Shape { vbs: HashMap::new(), ibs: HashMap::new(), subs: vec![], parts: vec![], shade: vec![] }; let mut names = HashMap::new();
     for e in car.down(s, &["MDXN", "DRSP"])?.kids(s)? {
         if e.is("VXCK") {
             let (h, d) = (e.down(s, &["VXHD"])?, e.down(s, &["VDCL"])?); let (h, d) = (h.read(s)?, d.read(s)?); let (mut parts, mut at) = (vec![], 0);
@@ -101,7 +103,7 @@ fn shape(s: &impl Source, car: Entry) -> Res<Shape> {
     let d = car.down(s, &["NONR", "MODL"])?; let d = d.read(s)?;
     for p in 0..u32_(&d, 0) as usize {
         let r = 0x10 + p * 0x60; let (lods, at) = (u32_(&d, r + 0x48) as usize, u32_(&d, r + 0x4C) as usize); let mut subs = vec![];
-        for k in 0..lods { let o = at + k * 16; let (n, list) = (u32_(&d, o + 4) as usize, u32_(&d, o + 8) as usize); for i in 0..n { subs.push(*names.get(&u64_(&d, list + i * 8)).ok_or("a part without its shape")?); } }
+        for k in 0..lods { let o = at + k * 16; let from = subs.len(); let (n, list) = (u32_(&d, o + 4) as usize, u32_(&d, o + 8) as usize); for i in 0..n { subs.push(*names.get(&u64_(&d, list + i * 8)).ok_or("a part without its shape")?); } if p == 0 && (u32_(&d, o) == 8 || m.shade.is_empty()) { m.shade = subs[from..].to_vec(); } }
         m.parts.push((u64_(&d, r + 0x40), subs));
     }
     Ok(m)
@@ -173,7 +175,9 @@ impl Garage {
         let (records, wheels) = (u32_(&h, 16) as usize, u16_(&h, 0x52) as usize); let mut at = 0x60 + records * 0x50;
         let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
         let (hinges, shapes) = (table(byte(0x2A), 0x30), table(byte(0x2B), 0xB0));
-        for (n, size) in [(word(0x28), 0x20), (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14), (word(0x32), 0x40)] { table(n, size); }
+        for (n, size) in [(word(0x28), 0x20), (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
+        // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
+        let first = table(word(0x32), 0x40); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, h[o + 0x2F] & 31 | match h[o + 0x2E] { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 } << 5)).collect();
         let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
         let mut hubs: Vec<([f32; 3], [[f32; 3]; 3])> = (0..wheels).map(|i| { let o = first + i * 0x20; ([0, 4, 8].map(|k| f32_(&h, o + k)), turned([16, 20, 24, 28].map(|k| f32_(&h, o + k) as f64))) }).collect(); if hubs.is_empty() { return Err("no wheels".into()); }
         let params = handling(&data("VO3D")?)?; let hub_y = hubs.iter().map(|h| h.0[1] as f64).sum::<f64>() / wheels as f64;
@@ -190,6 +194,8 @@ impl Garage {
 
         // panels: records lie depth first, each with the number of records under it
         let (mut panels, mut of_model, mut of_slot): (Vec<Panel>, HashMap<u8, u16>, HashMap<u8, u16>) = (vec![], HashMap::new(), HashMap::new()); let mut above: Vec<(usize, Option<usize>, Option<usize>)> = vec![]; let boxes = h.len() - u32_(&h, 0x18) as usize + 0x10;
+        // what the game collides with: record 0 has the box around the whole car (the first one), then the body, the cabin and the slopes of the bonnet and the boot
+        let shell = { let c = u32_(&h, 0x60 + 0x20) as i32; let q = boxes + c.max(0) as usize; if c >= 0 && q + 0x70 <= h.len() && u32_(&h, q + 12) > 0 { let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, q + 0x10 + o + k) as f64); let (mid, half) = (v(0x30), v(0x50)); Some(([0, 1, 2].map(|k| mid[k] - half[k]), [0, 1, 2].map(|k| mid[k] + half[k]))) } else { None } };
         for i in 0..records {
             let r = 0x60 + i * 0x50; while above.last().is_some_and(|a| a.0 <= i) { above.pop(); } let (mut own, mut part) = above.last().map_or((None, None), |a| (a.1, a.2)); let int = |o: usize| u16_(&h, r + o) as i16; let (body, hinge) = (int(0x1E), int(0x1C));
             if u16_(&h, r + 8) == 1 {
@@ -210,7 +216,7 @@ impl Garage {
         let mut pile = |piles: &mut Vec<Pile>, uid: Uid, inside: bool, wheel: bool| -> usize {
             let l = looks.get(&uid).or_else(|| self.looks.get(&uid)); let path = l.map_or("", |l| l.path.as_str()); let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_string(); let low = name.to_lowercase();
             let class = if PAINT.contains(&uid) { 0 } else if GLASS.contains(&uid) { 1 } else if TRIM.contains(&uid) { 2 } else if TYRE.contains(&uid) { 3 } else if CHROME.contains(&uid) { 4 } else if inside { 5 } else if low.contains("_lights") { 6 } else if wheel { 7 } else { 8 };
-            *known.entry((uid, class)).or_insert_with(|| {
+            *known.entry((uid, class + inside as u8 * 16)).or_insert_with(|| { // the cabin has its own panels of the body, in the same places as the outer ones: apart, so that they lie deeper
                 let own = looks.contains_key(&uid); let number = |n: &str, d: f64| if own { l.and_then(|l| l.params.number(n)).unwrap_or(d) } else { d };
                 let kind = match class { 0 => Kind::Paint, 1 => Kind::Glass, 2 => Kind::Trim, 3 => Kind::Tyre, 4 => Kind::Chrome,
                     _ if low.contains("_lights") || l.is_some_and(|l| l.params.0.contains_key("g_texDecalNormalMap")) => if number("g_hSpecularIntensity", 1.) >= 0.5 { Kind::Lights } else { Kind::Gloss }, _ => Kind::Chassis };
@@ -220,10 +226,13 @@ impl Garage {
                     Kind::Lights | Kind::Gloss => (number("g_hSpecularIntensity", 1.).max(0.), number("g_hSpecularPower", 150.).max(1.), Mask::None, number("g_hReflectionAmount", 1.).max(0.), number("g_hReflectionFresnelBias", 0.).max(0.).min(1.), number("g_hFresnelPower", 1.).max(0.5)),
                     Kind::Chassis | Kind::Decal => (0.03, 24., Mask::Alpha, 0., 0., 5.),
                 };
+                let rim = class == 7 && !own && kind == Kind::Chassis; let sharp = if rim { (1., 30., Mask::Green) } else { (spec, spec_power, mask) };
+                let shine = match kind { Kind::Chrome => [1., 1., 0., 1.], Kind::Tyre => [0.5, 0.2, 0., 1.], Kind::Glass => [0.25, 0.2, -0.1, 1.], Kind::Lights | Kind::Gloss => [number("g_hReflectionAmount", 1.), number("g_fCubemapFresnelMin", 0.2), number("g_hReflectionFresnelBias", -0.5), number("g_hFresnelPower", 1.)], _ if rim => [1., 0.2, 0., 1.], _ => [0.; 4] };
                 let (kind, reflect) = if low.contains("global_props") { (Kind::Decal, 0.) } else { (kind, reflect) }; // a colour sheet of decals with rs_alphablendenable (confirmed in the files)
                 let tex = l.and_then(|l| l.tex).filter(|t| textures.contains_key(t) || self.shared.contains_key(t)); let packed = kind != Kind::Decal && tex.is_some_and(|t| !textures.contains_key(&t));
                 let colour = match kind { Kind::Paint => first_paint, Kind::Trim => [0.02, 0.02, 0.022], Kind::Tyre => [0.018; 3], Kind::Chrome => [0.85, 0.86, 0.88], _ => [0.3; 3] };
-                piles.push(Pile { m: Material { name, kind, tex: None, packed, inside: true, spec, spec_power, mask, reflect, f0, fresnel, colour, verts: vec![], groups: vec![], bend: vec![] }, tex, by: BTreeMap::new(), bend: vec![] }); piles.len() - 1
+                let set = |n: &str| l.and_then(|l| l.params.0.get(&format!("{n} fdb50002"))).map(|p| u32_(&p.1, 8)); let filter = (set("ss_maxanisotropy").unwrap_or(0), set("ss_mipfilter") != Some(0), set("ss_mipmaplodbias").unwrap_or(0) as i32 as f32 / 65536.);
+                piles.push(Pile { m: Material { filter, name, kind, tex: None, packed, inside: true, spec, spec_power, mask, reflect, f0, fresnel, shine, sharp, colour, verts: vec![], groups: vec![], bend: vec![] }, tex, by: BTreeMap::new(), bend: vec![] }); piles.len() - 1
             })
         };
         let mut radius = vec![0f32; wheels];
@@ -247,12 +256,12 @@ impl Garage {
                             let points = t.map(|i| { let p = vb.get(pos, i); let v = turn([p[0] / 4096., p[1] / 4096., p[2] / 4096.]); (place.map_or(v, |i| std::array::from_fn(|k| v[k] + hubs[i].0[k])), if pos.0 > 3 { p[3] / 4096. } else { 0.5 }) });
                             let flat = || { let d = |a: usize| -> [f32; 3] { std::array::from_fn(|k| points[a].0[k] - points[0].0[k]) }; let (a, b) = (d(1), d(2)); let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; let l = n.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12); n.map(|x| x / l) };
                             for (k, &i) in t.iter().enumerate() {
-                                let (p, ao) = points[k]; let n = match nrm { Some(e) => { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let (a, b) = ((q[0] - 128.) / 127. * PI, (q[1] - 128.) / 128. * PI); turn([a.sin() * b.sin(), a.cos(), a.sin() * b.cos()]) } None => flat() };
+                                let (p, ao) = points[k]; let n = match nrm { Some(e) => { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let (a, b) = (q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI); turn([a.sin() * b.sin(), a.cos(), a.sin() * b.cos()]) } None => flat() };
                                 let u = uv.map_or([0.; 4], |e| vb.get(e, i)); out.extend([p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], ao]);
                                 if place.is_none() {
                                     let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE);
-                                    let turn = nrm.map_or([0.; 4], |e| { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let d = |x: f32| if (x - 127.5).abs() < 1. { 0. } else { (x - 127.5) / 127.5 * PI }; [(q[0] - 128.) / 127. * PI, (q[1] - 128.) / 128. * PI, if e.0 > 3 { d(q[2]) } else { 0. }, if e.0 > 3 { d(q[3]) } else { 0. }] });
-                                    bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part });
+                                    let turn = nrm.map_or([0.; 4], |e| { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let d = |x: f32| if (x - 127.5).abs() < 1. { 0. } else { (x - 127.5) / 127.5 * PI }; [q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI, if e.0 > 3 { d(q[2]) } else { 0. }, if e.0 > 3 { d(q[3]) } else { 0. }] });
+                                    bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part, lamp: lamps.get(&(w[2] as u8)).copied().unwrap_or(0) });
                                 }
                                 if let Some(i) = place { radius[*i] = radius[*i].max((p[1] - hubs[*i].0[1]).hypot(p[2] - hubs[*i].0[2])); }
                             }
@@ -269,8 +278,12 @@ impl Garage {
         }
         let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => (u, t), None => texture(&self.pack, self.shared[&u])? }); }
         let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
-        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi) };
+        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell };
         let scratches = match self.shared.get(&SCRATCHES) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
-        Ok(Car { panels, scratches, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+        let mut shade = vec![]; if let Some((e, s)) = &parts[0] { let m = shape(s, *e)?; for q in m.shade.iter().map(|&i| &m.subs[i]) { // set 8 of the first part, no wheels: of all the shapes in the file only this one gives the game's shadow (measured on car 62, 0.04 % of the points differ)
+            let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shadow without vertices")?, m.ibs.get(&q.ib).ok_or("a shadow without indices")?); let pos = vb.has(0).ok_or("a shadow without positions")?;
+            for t in ib[q.first..q.first + q.count].chunks_exact(3) { let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().all(|&i| i < vb.count) { for i in t { shade.extend(vb.get(pos, i)[..3].iter().map(|x| x / 4096.)); } } }
+        } }
+        Ok(Car { shade, panels, scratches, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
     }
 }

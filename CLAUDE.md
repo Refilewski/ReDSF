@@ -19,5 +19,6 @@ Ukryte `opennr-test` to dowiązanie do `mod/opennr-test`: potrzebują go starsze
 4. Gra i klawiatura należą do użytkownika. Claude tylko włącza i zamyka grę oraz czyta logi.
 5. Pobieranie, commit, push i zmiany w rejestrze tylko za zgodą.
 6. Zbędne pliki przenoś do Kosza, nie kasuj na stałe. Pliki tymczasowe trzymaj poza projektem.
+7. Zapisuj na bieżąco wszystko, co potrzebne do wznowienia pracy (stan, ustalenia, decyzje użytkownika, następny krok) w dokumentach projektu i w pamięci. Gdy stan jest zapisany i uznasz to za słuszne, np. po serii zadań albo przed nowym tematem, zaproponuj użytkownikowi `/clear`.
 
 Przebieg pracy (wznowienie, test w grze, zakończenie): skill `driver-sf`.

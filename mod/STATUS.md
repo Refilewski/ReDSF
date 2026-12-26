@@ -1,5 +1,7 @@
 # Stan prac nad grafiką
 
+**Mody w grze są WYŁĄCZONE od 2026-12-26 17:38** (prośba użytkownika: czysta gra jako wzorzec dla rebase). Odłożone: `winmm.dll`, `dsf_enhanced.asi`, `DriverNGHook.asi`, DXVK (`d3d9.dll`, `dxvk.conf`) i `SfxMisc.fchunk` z „PostProcess Enable”. Powrót: `GAME\_backup\bez-modow-2026-12-26-173844\undo.ps1` przy zamkniętej grze. Do tego czasu wybór w `START-GRA.bat` nic nie zmienia. Klawisz Windows: w `Driver.exe` zmieniony jeden bajt (0x455EF3: 14 → 04, bez DISCL_NOWINKEY, to samo co `AllowWindowsKey` moda), kopia i cofnięcie w `GAME\_backup\klawisz-windows-2026-12-26-174346\`; z modem nie przeszkadza. Użytkownik: „działa”. Własny hak klawiatury spoza gry nie wystarczył.
+
 **Ostatnie wgranie: 2026-12-25 18:31 (`tekstury-etap2`)**: mod z limitem pamięci tekstur i 90 nowych tekstur 4x. **Test w grze 18:36, użytkownik po wielu przełączeniach F5: „nie widzę żadnych zmian”.** W logu 53 podmiany w użyciu, 457 MB, `failed 0`, miasto całe, ok. 46 FPS z NR 6. Cofnięcie: `GAME\_backup\tekstury-etap2-2026-12-25-183157\undo.ps1`.
 
 Wcześniej, 18:04 (`poprawki-obrazu`, tylko mod i ini): odbudowane rozciągnięte ściany i słabsze odbicia. **Test w grze 18:13-18:16, użytkownik: „Obraz jest dobry"** (ogólnie, bez oceny poszczególnych efektów; F6 i F9 w logu nieużyte).

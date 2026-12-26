@@ -79,7 +79,7 @@ pub fn start(get: *const c_void) -> Result<(), String> {
     let mut queue = 0; d.vkGetDeviceQueue(dev, family, 0, &mut queue); let mut types = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(phys, &mut types);
 
     // the one set of descriptors: samplers, pictures to read, pictures to write
-    let modes = [(true, true, 16., 1000.), (false, true, 16., 1000.), (false, true, 0., 0.), (false, false, 0., 0.), (true, true, 0., 1000.), (true, false, 0., 0.)]; // repeats, smooth, anisotropy, smaller versions
+    let modes = [(true, true, 16., 1000.), (false, true, 16., 1000.), (false, true, 0., 0.), (false, false, 0., 0.), (true, true, 0., 1000.), (true, false, 0., 0.), (true, true, 4., 1000.), (true, true, 8., 1000.), (true, true, 4., 0.), (true, true, 8., 0.)]; // repeats, smooth, anisotropy, smaller versions
     let smp = modes.map(|(repeat, smooth, aniso, lod)| {
         let edge = if repeat { VK_SAMPLER_ADDRESS_MODE_REPEAT } else { VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE }; let f = if smooth { VK_FILTER_LINEAR } else { VK_FILTER_NEAREST };
         let s = VkSamplerCreateInfo { magFilter: f, minFilter: f, mipmapMode: if lod > 0. { VK_SAMPLER_MIPMAP_MODE_LINEAR } else { VK_SAMPLER_MIPMAP_MODE_NEAREST }, addressModeU: edge, addressModeV: edge, addressModeW: edge, anisotropyEnable: (aniso > 0.) as u32, maxAnisotropy: aniso, maxLod: if lod > 0. { lod } else { 16. }, ..Default::default() };
@@ -321,11 +321,11 @@ impl Image {
     }
     /// Pixels read back, for pictures with 8 bits a channel. Slow
     pub fn read(&self) -> Result<Vec<u8>, String> {
-        let g = gpu(); let b = Buffer::host((self.w * self.h * 4) as u64)?; g.wait(); let r = VkBufferImageCopy { imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }, imageExtent: VkExtent3D { width: self.w, height: self.h, depth: 1 }, ..Default::default() };
+        let g = gpu(); let each = match self.format { HALF | VK_FORMAT_R16G16B16A16_SNORM => 8, _ => 4 }; let b = Buffer::host((self.w * self.h * each) as u64)?; g.wait(); let r = VkBufferImageCopy { imageSubresource: VkImageSubresourceLayers { aspectMask: if self.format == DEPTH { VK_IMAGE_ASPECT_DEPTH_BIT } else { VK_IMAGE_ASPECT_COLOR_BIT } as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }, imageExtent: VkExtent3D { width: self.w, height: self.h, depth: 1 }, ..Default::default() };
         g.d.vkCmdCopyImageToBuffer(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, b.buf, 1, &r); g.wait(); g.flush()?; Ok(b.read().to_vec())
     }
 }
-impl Drop for Image { fn drop(&mut self) { let _ = self.format; let mut l = gpu().lock(); let n = l.now; let t = Trash::Image(self.image, std::mem::take(&mut self.views), self.place, self.tex, std::mem::take(&mut self.store)); l.frames[n].trash.push(t); } }
+impl Drop for Image { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; let t = Trash::Image(self.image, std::mem::take(&mut self.views), self.place, self.tex, std::mem::take(&mut self.store)); l.frames[n].trash.push(t); } }
 
 // ---- ray tracing
 /// Triangles of one material: addresses of the points (three f32 first) and of the numbers of the points. solid: without holes

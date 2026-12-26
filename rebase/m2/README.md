@@ -50,8 +50,9 @@ Potwierdzone na plikach:
 Z cudzej dokumentacji (worldlod), tu użyte i zgodne z obrazem: rozmieszczenie obiektów w GEBI,
 skala pozycji 1/64 m, siatka komórek SCND.
 
-Hipotezy: światło pojedynczych obiektów czytam z mapy z góry w miejscu ich środka (gra ustawia
-je stałą `g_vLightMapSingleSample`, nie sprawdzono skąd).
+Światło pojedynczych obiektów (`g_vLightMapSingleSample`) ta wersja czyta z mapy z góry w miejscu ich środka. Gra bierze je
+z tabeli w GEBI: przesunięcie pod 0x28, 32 bajty na każdy obiekt z bitem 23 w drugim słowie rekordu, +16 otoczenie, +20 słońce
+(potwierdzone na plikach i w działającej grze 2026-12-26; tak czyta `m6`).
 
 ## Uproszczenia i braki
 

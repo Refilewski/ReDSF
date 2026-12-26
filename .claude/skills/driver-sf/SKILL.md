@@ -53,6 +53,10 @@ Steruje użytkownik. Nie wysyłaj klawiszy ani myszy.
 4. Po jeździe: MCP `dsf-fizyka` (`podsumowanie`, `przebieg`, `zdarzenia`) albo `python rebase/m5/dsflog.py <sesja>`.
 5. Zanim użyjesz liczb: krok ma mieć ok. 40 ms, pole `zgodnosc` wartość 1, a auto ma być rozpoznane. Role pól z „?" to hipotezy, sprawdź je na przebiegach.
 
+### Porównanie z naszym silnikiem (rebase)
+
+MCP `dsf-para`, opis w `rebase/porownaj/README.md`: `wlacz_gre` (sam robi kopię zapisów), `auto`, `teleport`, `zdjecia`, `jazda`. Najpierw sprawdź, że mody są wyłączone.
+
 ### x32dbg: „kto to zapisuje” w działającej grze (rebase)
 
 x64dbg jest w `%USERPROFILE%\x64dbg` (poza repo). MCP `x32dbg` steruje nim przez wtyczkę z `rebase/m5/x32dbg`.
@@ -71,6 +75,20 @@ Adres z Ghidry wpisuj bez zmian: baza 0x400000, bez ASLR. Liczby w x32dbg są sz
 - Ręcznie zmieniaj breakpointy tylko przy zatrzymanej grze, inaczej mogą zostać w wątku i wywalić grę po odłączeniu. MCP sam robi pauzę.
 - x32dbg pamięta breakpointy między sesjami. `podlacz` o nich ostrzega, `odlacz` je usuwa.
 - Każde trafienie spowalnia grę. Nie loguj funkcji wołanych tysiące razy na sekundę.
+
+### Zasady pracy z grą i jej kodem
+
+Wybrane z dodatku `universal-modder` (MIT), tylko to, co pasuje do obu projektów.
+
+- **Czytaj, nie zgaduj**: wzorcem jest kod gry, jej dane albo pomiar na żywej grze. Ten sam błąd trzy razy: przerwij, zapisz, co wiadomo, i zmień podejście.
+- **Fizyka**: zanim wpiszesz liczbę z gry do kodu, ustal jej jednostkę, **znaczenie** i miejsce użycia w `Driver.exe`. Pułapki: tłumienie jako współczynnik, a nie ułamek; środek koła zamiast styku opony; skok zawieszenia inny w dół niż w górę.
+  Najpierw pomiar wyjściowy, potem jedna stała naraz i ten sam przejazd. Gra liczy w float32 (`0.2f` to nie `0.2`), a wejście może działać dopiero w następnym takcie.
+- **Test musi umieć nie przejść**: nowy test uruchom też na celowo zepsutej wersji. Zero wykonanych porównań to błąd, nie zaliczenie.
+- **Format pliku**: czytnik ma przejść wszystkie pliki gry bez błędu, a przed zapisem własnych plików odczyt → zapis → odczyt musi dać to samo. Wynik obejrzyj na obrazie.
+- **Wektory ruchu** (FSR, dlss5, generowanie klatek), gdy obraz smuży albo jest miękki. Sprawdź po kolei: jednostkę i znak, oś Y, odwróconą głębię, macierze kamery bez drgania (jitter), rozmiary tekstur w każdej klatce, reset historii po teleporcie i cięciu kamery.
+- **Zdjęcia z gry**: przy włączonym Auto HDR w Windows wychodzą za jasne, więc nie nadają się do porównań barw. Oglądaj pomniejszone do 1/3, pełne tylko do pomiaru.
+- **Stare fora o formatach**: XeNTaX i ZenHAX są w archive.org. Opisy wolno czytać; wykradzionego kodu, SDK i plików gier nie pobierać.
+- **Notatki o innych grach i technikach** (dodatek jest tu wyłączony, pliki zostały na dysku): szukaj w `%USERPROFILE%\.claude\plugins\cache\universal-modder\universal-modder\*\knowledge`.
 
 ## 4. Gdy coś się zepsuje
 

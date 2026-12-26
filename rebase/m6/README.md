@@ -3,8 +3,8 @@
 Jazda po całym San Francisco jako zwykły program na Windows. Czyta wprost pliki gry użytkownika, bez eksportu.
 Tło fizyki, HUD i efektów: `../m5/README.md`.
 
-**Start:** `..\JEDZ.bat` (za pierwszym razem sam buduje). Budowanie: `build.ps1`, kilka sekund; shadery kompiluje `glslc` z Vulkan SDK.
-Klawisze: W S A D, spacja, C, P, R, T, N, Tab, ~, F11 pełny ekran, **F3 dlss5, F4 generowanie klatek, F5 tekstury 4x albo z gry, F6 chmury przestrzenne albo niebo malowane, F7 następny nastrój, F8 obraz (PS3 albo PC), F9 nowe światło albo światło oryginału**. Auto, miejsce i grafikę (menu „Graphics”) wybiera się z menu okna; ustawienia grafiki zapisują się w `graphics.txt` obok programu.
+**Start:** `..\JEDZ.bat` (za pierwszym razem sam buduje). Budowanie: `build.ps1`, kilka sekund, także przy otwartym oknie (samo włączy nową wersję w tym samym miejscu); shadery kompiluje `glslc` z Vulkan SDK.
+Klawisze: W S A D, spacja, C, P, R, T, N, Tab, ~, F11 pełny ekran, **F2 wygląd Original albo Modern, F3 dlss5, F4 generowanie klatek, F5 tekstury 4x albo z gry, F6 chmury przestrzenne albo niebo malowane, F7 następny nastrój, F8 nakładka Console na Original, w Modern następny obraz, F9 nowe światło albo światło oryginału, F12 to samo miejsce w prawdziwej grze (`../porownaj/`)**. Auto, miejsce i grafikę (menu „Graphics”) wybiera się z menu okna; ustawienia grafiki zapisują się w `graphics.txt` obok programu, osobno dla każdego wyglądu.
 
 **Wszystko w jednym exe:** `DriverSF.exe` (3,37 GB, poza repo): program, 9 plików gry i 474 tekstury 4x. Czyta je sam z siebie (`src/bundle.rs`), nic nie rozpakowuje, nie potrzebuje folderu gry. Tylko do własnego użytku, bo ma w środku dane gry.
 Od nowa po zmianach: `build.ps1`, potem `target\release\dsf.exe --pack DriverSF.exe` (kilka sekund). Granica to 4 GiB, większego exe Windows nie uruchomi, dlatego dlss5 (`nr/`, 1,2 GB) jest poza nim: działa, gdy folder `nr` leży obok.
@@ -19,7 +19,7 @@ Sprawdzone w pustym folderze: okno i zdjęcie jak ze zwykłej wersji, wszystkie 
 | dane | siatki, materiały, kolizje, parametry i nieba: 0 różnic wobec parserów Pythona (`dane.py`) |
 | fizyka | 12 tys. taktów z trzech jazd nagranych w grze: silnik, skrzynia, sprężyny i hamulce co do ułamka promila, opony, przyspieszenia i obrót z błędem do ok. 2 %, pochylanie i przechył nadwozia 3-15 % (90 % taktów) |
 | kolizje | 47,8 tys. miejsc, w których koła dotykały jezdni w grze: żadnego nie brak, wysokość z medianą poniżej 0,5 mm, ta sama nawierzchnia w ponad 99,5 % |
-| obraz, wygląd oryginału | średnie kolory jak w wersji OpenGL z dokładnością do ok. 1 na 255 |
+| obraz, wygląd oryginału | zmierzony piksel w piksel z działającą czystą grą w 24 miejscach i 19 nastrojach, mediana błędu 0,010 (`../porownaj/README.md`) |
 | obraz, nowy wygląd | średnio tak samo jasny jak oryginał (od -2 do +4 %) i trochę cieplejszy (4 miejsca, 2 nastroje, z chmurami) |
 | obraz PS3 i PC, kolory | zgodne z filmami i zrzutami z gry (niżej) |
 | niebo i chmury | kopuły nieba z gry w 19 nastrojach; chmury przestrzenne z cieniem na mieście; płynne w ruchu (niżej) |
@@ -29,7 +29,7 @@ Sprawdzone w pustym folderze: okno i zdjęcie jak ze zwykłej wersji, wszystkie 
 | Vulkan | warstwa sprawdzająca: 0 błędów na zdjęciach we wszystkich trybach i w oknie z dlss5 i generowaniem klatek |
 | okno | każda pozycja menu „Graphics”, zmiana auta, miejsca i rozmiaru, pełny ekran, zamknięcie: przechodzi |
 
-Szybkość w 2560x1440 na RX 9070, na postoju: nowy wygląd ok. 150 kl./s (120-170), z path tracingiem 118, przy skali 67 % 376, wygląd oryginału ponad 1000 (bez czekania na ekran).
+Szybkość w 2560x1440 na RX 9070, na postoju: nowy wygląd ok. 150 kl./s (120-170), z path tracingiem 118, przy skali 67 % 376 (bez czekania na ekran).
 Chmury kosztują ok. 0,5 ms karty (mediana z 5 przebiegów: klatka 5,35 ms przed zmianą, 5,53 z niebem i chmurami) i 130 MB, niebo z gry kolejne 90-130 MB. Pomiary wahają się o ok. 1 ms.
 W jeździe klatka trwa 5-8 ms. Tuż po starcie, przez pierwsze ok. 30 klatek, zdarzają się klatki do 14 ms.
 
@@ -44,24 +44,75 @@ W jeździe klatka trwa 5-8 ms. Tuż po starcie, przez pierwsze ok. 30 klatek, zd
 - Nie ma: DLSS (skalowanie), DLAA, Reflex. Anti-Lag 2 na GeForce nic nie robi. Generowanie klatek (F4) jest własne, nie zależy od karty.
 - Sprawdzone na RX 9070 bez rozszerzeń AMD (`DSF_NO_AMD=1`) i z profilem `VP_LUNARG_desktop_baseline_2024` z SDK (udaje przeciętną kartę): 0 błędów Vulkana, obraz ten sam; okno bez profilu też 0. Droga obrazu do DLSS 5 i z powrotem (`DSF_NR_TONE=1`): średnia różnica 0,7 na 255. Samego DLSS 5 nie uruchomiono.
 
+## Dwa wyglądy (F2 albo góra menu „Graphics”, dodane 2026-12-26)
+
+Życzenie użytkownika: „original arstyle 1:1 z gra” i „modern look tak jak teraz mamy”. Ocena: jeszcze nie widział.
+
+- **Original**: światło, niebo, tekstury i obraz gry z PC, bez promieni w świetle, chmur, tekstur 4x, generowania klatek i dlss5. **Modern**: dotychczasowy wygląd; zmieniły się w nim tylko asfalt estakad i pasy na klapie (niżej).
+- **Decyzja użytkownika (2026-12-26): Modern będzie przepisany od nowa**, „na grę która wygląda jak na 2026 przystało”. Nie pilnować więc, żeby obecny Modern został bez zmian. Planu jeszcze nie ma.
+- Każdy wygląd pamięta własne zmiany; „Put this look back as it came” je cofa. V-Sync i Anti-Lag są wspólne. Stary plik `graphics.txt` trafia w całości do Modern i ten zostaje włączony; nowy użytkownik też zaczyna od Modern. Kod: `Style::original`, `LOOKS`, `Looks` w `render.rs`; na zdjęciu `--style look=original`.
+
+**Wzorzec to gra bez żadnych modów** (użytkownik o kadrach z modami: „to nie original artstyle”): 5 kadrów w `../zrzuty/oryginal/` (poza repo). Potwierdzone na nich:
+- Czysta gra w swobodnej jeździe to nastrój `ClearDay` i obraz „PC as sold”. „Coma” jest za żółta. Średni kolor asfaltu różni się o 1-3 na 255, nieba tak samo.
+- Te same miejsca u nas: kadr 2 `--at -2112,2329,231 --steps 700 --gas 1 --car 136 --mph`, kadr 3 `--at -2322,2158,232 --car 136`. Miejsc kadrów 4 i 5 nie znaleziono.
+
+Co doszło, żeby Original był jak w grze:
+- **Cień blisko kamery** (do 90-130 m) z promieni zamiast mapy cieni gry: auto, latarnie, przewody; dalej wypalone światło. Wariant `NEAR` w `light.comp`. Jak w grze cień z promieni pada tylko na ziemię i przechodzi w wypalony między 42 a 60 m; domy, drzewa i słupy mają samo wypalone światło.
+- **Lakier i szyby odbijają obraz sceny** z poprzedniej klatki, jak w grze (`shown` w `surface.glsl`, `Targets.scene`), a nie samo niebo.
+- **Cień pod autem** to obraz z gry (`SfxMisc.fchunk`, `001225264199ae21`), także z promieniami. Cztery ciemniejsze plamki leżą pod kołami; ta reguła rozmiaru jest moja, do 8 cm od zmierzonej na autach 62, 184 i 280.
+- **Światło, mgła i poświata** według shaderów gry: mgła gęstnieje liniowo z odległością, poświata sumuje trzy mniejsze rozmiary (320x180 do 80x45), wszystkie nastroje mają ten sam kierunek słońca i odblasków.
+- **Drzewa** mają światło z tabeli przy każdym obiekcie (GEBI, przesunięcie pod 0x28), a każdy liść własny odcień i obrót. Okna i plamy na ziemi używają obrazów z gry.
+- **Materiały auta** (chrom, lampy, opony, felgi, lakier) mają wzór odbić i odblasków z gry; szyby też. Panele kabiny leżą głębiej niż zewnętrzne, dzięki temu widać pasy za tylną szybą i na klapie, także w Modern.
+- **Lampy świecą w dzień**: rodzaj i kolor każdej lampy z tabeli auta (UPVH), jasności z kodu gry (`lamp` w `surface.glsl`; driversf-forza, `lights.md`). Stop i wsteczny też, kierunkowskazy nie. Stojące auto ma w grze cały czas zapalony stop. Tylko w Original.
+- **Asfalt estakad** (`GROUND` w `city.rs`): detal liczony po położeniu w świecie, wcześniej był za gruby. Zmienia oba wyglądy.
+
+Szybkość w 1080p w jeździe (RX 9070): Original 1,8 ms na klatkę, Modern 3,3 ms (bez path tracingu, dlss5 i generowania klatek).
+### Ustalenia o obrazie gry
+
+Zmierzone w działającej grze albo na jej plikach i shaderach, wszystkie są w kodzie Original:
+- **Wzgórza i morze** wokół miasta: `Install/MegaMesh.sp`, skala x100, środek (0,0,0). Światło = otoczenie * r + słońce * g z własnej mapy, bez kąta. Gra rysuje je do wąskich pasków, trochę spóźnionych, więc grzbiety są w niej o kilka pikseli obok; tego nie kopiujemy.
+- **Niebo zasłania** wszystko dalej niż ok. 8,5 km, bo kopuła ma taki promień (`city.frag`).
+- **Daleka ziemia** (`VertColourLowPolyTerrrain`): kolor i światło z dwóch obrazów całego miasta 2048² (też w `MegaMesh.sp`), uv = xz * 9,3005954e-5 + 0,5.
+- **Zasięg cieni**: rzucają je tylko rzeczy do 150 m w stronę słońca od punktu 30,5 m przed kamerą, a w 13 polach miasta z wysokimi budynkami do 225-425 m. Tabela jest w skrypcie gry `shadows.lua` i silnik czyta ją z pliku (wzór: `../porownaj/README.md`, „Dalej”, 1b).
+- **Cień rzucają też przezroczyste** przewody i siatki: przewody jako pełne paski, siatki z progiem alfy. Naklejki na ścianach nie.
+- **Tylko przednie strony**: `rs_cullmode` 0 mają wszystkie materiały miasta. Siatki mają osobny arkusz na każdą stronę, więc rysowane z obu stron były dwa razy za grube.
+- **Maska drobnego szczegółu** (`detailedMapMask` w shaderze, 171 materiałów): nie tylko w atlasie. 95 materiałów z wycinanym kształtem ma maskę i połysk w czerwonym kanale (alfa to kształt) i osobną siłę `g_hSpecularIntensity`.
+- **Łaty i znaki na jezdni** (mapa cieni bez `s_LightDirectionalDirection`): słońce bez kąta padania.
+- **Billboardy** (`GEN_Sign_Billboard_0*`): kolor = 0,7 * tekstura + 0,03.
+- **Mgła** liczy się w wierzchołkach i tam obcina do zera, więc duże trójkąty pod kamerą mają jej więcej (`deep_`). Auto też ją ma.
+- **Poświata**: w każdym rozmiarze gra dodaje rozmycie pionowe obrazu już rozmytego w pionie i poziome obrazu sprzed rozmycia w pionie (`cross_`). Barwa to jedna liczba dla trzech kolorów (pierwsza z `bloomTintColour`).
+- **Bez mapy światła**: bit 25 drugiego słowa rekordu obiektu (słupki, drobiazgi na jezdni); 51 z 51 obiektów z bitem, 0 z 42 bez niego.
+- **Liście i trawa**: gra nie odwraca normalnych. Trawa (`foliage_grass_2`, `misc_grasses`) nie zależy od kierunku słońca.
+- **Barwa z wierzchołków**: 18 materiałów z `g_vec4TintColour1_Alpha` mnoży kolor tekstury przez kolor wierzchołka/255.
+- **Filtry tekstur**: wpisy MARP `ss_*`; numer próbnika na +4 (`fdb50002` kolor, `f4266a21` drugi kolor, `3f28495a` linie), wartość na +8. Domyślnie trójliniowo, bez anizotropii.
+  Auto: GLOBAL_Chassis i GLOBAL_Glass anizotropia 8 i -1,0; Chassis_Simple 4 bez mieszania mipmap; <auto>_Chassis 8 bez mieszania; <auto>_Lights 4.
+- **Obraz gry** jest przesunięty o 0,5 piksela w prawo i w dół (D3D9). `g_zbias` = 1 % bliżej w głębi.
+- **Normalne**: ściany 16-bitowe (oktaedr), auto `v/127,5*pi - pi` dla obu kątów. Szczegół według położenia w świecie tylko na `roads/`, `terrain/`, `rooftop_*`, `trees/tree_branch_01`.
+- **Auto z zewnątrz**: tylko siatka zewnętrzna, bez kabiny. Cień na ziemię rzuca zestaw o masce 8 części 0, bez kół. `g_shadowDepthOffset` auta = 1,53 m, ziemi i miasta = 0. Otoczenie = 0,6 + 0,4*r mapy światła, dalekie słońce = 2*g.
+- **Odbicie na aucie** mnoży (a*słońce + b*otoczenie + 0,25)*`vehEnvmapmultiplier`; a i b to 0,75 podzielone według jasności słońca i światła otoczenia nastroju. Lampy: `vehColourBoost`. Okna: `envmapmultiplier`.
+- **Średnia jasność**: logarytmy w 640x360, potem 128x128 do 1x1, za każdym razem 5 punktów; waga punktu 128x128 = 0,2^7 * 2^(wspólne bity x i y).
+- Ekspozycja i krzywa jasności jak u nas. Wygładzanie krawędzi w grze to MLAA, po krzywej jasności.
+
+Różnice, które zostały: brak ruchu ulicznego, pieszych i kierowcy w aucie; krawędzie wygładza FXAA, w grze MLAA; reszta na liście w `../porownaj/README.md`. Bez karty z promieniami Original nie był porównywany z grą.
+
 ## Obraz i nastroje (menu „Graphics”)
 
 Trzy obrazy, każdy z nowym światłem i ze światłem oryginału:
 
-- **PS3 post process** (domyślny): tabela barw, ziarno w pełnej sile i ciemna ramka, jak z modem „PostProcess Enable v1.5”. Ramkę wyłącza osobny przełącznik.
+- **Console** (dawniej „PS3 post process”): tabela barw, ziarno w pełnej sile i ciemna ramka, jak z modem „PostProcess Enable v1.5”. Ramkę wyłącza osobny przełącznik.
+  **Nakładka na Original** (prośba użytkownika, 2026-12-26): w menu Graphics pod wyglądem Original, klawisz F8; domyślnie wyłączona i zapamiętywana. W Modern jest włączona od początku, a F8 zmienia tam rodzaj obrazu. Przełącznik w oknie nie był klikany, sprawdzony jest sam obraz.
 - **PS3, drobne ziarno**: to samo z ziarnem 10 razy słabszym.
 - **PC as sold**: bez tabeli barw, ziarna i ramki.
 
 Do tego 19 nastrojów gry. Program czyta je przy starcie z `moods.lua` i `SfxMisc.fchunk`: słońce, światło otoczenia, niebo, mgła, ekspozycja, poświata, tabela barw, ziarno, ramka.
 
 Potwierdzone na plikach i obrazie:
-- Mod zmienia tylko dwa programy karty w `SfxMisc.fchunk`. Tabele barw i ziarno są w obu wersjach te same.
+- Mod zmienia w `SfxMisc.fchunk` tylko ostatni krok obrazu (program pikseli i program wierzchołków, każdy w dwóch kopiach). Resztę liczy sama gra na PC (0x5DC580). Porównane piksel w piksel z żywą grą: zgodne (`../porownaj/README.md`, „Dalej”, 1c). Tabele barw i ziarno są w obu wersjach te same.
 - Fabuła używa nastroju „Coma” (tabela nr 3), a „ClearDay” dotyczy czasu sprzed wypadku. Do 2026-12-26 silnik miał tylko „ClearDay”, stąd brak sepii.
 - Kolory cieni na filmie z obrazem PS3 (średnia z 13 kadrów): 54,45,24 i 96,77,55, w silniku 55,47,23 i 97,78,53. Na filmie z PC (8 kadrów): 48,49,38 i 83,78,57, w silniku 52,48,36 i 88,75,48.
 - „ClearDay” po zmianie wygląda jak przedtem (średnia różnica 0,04 na 255).
 
 Wniosek z filmu, nie z kodu gry: wersja PC wysyła na ekran liczby bez korekcji jasności, stąd ciemny, ostry kontrast.
-Hipoteza: jak gęstnieje mgła.
 Nieużyte: snopy światła z nastrojów, mocniejsza winieta z „Awesome”. Nie wiadomo, kiedy gra bierze nastroje `_NV` (te same, bez ramki).
 
 ### Niebo i chmury
@@ -109,17 +160,18 @@ W 2560x1440 sieć trwa 7 ms, razem z przesłaniem ok. 10 ms: 52 kl./s policzone,
 - Pliki gry: `pack.rs`, `map.rs`, `cars.rs`, `media.rs`, `data.rs`. Obliczenia: `vehicle.rs`, `collision.rs`, `camera.rs`.
 - Obraz: `gpu.rs` (Vulkan), `render.rs` (kolejność klatki), `city.rs`, `carmodel.rs`, `smoke.rs`, `clouds.rs`, `hud.rs`, `relief.rs` (wysokość fasad), `hd.rs` (tekstury 4x), `nr.rs` (dlss5), `src/shaders/`.
 - Klatka: kawałek chmur → bryły → promienie cienia, odbić światła i snopów → odszumianie → światło → szkło i dym → wygładzanie i skala → dlss5 → efekty kamery → obraz gry → klatka pośrednia → HUD.
-- Bez promieni (starsza karta albo `DSF_NO_RAYS=1`) działa wygląd oryginału.
+- Bez promieni (starsza karta albo `DSF_NO_RAYS=1`) działa światło oryginału, w którym cień auta na ziemi to tylko plama.
 
 ## Testy
 
-`python ../sprawdz.py rust`: wszystko naraz. Osobno: `check.exe` (opis w `src/bin/check.rs`), `python dane.py 1` (całe miasto i wszystkie auta).
+`python ../sprawdz.py rust`: wszystko naraz. Osobno: `check.exe` (opis w `src/bin/check.rs`), `python dane.py 1` (całe miasto i wszystkie auta). Światło drzew i odcień liści `dane.py` liczy samo, bo parsery z `m2` ich nie znają.
 Zdjęcie bez okna: `dsf.exe --shot plik.png --place 2 --gas 1 --frames 120 --style "rays=0"` (reszta na początku `main.rs`), wypisuje też czasy karty.
 Błędy Vulkana: `DSF_CHECK=1` i `VK_LAYER_PATH` na `Bin` w SDK. Podgląd składników światła: `DSF_SHOW=1`-`6` (spis w `light.comp`; 6 to całe niebo i mapa cienia chmur). `--look kierunek,góra` obraca kamerę zdjęcia (radiany, w górę ujemne). `--every N`: tyle kroków fizyki na klatkę; `--between plik.png`: ostatnia klatka pośrednia. `DSF_TIMES=1` dopisuje czasy karty do tytułu okna.
 
 ## Fizyka
 
 Wzorem jest sama gra. **Po każdej zmianie w `vehicle.rs`: `check gra`** (1 s). Puszcza trzy nagrania z `../m5/logs` takt po takcie z pełnym stanem z gry, potem odcinki po 1,5 s i sprawdza jezdnię pod kołami; granice są w `LIMITS`.
+Uderzenia w ściany sprawdza `check uderzenia`; co o nich wiadomo: `../porownaj/README.md`, „Jazda”.
 Wersja web i JS porzucone 2026-12-26 (decyzja użytkownika); opis wzorów i pomiarów zostaje w `../m5/README.md`, nazwy funkcji w `vehicle.rs` są te same.
 Wpisane 2026-12-26 z kodu gry:
 - **Moment silnika** (0x8BEE70): przyspieszający silnik przechyla auto, p512 to kierunek wału. Potwierdzone na nagraniach: błąd przechyłu (90 %) spadł z 29,0 / 26,3 / 6,1 do 9,6 / 6,7 / 2,9 st./s².
@@ -148,16 +200,19 @@ R naprawia i stawia na koła, T naprawia i wraca na start. Podgląd bez jazdy: `
 
 ## Dalej
 
-**Wstrzymane 2026-12-26 decyzją użytkownika („odpuszczamy na razie”).** Wznawiać dopiero, gdy sam o to poprosi. Lista niżej zostaje bez zmian.
+**Porównanie z czystą grą** (`../porownaj/README.md`): główne różnice obrazu poprawione 2026-12-26, drobne i lista różnic jazdy czekają. Po każdej poprawce wyglądu Original albo jazdy porównać tam jeszcze raz.
+**Kolejność użytkownika: najpierw obraz z tej listy, potem jazda**, dopiero później reszta poniżej.
+
+**Najpierw ocena użytkownika: dwa wyglądy (F2).** Czy Original wygląda jak jego czysta gra, i od którego program ma zaczynać u nowej osoby (teraz Modern).
 
 **Opinie z Discorda (2026-12-26, wkleił użytkownik; po jednym przesłanym dalej obrazku, nie wiadomo którym i z jakimi efektami):**
 - „devoid of any life or style”, „I don't like how it looks now”, „what's the point”. Wprost dwie osoby, reszta z drugiej ręki, w tym dwóch youtuberów od wyścigów.
 - Jedna z nich nie chce remastera wcale bez zespołu artystów, którzy utrzymaliby styl oryginału, i nie chce pracy z AI. Tego grafika nie zmieni.
 
 **Propozycje Claude po tych opiniach (użytkownik ich jeszcze nie zatwierdził):**
-- domyślnie wygląd oryginału: światło gry, obraz PS3, tekstury z gry; nowe światło, chmury i tekstury 4x jako opcje;
+- domyślnie wygląd oryginału (jest pod F2, ale nie domyślnie);
 - najpierw ruch uliczny, potem woda, dopiero później kolejne efekty: miasto jest puste, a to najbardziej odbiera mu życie;
-- sprawdzić asfalt: na zrzutach wygląda na przeostrzony i ziarnisty;
+- asfalt „przeostrzony i ziarnisty”: na estakadach poprawiony, reszta zgodna z kadrami z gry;
 - mówić „nowy silnik do własnej kopii gry”, nie „remaster”;
 - pytać o konkret: to samo miejsce w oryginale i u nas, co wygląda gorzej (kolory, asfalt, niebo, auto).
 

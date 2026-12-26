@@ -1,18 +1,21 @@
 //! Driving in the city, straight from the files of the user's own copy of the game. From m1/viewer/drive.js. Stopping the camera at walls is mine, not the game's.
-//!   dsf.exe                       the window
-//!   dsf.exe --shot picture.png [--size 1280x720] [--car 62] [--paint 0] [--body 0] [--place 0 | --at x,z,heading] [--camera 0 [--look yaw,pitch]] [--steps 480] [--hit x,y,z,nx,ny,nz,speed;... [--then 240] [--hurt]] [--gas 1] [--brake 1] [--steer 1] [--plain] [--mph] [--wide] [--frames 300 [--slide | --stop]] [--style "rays=0 blur=1 edges=2 scale=0.67"]
+//!   dsf.exe                       the window. When a newer dsf.exe is built it starts that one by itself (--resume), in the same place
+//!   dsf.exe --shot picture.png [--size 1280x720] [--car 62] [--paint 0] [--body 0] [--place 0 | --at x,z,heading] [--camera 0 [--look yaw,pitch]] [--steps 480] [--hit x,y,z,nx,ny,nz,speed;... [--then 240] [--hurt]] [--gas 1] [--brake 1] [--steer 1] [--plain] [--mph] [--wide] [--frames 300 [--slide | --stop]] [--style "look=original blur=1 edges=2 scale=0.67"]
+//!   dsf.exe --remote              no window, orders on the standard input (remote.rs)
 //!   dsf.exe --pack file.exe       one program with the game's files and the larger textures inside (bundle.rs)
 #![windows_subsystem = "windows"]
 use dsf::{bundle, camera::Chase, carmodel::{CarPainter, Model, Pose}, cars::{Car, Garage}, city::City, collision::*, damage::Damage, data::{self, Name}, gpu::{self, gpu}, hud::Hud, jobs::Jobs, math::*, media::{Media, MOODS}, pack::Res, png, render::{self, Screen}, smoke::{Random, Smoke}, vehicle::*, win::{self, key, Event, Item, Window}};
 use std::{collections::HashSet, f64::consts::PI, fs::File, io::{BufWriter, Write}, path::Path, sync::Arc, time::Instant};
 
+mod remote;
+
 const SPOTS: [(&str, V3, f64); 4] = [ // x, height to look from, z; heading. The height itself comes from the collision data
     ("Ambulance mission start", [-432.7, 45., 2009.1], 120.), ("Downtown street", [-320.2, 45., 1947.9], 120.), ("Freeway ramp", [-972., 58., 1324.], 18.), ("Long downhill", [-672., 94., 2788.], 102.),
 ];
 const RAD: f64 = PI / 180.;
-const KEYS: &str = "W\tgas\nS\tbrake and reverse\nA, D\tsteer (or the arrow keys)\nSpace\thandbrake\nC\tcamera: chase, bonnet, bumper\nF3\tDLSS 5: redrawn by a neural network (GeForce RTX 50, or OpenNR on a Radeon; slow)\nF4\tframe generation: one more picture between two\nF5\ttextures four times larger or those of the game\nF6\tvolumetric clouds or the painted sky of the game\nF7\tnext mood of the game\nF8\tpicture: PS3 post process, fine grain, PC as sold\nF9\tnew light or the light of the original game\nP\tnext paint\nB\tnext body version (some cars)\nR\tback on wheels and repaired\nT\tback to start\nN\trecord the drive\nTab\twider map\n~ or H\thide the menu\nF11\tfull screen\n\nDrag the mouse to look around.";
-mod id { pub const CAR: u32 = 1000; pub const PAINT: u32 = 314; pub const BODY: u32 = 315; pub const PLACE: u32 = 200; pub const KMH: u32 = 300; pub const MPH: u32 = 301; pub const EFFECTS: u32 = 302; pub const FOG: u32 = 303; pub const MAP: u32 = 304; pub const CAMERA: u32 = 305; pub const FULL: u32 = 306; pub const HIDE: u32 = 307;
-    pub const RECORD: u32 = 308; pub const FLIP: u32 = 309; pub const START: u32 = 310; pub const KEYS: u32 = 311; pub const SWITCH: u32 = 400; pub const EDGES: u32 = 420; pub const SCALE: u32 = 430; pub const SYNC: u32 = 440; pub const FILM: u32 = 450; pub const MOOD: u32 = 460; pub const ABOUT: u32 = 312; pub const EXIT: u32 = 313; }
+const KEYS: &str = "W\tgas\nS\tbrake and reverse\nA, D\tsteer (or the arrow keys)\nSpace\thandbrake\nC\tcamera: chase, bonnet, bumper\nF2\toriginal look of the game or the modern one\nF3\tDLSS 5: redrawn by a neural network (GeForce RTX 50, or OpenNR on a Radeon; slow)\nF4\tframe generation: one more picture between two\nF5\ttextures four times larger or those of the game\nF6\tvolumetric clouds or the painted sky of the game\nF7\tnext mood of the game\nF8\tConsole over the original look on or off; in the modern look: the next picture\nF9\tnew light or the light of the original game\nP\tnext paint\nB\tnext body version (some cars)\nR\tback on wheels and repaired\nT\tback to start\nN\trecord the drive\nF12\tthe same place and car in the real game (only in the project)\nTab\twider map\n~ or H\thide the menu\nF11\tfull screen\n\nDrag the mouse to look around.";
+mod id { pub const CONSOLE: u32 = 330; pub const CAR: u32 = 1000; pub const PAINT: u32 = 314; pub const BODY: u32 = 315; pub const PLACE: u32 = 200; pub const KMH: u32 = 300; pub const MPH: u32 = 301; pub const EFFECTS: u32 = 302; pub const FOG: u32 = 303; pub const MAP: u32 = 304; pub const CAMERA: u32 = 305; pub const FULL: u32 = 306; pub const HIDE: u32 = 307;
+    pub const RECORD: u32 = 308; pub const FLIP: u32 = 309; pub const START: u32 = 310; pub const KEYS: u32 = 311; pub const SWITCH: u32 = 400; pub const EDGES: u32 = 420; pub const SCALE: u32 = 430; pub const SYNC: u32 = 440; pub const FILM: u32 = 450; pub const MOOD: u32 = 460; pub const ABOUT: u32 = 312; pub const EXIT: u32 = 313; pub const RESET: u32 = 316; pub const TWIN: u32 = 317; pub const LOOK: u32 = 320; }
 
 /// A drive written down every 1/24 s, much like by the logger inside the game (read by m5/podglad.py)
 struct Tape { out: BufWriter<File>, n: u32 }
@@ -43,6 +46,7 @@ fn road(w: &World, x: f64, z: f64) -> Option<(V3, f64)> {
 struct Game {
     garage: Garage, media: Media, screen: Screen, city: City, world: Arc<World>, painter: CarPainter, smoke: Smoke, hud: Hud, cars: Vec<Name>, places: Vec<Place>,
     id: u32, body: usize, model: Model, large: bool, car: Vehicle, damage: Damage, place: usize, chase: Chase, shots: [Pose; 2], half: bool, rest: f64, camera: usize, look: [f64; 2], held: bool, effects: bool, fog: bool, rnd: Random, tape: Option<Tape>, brake: f64,
+    view: Option<(V3, V3, f64)>, clean: bool, still_grain: [f64; 2], // a camera given from outside; no instruments
 }
 
 fn snap(c: &Vehicle, d: &Damage) -> Pose { Pose { part: 0., pos: c.pos, x: c.x, y: c.y, z: c.z, steer: c.steer, wheels: c.wheels.iter().enumerate().map(|(i, w)| [w.up, w.spin, c.flex(i)]).collect(), panels: d.places() } }
@@ -50,12 +54,12 @@ fn snap(c: &Vehicle, d: &Damage) -> Pose { Pose { part: 0., pos: c.pos, x: c.x, 
 impl Game {
     fn load(game: &Path, id: u32, body: usize, place: usize) -> Res<Game> {
         let (garage, media, map) = std::thread::scope(|s| { let (g, m) = (s.spawn(|| data::garage(game)), s.spawn(|| Media::load(game))); let map = data::map(game); (g.join().unwrap(), m.join().unwrap(), map) }); let (garage, media, map) = (garage?, media?, Arc::new(map?));
-        let jobs = Arc::new(Jobs::new(4)); let cars = data::names(&garage, &media.labels); let screen = Screen::new(&media.moods, &media.skies, &media.noise)?; let land = { let map = map.clone(); std::thread::spawn(move || map.collision(|_| true).map(World::new)) };
+        let jobs = Arc::new(Jobs::new(4)); let cars = data::names(&garage, &media.labels); let screen = Screen::new(&media.moods, &media.skies, &media.noise, &media.spots, &media.shades)?; let land = { let map = map.clone(); std::thread::spawn(move || map.collision(|_| true).map(World::new)) };
         let city = City::load(map, jobs.clone())?; let world = Arc::new(land.join().map_err(|_| "The ground of the city could not be read")??); let hud = Hud::new(&media, world.clone(), jobs)?; let smoke = Smoke::new(&media.smoke)?;
         let mut places: Vec<Place> = SPOTS.iter().map(|s| Place { name: s.0.into(), at: s.1, heading: s.2 }).collect(); places.extend(media.garages.iter().filter_map(|g| road(&world, g.1[0], g.1[1]).map(|(at, heading)| Place { name: title(&g.0), at, heading })));
         let c = garage.load(id, body)?; let car = Vehicle::new(&c.drive, &*world); let damage = Damage::new(&c.panels, &c.drive); let seed = win::now(); let seed = 1 + seed.ms as u64 + seed.second as u64 * 1000 + seed.minute as u64 * 60000;
-        let mut g = Game { screen, city, world, painter: CarPainter::new()?, smoke, hud, cars, id, body, model: Model::load(&c, false)?, large: false, chase: Chase::new(&car), shots: [snap(&car, &damage), snap(&car, &damage)], car, damage, place: place.min(places.len() - 1), places, half: false, rest: 0., camera: 0, look: [0.; 2], held: false,
-            effects: true, fog: true, rnd: Random(seed * 0x9E3779B97F4A7C15), tape: None, brake: 0., garage, media };
+        let mut g = Game { screen, city, world, painter: CarPainter::new(&media.blob)?, smoke, hud, cars, id, body, model: Model::load(&c, false)?, large: false, chase: Chase::new(&car), shots: [snap(&car, &damage), snap(&car, &damage)], car, damage, place: place.min(places.len() - 1), places, half: false, rest: 0., camera: 0, look: [0.; 2], held: false,
+            effects: true, fog: true, rnd: Random(seed * 0x9E3779B97F4A7C15), tape: None, brake: 0., view: None, clean: false, still_grain: [0.5; 2], garage, media };
         g.city.set_car(&g.model.entries()); g.respawn()?; Ok(g)
     }
     /// Car and camera are calculated every 1/120 s while the screen refreshes at its own pace. What is drawn is a moment between the last two steps,
@@ -82,6 +86,7 @@ impl Game {
     }
     /// Camera: eye, the point it looks at, vertical field of view in degrees
     fn watch(&mut self, s: &Pose, dt: f64) -> (V3, V3, f64) {
+        if let Some(v) = self.view { return v; }
         let c = &self.car; if !self.held && len(c.vel) > 3. { let k = (-dt * 2.5).exp(); self.look = self.look.map(|x| x * k); } let [yaw, pitch] = self.look;
         let tall = |deg: f64| 2. * ((deg * RAD / 2.).tan() * 9. / 16.).atan() / RAD; let p = |i| c.p(i);
         if self.camera > 0 { // bonnet: p535-p537, bumper: p327-p329; height above the road + 0.30 m (measured in driversf-forza, research/cockpit.md)
@@ -100,11 +105,11 @@ impl Game {
     fn draw(&mut self, dt: f64, shift: [f64; 2]) -> Res<()> {
         let s = self.between(); let (eye, at, fov) = self.watch(&s, dt); let dir = norm(sub(at, eye)); let (w, h) = (self.screen.w, self.screen.h); let cell = self.city.light_at(s.pos);
         self.textures(false)?; self.model.dent(&self.damage)?; self.city.stream(eye)?; self.hud.stream(s.pos, dt == 0.); self.hud.ready(&self.media, self.id, w, h)?; self.smoke.step(&self.car, dt); gpu().mark("start");
-        let cam = self.screen.begin(eye, at, fov * RAD); let q = &mut self.screen.f; q.fog = self.fog as u32 as f32; q.set[1][0] = self.brake as f32 * 3.; self.city.fill(q); self.painter.fill(q, &self.model, &self.car, &s, &cam, cell); let (car, seen, rich) = (self.city.car(), self.camera != 2, self.screen.rich());
-        if rich { let mut all = vec![]; self.city.stand(&mut all); self.painter.stand(&self.model, car, &mut all); self.screen.world(&all)?; } let f = self.screen.send(); self.screen.clouds(f);
-        self.screen.solid(|| { if seen { self.painter.draw(&self.model, f, car, false, rich); } self.city.draw(&cam, f, false); }); self.screen.light(f);
-        self.screen.over(|| { if !rich { self.painter.draw_shadow(&*self.world, &self.car, &s, &cam, f); } if seen { self.painter.draw(&self.model, f, car, true, rich); } self.city.draw(&cam, f, true); self.smoke.draw(eye, f); });
-        self.screen.still(f); self.screen.present(f, self.effects, shift, dt, len(sub(eye, s.pos))); self.screen.flat(|| self.hud.draw(&self.media, w, h, s.pos, dir, s.z, self.car.shown().abs())); Ok(())
+        let cam = self.screen.begin(eye, at, fov * RAD); let still = !self.screen.rich() && dot(self.car.vel, self.car.vel) < 0.1; let q = &mut self.screen.f; q.fog = self.fog as u32 as f32; q.set[1][0] = if still { 3. } else { self.brake as f32 * 3. }; /* in the game a standing car keeps its brake lights on */ q.set[1][2] = (self.car.gear < 0) as u8 as f32; self.city.fill(q); self.painter.fill(q, &self.model, &self.car, &s, &cam, cell); let (car, seen, rich) = (self.city.car(), self.camera != 2, self.screen.rich());
+        if self.screen.rays() { let mut all = vec![]; self.city.stand(&mut all); self.painter.stand(&self.model, car, rich, &mut all); self.screen.world(&all)?; } let f = self.screen.send(); self.screen.clouds(f);
+        self.screen.solid(|| { if seen { self.painter.draw(&self.model, f, car, false, rich); } self.city.draw(&cam, f, false, !rich); }); self.screen.light(f);
+        self.screen.over(|| { if !rich { self.painter.draw_shadow(&*self.world, &self.car, &s, &cam, f, !self.screen.rays()); } if seen { self.painter.draw(&self.model, f, car, true, rich); } self.city.draw(&cam, f, true, false); self.smoke.draw(eye, f); });
+        self.screen.still(f); self.screen.present(f, self.effects, shift, dt, len(sub(eye, s.pos))); if !self.clean { self.screen.flat(|| self.hud.draw(&self.media, w, h, s.pos, dir, s.z, self.car.shown().abs())); } Ok(())
     }
     fn name(&self) -> String { self.cars.iter().find(|c| c.id == self.id).map_or(String::new(), |c| c.full()) }
     fn about(&self) -> String {
@@ -116,17 +121,18 @@ impl Game {
 /// DOWNTOWN -> Downtown
 fn title(s: &str) -> String { s.split(' ').map(|w| w[..1].to_string() + &w[1..].to_lowercase()).collect::<Vec<_>>().join(" ") }
 
-fn play(mut win: Window, game: &Path) -> Res<()> {
+fn play(mut win: Window, game: &Path, from: Option<Vec<f64>>) -> Res<()> {
     gpu().window(win.surface()?); win.show(); win.title("Loading…"); win.events();
-    let mut g = Game::load(game, 62, 0, 0)?; let one = |id, s: &str| Item::One(id, s.to_string()); let mut makes: Vec<Item> = vec![];
+    let born = data::born(); let mut g = match &from { Some(n) => { let mut g = Game::load(game, n[0] as u32, n[1] as usize, n[4] as usize)?; g.go_on(n)?; g } None => Game::load(game, 62, 0, 0)? }; let one = |id, s: &str| Item::One(id, s.to_string()); let mut makes: Vec<Item> = vec![];
     for (i, c) in g.cars.iter().enumerate() { let item = Item::One(id::CAR + i as u32, c.model.clone()); match makes.last_mut() { Some(Item::More(m, l)) if *m == c.make => l.push(item), _ => makes.push(Item::More(c.make.clone(), vec![item])) } } makes.extend([Item::Line, one(id::PAINT, "Next paint\tP"), one(id::BODY, "Next body version\tB")]);
-    let mut graphics = vec![Item::More("Picture (F8: next)".into(), render::FILMS.iter().enumerate().map(|(i, s)| one(id::FILM + i as u32, s)).collect()), Item::More("Mood of the game (F7: next)".into(), MOODS.iter().enumerate().map(|(i, m)| one(id::MOOD + i as u32, m.1)).collect()), Item::Line];
+    let mut graphics: Vec<Item> = render::LOOKS.iter().enumerate().map(|(i, l)| one(id::LOOK + i as u32, l.1)).collect(); graphics.insert(1, one(id::CONSOLE, "    + Console: colours, grain and dark frame of the console version\tF8")); graphics.extend([one(id::RESET, "Put this look back as it came"), Item::Line]);
+    graphics.extend([Item::More("Picture (F8: next)".into(), render::FILMS.iter().enumerate().map(|(i, s)| one(id::FILM + i as u32, s)).collect()), Item::More("Mood of the game (F7: next)".into(), MOODS.iter().enumerate().map(|(i, m)| one(id::MOOD + i as u32, m.1)).collect()), Item::Line]);
     graphics.extend(render::SWITCHES.iter().enumerate().map(|(i, s)| one(id::SWITCH + i as u32, s.1))); graphics.push(Item::Line); graphics.extend(render::EDGES.iter().enumerate().map(|(i, s)| one(id::EDGES + i as u32, s))); graphics.push(Item::Line);
     graphics.push(Item::More("Drawn size".into(), render::SCALES.iter().enumerate().map(|(i, s)| one(id::SCALE + i as u32, &format!("{:.0}%", s * 100.))).collect())); graphics.push(Item::More("Screen".into(), render::SYNCS.iter().enumerate().map(|(i, s)| one(id::SYNC + i as u32, s.0)).collect()));
-    if let Some(t) = data::style().and_then(|p| std::fs::read_to_string(p).ok()) { g.screen.look.read(&t); }
+    let mut looks = render::Looks::new(); if let Some(t) = data::style().and_then(|p| std::fs::read_to_string(p).ok()) { looks.read(&t); } g.screen.look = looks.style();
     win.menu(&[Item::More("&Car".into(), makes), Item::More("&Place".into(), g.places.iter().enumerate().map(|(i, s)| Item::One(id::PLACE + i as u32, s.name.clone())).collect()),
         Item::More("&View".into(), vec![one(id::KMH, "Speed in km/h"), one(id::MPH, "Speed in mph"), Item::Line, one(id::EFFECTS, "Game picture effects"), one(id::FOG, "Fog"), one(id::MAP, "Wider map\tTab"), one(id::CAMERA, "Next camera\tC"), Item::Line, one(id::FULL, "Full screen\tF11"), one(id::HIDE, "Hide the menu\t~ or H")]),
-        Item::More("&Graphics".into(), graphics), Item::More("&Drive".into(), vec![one(id::FLIP, "Back on wheels\tR"), one(id::START, "Back to start\tT"), one(id::RECORD, "Record\tN"), Item::Line, one(id::EXIT, "Exit")]), Item::More("&Help".into(), vec![one(id::KEYS, "Keys"), one(id::ABOUT, "About this car and place")])]);
+        Item::More("&Graphics".into(), graphics), Item::More("&Drive".into(), [one(id::FLIP, "Back on wheels\tR"), one(id::START, "Back to start\tT"), one(id::RECORD, "Record\tN")].into_iter().chain(data::twin().map(|_| one(id::TWIN, "The same place in the real game\tF12"))).chain([Item::Line, one(id::EXIT, "Exit")]).collect()), Item::More("&Help".into(), vec![one(id::KEYS, "Keys"), one(id::ABOUT, "About this car and place")])]);
     let mut keys: HashSet<u16> = HashSet::new(); let (mut last, mut titled, mut frames) = (Instant::now(), Instant::now(), 0); let mut ticks = true;
     let mut count = 0u64;
     loop {
@@ -136,21 +142,21 @@ fn play(mut win: Window, game: &Path) -> Res<()> {
             match e {
                 Event::Close => return Ok(()), Event::Lost => keys.clear(), Event::Up(k) => { keys.remove(&k); } Event::Grab(on) => g.held = on,
                 Event::Move(x, y) => { g.look[0] -= x as f64 * 0.005; g.look[1] = clamp(g.look[1] + y as f64 * 0.004, -0.2, 1.2); }
-                Event::Down(k) => { keys.insert(k); command = match k { key::C => id::CAMERA, key::R => id::FLIP, key::P => id::PAINT, key::B => id::BODY, key::T => id::START, key::TAB => id::MAP, key::N => id::RECORD, key::TILDE | key::H => id::HIDE, key::F11 => id::FULL, key::F7 => id::MOOD + ((g.screen.look.mood + 1) % MOODS.len()) as u32, key::F8 => id::FILM + ((g.screen.look.film + 1) % render::FILMS.len()) as u32, key::F9 => id::SWITCH, key::F3 => id::SWITCH + 13, key::F4 => id::SWITCH + 12, key::F5 => id::SWITCH + 11, key::F6 => id::SWITCH + 10, key::ESC if win.full() => id::FULL, _ => 0 }; }
+                Event::Down(k) => { keys.insert(k); command = match k { key::C => id::CAMERA, key::R => id::FLIP, key::P => id::PAINT, key::B => id::BODY, key::T => id::START, key::TAB => id::MAP, key::N => id::RECORD, key::F12 => id::TWIN, key::TILDE | key::H => id::HIDE, key::F11 => id::FULL, key::F7 => id::MOOD + ((g.screen.look.mood + 1) % MOODS.len()) as u32, key::F8 if looks.now == 0 => id::CONSOLE, key::F8 => id::FILM + ((g.screen.look.film + 1) % render::FILMS.len()) as u32, key::F9 => id::SWITCH, key::F2 => id::LOOK + 1 - looks.now as u32, key::F3 => id::SWITCH + 13, key::F4 => id::SWITCH + 12, key::F5 => id::SWITCH + 11, key::F6 => id::SWITCH + 10, key::ESC if win.full() => id::FULL, _ => 0 }; }
                 Event::Menu(m) => command = m,
             }
             match command {
                 0 => continue, id::CAMERA => g.camera = (g.camera + 1) % 3, id::FLIP => g.flip(), id::START => g.respawn()?, id::MAP => g.hud.wide = !g.hud.wide, id::KMH => g.hud.mph = false, id::MPH => g.hud.mph = true, id::EFFECTS => g.effects = !g.effects, id::FOG => g.fog = !g.fog,
-                id::HIDE => win.toggle_menu(), id::FULL => win.toggle_full(), id::EXIT => return Ok(()), id::KEYS => win.say("Keys", KEYS), id::ABOUT => win.say("About", &g.about()),
+                id::HIDE => win.toggle_menu(), id::FULL => win.toggle_full(), id::EXIT => return Ok(()), id::TWIN => if let Some(p) = data::twin() { if let Err(e) = std::process::Command::new("python").arg(p).args(["teleport", &g.state()]).spawn() { win.say("The real game", &format!("Python did not start: {e}")); } }, id::KEYS => win.say("Keys", KEYS), id::ABOUT => win.say("About", &g.about()),
                 id::RECORD => g.tape = if g.tape.is_some() { None } else { Tape::new().map_err(|e| win.say("Recording", &format!("Cannot save the recording: {e}"))).ok() },
-                id::BODY => if g.model.bodies > 1 { g.choose(g.id, (g.body + 1) % g.model.bodies)?; }, id::PAINT => g.model.paint = (g.model.paint + 1) % g.model.paints.len(), m if (id::SWITCH..id::MOOD + 40).contains(&m) => {
-                    let s = &mut g.screen.look; if m < id::EDGES { let b = (render::SWITCHES[(m - id::SWITCH) as usize].2)(s); *b = !*b; } else if m < id::SCALE { s.edges = (m - id::EDGES) as usize; } else if m < id::SYNC { s.scale = render::SCALES[(m - id::SCALE) as usize]; } else if m < id::FILM { s.sync = (m - id::SYNC) as usize; } else if m < id::MOOD { s.film = (m - id::FILM) as usize; } else { s.mood = (m - id::MOOD) as usize; } if let Some(p) = data::style() { let _ = std::fs::write(p, g.screen.look.text()); }
+                id::BODY => if g.model.bodies > 1 { g.choose(g.id, (g.body + 1) % g.model.bodies)?; }, id::PAINT => g.model.paint = (g.model.paint + 1) % g.model.paints.len(), m if m == id::RESET || m == id::CONSOLE || (id::LOOK..id::LOOK + 2).contains(&m) || (id::SWITCH..id::MOOD + 40).contains(&m) => {
+                    let mut s = looks.style(); if m == id::CONSOLE { let on = looks.now == 0 && s.console(); looks.now = 0; s = looks.style().with_console(!on); } else if m == id::RESET { s = render::Style { lag: s.lag, sync: s.sync, ..render::LOOKS[looks.now].2() }; } else if m < id::SWITCH { looks.now = (m - id::LOOK) as usize; s = looks.style(); } else if m < id::EDGES { let b = (render::SWITCHES[(m - id::SWITCH) as usize].2)(&mut s); *b = !*b; } else if m < id::SCALE { s.edges = (m - id::EDGES) as usize; } else if m < id::SYNC { s.scale = render::SCALES[(m - id::SCALE) as usize]; } else if m < id::FILM { s.sync = (m - id::SYNC) as usize; } else if m < id::MOOD { s.film = (m - id::FILM) as usize; if looks.now == 0 { s.frame = true; } } else { s.mood = (m - id::MOOD) as usize; } looks.change(s); g.screen.look = s; if let Some(p) = data::style() { let _ = std::fs::write(p, looks.text()); }
                 } m if m >= id::CAR => { let car = g.cars[(m - id::CAR) as usize].id; if let Err(e) = g.choose(car, 0) { win.say("This car cannot be used", &e); } } m => { g.place = (m - id::PLACE) as usize; g.respawn()?; }
             }
             ticks = true;
         }
         if ticks {
-            ticks = false; for (i, on) in [(id::KMH, !g.hud.mph), (id::MPH, g.hud.mph), (id::EFFECTS, g.effects), (id::FOG, g.fog), (id::MAP, g.hud.wide), (id::RECORD, g.tape.is_some())] { win.tick(i, on); }
+            ticks = false; for i in 0..2 { win.tick(id::LOOK + i as u32, i == looks.now); } win.tick(id::CONSOLE, looks.now == 0 && looks.style().console()); for (i, on) in [(id::KMH, !g.hud.mph), (id::MPH, g.hud.mph), (id::EFFECTS, g.effects), (id::FOG, g.fog), (id::MAP, g.hud.wide), (id::RECORD, g.tape.is_some())] { win.tick(i, on); }
             let mut s = g.screen.look; for (i, q) in render::SWITCHES.iter().enumerate() { win.tick(id::SWITCH + i as u32, *(q.2)(&mut s)); } for i in 0..3 { win.tick(id::EDGES + i as u32, s.edges == i); win.tick(id::SYNC + i as u32, s.sync == i); win.tick(id::FILM + i as u32, s.film == i); } for i in 0..MOODS.len() { win.tick(id::MOOD + i as u32, s.mood == i); } for (i, k) in render::SCALES.iter().enumerate() { win.tick(id::SCALE + i as u32, (s.scale - k).abs() < 0.005); }
             for (i, c) in g.cars.iter().enumerate() { win.tick(id::CAR + i as u32, c.id == g.id); } for i in 0..g.places.len() { win.tick(id::PLACE + i as u32, i == g.place); }
         }
@@ -161,6 +167,7 @@ fn play(mut win: Window, game: &Path) -> Res<()> {
         g.screen.resize(w, h)?; let shift = [g.rnd.next(), g.rnd.next()]; gpu().sync(render::SYNCS[g.screen.look.sync].1, g.screen.look.twice); g.draw(dt, shift)?; gpu().fresh(g.screen.look.lag, false, count); gpu().end(Some((g.screen.out(), g.screen.between())))?; frames += 1;
         let since = titled.elapsed().as_secs_f64();
         if since > 0.5 {
+            if data::born().is_some_and(|t| Some(t) != born) && g.tape.is_none() { std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?).args(["--resume", &g.state()]).spawn().map_err(|e| e.to_string())?; return Ok(()); }
             let name = g.name(); let tape = g.tape.as_ref().map_or(String::new(), |t| format!("  |  ● Recording {}:{:02}", t.n / 14400, t.n / 240 % 60));
             win.title(&(format!("DSF: driving in San Francisco  |  {name}  |  {:.0} fps{}{tape}", frames as f64 / since, if g.screen.look.twice { format!(" ({:.0} shown)", 2. * frames as f64 / since) } else { String::new() }) + &g.screen.redrawn().map_or(String::new(), |t| format!("  |  {t}")) + &if std::env::var_os("DSF_TIMES").is_some() { gpu().times().iter().map(|t| format!("; {} {:.1}", t.0, t.1)).collect() } else { String::new() })); titled = Instant::now(); frames = 0;
         }
@@ -187,14 +194,14 @@ fn shot(game: &Path, a: &[String]) -> Res<()> {
 }
 
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect(); let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let quiet = pack.is_some() || a.iter().any(|x| x == "--shot");
-    let done = if let Some(to) = pack { to.ok_or("--pack needs a file name".to_string()).and_then(|to| { let all = data::everything(&data::need_game()?)?; println!("{} plików, {} bajtów", all.len(), bundle::pack(Path::new(to), &all)?); Ok(()) }) } else if quiet { data::need_game().and_then(|d| shot(&d, &a)) } else { start() };
+    let a: Vec<String> = std::env::args().skip(1).collect(); let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let remote = a.iter().any(|x| x == "--remote"); let quiet = remote || pack.is_some() || a.iter().any(|x| x == "--shot");
+    let done = if let Some(to) = pack { to.ok_or("--pack needs a file name".to_string()).and_then(|to| { let all = data::everything(&data::need_game()?)?; println!("{} plików, {} bajtów", all.len(), bundle::pack(Path::new(to), &all)?); Ok(()) }) } else if remote { data::need_game().and_then(|d| remote::run(&d)) } else if quiet { data::need_game().and_then(|d| shot(&d, &a)) } else { start(a.iter().position(|x| x == "--resume").and_then(|i| a.get(i + 1)).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).filter(|n| n.len() == 21)) };
     if let Err(e) = done { if quiet { eprintln!("Error: {e}"); } else { win::complain(&e); } std::process::exit(1); }
 }
-fn start() -> Res<()> {
+fn start(from: Option<Vec<f64>>) -> Res<()> {
     let game = match data::find_game() { Some(d) => d, None => {
         let Some(d) = win::folder("Choose the folder of your copy of Driver: San Francisco (the one with Driver.exe)") else { return Ok(()) };
         if let Some(f) = data::missing(&d) { return Err(format!("This is not the folder of the game: {} is not there.", d.join(f).display())); } data::remember(&d); d
     } };
-    play(Window::new("DSF: driving in San Francisco")?, &game)
+    play(Window::new("DSF: driving in San Francisco")?, &game, from)
 }

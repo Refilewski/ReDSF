@@ -57,10 +57,16 @@ pub struct Vehicle {
     pub rear: f64, pub front: f64, pub down: usize,
     /// Torque with which the engine turns the body the other way
     pub kick: f64,
+    /// Gas and brake after `pedals` in the last beat
+    pub pedal: [f64; 2],
     pub safe: Safe, pub older: Option<Safe>, pub safe_at: f64, pub rescues: u32,
     /// What the car hit in the last step: place and direction of the push, both as seen from the car, and speed. For the damage, the physics does not need it
     pub blows: Vec<(V3, V3, f64)>,
+    /// The box of the car in collisions, from the game's file
+    pub shell: (V3, V3), spun: (f64, f64),
 }
+
+const HIT_SPIN: f64 = 0.35; const RUB: f64 = 0.3; // collisions with walls: the game's car does not bounce back; friction only in a hard hit, along the wall it slides freely
 
 impl Vehicle {
     pub fn new(d: &Drive, land: &dyn Land) -> Vehicle {
@@ -75,7 +81,7 @@ impl Vehicle {
             gears: (0..(p(282) + 0.5).floor() as usize).map(|i| p(276 + i)).collect(), lo: add(d.min, com, -1.), hi: add(d.max, com, -1.), wheels, params: d.params.as_slice().into(),
             pos: [0.; 3], q: [0., 0., 0., 1.], vel: [0.; 3], ang: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.],
             steer: 0., stick: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
-            gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0.,
+            gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0., pedal: [0.; 2], shell: d.shell.map_or((add(d.min, com, -1.), add(d.max, com, -1.)), |s| (add(s.0, com, -1.), add(s.1, com, -1.))), spun: (-9., 0.),
             safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, blows: vec![],
         };
         v.place(land, [0.; 3], 0.);
@@ -327,6 +333,14 @@ impl Vehicle {
         self.go(land, STEP);
     }
 
+    /// Puts the wheels on the ground at once, for a car set down in a given place
+    pub fn settle(&mut self, land: &dyn Land) {
+        for i in 0..self.wheels.len() {
+            let q = self.world(self.wheels[i].refp); let Some(g) = land.ground(q[0], q[2], q[1] + 0.6) else { continue };
+            let c = g.n[1] * (g.h - q[1]) / dot(g.n, self.y).max(0.3); self.wheels[i].up = clamp(clamp(c, self.p(4), self.p(3)) - self.sag - self.p(25), self.p(292), self.p(188));
+        }
+    }
+
     /// The car coasts at a steady speed; collisions are mine
     pub fn go(&mut self, land: &dyn Land, dt: f64) {
         self.time += dt;
@@ -427,7 +441,7 @@ impl Vehicle {
         let firm = self.wheels.iter().filter(|w| w.touch && w.c > p4).count(); let v = self.wheels.iter().map(|w| w.roll).sum::<f64>() / count as f64;
         self.down = self.wheels.iter().filter(|w| w.touch).count();
 
-        let hand = input.hand; let (gas, brake) = self.pedals(input);
+        let hand = input.hand; let (gas, brake) = self.pedals(input); self.pedal = [gas, brake];
         self.assist(input, TICK);
         let still = brake >= 0.9 && gas <= 0.1 && v.abs() < 1.; // standing on the brake: the wheels hold the car in place
         self.brakes(gas, brake, hand, input.gas.min(input.brake), v);
@@ -448,7 +462,7 @@ impl Vehicle {
             let (fx, fy) = self.tyre(i, still); let w = &mut self.wheels[i]; w.out = [spring, fx, fy]; let w = &self.wheels[i]; let n = w.n();
             // rolling resistance (0x8BA760): along the wheel, not along the car's motion
             let roll = -0.25 * self.p(13) / count as f64 * w.roll * w.roll.abs().min(1.);
-            if w.share > 0. { self.react += fx; }
+            if w.share > 0. && !still { self.react += fx; } // what holds a standing car does not load the engine (+0x148)
             let pull = add([0.; 3], w.fwd(), fx); let rest = add(add(add([0.; 3], w.side, fy), w.fwd(), roll), self.sprung(n), spring);
             along += dot(pull, self.z); drag += dot(rest, self.z);
             // The forces act above the contact with the road (0x8BD170), so the car leans less
@@ -540,24 +554,41 @@ impl Vehicle {
         out
     }
 
-    /// Collision: impulse at the point of contact, with friction (mine)
+    /// Collision: impulse at the point of contact, with friction (mine, fitted to hits recorded in the game)
     fn impulse(&mut self, at: V3, n: V3, bounce: f64, rub: f64) -> f64 {
         let r = add(at, self.pos, -1.); let v = self.vel_at(r); let vn = dot(v, n);
         if vn >= 0. { return 0.; }
         let soft = |d: V3| 1. / self.mass + dot(d, cross(self.inv_inertia(cross(r, d)), r));
-        let j = -(1. + bounce) * vn / soft(n); let mut t = add(v, n, -vn); let vt = len(t); let mut total = mulk(n, j);
-        if vt > 0.01 { t = t.map(|x| x / vt); total = add(total, t, -(rub * j).min(vt / soft(t))); }
+        // in small parts: the corner may stop sliding or turn back while it is still being pushed
+        let (j, parts) = (-(1. + bounce) * vn / soft(n), if rub > 0. { 16 } else { 1 }); let mut total = [0.; 3];
+        for _ in 0..parts * 3 {
+            let u = add(add(v, total, 1. / self.mass), cross(self.inv_inertia(cross(r, total)), r), 1.); let un = dot(u, n) + bounce * vn; if un > -1e-6 { break; }
+            let push = (j / parts as f64).min(-un / soft(n)); let mut t = add(u, n, -dot(u, n)); let vt = len(t); total = add(total, n, push);
+            if vt > 0.01 && rub > 0. { t = t.map(|x| x / vt); total = add(total, t, -(rub * push).min(vt / soft(t))); }
+        }
+        let mut turn = self.inv_inertia(cross(r, total));
+        // one hit makes the car spin faster by at most 0.35 rad/s, measured in the game (27 hits); the rest of the push goes into its path
+        if self.time - self.spun.0 >= 1. / 120. { self.spun = (self.time, dot(self.ang, self.y).abs()); }
+        let (now, most) = (dot(self.ang, self.y), self.spun.1 + HIT_SPIN); let yaw = dot(turn, self.y);
+        if (now + yaw).abs() > most && yaw * (now + yaw) > 0. {
+            let yaw = clamp(now + yaw, -most, most) - now; let by = mulk(cross(self.y, r), yaw);
+            let rest = |t: V3| { let w = self.inv_inertia(t); add(w, self.y, -dot(w, self.y)) }; let soft = |d: V3| 1. / self.mass + dot(d, cross(rest(cross(r, d)), r));
+            // the friction stays as it was with the full spin, only the push away from the wall grows until the corner stops
+            let left = dot(add(add(v, total, 1. / self.mass), add(cross(rest(cross(r, total)), r), by, 1.), 1.), n);
+            total = add(total, n, ((-bounce * vn - left) / soft(n)).max(0.));
+            turn = add(rest(cross(r, total)), self.y, yaw);
+        }
         self.vel = add(self.vel, total, 1. / self.mass);
-        self.ang = add(self.ang, self.inv_inertia(cross(r, total)), 1.);
+        self.ang = add(self.ang, turn, 1.);
         if vn < -0.5 { let own = |v: V3| [dot(v, self.x), dot(v, self.y), dot(v, self.z)]; self.blows.push((add(own(r), self.com, 1.), own(n), -vn)); }
         -vn
     }
     /// Pushes the car out of an obstacle; returns how hard it hit
-    fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); self.impulse(at, n, 0.15, 0.25) }
+    fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); let vn = -dot(self.vel_at(add(at, self.pos, -1.)), n); self.impulse(at, n, 0., RUB * clamp((vn - 0.5) / 2., 0., 1.)) }
 
     fn collide(&mut self, land: &dyn Land) {
         let (lo, hi, pos) = (self.lo, self.hi, self.pos); let y = pos[1]; let (floor, roof) = (y + lo[1] + 0.35, y + hi[1]);
-        let corners = [[lo[0], lo[2]], [hi[0], lo[2]], [hi[0], hi[2]], [lo[0], hi[2]]].map(|[a, b]| self.world([a, 0., b]));
+        let (l, h) = self.shell; let corners = [[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| self.world([a, 0., b]));
         let mut hard = 0f64; self.blows.clear();
         let body = hull(corners.iter().map(|c| [c[0], c[2]]).collect()); let reach = (hi[2] - lo[2]).hypot(hi[0] - lo[0]) / 2. + 0.5;
         for b in land.solids(pos[0], pos[2], reach) {

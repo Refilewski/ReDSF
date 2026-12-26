@@ -6,6 +6,10 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(constant_id=0) const int WHAT=0;
 layout(push_constant,scalar) uniform Push { Frame f; uint src, to, mean, glow, film, full; vec2 size, dir, tap[4]; float k, grain; vec2 shift; };
 float srgb(float c){ return c<.0031308?c*12.92:1.055*pow(c,1./2.4)-.055; }
+// 7 pixels in a row, sigma 1.75
+vec4 row(uint t, vec2 q, vec2 d){ vec4 o=textureLod(TEX(t,SMOOTH),q,0.)*.23864; const float K[3]=float[3](.2025,.12374,.05444); for(int i=0;i<3;i++) o+=(textureLod(TEX(t,SMOOTH),q+d*float(i+1),0.)+textureLod(TEX(t,SMOOTH),q-d*float(i+1),0.))*K[i]; return o; }
+// One size of the glow, up and down and across. flat_: the same picture before it was blurred up and down, the game takes that one across
+vec4 cross_(uint t, uint flat_, vec2 q){ vec2 e=1./vec2(textureSize(tex2[t],0)); return row(flat_,q,vec2(e.x,0.))+row(t,q,vec2(0.,e.y)); }
 vec3 see(vec2 q){ return textureLod(TEX(src,SMOOTH),q,0.).rgb; }
 // The finished picture in full size, with the chosen correction
 vec3 view(vec2 q){
@@ -26,14 +30,22 @@ vec3 flare(vec2 q){
 }
 void main(){
   ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(size)))) return; vec2 q=(vec2(p)+.5)/size; vec4 o=vec4(0.,0.,0.,1.);
-  if(WHAT==0) o=vec4(log(dot(min(see(q),6.),vec3(.2125,.7154,.0721))+1e-5));               // average brightness: mean of the logarithms, the smallest version is the result
+  // average brightness: the mean of the logarithms, its smallest version is the result. The game makes 640 x 360 of them, then 128 x 128, 64 x 64 ... 1 x 1, and takes only 5 points each time
+  // (the middle one falls on the lower right pixel), so some places of the picture count for much more than others: 0.2^7 * 2^(bits that x and y share)
+  if(WHAT==0){ float s=0.; for(int i=0;i<5;i++){ vec2 g=(vec2(p)+.5)/size*vec2(640.,360.)+(i==0?vec2(0.):vec2(i<3?.5:-.5,(i&1)==1?.5:-.5))+1e-3, a=(clamp(floor(g),vec2(0.),vec2(639.,359.))+.5)/vec2(640.,360.); vec3 c=vec3(0.);
+      for(int k=0;k<4;k++) c+=.25*min(see(a+(vec2(k&1,k>>1)-.5)*.5/vec2(640.,360.)),6.); s+=log(dot(c,vec3(.2125,.7154,.0721))+1e-5)*.2; }
+    o=vec4(s*(PLAIN?.2097152*exp2(float(bitCount(p.x&p.y))):1.)); }
   else if(WHAT==1) o=vec4(mix(imageLoad(img2[to],p).r,exp(textureLod(TEX(src,EDGE),vec2(.5),8.).r),k));
   else if(WHAT==2){ vec3 c=min(see(q),6.); float y=max(dot(c,vec3(.299,.587,.114)),1e-4); o.rgb=c*clamp(y-texelFetch(tex2[mean],ivec2(0),0).r-f.air.glowFrom,0.,1.)/y; } // what glows: only the part brighter than the average + 0.5, on most days
   else if(WHAT==3){ o.rgb=see(q)*tap[0].y; for(int i=1;i<4;i++) o.rgb+=(see(q+dir*tap[i].x)+see(q-dir*tap[i].x))*tap[i].y; }
+  // the glow of the original look, exactly as in the game: the whole picture blurred, and beside it how much of it glows
+  else if(WHAT==5){ vec2 e=.25/size; vec3 c=.25*(min(see(q+vec2(-e.x,-e.y)),6.)+min(see(q+vec2(e.x,-e.y)),6.)+min(see(q+vec2(-e.x,e.y)),6.)+min(see(q+e),6.)); float y=max(dot(c,vec3(.299,.587,.114)),1e-4); o=vec4(c,clamp(y-texelFetch(tex2[mean],ivec2(0),0).r-f.air.glowFrom,0.,1.)/y); }
+  else if(WHAT==6) o=row(src,q,dir);
+  else if(WHAT==7) o=cross_(src,uint(k),q)+cross_(film,uint(grain),q)+cross_(glow,full,q);
   else if(f.set3.w>0.) o.rgb=see(q);
   else {
     vec3 c=view(q); if((f.mode&FRINGE)!=0){ vec2 r=(q-.5)*dot(q-.5,q-.5)*.006; c.r=see(q+r).r; c.b=see(q-r).b; } if((f.mode&FLARE)!=0) c+=flare(q); c=min(c,6.); float e=1.7;
-    if(full!=0){ c+=textureLod(TEX(glow,SMOOTH),q,0.).rgb*f.air.bloom; e=f.air.tone.y+(f.air.tone.x-f.air.tone.y)*clamp(1.5-f.air.tone.z/(2.*max(texelFetch(tex2[mean],ivec2(0),0).r,1e-4)),0.,1.); }
+    if(full!=0){ vec4 g=textureLod(TEX(glow,SMOOTH),q,0.); c+=g.rgb*(PLAIN?g.a:1.)*f.air.bloom; e=f.air.tone.y+(f.air.tone.x-f.air.tone.y)*clamp(1.5-f.air.tone.z/(2.*max(texelFetch(tex2[mean],ivec2(0),0).r,1e-4)),0.,1.); }
     float L=luma(c); c=clamp(c*e*(1.+e*L/(f.air.tone.w*f.air.tone.w))/(1.+e*L),0.,1.);
     if(film==1){
       c=textureLod(sampler3D(tex3[f.air.lut],smp[SMOOTH]),c*15./16.+.5/16.,0.).rgb;

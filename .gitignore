@@ -25,6 +25,8 @@ opennr-test/
 /mod/backups/
 /mod/zrzuty/
 /rebase/zrzuty/
+/rebase/porownaj/bin/
+/rebase/porownaj/out/
 /mod/src/
 /rebase/lib/driversf-forza/research/img/
 *.log

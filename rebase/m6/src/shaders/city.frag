@@ -3,7 +3,7 @@
 #include "common.glsl"
 layout(push_constant,scalar) uniform Push { Frame f; uint piece; };
 #include "surface.glsl"
-layout(location=0) in vec3 P; layout(location=1) in vec3 N; layout(location=2) in vec4 T; layout(location=3) in vec2 T3; layout(location=4) in vec4 L; layout(location=5) in float H; layout(location=6) flat in uint D; layout(location=7) in vec4 was; layout(location=8) in vec4 is;
+layout(location=0) in vec3 P; layout(location=1) in vec3 N; layout(location=2) in vec4 T; layout(location=3) in vec2 T3; layout(location=4) in vec4 L; layout(location=5) in float H; layout(location=6) flat in uint D; layout(location=7) in vec4 was; layout(location=8) in vec4 is; layout(location=9) in float deep_; // deep_: depth for the haze, never below 0 at a corner, so a big triangle that goes under the camera has more of it, as in the game
 #ifdef FORWARD
 layout(location=0) out vec4 o;
 #else
@@ -29,16 +29,19 @@ Wall wall(Material m, vec3 R, vec3 N, float far){
 void main(){
   Piece p=Pieces(f.pieces).p[piece]; uint id=p.draws.d[D].material; Material m=Materials(f.materials).m[id]; Cell c=Cells(f.cells).c[p.cell];
   gx_=dFdx(T.xy); gy_=dFdy(T.xy); vec4 T_=T;
+  if(PLAIN&&!gl_FrontFacing&&(m.flags&LEAF)==0) discard; // the game never draws the back of anything in the city, fences have a sheet for each side
 #ifndef FORWARD
-  bool deep=m.height!=NONE; Wall w; if(deep){ w=wall(m,P-f.eye,normalize(N),distance(P,f.eye)); T_.xy=w.at; }
+  bool deep=m.height!=NONE&&f.relief>0.; Wall w; if(deep){ w=wall(m,P-f.eye,normalize(N),distance(P,f.eye)); T_.xy=w.at; }
 #endif
   Surface s=city(f,m,c,P,T_,T3,L,H,N,gl_FrontFacing); if(s.cut) discard;
+  if(PLAIN&&distance(P.xz,f.eye.xz)>8500.-.153*(P.y-f.eye.y+85.)) discard; // the game's sky is a dome with a radius of 8.5 km and hides what is behind it
 #ifdef FORWARD
-  float far=distance(f.eye,P), a=s.alpha*(m.fade.y>0.?1.-smoothstep(m.fade.x,m.fade.y,far):1.);
-  o=vec4(min(haze(f,original(m,s,normalize(f.eye-P)),far),6.)*a,a);
+  float far=distance(f.eye,P), a=s.alpha*(m.fade.y>0.?1.-smoothstep(m.fade.x,m.fade.y,far):1.); if(PLAIN&&m.fade.y>0.) a=clamp((m.fade.y-far)/(m.fade.y-m.fade.x),0.,1.); // wires in the game: only the distance counts
+  o=vec4(min(haze(f,original(m,s,normalize(f.eye-P)),PLAIN?deep_:far),6.)*a,a);
 #else
   vec3 g=normalize(cross(dFdx(P-f.eye),dFdy(P-f.eye))); if(dot(g,f.eye-P)<0.) g=-g;
-  float shade=0.; if(deep){ s.n=w.n; shade=w.shade; s.extra=w.open; }
+  float shade=s.pane; if(deep){ s.n=w.n; shade=w.shade; s.extra=w.open; }
+  if(PLAIN&&(m.flags&(WINDOW|LEAF))==0) s.extra=clamp((deep_-is.w)/HAZED,0.,1.);
   o0=vec4(s.albedo,s.gloss); o1=vec4(oct(s.n),oct(g)); o2=vec4(s.amb,s.sun,s.extra,shade); o3=(is.xy/is.w-was.xy/was.w)*.5; o4=id;
 #endif
 }
