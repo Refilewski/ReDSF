@@ -79,7 +79,7 @@ Długie jazdy na granicy przyczepności mogą się różnić od JS w ostatniej c
 
 1. **Niebo z gry, potem chmury przestrzenne (volumetric clouds)**: decyzja użytkownika z 2026-12-26, od tego zacząć.
    - Teraz niebo jest własne i gładkie: `clearSky`, `sky` i `skyLight` w `common.glsl`; rysuje je `light.comp`, odbicia biorą je w `trace.glsl`.
-   - Kopuły nieba są w `Install/skies.sp` (nazwa z `configs.lua`: `SkyPackage`, `InitialSky = Default`). Gra dobiera kopułę do nastroju (`requestSkyDome` w `moodfunctions.lua`). Zawartość pliku jeszcze nierozebrana.
+   - Kopuły nieba są w `Install/skies.sp` (nazwa z `configs.lua`: `SkyPackage`, `InitialSky = Default`). Gra dobiera kopułę do nastroju (`requestSkyDome` w `moodfunctions.lua`). W pliku jest 18 niebios (ClearDay 1-3, Sunset 1-3, Dawn 1-3, Afternoon 1-2, Orange, Chapter6, Chapter62, Dreamy 1-2, Desert 2-3), każde to dwie tekstury 2048 × 512: DXT1 i nieskompresowana (hipoteza: kolor i jasność, w shaderze jest `g_vSkyLogLuvBlendingControl`). Shadery `Sky_PS` i `Sky_VS` są w tym samym pliku. Które niebo do którego nastroju: `moodgroups.lua` (m.in. ClearDay2 przy „Coma”, Desert2 przy „Challenge_WhiteStripe”; kolejność do sprawdzenia).
    - Nastrój mnoży niebo przez `SkyParameters_fDbgExposureControl` i miesza z kolorem `vBlendingTargetColour`; to już jest w `Air` (`sky_up`, `sky_to`, `sky_mix`).
    - Chmury przestrzenne jako osobny przełącznik w „Graphics”, obok nieba z gry. Mają pasować do ciepłego, zamglonego klimatu i dawać cień na miasto. Pilnować szybkości: dziś 6,7 ms na klatkę w 1440p.
    - Wzorzec: zrzuty z modem i filmy YouTube `Dnl3NaTaBog` (obraz PS3) oraz `e9ueQvRc2gg` (goły PC).
