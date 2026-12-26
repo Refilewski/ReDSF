@@ -13,11 +13,11 @@ Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z orygin
 | `m3/` | oryginalne Lua na atrapach silnika | misja 1 przechodzi do końca |
 | `m4/` | jazda, kolizje z plików, własna fizyka | „jest o wiele lepiej"; z oryginałem nieporównana |
 | `m5/` | logger fizyki z oryginału i serwer MCP `dsf-fizyka` | fizyka liczona w takcie gry i sprawdzona takt po takcie z nagraniami; HUD, kamera i efekty obrazu jak w grze; tej wersji użytkownik jeszcze nie ocenił |
-| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, niebo z gry i chmury przestrzenne z cieniem, ok. 150 kl./s w 1440p; obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F6-F9). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu, nieba i chmur jeszcze nie ocenił |
+| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, niebo z gry i chmury przestrzenne z cieniem, ok. 150 kl./s w 1440p; obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F6-F9); tekstury 4x, własne generowanie klatek i dlss5 przez OpenNR (F3-F5). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; nowego wyglądu, nieba, chmur i F3-F5 jeszcze nie ocenił |
 | `share/` | podgląd po angielsku w jednym pliku HTML, bez danych z gry | odbiorca wskazuje folder gry i jedzie, bez instalowania czegokolwiek; działa z dysku w Brave; tekst na Driver Madness w `post.md`, wysyła użytkownik |
 
-**Następny krok:** `m6/README.md`, „Dalej”. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
-Wersja web (wzorzec dla Rusta i `share/`): `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
+**Następny krok:** `m6/README.md`, „Dalej”. **Od 2026-12-26 tylko Rust (`m6/`)**: wersja web i JS w `m1/`, `m4/` i `m5/` porzucone decyzją użytkownika, nie rozwijać ich i nie naprawiać. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
+Stara wersja web, z której powstaje `share/`: `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
 `lib/`: używane kopie cudzego kodu (driversf-forza, worldlod z dsf-enhanced, Lua 5.1.2; wszystkie MIT).
 
 ## Narzędzia: zadanie w toku (stan 2026-12-25)
@@ -25,7 +25,7 @@ Wersja web (wzorzec dla Rusta i `share/`): `python m1/serwer.py 8138`, http://lo
 Zadanie użytkownika w 5 punktach, tylko narzędzia i workflow. Po każdym punkcie zatrzymać się i napisać: co działa, czego nie sprawdzono, co dalej.
 Granice: bez zmian fizyki, grafiki, silnika, kodu loggera i plików gry; nie włączać gry; pobranie (plik, źródło, rozmiar), commit i push za zgodą; wpisy `rea` i `dsf-fizyka` w `.mcp.json` bez zmian.
 
-- [x] 1. `python rebase/sprawdz.py [jazda|rust|lua|logger] [--zapisz]`: wszystkie testy jedną komendą, punkt odniesienia w `sprawdz.json`.
+- [x] 1. `python rebase/sprawdz.py [rust|lua|logger] [--zapisz]`: wszystkie testy jedną komendą, punkt odniesienia w `sprawdz.json`.
 - [x] 4. x32dbg z własnym MCP (`m5/x32dbg`, opis w skillu `driver-sf`). Test na programie zastępczym przechodzi. **Z grą niesprawdzone**: czy da się podłączyć i czy zniesie to razem z modem i loggerem.
 - [x] 2. Nagrywanie jednym kliknięciem: `NAGRAJ.bat` (`m5/nagraj.py`), uruchamia użytkownik. Kopia zapisów, start gry, logger, na końcu nazwa sesji i podsumowanie; do gry już włączonej tylko się podłącza.
   Pilnuje najnowszego procesu `Driver.exe`, a nie samego przyrostu logu (w menu głównym log stoi). Test na programach zastępczych przechodzi (`m5/check_nagraj.py`). **Z grą niesprawdzone.**
@@ -35,7 +35,6 @@ Granice: bez zmian fizyki, grafiki, silnika, kodu loggera i plików gry; nie wł
 - [ ] 5. Skill i dokumenty: lista testów → `sprawdz.py`, ręczne kroki loggera → skrypt z punktu 2, wybór narzędzia (Ghidra MCP: czytanie i nazywanie kodu; REA: inne pliki; x32dbg: „kto to zapisuje”; logger: pomiary), jedno miejsce na każdą informację, `.gitignore`. Bez dziennika.
 
 Znalezione przy okazji, nienaprawione:
-- `node check_drive.js 62 miasto 1` w `m4` pada (ziarna 1, 2, 4): `m1/viewer/vehicle.js:339`, `w.ground` jest null przy `w.touch` ≠ 0. W Ruście poprawione, w JS nie. Przez to `sprawdz.py` kończy się kodem 1.
 - `m5/README.md` podaje 0-100 km/h 4,67 s i hamowanie 20,6 m, a test daje 4,40 s i 20,8 m. Przyczyna nieznana.
 
 ## Zasady projektu
@@ -58,6 +57,10 @@ Znalezione przy okazji, nienaprawione:
 - **Własne miasto obok oryginalnego** (trop z Discorda „driver-chat” od FenderBender, 2026-12-26). Potwierdzone w `Media/ScriptsLuaScripts.fchunk` (`configuration/configs.lua`, `configselector.lua`): konfiguracja startowa podaje pliki
   po nazwie: `City` (`Install\san_francisco.dngc`), `CityAIData` (`Media\san_franciscoAI.fchunk`, 4,4 MB, dane AI dróg), `CityLockingPackage` (`Install\citylocking.sp`), `SpooledVehicles` (`Install\dngvehicles.sp`), `SkyPackage`, `Challenges` i inne.
   Jest też wpis „City Art Dev” z osobnym miastem, AI i blokadami (tych plików w wydanej grze nie ma). Hipoteza: nowy `configEntry` wystarczy, żeby gra wczytała własne miasto bez podmiany oryginału; w grze niesprawdzone. Dla rebase: `san_franciscoAI.fchunk` to miejsce na drogi dla ruchu ulicznego.
+- **Nowe ustalenia z xob0t/driversf-forza** (MIT, wydanie v1.0.2 z 2026-12-25; nasza kopia w `lib/` jest z 6 grudnia). Przejrzane 2026-12-26 na GitHubie, nic nie pobrano. Opisy z cudzej dokumentacji, liczby aut policzone na naszych plikach gry (150 aut):
+  - `research/handling.md`: brakujące części fizyki są już w `m6` (opis w `m6/README.md`, „Fizyka”). Sprostowanie: moment silnika (p512) działa we wszystkich autach, nie w 23; parametr mówi tylko, w którą stronę kręci się wał.
+  - `research/damage.md`, `pdl.md`, `panel-playback.md`: zniszczenia, zawiasy, bryły zderzeń części. `research/traffic.md` i `game/traffic_ai.py`: które auta jeżdżą po której drodze (`san_franciscoAI.fchunk`, sekcja AIEX); samego przebiegu dróg nie opisują.
+  - Forki Somemustangidunno: `driversf-forza-custom` (MIT) ma `research/panel-state.md` (część auta: naruszona od 0,19 uszkodzeń, wisi od 0,50, odpada od 0,54-0,80; jeden pomiar autora). `driversf-felony-scanner` (MIT) to odtwarzacz radia policji; nagrania są z NFS, nie brać.
 - Decyzja (2026-12-26): silnik w Ruście i Vulkanie 1.3, bez cudzych bibliotek (`m6/README.md`). Do budowania shaderów potrzebny Vulkan SDK (`%USERPROFILE%\VulkanSDK`, zainstalowany bez wpisów w rejestrze).
 - **Nastroje gry** (`moods.lua`, potwierdzone na plikach i filmach): fabuła to „Coma” (ciepła sepia), czas sprzed wypadku to „ClearDay”, wyzwania filmowe mają własne. Każdy podaje światło, niebo, mgłę, ekspozycję i numer tabeli barw; spis 32 tabel jest w `Driver.exe` (0x9E42F0 w pliku). Wersja web i `share/` mają nadal tylko „ClearDay”.
 - Mapa światła ulic (528 × 528) obejmuje **600 m**: komórkę 512 m i po 44 m z każdej strony. Potwierdzone na plikach: cienie z promieni zgadzają się z wypalonymi w 97-99 %. Wcześniej cienie leżały nawet 30 m obok. Estakady gra oświetla bez tej mapy.

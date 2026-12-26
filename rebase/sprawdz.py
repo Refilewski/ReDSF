@@ -1,7 +1,7 @@
 """Wszystkie testy rebase jedną komendą, bez włączania gry.
 
-    python rebase/sprawdz.py              wszystkie grupy: jazda, rust, lua, logger
-    python rebase/sprawdz.py jazda lua    wybrane grupy
+    python rebase/sprawdz.py              wszystkie grupy: rust, lua, logger
+    python rebase/sprawdz.py rust lua     wybrane grupy
     python rebase/sprawdz.py --zapisz     zapamiętuje liczby w sprawdz.json; kolejne uruchomienia porównują się z nimi
 
 zaliczony   test sam ocenia wynik i jest dobrze
@@ -64,10 +64,6 @@ miasto = z_wzorow(
     ("na dachu", r"dach: (\d+)", MNIEJ),
     ("utknięcia", r"utknięcia przy przeszkodzie: (\d+)", MNIEJ),
 )
-kroki = z_wzorow(
-    ("kolizje różne od wersji web", r"^kolizje: \d+ punktów, różnych (\d+)", MNIEJ),
-    ("odcinki różne od wersji web", r"^jazda: .*?różnych (\d+)", MNIEJ),
-)
 koszt = z_wzorow(("koszt kroku [us]", r"^koszt kroku auta gracza: ([\d.]+) us", MNIEJ))
 misja = z_wzorow(
     ("wczytane pliki", r"^wczytane pliki:\s+(\d+)", WIECEJ),
@@ -87,18 +83,6 @@ def zakrety(t):
     return {f"{auto} {n}": x for auto, blok in re.findall(r"^== (\d+)(.*?)(?=^== |\Z)", t, re.M | re.S) for n, x in czytaj(blok).items()}
 
 
-def kolizje(t):
-    w = z_wzorow(
-        ("jezdnia, mediana [mm]", r"^jezdnie:.*?mediana ([\d.]+) mm", MNIEJ),
-        ("jezdnia w granicy 5 cm [%]", r"^jezdnie:.*?5 cm: ([\d.]+)%", WIECEJ),
-    )(t)
-    if w:  # końców, których nie było ani razu, test nie wypisuje
-        for nazwa, klucz in (("wyjazdy w pustkę", r"\bPUSTKA: (\d+)"), ("spadki ponad 3 m", r"'spadek ponad 3 m': (\d+)")):
-            m = re.search(klucz, t)
-            w[nazwa] = (float(m[1]) if m else 0.0, MNIEJ)
-    return w
-
-
 def krawezniki(t):
     w = {}
     for gdzie, mm, ile in re.findall(r"^(sztuczny|miasto)\s+prob.*?wysokosc [\d.]+ / [\d.]+ / ([\d.]+) mm.*buja sie: (\d+)", t, re.M):
@@ -107,7 +91,7 @@ def krawezniki(t):
     return w
 
 
-KROK = ("balans", "dV bok", "dV przod", "obrot", "opona bok przod", "opona bok tyl", "opona wzdl przod", "opona wzdl tyl",
+KROK = ("balans", "dV bok", "dV przod", "obrot", "pochylenie", "przechyl", "opona bok przod", "opona bok tyl", "opona wzdl przod", "opona wzdl tyl",
         "skret kol st", "sprezyna przod", "sprezyna tyl")
 
 
@@ -131,6 +115,14 @@ def odtworz(t):
     return w
 
 
+def nagrania(t):
+    """check gra: takt po takcie, odcinki po 1,5 s i jezdnia pod kołami."""
+    w = {**krok(t), **odtworz(t)}
+    for log, brak, mm, typ in re.findall(r"^(\S+)\s+jezdnia pod kołami: \d+ punktów, brak (\d+); wysokość: mediana [\d.]+ mm, 90% ([\d.]+).*?nawierzchnia ([\d.]+)%", t, re.M):
+        w |= {f"{log} jezdnia, brak": (float(brak), MNIEJ), f"{log} jezdnia, 90% [mm]": (float(mm), MNIEJ), f"{log} ta sama nawierzchnia [%]": (float(typ), WIECEJ)}
+    return w
+
+
 # --- spis testów
 
 @dataclass
@@ -150,32 +142,18 @@ class Test:
     zmierzone: dict = field(default_factory=dict)
 
 
-def auta(*numery):
-    return [HERE / f"m1/viewer/cars/{n}.js" for n in numery]
-
-
 def testy():
-    kolizja = [HERE / "m1/viewer/city/collision.json", HERE / "m1/viewer/city/collision.bin"]
-    siatka = [HERE / "m1/viewer/city/city.json", HERE / "m1/viewer/city/city.bin"]
-    nagrania = [LOGS / n for n in re.findall(r"\d{8}-\d{6}\.dsflog", (HERE / "m5/krok.py").read_text(encoding="utf-8"))]
+    logi = [LOGS / f"{n}.dsflog" for n in re.findall(r"\d{8}-\d{6}", (HERE / "m6/src/bin/check.rs").read_text(encoding="utf-8"))]
     index = HERE / "m3/out/bytecode/index.tsv"
     skrypty = [] if index.exists() or any(GAME.glob("media/Scripts*.fchunk")) else [index]
     lua = {HERE / "m3/out/lua32.exe": "sh build_lua.sh", HERE / "m3/out/natives.tsv": "python natives.py"}
     py, ps = sys.executable, shutil.which("pwsh") or "powershell"
     skrypt = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"]
     check, exe = (str(HERE / f"m6/target/release/{n}.exe") for n in ("check", "dsf"))
-    gra = [GAME / "Install/san_francisco.dngc", GAME / "Install/dngvehicles.sp"]  # silnik w Ruście czyta pliki gry, nie eksport dla wersji web
+    gra = [GAME / "Install/san_francisco.dngc", GAME / "Install/dngvehicles.sp"]
     return [
-        Test("jazda", "check_drive tor", "m4", ["node", "check_drive.js", "62", "tor"], auta(62) + kolizja, liczby=tor),
-        Test("jazda", "check_drive miasto", "m4", ["node", "check_drive.js", "62", "miasto", "1"], auta(62) + kolizja, liczby=miasto),
-        Test("jazda", "check_turn", "m4", ["node", "check_turn.js", "62", "171"], auta(62, 171), liczby=zakrety),
-        Test("jazda", "check_collision", "m4", ["node", "check_collision.js"], kolizja + siatka, liczby=kolizje),
-        Test("jazda", "check_kerb", "m4", ["node", "check_kerb.js"], auta(62) + kolizja, dobrze=r"^sztuczny .*buja sie: 0$", liczby=krawezniki),
-        Test("jazda", "krok", "m5", [py, "krok.py"], auta(62, 276) + nagrania, liczby=krok),
-        Test("jazda", "odtworz", "m5", [py, "odtworz.py"], auta(62, 276) + nagrania, liczby=odtworz),
-        # silnik w Ruście: te same testy co w m4 i zgodność z wersją web krok po kroku
         Test("rust", "rust build", "m6", skrypt, dobrze=r"^\s*Finished"),
-        Test("rust", "rust kroki", "m6", [check, "kroki"], gra + auta(62, 171, 276) + kolizja, dobrze=r"^Zgodne z wersją web", liczby=kroki),
+        Test("rust", "rust gra", "m6", [check, "gra"], gra + logi, dobrze=r"^Zgodne z nagraniami gry", liczby=nagrania),
         Test("rust", "rust tor", "m6", [check, "tor", "62"], gra, liczby=tor),
         Test("rust", "rust miasto", "m6", [check, "miasto", "62", "1"], gra, liczby=miasto),
         Test("rust", "rust turn", "m6", [check, "turn", "62", "171"], gra, liczby=zakrety),
@@ -229,7 +207,7 @@ def uruchom(t):
     p = subprocess.Popen(t.polecenie, cwd=HERE / t.folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         out, za_dlugo = p.communicate(timeout=LIMIT)[0], False
-    except subprocess.TimeoutExpired:  # razem z procesami, które test uruchomił (python -> node)
+    except subprocess.TimeoutExpired:  # razem z procesami, które test uruchomił
         subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
         out, za_dlugo = p.communicate()[0], True
     t.czas = time.perf_counter() - start
@@ -348,22 +326,20 @@ def zapisz(lista, zapis):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("grupy", nargs="*", metavar="grupa", help="jazda, rust, lua, logger; bez tego wszystkie")
+    a.add_argument("grupy", nargs="*", metavar="grupa", help="rust, lua, logger; bez tego wszystkie")
     a.add_argument("--zapisz", action="store_true", help="zapamiętaj liczby z tego uruchomienia")
     a = a.parse_args()
     wszystkie = testy()
     grupy = list(dict.fromkeys(t.grupa for t in wszystkie))
     if zle := [g for g in a.grupy if g not in grupy]:
         sys.exit(f"Nie ma grupy: {', '.join(zle)}. Są: {', '.join(grupy)}.")
-    if a.zapisz and os.environ.get("VEHICLE"):
-        sys.exit("VEHICLE podstawia inną wersję fizyki, więc nie zapisuję jej liczb. Uruchom bez --zapisz.")
     lista = [t for t in wszystkie if not a.grupy or t.grupa in a.grupy]
     z = {g: [t for t in lista if t.grupa == g] for g in grupy}
     WYNIKI.mkdir(exist_ok=True)
     start = time.perf_counter()
-    # jazda: niezależne, naraz. lua: po kolei, bo oba testy piszą out/used.tsv
+    # lua: po kolei, bo oba testy piszą out/used.tsv
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pula:
-        prace = [pula.submit(uruchom, t) for t in z["jazda"]] + [pula.submit(lambda: [uruchom(t) for t in z["lua"]])]
+        prace = [pula.submit(lambda: [uruchom(t) for t in z["lua"]])]
         prace += grupa_rust(z["rust"], pula)
         for p in prace:
             p.result()

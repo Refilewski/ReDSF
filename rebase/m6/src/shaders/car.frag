@@ -9,7 +9,7 @@ layout(push_constant,scalar) uniform Push { Frame f; uint piece; };
 #else
 #include "surface.glsl"
 #endif
-layout(location=0) in vec3 R; layout(location=1) in vec3 N; layout(location=2) in vec2 T; layout(location=3) in float A; layout(location=4) flat in uint D; layout(location=5) in vec4 was; layout(location=6) in vec4 is;
+layout(location=0) in vec3 R; layout(location=1) in vec3 N; layout(location=2) in vec2 T; layout(location=3) in float A; layout(location=4) flat in uint D; layout(location=5) in vec4 was; layout(location=6) in vec4 is; layout(location=7) in vec3 H;
 #ifdef FORWARD
 layout(location=0) out vec4 o;
 #else
@@ -20,7 +20,7 @@ void main(){
   lod_=log2(max(max(length(dFdx(T)),length(dFdy(T))),1e-7));
 #endif
   CarMaterial m=CarMaterials(f.carMaterials).m[D]; vec3 E=normalize(-R), n=normalize(N); if(dot(n,E)<0. && !gl_FrontFacing) n=-n;
-  float ne=clamp(dot(n,E),0.,1.), ao=clamp(A,0.,1.); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,ne);
+  float ne=clamp(dot(n,E),0.,1.), ao=clamp(A,0.,1.); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,ne); scratch(f,m,H,s);
   Cell c=Cells(f.cells).c[f.carCell]; vec2 q=textureLod(TEX(c.top,EDGE),(R.xz+f.eye.xz-c.corner+44.)/600.,0.).rg; float dir=(1.+.66*(ao-1.))*min(q.g*2.,1.); ao*=q.r;
 #ifdef FORWARD
   if(m.prog==3 && s.alpha<.02) discard; // g_hAlphaTestRefValue from the GLOBAL_props material

@@ -1,13 +1,14 @@
-//! Tests without the window. The output is in the same words as in m4/check_*.js, so sprawdz.py reads both.
-//!   check kroki               the same steps as in the web version (runs kroki.js in Node; or: check kroki file.json)
+//! Tests without the window. sprawdz.py reads the numbers from the output.
+//!   check gra                 beat by beat against driving recorded in the game (m5/logs), and the road under its wheels
 //!   check tor 62              measurements on a flat plane
 //!   check miasto 62 1         15 minutes of random driving, seed 1
 //!   check turn 62 171         turns on a flat plane
 //!   check kerb 62             rocking on kerbs
 //!   check auta                every car of the game: does it drive
+//!   check tekstury FOLDER    every texture of the city and the cars, with a list of what uses them, for hd.py
 //!   check zrzut FOLDER [n]    what was read from the game's files, every n-th car and cell, for dane.py
-use dsf::{camera::Chase, collision::*, data::{self, Drive}, json::Json, map::Map, math::*, vehicle::*};
-use std::{collections::{BTreeMap, HashMap}, time::Instant};
+use dsf::{collision::*, data::{self, Drive}, map::Map, math::*, vehicle::*};
+use std::{collections::BTreeMap, f64::consts::PI, time::Instant};
 
 type Res = Result<bool, String>;
 /// Like JS toFixed: no "-0"
@@ -158,93 +159,138 @@ fn kerb(d: &Drive, w: &World, cells: &[P2]) -> Res {
     Ok(ok)
 }
 
-// --- step by step against the web version
+// --- against driving recorded in the game (m5/logs, made by the logger)
 
-enum Slot<'a> { F(&'a mut f64), A(&'a mut [f64]), B(&'a mut bool), I(&'a mut i32), U(&'a mut usize), N(&'a mut u32), O(&'a mut Option<V3>), G(&'a mut Option<Surface>), S(&'a mut Option<Safe>) }
-use Slot::*;
-impl Slot<'_> {
-    fn set(&mut self, j: &Json) {
-        match self {
-            F(x) => **x = j.f(), A(a) => for (i, x) in a.iter_mut().enumerate() { *x = j[i].f(); }, B(b) => **b = j.b(), I(i) => **i = j.f() as i32, U(i) => **i = j.f() as usize, N(i) => **i = j.f() as u32,
-            O(o) => **o = (!j.is_null()).then(|| j.v3()), G(g) => **g = (!j.is_null()).then(|| Surface { h: j["h"].f(), n: j["n"].v3(), kind: j["type"].f() as i32 }), S(s) => **s = (!j.is_null()).then(|| safe(j)),
+/// One recorded beat: the car before it (obj0) and after it (obj). The offsets are those of the game's own structures
+struct Beat<'a> { a: &'a [u8], b: &'a [u8], t: f64 }
+const WHEEL: usize = 0x164; const RAW: f64 = PI / 2048.; // the game's unit of the steering angle
+fn fl(m: &[u8], o: usize) -> f64 { let x = f32::from_le_bytes(m[o..o + 4].try_into().unwrap()) as f64; if x.is_nan() { 0. } else { x } }
+fn v3(m: &[u8], o: usize) -> V3 { [fl(m, o), fl(m, o + 4), fl(m, o + 8)] }
+fn int(m: &[u8], o: usize) -> i32 { i32::from_le_bytes(m[o..o + 4].try_into().unwrap()) }
+fn at(k: usize, o: usize) -> usize { 0x1AC + k * WHEEL + o }
+fn beats(file: &[u8]) -> Result<Vec<Beat<'_>>, String> {
+    let mut out = vec![]; let (mut p, mut hz, mut zero) = (0, 0., 0u64); let word = |p: usize| u32::from_le_bytes(file[p..p + 4].try_into().unwrap()) as usize;
+    while p + 24 <= file.len() && word(p) == 0x52465344 {
+        let (kind, own, size, clock) = (word(p + 4) & 0xFFFF, word(p + 4) >> 16, word(p + 8), u64::from_le_bytes(file[p + 16..p + 24].try_into().unwrap())); if size < 24 || p + size > file.len() { break; }
+        if kind == 1 { let s = String::from_utf8_lossy(&file[p + 24..p + size]); let n = s.split("\"qpc_hz\":").nth(1).ok_or("no clock in the recording")?; hz = n.trim_start().split(|c: char| !c.is_ascii_digit()).next().unwrap_or("").parse().map_err(|_| "no clock in the recording")?; zero = clock; }
+        if kind == 2 && own == 1 { out.push(Beat { a: &file[p + 40..p + 40 + 0x1400], b: &file[p + 40 + 0x1500..p + 40 + 0x2900], t: (clock - zero) as f64 / hz }); }
+        p += size;
+    }
+    if out.is_empty() { Err("no driving in the recording".into()) } else { Ok(out) }
+}
+/// Which of the game's wheels is which of ours: the nearest one
+fn pairs(c: &Vehicle, m: &[u8]) -> Vec<usize> { c.wheels.iter().map(|w| (0..4).min_by(|&i, &j| { let d = |k| { let q = v3(m, at(k, 0xE8)); (q[0] - w.at[0]).hypot(q[2] - w.at[2]) }; d(i).total_cmp(&d(j)) }).unwrap()).collect() }
+
+/// One beat with the whole state of the car taken from the recording; every result next to that of the game
+fn beat_by_beat(name: &str, d: &Drive, r: &[Beat], bad: &mut Vec<String>) {
+    let mut c = Vehicle::new(d, &Flat); let mine = pairs(&c, r[0].a); let mut e: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+    for i in 1..r.len() - 1 {
+        let (a, b, next) = (r[i].a, r[i].b, r[i + 1].a); let vel = v3(a, 0x40); if vel[0] == 0. && vel[2] == 0. { continue; }
+        let mut err = |k: String, ours: f64, game: f64| e.entry(k).or_default().push(((ours - game).abs(), game.abs()));
+        let pose = |c: &mut Vehicle, m: &[u8]| { c.pos = v3(m, 0x30); c.x = v3(m, 0); c.y = v3(m, 0x10); c.z = v3(m, 0x20); c.vel = v3(m, 0x40); c.ang = v3(m, 0x50); c.stick = -fl(m, 0xDC); }; pose(&mut c, a);
+        c.steer = -fl(a, 0xBC) * RAW; c.hold = fl(a, 0xA0); c.bal = fl(a, 0xD20); c.side = fl(a, 0xD24); c.react = fl(a, 0xD30); c.gx = fl(a, 0xD54); c.push = [fl(a, 0xD64), fl(a, 0xD68)]; c.was = v3(a, 0xD34); c.shoe = [fl(a, 0x84), fl(a, 0x88)];
+        let gear = |m| match int(m, 0x178) { 0 => -1, g => g }; c.clutch = fl(a, 0x170); c.rpm = fl(a, 0x174); c.shaft = fl(a, 0x17C); c.axle = c.shaft * c.conv; c.gear = gear(a); c.open = a[0x16D] != 0; c.auto = a[0x1A4] != 0; c.shift = int(a, 0x194) as f64;
+        for (w, &k) in c.wheels.iter_mut().zip(&mine) {
+            let f = |o| fl(a, at(k, o)); let q = v3(a, at(k, 0xE8)); w.at = [q[0], w.at[1], q[2]]; w.refp = q; w.rim = f(0x134); w.lag = [-f(0x130), f(0x13C)]; w.heat = f(0x140); w.slip = f(0x12C); w.ratio = f(0x138); w.slide = 0.;
+            let kind = int(b, at(k, 0x3C)); w.c = fl(b, at(k, 0xE4)); w.touch = kind != -2 && w.c > -0.3; w.contact = w.touch.then(|| v3(b, at(k, 0x1C))); w.ground = w.touch.then(|| Surface { h: fl(b, at(k, 0x20)), n: v3(b, at(k, 0x2C)), kind }); w.brush = v3(b, at(k, 0x118));
         }
-    }
-    /// Biggest difference
-    fn off(&self, j: &Json) -> f64 {
-        let list = |a: &[f64], j: &Json| a.iter().enumerate().map(|(i, x)| off(*x, j[i].f())).fold(0., f64::max); let either = |some: bool| if some == j.is_null() { f64::INFINITY } else { 0. };
-        match self {
-            F(x) => off(**x, j.f()), A(a) => list(a, j), B(b) => off(**b as i32 as f64, j.f()), I(i) => off(**i as f64, j.f()), U(i) => off(**i as f64, j.f()), N(i) => off(**i as f64, j.f()),
-            O(o) => o.map_or(either(false), |v| either(true).max(list(&v, j))), G(g) => g.map_or(either(false), |g| either(true).max(off(g.h, j["h"].f())).max(list(&g.n, &j["n"])).max(off(g.kind as f64, j["type"].f()))),
-            S(s) => s.map_or(either(false), |s| either(true).max(list(&s.pos, &j["pos"])).max(list(&s.q, &j["q"]))),
+        c.forces(Input { gas: fl(a, 0xC8).max(0.), brake: fl(a, 0xCC).max(0.), steer: -fl(a, 0xDC), hand: b[0xD0] != 0 });
+        err("balans".into(), c.bal, fl(b, 0xD20)); err("strona".into(), c.side, fl(b, 0xD24)); err("silnik".into(), c.rpm, fl(b, 0x174)); err("wal".into(), c.shaft, fl(b, 0x17C)); err("sprzeglo".into(), c.clutch, fl(b, 0x170)); err("bieg".into(), c.gear as f64, gear(b) as f64);
+        for (w, &k) in c.wheels.iter().zip(&mine) {
+            let end = if w.front { "przod" } else { "tyl" }; let v = |o| v3(b, at(k, o)); err(format!("obrot kola {end}"), w.rim, fl(b, at(k, 0x134))); err(format!("blokada {end}"), w.lock, fl(b, at(k, 0x158))); if !w.touch { continue; }
+            let f = add(v(0xC0), v(0xB0), 1.); let fwd = w.fwd.unwrap_or_default(); let turn = |q: V3| dot(q, c.x).atan2(dot(q, c.z)) * D;
+            err(format!("sprezyna {end}"), w.out[0], len(v(0xA0))); err(format!("opona wzdl {end}"), w.out[1], dot(f, v(0x44))); err(format!("opona bok {end}"), w.out[2], dot(f, w.side)); err(format!("kierunek {end}"), turn(fwd), turn(v(0x44)));
         }
+        if r[i + 1].t - r[i].t > 0.06 { continue; }
+        let (dv, our) = (sub(v3(next, 0x40), vel), sub(c.vel, vel)); let axes = [c.x, c.y, c.z];
+        if len(sub(dv, our)) < 0.6 { // more is a collision
+            for (n, q) in ["bok", "gora", "przod"].iter().zip(axes) { err(format!("dV {n}"), dot(our, q), dot(dv, q)); }
+            if fl(next, 0xA4) == 0. { let (dw, ow) = (sub(v3(next, 0x50), v3(a, 0x50)), sub(c.ang, v3(a, 0x50))); let fly = if c.down < c.wheels.len() { " w locie" } else { "" }; for (n, q) in ["pochylenie", "obrot", "przechyl"].iter().zip(axes) { err(format!("{n}{fly}"), dot(ow, q) * D * 25., dot(dw, q) * D * 25.); } }
+        }
+        pose(&mut c, next); c.steer = -fl(b, 0xBC) * RAW;
+        for (w, &k) in c.wheels.iter_mut().zip(&mine) { let v = v3(b, at(k, 0xF8)); w.vel = Some(v); w.slide = (fl(b, at(k, 0x128)) - fl(b, at(k, 0x134))).hypot(dot(v, v3(b, at(k, 0x54)))); }
+        let slip = dot(c.vel, c.x).atan2(c.speed().abs().max(0.5)); c.steering(slip, TICK); err("skret kol st".into(), c.steer * D, -fl(next, 0xBC) * RAW * D);
+    }
+    println!("\n{name:<22} probek   blad: mediana      90%      97%      99% | typowa wartosc (90%)");
+    for (k, mut q) in e {
+        let n = q.len(); let pick = |q: &[(f64, f64)], p: f64| q[(n - 1).min((n as f64 * p) as usize)]; q.sort_by(|a, b| a.1.total_cmp(&b.1)); let usual = pick(&q, 0.9).1; q.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!("{k:<22} {n:>6}          {:>9.4}{:>9.4}{:>9.4}{:>9.4} | {usual:.3}", pick(&q, 0.5).0, pick(&q, 0.9).0, pick(&q, 0.97).0, pick(&q, 0.99).0);
+        if let Some(l) = LIMITS.iter().find(|l| l.0 == k) { if !(pick(&q, 0.9).0 <= l.1) { bad.push(format!("{name}: {k} {:.4}, granica {}", pick(&q, 0.9).0, l.1)); } }
     }
 }
-/// Relative for big numbers
-fn off(a: f64, b: f64) -> f64 { let d = (a - b).abs() / b.abs().max(1.); if d.is_nan() { f64::INFINITY } else { d } }
-fn safe(j: &Json) -> Safe { Safe { pos: j["pos"].v3(), q: [0, 1, 2, 3].map(|i| j["q"][i].f()) } }
+/// Largest error allowed in 90% of the beats
+const LIMITS: [(&str, f64); 14] = [("balans", 0.003), ("strona", 0.0001), ("silnik", 1.), ("wal", 1.), ("obrot kola przod", 0.02), ("obrot kola tyl", 0.02), ("sprezyna przod", 0.002), ("sprezyna tyl", 0.002), ("opona wzdl tyl", 3.), ("opona bok tyl", 3.), ("dV bok", 0.008), ("dV przod", 0.006), ("obrot", 3.5), ("przechyl", 10.)];
 
-fn car_slots(c: &mut Vehicle) -> Vec<(&'static str, Slot<'_>)> {
-    vec![("pos", A(&mut c.pos)), ("q", A(&mut c.q)), ("vel", A(&mut c.vel)), ("ang", A(&mut c.ang)), ("X", A(&mut c.x)), ("Y", A(&mut c.y)), ("Z", A(&mut c.z)), ("steer", F(&mut c.steer)), ("stick", F(&mut c.stick)),
-        ("gear", I(&mut c.gear)), ("shift", F(&mut c.shift)), ("rpm", F(&mut c.rpm)), ("shaft", F(&mut c.shaft)), ("clutch", F(&mut c.clutch)), ("open", B(&mut c.open)), ("auto", B(&mut c.auto)), ("tick", F(&mut c.tick)),
-        ("react", F(&mut c.react)), ("axle", F(&mut c.axle)), ("bal", F(&mut c.bal)), ("level", F(&mut c.level)), ("push", A(&mut c.push)), ("gx", F(&mut c.gx)), ("side", F(&mut c.side)), ("hits", N(&mut c.hits)), ("hit", F(&mut c.hit)),
-        ("time", F(&mut c.time)), ("lost", F(&mut c.lost)), ("was", A(&mut c.was)), ("shoe", A(&mut c.shoe)), ("help", F(&mut c.help)), ("hold", F(&mut c.hold)), ("bump", F(&mut c.bump)), ("rear", F(&mut c.rear)), ("front", F(&mut c.front)),
-        ("down", U(&mut c.down)), ("older", S(&mut c.older)), ("safeAt", F(&mut c.safe_at)), ("rescues", N(&mut c.rescues))]
-}
-fn wheel_slots(w: &mut Wheel) -> Vec<(&'static str, Slot<'_>)> {
-    vec![("up", F(&mut w.up)), ("spin", F(&mut w.spin)), ("c", F(&mut w.c)), ("load", F(&mut w.load)), ("heat", F(&mut w.heat)), ("smoke", F(&mut w.smoke)), ("roll", F(&mut w.roll)), ("rim", F(&mut w.rim)), ("over", F(&mut w.over)),
-        ("lock", F(&mut w.lock)), ("slip", F(&mut w.slip)), ("ratio", F(&mut w.ratio)), ("slide", F(&mut w.slide)), ("brush", A(&mut w.brush)), ("lag", A(&mut w.lag)), ("touch", B(&mut w.touch)), ("ground", G(&mut w.ground)),
-        ("contact", O(&mut w.contact)), ("spot", O(&mut w.spot)), ("vel", O(&mut w.vel)), ("fwd", O(&mut w.fwd)), ("axle", A(&mut w.axle)), ("side", A(&mut w.side))]
-}
-fn cam_slots(c: &mut Chase) -> Vec<(&'static str, Slot<'_>)> {
-    vec![("shift", F(&mut c.shift)), ("up", A(&mut c.up)), ("head", A(&mut c.head)), ("pull", A(&mut c.pull)), ("fast", F(&mut c.fast)), ("sure", F(&mut c.sure)), ("turn", F(&mut c.turn)), ("rate", F(&mut c.rate)), ("vel", A(&mut c.vel)),
-        ("jolt", F(&mut c.jolt)), ("back", A(&mut c.back))]
-}
-fn shot_slots(s: &mut dsf::camera::Shot) -> Vec<(&'static str, Slot<'_>)> {
-    vec![("base", A(&mut s.base)), ("dir", A(&mut s.dir)), ("up", A(&mut s.up)), ("yaw", F(&mut s.yaw)), ("rate", F(&mut s.rate)), ("from", A(&mut s.from)), ("to", A(&mut s.to))]
-}
-/// Calls f for every value of the car and the camera together with its value from the web version
-fn all(c: &mut Vehicle, cam: &mut Chase, j: &Json, f: &mut dyn FnMut(&str, &mut Slot, &Json)) {
-    for (n, mut s) in car_slots(c) { f(n, &mut s, &j["car"][n]); }
-    for (i, w) in c.wheels.iter_mut().enumerate() { for (n, mut s) in wheel_slots(w) { f(&format!("koło {n}"), &mut s, &j["car"]["wheels"][i][n]); } }
-    for (n, mut s) in cam_slots(cam) { f(&format!("kamera {n}"), &mut s, &j["cam"][n]); }
-    for i in 0..5 { f("kamera trail", &mut A(&mut cam.trail[i]), &j["cam"]["trail"][i]); }
-    for (k, shot) in [("last", &mut cam.last), ("shot", &mut cam.shot)] { for (n, mut s) in shot_slots(shot) { f(&format!("kamera {k}.{n}"), &mut s, &j["cam"][k][n]); } }
+/// The road under the car of the recording: a plane
+struct Plane { x: f64, z: f64, h: f64, n: V3, kind: i32 }
+impl Plane { fn at(&self, x: f64, z: f64) -> f64 { self.h - (self.n[0] * (x - self.x) + self.n[2] * (z - self.z)) / self.n[1] } }
+impl Land for Plane {
+    fn ground(&self, x: f64, z: f64, _: f64) -> Option<Surface> { Some(Surface { h: self.at(x, z), n: self.n, kind: self.kind }) }
+    fn known(&self, _: f64, _: f64) -> bool { true }
+    fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None }
+    fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] }
 }
 
-fn steps(drive: &dyn Fn(u32) -> Result<Drive, String>, w: &World, file: &str) -> Res {
-    const MOST: f64 = 1e-6; let j = Json::parse(&std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?)?; let mut ok = true;
-    let mut worst = 0f64; let mut wrong = 0;
-    for p in j["points"].arr() {
-        let (x, y, z) = (p["x"].f(), p["y"].f(), p["z"].f()); let mut got = vec![]; w.surfaces(x, z, |s| got.push([s.h, s.n[0], s.n[1], s.n[2], s.kind as f64]));
-        let mut e = if got.len() == p["all"].arr().len() { got.iter().enumerate().flat_map(|(i, s)| { let q = &p["all"][i]; (0..5).map(move |k| off(s[k], q[k].f())) }).fold(0., f64::max) } else { f64::INFINITY };
-        e = e.max(G(&mut w.ground(x, z, y)).off(&p["ground"]));
-        e = e.max(match w.wall(x, y, z) { None if p["wall"].is_null() => 0., Some(q) if !p["wall"].is_null() => A(&mut [q.depth, q.n[0], q.n[1], q.n[2], q.solid as i32 as f64]).off(&p["wall"]), _ => f64::INFINITY });
-        if w.solids(x, z, 3.).len() != p["near"].f() as usize { e = f64::INFINITY; }
-        worst = worst.max(e); wrong += (e > MOST) as usize; if e > MOST && wrong < 6 { println!("  inny punkt: {x} {y} {z}"); }
+/// Stretches of 1.5 s driven by themselves from a recorded start with the recorded pedals and steering
+fn stretches(name: &str, d: &Drive, r: &[Beat]) {
+    const N: usize = 37; let mut out: BTreeMap<&str, Vec<[f64; 7]>> = BTreeMap::new(); let vel = |i: usize| v3(r[i].a, 0x40); let z = |i: usize| v3(r[i].a, 0x20);
+    let head = |z: V3| z[0].atan2(z[2]); let slip = |v: V3, x: V3, z: V3| dot(v, x).atan2(dot(v, z).abs()); let mine = pairs(&Vehicle::new(d, &Flat), r[0].a); let kinds = |i: usize| (0..4).map(move |k| int(r[i].b, at(k, 0x3C)));
+    let mut a = 0; while a + N < r.len() {
+        let s = a; a += 8; if len(vel(s)) < 8. { continue; }
+        if (s..=s + N).any(|i| int(r[i].b, 0xDB0) < 4 || z(i)[1].abs() > 0.1 || fl(r[i].a, 0x14) < 0.98 || i > s && (len(sub(vel(i), vel(i - 1))) > 1.6 || r[i].t - r[i - 1].t > 0.09)) { continue; }
+        let mut road = Plane { x: 0., z: 0., h: 0., n: [0., 1., 0.], kind: 0 };
+        let tilt = |road: &mut Plane, i: usize, pos: Option<V3>| { // the plane goes on under the car, tilted as in the recording
+            let (x, z) = pos.map_or((0., 0.), |p| (p[0], p[2])); road.h = if pos.is_some() { road.at(x, z) } else { 0. }; road.x = x; road.z = z; road.kind = int(r[i].b, at(1, 0x3C)).max(0);
+            let n = mulk((0..4).fold([0.; 3], |s, k| add(s, v3(r[i].a, at(k, 0x2C)), 1.)), 0.25); road.n = if n[1] > 0.5 { norm(n) } else { [0., 1., 0.] };
+        };
+        let track = |c: &mut Vehicle, i: usize| { for (w, &k) in c.wheels.iter_mut().zip(&mine) { let q = v3(r[i].a, at(k, 0xE8)); w.at[0] = q[0]; w.at[2] = q[2]; w.refp[0] = q[0]; w.refp[2] = q[2]; } // an axle may be bent after a collision
+            let help = fl(r[i].a, 0xA4); c.bump = if help > 0. { c.time - 2. + clamp((fl(r[i].a, 0xA0) - 1.) / 0.33 / help, 0., 1.) } else { -9. }; };
+        tilt(&mut road, s, None); let mut c = Vehicle::new(d, &road); c.place(&road, [0.; 3], head(z(s)) * 180. / PI); for _ in 0..240 { c.step(&road, Input { brake: 1., ..NONE }); }
+        let m = r[s].a; let gear = match int(m, 0x178) { 0 => -1, g => g }; let gas = |i: usize| fl(r[i].b, 0xC8);
+        c.vel = vel(s); c.was = c.vel; c.ang = v3(m, 0x50); c.rolling(fl(m, 0x17C) * c.conv, gear); c.steer = -fl(m, 0xBC) * RAW; c.stick = -fl(m, 0xDC); c.bal = fl(m, 0xD20); c.side = fl(m, 0xD24); c.gx = fl(m, 0xD54); c.react = fl(m, 0xD30); c.shoe = [fl(m, 0x84), fl(m, 0x88)]; c.help = fl(m, 0xA4); c.tick = 0.;
+        c.rpm = fl(m, 0x174); c.clutch = fl(m, 0x170); c.open = c.clutch < 1. && gas(s) == 0.; track(&mut c, s);
+        for (i, &k) in mine.iter().enumerate() {
+            let q = c.wheels[i].at; let v = c.vel_at(add(mulk(c.z, q[2]), c.x, q[0])); let turn = if c.wheels[i].front { c.steer } else { 0. }; let (along, across) = (dot(v, c.z), dot(v, c.x)); let side = across * turn.cos() - along * turn.sin(); let f = |o| fl(m, at(k, o));
+            let w = &mut c.wheels[i]; w.roll = along * turn.cos() + across * turn.sin(); w.rim = f(0x134); w.slip = side.atan2(w.roll.abs().max(5.)); w.ratio = (w.rim - w.roll) / w.roll.abs().max(1.5); w.slide = side.hypot(w.rim - w.roll); w.vel = Some(v); w.lag = [-f(0x130), f(0x13C)]; w.heat = f(0x140); w.brush = v3(m, at(k, 0x118));
+        }
+        let (mut game, mut ours) = (0f64, 0f64);
+        for i in s..s + N {
+            tilt(&mut road, i, Some(c.pos)); track(&mut c, i); let stick = -fl(r[i + 1].a, 0xDC); c.stick = stick; c.beat(&road, Input { gas: gas(i), brake: fl(r[i].b, 0xCC), steer: stick, hand: r[i].b[0xD0] != 0 });
+            let go = if len(sub(v3(r[i + 1].a, 0x30), v3(r[i].a, 0x30))) / len(vel(i + 1)).max(0.5) < 0.0375 { 1. / 30. } else { 1. / 24. }; for _ in 0..10 { c.go(&road, go / 10.); } // the game shares its frames out like this
+            let (g, o) = (slip(vel(i + 1), v3(r[i + 1].a, 0), z(i + 1)), slip(c.vel, c.x, c.z)); if g.abs() > game.abs() { game = g; } if o.abs() > ours.abs() { ours = o; }
+        }
+        let (yaw, own) = (wrap(head(z(s + N)) - head(z(s))) * D, wrap(head(c.z) - head(z(s))) * D); let (vg, vo) = (len(vel(s + N)) * 3.6, len(c.vel) * 3.6);
+        let kind = if (s..=s + N).any(|i| kinds(i).any(|k| ![1, 3, 5, 21].contains(&k))) { "inne podl" } else if (s..=s + N).any(|i| r[i].b[0xD0] != 0) { "reczny" } else if game.abs() > 0.35 { "drift" } else if (s..=s + N).any(|i| fl(r[i].a, 0xDC).abs() > 0.3) { "skret" } else { "prosto" };
+        out.entry(kind).or_default().push([yaw.abs(), own.abs(), (wrap((yaw - own) / D) * D).abs(), game.abs() * D, ours.abs() * D, (game - ours).abs() * D, vo - vg]);
     }
-    println!("kolizje: {} punktów, różnych {wrong}, największa różnica {worst:.1e}", j["points"].arr().len()); ok &= wrong == 0;
-
-    let mut cars: HashMap<u32, Drive> = HashMap::new(); let mut errors: BTreeMap<String, (f64, usize, usize)> = BTreeMap::new(); let (mut bad, mut hit, mut fly) = (0, 0, 0); let cases = j["cases"].arr();
-    for (i, q) in cases.iter().enumerate() {
-        let id = q["id"].f() as u32; if !cars.contains_key(&id) { cars.insert(id, drive(id)?); }
-        let mut c = Vehicle::new(&cars[&id], w); let mut cam = Chase::new(&c);
-        all(&mut c, &mut cam, &q["before"], &mut |_, s, j| s.set(j)); c.safe = safe(&q["before"]["car"]["safe"]);
-        let input = Input { gas: q["input"]["gas"].f(), brake: q["input"]["brake"].f(), steer: q["input"]["steer"].f(), hand: q["input"]["hand"].b() };
-        for k in 0..10 { c.step(w, input); if k & 1 == 1 { cam.step(&c); } }
-        hit += (c.bump == c.time || c.hit > 0.3) as usize; fly += (c.down < 4) as usize;
-        let mut most = 0f64; let mut note = |n: &str, e: f64| { let q = errors.entry(n.into()).or_insert((0., 0, 0)); if e > q.0 { q.0 = e; q.2 = i; } q.1 += (e > MOST) as usize; most = most.max(e); };
-        all(&mut c, &mut cam, &q["after"], &mut |n, s, j| note(n, s.off(j)));
-        let v = cam.view(&c, 0.3, 0.2, 0.1); note("obraz kamery", A(&mut [v.eye[0], v.eye[1], v.eye[2], v.at[0], v.at[1], v.at[2], v.fov]).off(&q["view"])); note("licznik", off(c.shown(), q["shown"].f()));
-        bad += (most > MOST) as usize;
-    }
-    println!("jazda: {} odcinków po 10 kroków ({hit} ze zderzeniem, {fly} z kołem w powietrzu), różnych {bad} (próg {MOST:.0e})", cases.len()); ok &= bad == 0 && !cases.is_empty();
-    let mut list: Vec<_> = errors.into_iter().collect(); list.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
-    for (n, (e, over, at)) in list.iter().take(if bad > 0 { 25 } else { 5 }) { println!("  {n:<22} do {e:.1e}, ponad próg {over}, najgorszy odcinek {at}"); }
-    println!("{}", if ok { "Zgodne z wersją web" } else { "ROZNICE" });
-    Ok(ok)
+    for (k, q) in out { let m = |i: usize| { let mut a: Vec<f64> = q.iter().map(|r| r[i]).collect(); a.sort_by(f64::total_cmp); a[a.len() / 2] };
+        println!("{name:<4} {k:<9} n {} | obrot 1,5 s |gra| {} nasz {} blad {} | poslizg maks gra {} nasz {} blad {} | predkosc blad {}", q.len(), f(m(0), 0), f(m(1), 0), f(m(2), 1), f(m(3), 0), f(m(4), 0), f(m(5), 1), f(m(6), 1)); }
 }
 
-/// The nine cells used by the web version, so that the numbers of both can be compared
+/// The road where the wheels of the recorded car touched it, against our own collision data
+fn road(name: &str, m: &Map, r: &[Beat], bad: &mut Vec<String>) -> Result<(), String> {
+    let near: std::collections::HashSet<_> = r.iter().flat_map(|q| { let p = v3(q.a, 0x30); let (x, z) = cell_key(p[0], p[2]); (-1..2).flat_map(move |i| (-1..2).map(move |j| (x + i, z + j))) }).collect();
+    let w = World::new(m.collision(|c| near.contains(&cell_key(c.min[0] + 1., c.min[1] + 1.)))?); let (mut off, mut lean, mut kind, mut none, mut all) = (vec![], vec![], 0, 0, 0);
+    for q in r { for k in 0..4 {
+        let sort = int(q.b, at(k, 0x3C)); if sort == -2 || fl(q.b, at(k, 0xE4)) <= 0. { continue; } all += 1; let p = v3(q.b, at(k, 0x1C));
+        match w.ground(p[0], p[2], p[1] + 0.3) { Some(g) if (g.h - p[1]).abs() < 0.5 => { off.push((g.h - p[1]).abs() * 1000.); lean.push(clamp(dot(g.n, v3(q.b, at(k, 0x2C))), -1., 1.).acos() * D); kind += (g.kind & 127 == sort & 127) as usize; } _ => none += 1 }
+    } }
+    off.sort_by(f64::total_cmp); lean.sort_by(f64::total_cmp); if off.is_empty() { return Err(format!("{name}: brak jezdni pod nagraniem")); } let n = off.len(); let share = 100. * kind as f64 / n as f64;
+    println!("{name:<5} jezdnia pod kołami: {all} punktów, brak {none}; wysokość: mediana {} mm, 90% {}, 99% {}; pochylenie 90% {} st.; ta sama nawierzchnia {}%", f(off[n / 2], 2), f(off[n * 9 / 10], 2), f(off[n * 99 / 100], 2), f(lean[n * 9 / 10], 2), f(share, 1));
+    if off[n * 9 / 10] > 5. || none * 100 > all || share < 99. { bad.push(format!("{name}: jezdnia")); } Ok(())
+}
+
+fn recorded(drive: &dyn Fn(u32) -> Result<Drive, String>, map: &Map) -> Res {
+    let (mut bad, mut done) = (vec![], vec![]);
+    for (name, id, file) in [("62", 62, "20261225-014342"), ("62-2", 62, "20261225-022952"), ("276", 276, "20261225-013610")] { // 62-2: a later drive, not used when the formulas were written
+        let file = data::logs().join(format!("{file}.dsflog")); let file = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?; let d = drive(id)?; beat_by_beat(name, &d, &beats(&file)?, &mut bad); done.push((name, d, file));
+    }
+    println!("\nOdcinki po 1,5 s"); for (name, d, file) in &done { stretches(name, d, &beats(file)?); }
+    println!(); for (name, _, file) in &done { road(name, map, &beats(file)?, &mut bad)?; }
+    for b in &bad { println!("  {b}"); } println!("{}", if bad.is_empty() { "Zgodne z nagraniami gry" } else { "ROZNICE" }); Ok(bad.is_empty())
+}
+
+/// Nine cells in the middle of the city
 fn nine(m: &Map) -> Result<Vec<CellData>, String> { let (a, b) = cell_key(-432.667, 2009.081); m.collision(|c| { let (x, z) = cell_key(c.min[0] + 1., c.min[1] + 1.); (x - a).abs() < 2 && (z - b).abs() < 2 }) }
 
 /// Every car: ten seconds of full gas, then turning and braking, on a flat plane
@@ -267,7 +313,7 @@ fn dump(g: &dsf::cars::Garage, m: &Map, dir: &str, step: usize) -> Res {
         one(&mut b, &words(&c.paints.iter().flat_map(|p| p.c2.into_iter().chain(p.c3).chain([p.power, p.bias, p.reflect, p.reflect_power, p.sheen, p.sheen_power])).collect::<Vec<_>>())); one(&mut b, &(c.materials.len() as u32).to_le_bytes());
         for m in &c.materials {
             one(&mut b, format!("{}|{:?}|{:?}|{}|{}|{:?}", m.name, m.kind, m.mask, m.packed, m.inside, m.groups).as_bytes()); one(&mut b, &words(&[m.spec, m.spec_power, m.reflect, m.f0, m.fresnel, m.colour[0], m.colour[1], m.colour[2]])); one(&mut b, bytes(&m.verts));
-            match m.tex { Some(t) => { let p = c.textures[t].rgba()?; one(&mut b, &bytes(&[p.w as u32, p.h as u32]).iter().copied().chain(p.px).collect::<Vec<u8>>()); } None => one(&mut b, &[]) }
+            match m.tex { Some(t) => { let p = c.textures[t].1.rgba()?; one(&mut b, &bytes(&[p.w as u32, p.h as u32]).iter().copied().chain(p.px).collect::<Vec<u8>>()); } None => one(&mut b, &[]) }
         }
         save(format!("auto-{id}"), b)
     }) { r?; }
@@ -282,6 +328,16 @@ fn dump(g: &dsf::cars::Garage, m: &Map, dir: &str, step: usize) -> Res {
     println!("zapisane: co {step}. z {} aut i {} komórek", g.list.len(), m.cells.len()); Ok(true)
 }
 
+/// Files for hd.py: the textures as they are in the game and spis.tsv: number, where from, kind of use, smallest alpha that is drawn, which material
+fn sheets(g: &dsf::cars::Garage, m: &Map, dir: &str) -> Res {
+    let dir = std::path::Path::new(dir); std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; let mut list: BTreeMap<u64, [String; 4]> = BTreeMap::new(); let save = |u: u64, d: &dsf::pack::Dds| std::fs::write(dir.join(format!("{u:016x}.dds")), &d.bytes).map_err(|e| e.to_string());
+    for q in &m.materials { for (k, slot) in dsf::city::SLOTS.iter().enumerate() { let u = q.texture(slot); let Some(e) = m.textures.get(&u) else { continue }; let cut = q.number("g_hAlphaTestRefValue", -1.);
+        let l = list.entry(u).or_insert_with(|| ["miasto".into(), String::new(), String::new(), q.path.clone()]); if l[1].is_empty() { save(u, &m.texture(*e)?)?; } for (i, x) in [(1, format!("{k}{}{}{}", if q.leaf { "l" } else { "" }, if q.blend() { "b" } else { "" }, if q.atlas() { "a" } else { "" })), (2, format!("{cut}"))] { if !l[i].split(' ').any(|y| y == x) { if !l[i].is_empty() { l[i].push(' '); } l[i] += &x; } } } }
+    for r in dsf::jobs::all(g.list.len(), |i| g.load(g.list[i].id, dsf::cars::ALL)) { let c = r?; for (i, (u, d)) in c.textures.iter().enumerate() { if list.contains_key(u) { continue; } save(*u, d)?; let q: Vec<&dsf::cars::Material> = c.materials.iter().filter(|q| q.tex == Some(i)).collect();
+        list.insert(*u, ["auto".into(), (if q.iter().any(|q| q.packed) { "kanały" } else { "obraz" }).into(), String::new(), q[0].name.clone()]); } }
+    let text: String = list.iter().map(|(u, l)| format!("{u:016x}\t{}\n", l.join("\t"))).collect(); std::fs::write(dir.join("spis.tsv"), text).map_err(|e| e.to_string())?; println!("tekstury: {}", list.len()); Ok(true)
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let arg = |i: usize| a.get(i).map(|s| s.as_str()).unwrap_or(""); let id = |i: usize| arg(i).parse().unwrap_or(62);
     let go = || -> Res {
@@ -292,14 +348,10 @@ fn main() {
             "turn" => { for i in 1..a.len().max(2) { turns(id(i), garage.list.iter().find(|c| c.id == id(i)).map_or("", |c| c.class.as_str()), &drive(id(i))?); } Ok(true) }
             "kerb" => { let c = nine(&data::map(&game)?)?; let mins: Vec<P2> = c.iter().map(|c| c.min).collect(); kerb(&drive(id(1))?, &World::new(c), &mins) }
             "auta" => cars(&garage),
+            "tekstury" => sheets(&garage, &data::map(&game)?, arg(1)),
             "zrzut" => { dump(&garage, &data::map(&game)?, arg(1), arg(2).parse().unwrap_or(1))?; for q in &dsf::media::Media::load(&game)?.skies { let b = q.turn.to_le_bytes().iter().chain(dsf::gpu::bytes(&q.px)).copied().collect::<Vec<u8>>(); std::fs::write(std::path::Path::new(arg(1)).join(format!("niebo-{}", q.name)), b).map_err(|e| e.to_string())?; } Ok(true) }
-            "kroki" if arg(1).is_empty() => {
-                let file = std::env::temp_dir().join(format!("dsf-kroki-{}.json", std::process::id())); let path = file.to_string_lossy();
-                let ran = std::process::Command::new("node").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/kroki.js")).arg(&file).status().map_err(|e| format!("node: {e}"))?;
-                let r = if ran.success() { steps(&drive, &world()?, &path) } else { Err("kroki.js nie przeszedł".into()) }; let _ = std::fs::remove_file(&file); r
-            }
-            "kroki" => steps(&drive, &world()?, arg(1)),
-            _ => Err("check kroki [FILE] | tor [car] | miasto [car] [seed] | turn [cars] | kerb [car] | auta | zrzut FOLDER [n]".into()),
+            "gra" => recorded(&drive, &data::map(&game)?),
+            _ => Err("check gra | tor [car] | miasto [car] [seed] | turn [cars] | kerb [car] | auta | zrzut FOLDER [n]".into()),
         }
     };
     match go() { Ok(true) => {} Ok(false) => std::process::exit(1), Err(e) => { eprintln!("Błąd: {e}"); std::process::exit(2) } }

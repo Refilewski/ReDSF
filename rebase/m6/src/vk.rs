@@ -44,6 +44,8 @@ pub const VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: i32 = 3;
 pub const VK_DYNAMIC_STATE_SCISSOR: i32 = 1;
 pub const VK_DYNAMIC_STATE_VIEWPORT: i32 = 0;
 pub const VK_ERROR_OUT_OF_DATE_KHR: i32 = -1000001004;
+pub const VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT: i32 = 64;
+pub const VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT: i32 = 8;
 pub const VK_EXT_DEBUG_UTILS_EXTENSION_NAME: &CStr = c"VK_EXT_debug_utils";
 pub const VK_FILTER_LINEAR: i32 = 1;
 pub const VK_FILTER_NEAREST: i32 = 0;
@@ -73,6 +75,8 @@ pub const VK_IMAGE_ASPECT_DEPTH_BIT: i32 = 2;
 pub const VK_IMAGE_LAYOUT_GENERAL: i32 = 1;
 pub const VK_IMAGE_LAYOUT_PRESENT_SRC_KHR: i32 = 1000001002;
 pub const VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: i32 = 7;
+pub const VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: i32 = 6;
+pub const VK_IMAGE_LAYOUT_UNDEFINED: i32 = 0;
 pub const VK_IMAGE_TYPE_2D: i32 = 1;
 pub const VK_IMAGE_TYPE_3D: i32 = 2;
 pub const VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT: i32 = 16;
@@ -87,6 +91,8 @@ pub const VK_INDEX_TYPE_NONE_KHR: i32 = 1000165000;
 pub const VK_INDEX_TYPE_UINT32: i32 = 1;
 pub const VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME: &CStr = c"VK_KHR_acceleration_structure";
 pub const VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME: &CStr = c"VK_KHR_deferred_host_operations";
+pub const VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME: &CStr = c"VK_KHR_external_memory_win32";
+pub const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME: &CStr = c"VK_KHR_external_semaphore_win32";
 pub const VK_KHR_RAY_QUERY_EXTENSION_NAME: &CStr = c"VK_KHR_ray_query";
 pub const VK_KHR_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_surface";
 pub const VK_KHR_SWAPCHAIN_EXTENSION_NAME: &CStr = c"VK_KHR_swapchain";
@@ -106,10 +112,12 @@ pub const VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST: i32 = 3;
 pub const VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: i32 = 4;
 pub const VK_QUERY_RESULT_64_BIT: i32 = 1;
 pub const VK_QUERY_TYPE_TIMESTAMP: i32 = 2;
+pub const VK_QUEUE_FAMILY_EXTERNAL: u32 = !1;
 pub const VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE: i32 = 2;
 pub const VK_SAMPLER_ADDRESS_MODE_REPEAT: i32 = 0;
 pub const VK_SAMPLER_MIPMAP_MODE_LINEAR: i32 = 1;
 pub const VK_SAMPLER_MIPMAP_MODE_NEAREST: i32 = 0;
+pub const VK_SEMAPHORE_TYPE_TIMELINE: i32 = 1;
 pub const VK_SHADER_STAGE_ALL: i32 = 2147483647;
 pub const VK_SHADER_STAGE_COMPUTE_BIT: i32 = 32;
 pub const VK_SHADER_STAGE_FRAGMENT_BIT: i32 = 16;
@@ -146,21 +154,27 @@ pub const VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO: i32
 pub const VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO: i32 = 32;
 pub const VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO: i32 = 3;
 pub const VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO: i32 = 2;
+pub const VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO: i32 = 1000072001;
 pub const VK_STRUCTURE_TYPE_FENCE_CREATE_INFO: i32 = 8;
 pub const VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO: i32 = 28;
 pub const VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO: i32 = 14;
 pub const VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2: i32 = 1000314002;
 pub const VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO: i32 = 15;
+pub const VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR: i32 = 1000073000;
+pub const VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR: i32 = 1000078000;
 pub const VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO: i32 = 1;
 pub const VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO: i32 = 1000060000;
 pub const VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO: i32 = 5;
 pub const VK_STRUCTURE_TYPE_MEMORY_BARRIER_2: i32 = 1000314000;
+pub const VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO: i32 = 1000127001;
+pub const VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR: i32 = 1000073002;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR: i32 = 1000150013;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ANTI_LAG_FEATURES_AMD: i32 = 1000476000;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: i32 = 1000059000;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2: i32 = 1000059001;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR: i32 = 1000348013;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: i32 = 49;
+pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES: i32 = 50;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: i32 = 51;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES: i32 = 53;
 pub const VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO: i32 = 26;
@@ -182,6 +196,7 @@ pub const VK_STRUCTURE_TYPE_RENDERING_INFO: i32 = 1000044000;
 pub const VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO: i32 = 31;
 pub const VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO: i32 = 9;
 pub const VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO: i32 = 1000314005;
+pub const VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO: i32 = 1000207002;
 pub const VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO: i32 = 16;
 pub const VK_STRUCTURE_TYPE_SUBMIT_INFO_2: i32 = 1000314004;
 pub const VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR: i32 = 1000001000;
@@ -237,6 +252,9 @@ pub type VkDeviceCreateFlags = u32;
 pub type VkDeviceMemory = u64;
 pub type VkDeviceQueueCreateFlags = u32;
 pub type VkDynamicState = i32;
+pub type VkExternalMemoryHandleTypeFlagBits = i32;
+pub type VkExternalMemoryHandleTypeFlags = u32;
+pub type VkExternalSemaphoreHandleTypeFlagBits = i32;
 pub type VkFence = u64;
 pub type VkFenceCreateFlags = u32;
 pub type VkFilter = i32;
@@ -284,6 +302,7 @@ pub type VkPipelineStageFlags2 = u64;
 pub type VkPipelineTessellationStateCreateFlags = u32;
 pub type VkPipelineVertexInputStateCreateFlags = u32;
 pub type VkPipelineViewportStateCreateFlags = u32;
+pub type VkPointClippingBehavior = i32;
 pub type VkPolygonMode = i32;
 pub type VkPresentModeKHR = i32;
 pub type VkPrimitiveTopology = i32;
@@ -307,6 +326,8 @@ pub type VkSamplerCreateFlags = u32;
 pub type VkSamplerMipmapMode = i32;
 pub type VkSemaphore = u64;
 pub type VkSemaphoreCreateFlags = u32;
+pub type VkSemaphoreImportFlags = u32;
+pub type VkSemaphoreType = i32;
 pub type VkShaderModule = u64;
 pub type VkShaderModuleCreateFlags = u32;
 pub type VkShaderStageFlagBits = i32;
@@ -314,6 +335,7 @@ pub type VkShaderStageFlags = u32;
 pub type VkSharingMode = i32;
 pub type VkStencilOp = i32;
 pub type VkStructureType = i32;
+pub type VkSubgroupFeatureFlags = u32;
 pub type VkSubmitFlags = u32;
 pub type VkSurfaceKHR = u64;
 pub type VkSurfaceTransformFlagBitsKHR = i32;
@@ -414,6 +436,8 @@ impl Default for VkExtensionProperties { fn default() -> Self { unsafe { std::me
 impl Default for VkExtent2D { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkExtent3D { pub width: u32, pub height: u32, pub depth: u32 }
 impl Default for VkExtent3D { fn default() -> Self { unsafe { std::mem::zeroed() } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkExternalMemoryImageCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub handleTypes: VkExternalMemoryHandleTypeFlags }
+impl Default for VkExternalMemoryImageCreateInfo { fn default() -> Self { VkExternalMemoryImageCreateInfo { sType: VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkFenceCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkFenceCreateFlags }
 impl Default for VkFenceCreateInfo { fn default() -> Self { VkFenceCreateInfo { sType: VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkGraphicsPipelineCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkPipelineCreateFlags, pub stageCount: u32, pub pStages: *const VkPipelineShaderStageCreateInfo, pub pVertexInputState: *const VkPipelineVertexInputStateCreateInfo, pub pInputAssemblyState: *const VkPipelineInputAssemblyStateCreateInfo, pub pTessellationState: *const VkPipelineTessellationStateCreateInfo, pub pViewportState: *const VkPipelineViewportStateCreateInfo, pub pRasterizationState: *const VkPipelineRasterizationStateCreateInfo, pub pMultisampleState: *const VkPipelineMultisampleStateCreateInfo, pub pDepthStencilState: *const VkPipelineDepthStencilStateCreateInfo, pub pColorBlendState: *const VkPipelineColorBlendStateCreateInfo, pub pDynamicState: *const VkPipelineDynamicStateCreateInfo, pub layout: VkPipelineLayout, pub renderPass: VkRenderPass, pub subpass: u32, pub basePipelineHandle: VkPipeline, pub basePipelineIndex: i32 }
@@ -430,6 +454,10 @@ impl Default for VkImageSubresourceLayers { fn default() -> Self { unsafe { std:
 impl Default for VkImageSubresourceRange { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkImageViewCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkImageViewCreateFlags, pub image: VkImage, pub viewType: VkImageViewType, pub format: VkFormat, pub components: VkComponentMapping, pub subresourceRange: VkImageSubresourceRange }
 impl Default for VkImageViewCreateInfo { fn default() -> Self { VkImageViewCreateInfo { sType: VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkImportMemoryWin32HandleInfoKHR { pub sType: VkStructureType, pub pNext: *const c_void, pub handleType: VkExternalMemoryHandleTypeFlagBits, pub handle: *mut c_void, pub name: *const u16 }
+impl Default for VkImportMemoryWin32HandleInfoKHR { fn default() -> Self { VkImportMemoryWin32HandleInfoKHR { sType: VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkImportSemaphoreWin32HandleInfoKHR { pub sType: VkStructureType, pub pNext: *const c_void, pub semaphore: VkSemaphore, pub flags: VkSemaphoreImportFlags, pub handleType: VkExternalSemaphoreHandleTypeFlagBits, pub handle: *mut c_void, pub name: *const u16 }
+impl Default for VkImportSemaphoreWin32HandleInfoKHR { fn default() -> Self { VkImportSemaphoreWin32HandleInfoKHR { sType: VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkInstanceCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkInstanceCreateFlags, pub pApplicationInfo: *const VkApplicationInfo, pub enabledLayerCount: u32, pub ppEnabledLayerNames: *const *const c_char, pub enabledExtensionCount: u32, pub ppEnabledExtensionNames: *const *const c_char }
 impl Default for VkInstanceCreateInfo { fn default() -> Self { VkInstanceCreateInfo { sType: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryAllocateFlagsInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkMemoryAllocateFlags, pub deviceMask: u32 }
@@ -438,12 +466,16 @@ impl Default for VkMemoryAllocateFlagsInfo { fn default() -> Self { VkMemoryAllo
 impl Default for VkMemoryAllocateInfo { fn default() -> Self { VkMemoryAllocateInfo { sType: VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryBarrier2 { pub sType: VkStructureType, pub pNext: *const c_void, pub srcStageMask: VkPipelineStageFlags2, pub srcAccessMask: VkAccessFlags2, pub dstStageMask: VkPipelineStageFlags2, pub dstAccessMask: VkAccessFlags2 }
 impl Default for VkMemoryBarrier2 { fn default() -> Self { VkMemoryBarrier2 { sType: VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryDedicatedAllocateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub image: VkImage, pub buffer: VkBuffer }
+impl Default for VkMemoryDedicatedAllocateInfo { fn default() -> Self { VkMemoryDedicatedAllocateInfo { sType: VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryHeap { pub size: u64, pub flags: VkMemoryHeapFlags }
 impl Default for VkMemoryHeap { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryRequirements { pub size: u64, pub alignment: u64, pub memoryTypeBits: u32 }
 impl Default for VkMemoryRequirements { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryType { pub propertyFlags: VkMemoryPropertyFlags, pub heapIndex: u32 }
 impl Default for VkMemoryType { fn default() -> Self { unsafe { std::mem::zeroed() } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkMemoryWin32HandlePropertiesKHR { pub sType: VkStructureType, pub pNext: *mut c_void, pub memoryTypeBits: u32 }
+impl Default for VkMemoryWin32HandlePropertiesKHR { fn default() -> Self { VkMemoryWin32HandlePropertiesKHR { sType: VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkOffset2D { pub x: i32, pub y: i32 }
 impl Default for VkOffset2D { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkOffset3D { pub x: i32, pub y: i32, pub z: i32 }
@@ -470,6 +502,8 @@ impl Default for VkPhysicalDeviceRayQueryFeaturesKHR { fn default() -> Self { Vk
 impl Default for VkPhysicalDeviceSparseProperties { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan11Features { pub sType: VkStructureType, pub pNext: *mut c_void, pub storageBuffer16BitAccess: u32, pub uniformAndStorageBuffer16BitAccess: u32, pub storagePushConstant16: u32, pub storageInputOutput16: u32, pub multiview: u32, pub multiviewGeometryShader: u32, pub multiviewTessellationShader: u32, pub variablePointersStorageBuffer: u32, pub variablePointers: u32, pub protectedMemory: u32, pub samplerYcbcrConversion: u32, pub shaderDrawParameters: u32 }
 impl Default for VkPhysicalDeviceVulkan11Features { fn default() -> Self { VkPhysicalDeviceVulkan11Features { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan11Properties { pub sType: VkStructureType, pub pNext: *mut c_void, pub deviceUUID: [u8; 16], pub driverUUID: [u8; 16], pub deviceLUID: [u8; 8], pub deviceNodeMask: u32, pub deviceLUIDValid: u32, pub subgroupSize: u32, pub subgroupSupportedStages: VkShaderStageFlags, pub subgroupSupportedOperations: VkSubgroupFeatureFlags, pub subgroupQuadOperationsInAllStages: u32, pub pointClippingBehavior: VkPointClippingBehavior, pub maxMultiviewViewCount: u32, pub maxMultiviewInstanceIndex: u32, pub protectedNoFault: u32, pub maxPerSetDescriptors: u32, pub maxMemoryAllocationSize: u64 }
+impl Default for VkPhysicalDeviceVulkan11Properties { fn default() -> Self { VkPhysicalDeviceVulkan11Properties { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan12Features { pub sType: VkStructureType, pub pNext: *mut c_void, pub samplerMirrorClampToEdge: u32, pub drawIndirectCount: u32, pub storageBuffer8BitAccess: u32, pub uniformAndStorageBuffer8BitAccess: u32, pub storagePushConstant8: u32, pub shaderBufferInt64Atomics: u32, pub shaderSharedInt64Atomics: u32, pub shaderFloat16: u32, pub shaderInt8: u32, pub descriptorIndexing: u32, pub shaderInputAttachmentArrayDynamicIndexing: u32, pub shaderUniformTexelBufferArrayDynamicIndexing: u32, pub shaderStorageTexelBufferArrayDynamicIndexing: u32, pub shaderUniformBufferArrayNonUniformIndexing: u32, pub shaderSampledImageArrayNonUniformIndexing: u32, pub shaderStorageBufferArrayNonUniformIndexing: u32, pub shaderStorageImageArrayNonUniformIndexing: u32, pub shaderInputAttachmentArrayNonUniformIndexing: u32, pub shaderUniformTexelBufferArrayNonUniformIndexing: u32, pub shaderStorageTexelBufferArrayNonUniformIndexing: u32, pub descriptorBindingUniformBufferUpdateAfterBind: u32, pub descriptorBindingSampledImageUpdateAfterBind: u32, pub descriptorBindingStorageImageUpdateAfterBind: u32, pub descriptorBindingStorageBufferUpdateAfterBind: u32, pub descriptorBindingUniformTexelBufferUpdateAfterBind: u32, pub descriptorBindingStorageTexelBufferUpdateAfterBind: u32, pub descriptorBindingUpdateUnusedWhilePending: u32, pub descriptorBindingPartiallyBound: u32, pub descriptorBindingVariableDescriptorCount: u32, pub runtimeDescriptorArray: u32, pub samplerFilterMinmax: u32, pub scalarBlockLayout: u32, pub imagelessFramebuffer: u32, pub uniformBufferStandardLayout: u32, pub shaderSubgroupExtendedTypes: u32, pub separateDepthStencilLayouts: u32, pub hostQueryReset: u32, pub timelineSemaphore: u32, pub bufferDeviceAddress: u32, pub bufferDeviceAddressCaptureReplay: u32, pub bufferDeviceAddressMultiDevice: u32, pub vulkanMemoryModel: u32, pub vulkanMemoryModelDeviceScope: u32, pub vulkanMemoryModelAvailabilityVisibilityChains: u32, pub shaderOutputViewportIndex: u32, pub shaderOutputLayer: u32, pub subgroupBroadcastDynamicId: u32 }
 impl Default for VkPhysicalDeviceVulkan12Features { fn default() -> Self { VkPhysicalDeviceVulkan12Features { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan13Features { pub sType: VkStructureType, pub pNext: *mut c_void, pub robustImageAccess: u32, pub inlineUniformBlock: u32, pub descriptorBindingInlineUniformBlockUpdateAfterBind: u32, pub pipelineCreationCacheControl: u32, pub privateData: u32, pub shaderDemoteToHelperInvocation: u32, pub shaderTerminateInvocation: u32, pub subgroupSizeControl: u32, pub computeFullSubgroups: u32, pub synchronization2: u32, pub textureCompressionASTC_HDR: u32, pub shaderZeroInitializeWorkgroupMemory: u32, pub dynamicRendering: u32, pub shaderIntegerDotProduct: u32, pub maintenance4: u32 }
@@ -520,6 +554,8 @@ impl Default for VkSamplerCreateInfo { fn default() -> Self { VkSamplerCreateInf
 impl Default for VkSemaphoreCreateInfo { fn default() -> Self { VkSemaphoreCreateInfo { sType: VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkSemaphoreSubmitInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub semaphore: VkSemaphore, pub value: u64, pub stageMask: VkPipelineStageFlags2, pub deviceIndex: u32 }
 impl Default for VkSemaphoreSubmitInfo { fn default() -> Self { VkSemaphoreSubmitInfo { sType: VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkSemaphoreTypeCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub semaphoreType: VkSemaphoreType, pub initialValue: u64 }
+impl Default for VkSemaphoreTypeCreateInfo { fn default() -> Self { VkSemaphoreTypeCreateInfo { sType: VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkShaderModuleCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkShaderModuleCreateFlags, pub codeSize: usize, pub pCode: *const u32 }
 impl Default for VkShaderModuleCreateInfo { fn default() -> Self { VkShaderModuleCreateInfo { sType: VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkSpecializationInfo { pub mapEntryCount: u32, pub pMapEntries: *const VkSpecializationMapEntry, pub dataSize: usize, pub pData: *const c_void }
@@ -634,17 +670,21 @@ table! { Device:
     vkDestroyImage(device: VkDevice, image: VkImage, pAllocator: *const VkAllocationCallbacks);
     vkDestroyImageView(device: VkDevice, imageView: VkImageView, pAllocator: *const VkAllocationCallbacks);
     vkDestroyPipeline(device: VkDevice, pipeline: VkPipeline, pAllocator: *const VkAllocationCallbacks);
+    vkDestroySemaphore(device: VkDevice, semaphore: VkSemaphore, pAllocator: *const VkAllocationCallbacks);
     vkDestroyShaderModule(device: VkDevice, shaderModule: VkShaderModule, pAllocator: *const VkAllocationCallbacks);
     vkDestroySwapchainKHR(device: VkDevice, swapchain: VkSwapchainKHR, pAllocator: *const VkAllocationCallbacks);
     vkEndCommandBuffer(commandBuffer: VkCommandBuffer) -> VkResult;
+    vkFreeMemory(device: VkDevice, memory: VkDeviceMemory, pAllocator: *const VkAllocationCallbacks);
     vkGetAccelerationStructureBuildSizesKHR(device: VkDevice, buildType: VkAccelerationStructureBuildTypeKHR, pBuildInfo: *const VkAccelerationStructureBuildGeometryInfoKHR, pMaxPrimitiveCounts: *const u32, pSizeInfo: *mut VkAccelerationStructureBuildSizesInfoKHR);
     vkGetAccelerationStructureDeviceAddressKHR(device: VkDevice, pInfo: *const VkAccelerationStructureDeviceAddressInfoKHR) -> u64;
     vkGetBufferDeviceAddress(device: VkDevice, pInfo: *const VkBufferDeviceAddressInfo) -> u64;
     vkGetBufferMemoryRequirements(device: VkDevice, buffer: VkBuffer, pMemoryRequirements: *mut VkMemoryRequirements);
     vkGetDeviceQueue(device: VkDevice, queueFamilyIndex: u32, queueIndex: u32, pQueue: *mut VkQueue);
     vkGetImageMemoryRequirements(device: VkDevice, image: VkImage, pMemoryRequirements: *mut VkMemoryRequirements);
+    vkGetMemoryWin32HandlePropertiesKHR(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, handle: *mut c_void, pMemoryWin32HandleProperties: *mut VkMemoryWin32HandlePropertiesKHR) -> VkResult;
     vkGetQueryPoolResults(device: VkDevice, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32, dataSize: usize, pData: *mut c_void, stride: u64, flags: VkQueryResultFlags) -> VkResult;
     vkGetSwapchainImagesKHR(device: VkDevice, swapchain: VkSwapchainKHR, pSwapchainImageCount: *mut u32, pSwapchainImages: *mut VkImage) -> VkResult;
+    vkImportSemaphoreWin32HandleKHR(device: VkDevice, pImportSemaphoreWin32HandleInfo: *const VkImportSemaphoreWin32HandleInfoKHR) -> VkResult;
     vkMapMemory(device: VkDevice, memory: VkDeviceMemory, offset: u64, size: u64, flags: VkMemoryMapFlags, ppData: *mut *mut c_void) -> VkResult;
     vkQueuePresentKHR(queue: VkQueue, pPresentInfo: *const VkPresentInfoKHR) -> VkResult;
     vkQueueSubmit2(queue: VkQueue, submitCount: u32, pSubmits: *const VkSubmitInfo2, fence: VkFence) -> VkResult;

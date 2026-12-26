@@ -2,7 +2,7 @@
 //! Rewritten from driversf-forza (MIT, Copyright (c) 2026 xob0t): formats/{vehicles,vehicle_mesh,upvh,vo3d}.py, convert/paint.py, convert/forza2dsf/wheels.py (rest height)
 //! and the "physical" scene of game/car_render.py, plus m1/export_car.py. `check dane` compares every car with those programs.
 //! A car is three entries of the archive: 0 the full one (textures, paints, wheels, handling; its shape is for damage), 1 the interior, 2 the clean exterior drawn here.
-use crate::{data::Drive, math::V3, pack::*};
+use crate::{data::Drive, math::{dot, V3}, pack::*};
 use std::{collections::{BTreeMap, HashMap, HashSet}, path::Path};
 
 const fn id(b: [u8; 8]) -> Uid { u64::from_le_bytes(b) }
@@ -11,6 +11,9 @@ const GLASS: [Uid; 3] = [id([0x00, 0x12, 0x83, 0x36, 0x9a, 0xfd, 0x10, 0x27]), i
 const TRIM: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x3b, 0x12, 0xfe, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x97, 0x53, 0xb1, 0x4e, 0x2a])];
 const TYRE: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x37, 0xb2, 0xfd, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x9b, 0x53, 0xb1, 0x4e, 0x2a])];
 const CHROME: [Uid; 2] = [id([0xa0, 0x12, 0xf0, 0x13, 0x06, 0xd5, 0x7a, 0x2a]), id([0x00, 0x12, 0x83, 0x38, 0xd7, 0xfd, 0x10, 0x27])];
+
+/// Bent metal in the colours, a mask of scratches in alpha (driversf-forza, research/damage.md)
+const SCRATCHES: Uid = id([0x00, 0x12, 0x2b, 0x6d, 0xb3, 0xfa, 0x12, 0x27]);
 
 /// Handling values the game uses when a car leaves them out (Driver.exe, FUN_0088AC20). 239, 594 and 604 are whole numbers in the same four bytes.
 const DEFAULTS: &str = "0:1700 1:1000 2:770 3:0.3 4:0 13:15 14:0.005 15:6200 16:12500 17:3200 18:500 24:10 25:0 26:1 30:0.2 32:0 36:1 37:0.76 38:0 39:0 40:2383 41:12000 42:13000 138:1 139:1.79 140:-17 141:-17 160:160 161:30 \
@@ -35,10 +38,19 @@ pub struct Paint { pub c2: V3, pub c3: V3, pub power: f64, pub bias: f64, pub re
 pub enum Kind { Paint, Glass, Trim, Tyre, Chrome, Lights, Gloss, Chassis, Decal }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mask { None, Green, Alpha }
-/// Vertices: position, normal, uv, sky light. groups: wheel (-1: body), first vertex, count
-pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, pub packed: bool, pub inside: bool, pub spec: f64, pub spec_power: f64, pub mask: Mask, pub reflect: f64, pub f0: f64, pub fresnel: f64, pub colour: V3, pub verts: Vec<f32>, pub groups: Vec<(i32, i32, i32)> }
-/// bodies: how many versions of the body there are, like an open and a closed roof
-pub struct Car { pub materials: Vec<Material>, pub textures: Vec<Dds>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive }
+/// Vertices: position, normal, uv, sky light. groups: wheel (-1: body, always the first one), first vertex, count. bend: for the vertices of the body
+pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, pub packed: bool, pub inside: bool, pub spec: f64, pub spec_power: f64, pub mask: Mask, pub reflect: f64, pub f0: f64, pub fresnel: f64, pub colour: V3, pub verts: Vec<f32>, pub groups: Vec<(i32, i32, i32)>, pub bend: Vec<Bend> }
+/// What damage does to a point of the body: where it goes when fully crushed, the angles of its normal and how they change, its place on the sheet of scratches,
+/// which panel's damage it takes and which loose panel it moves with (NONE: none)
+#[derive(Clone, Copy)]
+pub struct Bend { pub to: [f32; 3], pub turn: [f32; 4], pub scratch: [f32; 2], pub panel: u16, pub part: u16 }
+pub const NONE: u16 = u16::MAX;
+/// A panel with its own damage (UPVH, records with a body). role: 4 bonnet, 5 boot, 8 glass, 31-34 and 54-55 doors and wings, 35-36 bumpers, 38 the shell. over: the panel it hangs on. hinge: point, axis, limit. loose: it can come off
+#[derive(Clone, Debug)]
+pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3 }
+impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
+/// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
+pub struct Car { pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive }
 
 /// One car of the list. class: the game's own label, like "Cop Car 04"
 pub struct Info { pub id: u32, pub model: String, pub class: String }
@@ -160,7 +172,8 @@ impl Garage {
         let h = data("UPVH")?; if &h[..4] != b"AWHF" { return Err("no wheel table".into()); }
         let (records, wheels) = (u32_(&h, 16) as usize, u16_(&h, 0x52) as usize); let mut at = 0x60 + records * 0x50;
         let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
-        for (n, size) in [(byte(0x2A), 0x30), (byte(0x2B), 0xB0), (word(0x28), 0x20), (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14), (word(0x32), 0x40)] { table(n, size); }
+        let (hinges, shapes) = (table(byte(0x2A), 0x30), table(byte(0x2B), 0xB0));
+        for (n, size) in [(word(0x28), 0x20), (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14), (word(0x32), 0x40)] { table(n, size); }
         let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
         let mut hubs: Vec<([f32; 3], [[f32; 3]; 3])> = (0..wheels).map(|i| { let o = first + i * 0x20; ([0, 4, 8].map(|k| f32_(&h, o + k)), turned([16, 20, 24, 28].map(|k| f32_(&h, o + k) as f64))) }).collect(); if hubs.is_empty() { return Err("no wheels".into()); }
         let params = handling(&data("VO3D")?)?; let hub_y = hubs.iter().map(|h| h.0[1] as f64).sum::<f64>() / wheels as f64;
@@ -175,8 +188,24 @@ impl Garage {
             let part = u64_(&h, links + link as usize * 0x10 + 8); if part != u64::MAX { let v = on.entry(part.rotate_left(32)).or_default(); if !v.contains(&(wheel as usize)) { v.push(wheel as usize); v.sort(); } }
         }
 
+        // panels: records lie depth first, each with the number of records under it
+        let (mut panels, mut of_model, mut of_slot): (Vec<Panel>, HashMap<u8, u16>, HashMap<u8, u16>) = (vec![], HashMap::new(), HashMap::new()); let mut above: Vec<(usize, Option<usize>, Option<usize>)> = vec![]; let boxes = h.len() - u32_(&h, 0x18) as usize + 0x10;
+        for i in 0..records {
+            let r = 0x60 + i * 0x50; while above.last().is_some_and(|a| a.0 <= i) { above.pop(); } let (mut own, mut part) = above.last().map_or((None, None), |a| (a.1, a.2)); let int = |o: usize| u16_(&h, r + o) as i16; let (body, hinge) = (int(0x1E), int(0x1C));
+            if u16_(&h, r + 8) == 1 {
+                let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, o + k) as f64);
+                if body >= 0 && (body as usize) < byte(0x2B) {
+                    let b = shapes + body as usize * 0xB0; let p = v(b + 0x30); let mid = [0, 1, 2].map(|k| -dot(v(b + k * 16), p)); let c = u32_(&h, r + 0x20) as i32; let half = if c >= 0 && boxes + c as usize + 0x70 <= h.len() { v(boxes + c as usize + 0x60) } else { [0.; 3] };
+                    let hinge = if hinge >= 0 && (hinge as usize) < byte(0x2A) { let o = hinges + hinge as usize * 0x30; Some((v(o), v(o + 16), f32_(&h, o + 32) as f64)) } else { None };
+                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10), hinge, mid, half }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
+                }
+                if let Some(o) = own { of_model.entry(int(0x2A) as u8).or_insert(o as u16); } if let (Some(p), true) = (part, int(0x34) > 0) { of_slot.entry(int(0x34) as u8).or_insert(p as u16); }
+            }
+            above.push((i + u16_(&h, r + 0x14).max(1) as usize, own, part));
+        }
+
         // triangles by material and by the wheel they turn with
-        struct Pile { m: Material, tex: Option<Uid>, by: BTreeMap<i32, Vec<f32>> }
+        struct Pile { m: Material, tex: Option<Uid>, by: BTreeMap<i32, Vec<f32>>, bend: Vec<Bend> }
         let mut piles: Vec<Pile> = vec![]; let mut known: HashMap<(Uid, u8), usize> = HashMap::new(); let first_paint = paints.first().map_or([0.3, 0.02, 0.02], |p| p.c2);
         let mut pile = |piles: &mut Vec<Pile>, uid: Uid, inside: bool, wheel: bool| -> usize {
             let l = looks.get(&uid).or_else(|| self.looks.get(&uid)); let path = l.map_or("", |l| l.path.as_str()); let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_string(); let low = name.to_lowercase();
@@ -194,7 +223,7 @@ impl Garage {
                 let (kind, reflect) = if low.contains("global_props") { (Kind::Decal, 0.) } else { (kind, reflect) }; // a colour sheet of decals with rs_alphablendenable (confirmed in the files)
                 let tex = l.and_then(|l| l.tex).filter(|t| textures.contains_key(t) || self.shared.contains_key(t)); let packed = kind != Kind::Decal && tex.is_some_and(|t| !textures.contains_key(&t));
                 let colour = match kind { Kind::Paint => first_paint, Kind::Trim => [0.02, 0.02, 0.022], Kind::Tyre => [0.018; 3], Kind::Chrome => [0.85, 0.86, 0.88], _ => [0.3; 3] };
-                piles.push(Pile { m: Material { name, kind, tex: None, packed, inside: true, spec, spec_power, mask, reflect, f0, fresnel, colour, verts: vec![], groups: vec![] }, tex, by: BTreeMap::new() }); piles.len() - 1
+                piles.push(Pile { m: Material { name, kind, tex: None, packed, inside: true, spec, spec_power, mask, reflect, f0, fresnel, colour, verts: vec![], groups: vec![], bend: vec![] }, tex, by: BTreeMap::new(), bend: vec![] }); piles.len() - 1
             })
         };
         let mut radius = vec![0f32; wheels];
@@ -211,7 +240,7 @@ impl Garage {
                     if wheel { if let Some(p) = vb.has(9).filter(|p| p.0 > 3) { let mut any = false; if ib.iter().map(|&i| i as usize + q.base).filter(|&i| i < vb.count).all(|i| { any = true; vb.get(p, i)[3] == 2. }) && any { continue; } } } // blurred spokes, seen only at speed
                     let (pos, nrm, uv) = (vb.has(0).ok_or("a shape without positions")?, vb.has(5), vb.has(8)); let n = pile(&mut piles, q.material, kind == 1, wheel); piles[n].m.inside &= kind == 1; let still = [None]; let places: Vec<Option<usize>> = places.iter().map(|&i| Some(i)).collect();
                     for place in if wheel { &places[..] } else { &still[..] } {
-                        let out = piles[n].by.entry(place.map_or(-1, |i| i as i32)).or_default();
+                        let (crush, whose, pile) = (vb.has(12).filter(|p| p.0 > 2), vb.has(9).filter(|p| p.0 > 1), &mut piles[n]); let (out, bend) = (pile.by.entry(place.map_or(-1, |i| i as i32)).or_default(), &mut pile.bend);
                         for t in ib.chunks_exact(3) {
                             let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().any(|&i| i >= vb.count) { continue; }
                             let turn = |v: [f32; 3]| place.map_or(v, |i| hubs[i].1.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]));
@@ -220,6 +249,11 @@ impl Garage {
                             for (k, &i) in t.iter().enumerate() {
                                 let (p, ao) = points[k]; let n = match nrm { Some(e) => { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let (a, b) = ((q[0] - 128.) / 127. * PI, (q[1] - 128.) / 128. * PI); turn([a.sin() * b.sin(), a.cos(), a.sin() * b.cos()]) } None => flat() };
                                 let u = uv.map_or([0.; 4], |e| vb.get(e, i)); out.extend([p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], ao]);
+                                if place.is_none() {
+                                    let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE);
+                                    let turn = nrm.map_or([0.; 4], |e| { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let d = |x: f32| if (x - 127.5).abs() < 1. { 0. } else { (x - 127.5) / 127.5 * PI }; [(q[0] - 128.) / 127. * PI, (q[1] - 128.) / 128. * PI, if e.0 > 3 { d(q[2]) } else { 0. }, if e.0 > 3 { d(q[3]) } else { 0. }] });
+                                    bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part });
+                                }
                                 if let Some(i) = place { radius[*i] = radius[*i].max((p[1] - hubs[*i].0[1]).hypot(p[2] - hubs[*i].0[2])); }
                             }
                         }
@@ -229,13 +263,14 @@ impl Garage {
         }
         let (mut out, mut used): (Vec<Material>, Vec<Uid>) = (vec![], vec![]); let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         for mut p in piles {
-            for (wheel, v) in p.by { if v.is_empty() { continue; } p.m.groups.push((wheel, p.m.verts.len() as i32 / 9, v.len() as i32 / 9)); p.m.verts.extend(v); } if p.m.verts.is_empty() { continue; }
+            for (wheel, v) in p.by { if v.is_empty() { continue; } p.m.groups.push((wheel, p.m.verts.len() as i32 / 9, v.len() as i32 / 9)); p.m.verts.extend(v); } p.m.bend = p.bend; if p.m.verts.is_empty() { continue; }
             for v in p.m.verts.chunks_exact(9) { for k in 0..3 { lo[k] = lo[k].min(v[k]); hi[k] = hi[k].max(v[k]); } }
             p.m.tex = p.tex.map(|t| used.iter().position(|u| *u == t).unwrap_or_else(|| { used.push(t); used.len() - 1 })); out.push(p.m);
         }
-        let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => t, None => texture(&self.pack, self.shared[&u])?.1 }); }
+        let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => (u, t), None => texture(&self.pack, self.shared[&u])? }); }
         let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
         let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi) };
-        Ok(Car { materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+        let scratches = match self.shared.get(&SCRATCHES) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
+        Ok(Car { panels, scratches, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
     }
 }

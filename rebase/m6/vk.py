@@ -26,7 +26,7 @@ for m in re.finditer(r"static const (\w+) (VK_\w+) = (\w+);", h): const[m[2]] = 
 for m in re.finditer(r"^#define (VK_\w+)\s+(\(~0U(?:LL)?\)|\(~1U\)|\d+U?|\w+\.\w+f|\"[^\"]*\"|VK_\w+)\s*$", h, re.M): const.setdefault(m[1], (None, m[2]))
 funcs = {m[2]: (m[1], m[3]) for m in re.finditer(r"typedef (\w+) \(VKAPI_PTR \*PFN_(vk\w+)\)\((.*?)\);", h, re.S)}
 BASE = {"void": "c_void", "char": "c_char", "float": "f32", "double": "f64", "int": "i32", "int32_t": "i32", "int64_t": "i64", "uint8_t": "u8", "uint16_t": "u16", "uint32_t": "u32", "uint64_t": "u64", "size_t": "usize",
-        "VkBool32": "u32", "VkFlags": "u32", "VkFlags64": "u64", "VkDeviceSize": "u64", "VkDeviceAddress": "u64", "VkSampleMask": "u32", "HINSTANCE": "*mut c_void", "HWND": "*mut c_void"}
+        "VkBool32": "u32", "VkFlags": "u32", "VkFlags64": "u64", "VkDeviceSize": "u64", "VkDeviceAddress": "u64", "VkSampleMask": "u32", "HINSTANCE": "*mut c_void", "HWND": "*mut c_void", "HANDLE": "*mut c_void", "LPCWSTR": "*const u16"}
 
 want, done, out = [], set(), []
 

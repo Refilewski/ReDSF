@@ -19,7 +19,7 @@ Surface city(Frame f, Material m, Cell c, vec3 P, vec4 T, vec2 T3, vec4 L, float
   if(atlas){                         // tile of 128 px with an 8 px border, repeated inside
     vec2 at=fract(T.xy)*112./4096.+floor(L.zw*255.+.5)/32.+1./512.;
 #ifdef RAYS_
-    t=textureLod(TEX(m.diffuse,REPEAT),at,clamp(lod_+log2(112.),0.,3.));
+    float more=log2(float(textureSize(tex2[nonuniformEXT(m.diffuse)],0).x)/4096.); t=textureLod(TEX(m.diffuse,REPEAT),at,clamp(lod_+log2(112.)+more,0.,3.+more)); // larger textures have more versions
 #else
     float k=exp2(f.bias); t=textureGrad(TEX(m.diffuse,REPEAT),at,gx_*(k*112./4096.),gy_*(k*112./4096.));
 #endif
@@ -62,6 +62,11 @@ Skin car(Frame f, CarMaterial m, vec4 t, float ne){
   else if(m.prog==1){ s.albedo=vec3(t.r*t.b); s.back=t.g; s.alpha=t.b; }
   else { s.albedo=m.packed_!=0?t.rrr:t.rgb; s.gloss=m.spec.z<.5?1.:(m.spec.z<1.5?t.g:t.a); s.back=t.g; s.alpha=m.prog==3?t.a:1.; }
   return s;
+}
+// Paint rubbed off a dented panel. H: place on the game's sheet of scratches, damage of the panel. The sheet is the game's; how the damage brings it out and the colour of the metal are mine
+void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
+  uint tex=floatBitsToUint(f.coat.w); if(m.prog!=0 || H.z<=.004 || tex==NONE) return; vec4 t=TAP(tex,REPEAT,H.xy); float bare=max(1.-t.a,clamp(1.-2.*t.b,0.,1.)*.7)*min(H.z*2.5,1.); // alpha 1: whole paint, blue 0: fine scratches
+  s.albedo=mix(s.albedo,vec3(.2,.2,.205),bare); s.gloss*=1.-.75*bare; s.back*=1.-bare;
 }
 // ao, dir: the baked light of the city under the car already in them. env: what is seen in the reflection
 vec3 carLight(Frame f, CarMaterial m, Skin s, vec3 n, vec3 E, float ao, float dir, vec3 light, vec3 env){

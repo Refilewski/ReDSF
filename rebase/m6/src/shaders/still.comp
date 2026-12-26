@@ -5,11 +5,6 @@
 layout(local_size_x=8,local_size_y=8) in;
 layout(push_constant,scalar) uniform Push { Frame f; uint src, past, to; float fresh; };
 vec3 ycc(vec3 c){ return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25))); } vec3 rgb(vec3 c){ float t=c.x-c.z; return vec3(t+c.y,c.x+c.z,t-c.y); }
-vec3 sharp(vec2 q){ // the last picture, Catmull-Rom from 5 samples
-  vec2 s=f.full, p=q*s, c=floor(p-.5)+.5, r=p-c, w0=r*(-.5+r*(1.-.5*r)), w1=1.+r*r*(-2.5+1.5*r), w2=r*(.5+r*(2.-1.5*r)), w3=r*r*(-.5+.5*r), w=w1+w2, m=(c+w2/w)/s, a=(c-1.)/s, b=(c+2.)/s; vec4 o=vec4(0.);
-  #define ADD(x,y,k) o+=vec4(textureLod(TEX(past,SMOOTH),vec2(x,y),0.).rgb,1.)*(k)
-  ADD(m.x,a.y,w.x*w0.y); ADD(a.x,m.y,w0.x*w.y); ADD(m.x,m.y,w.x*w.y); ADD(b.x,m.y,w3.x*w.y); ADD(m.x,b.y,w.x*w3.y); return max(o.rgb/o.a,0.);
-}
 void main(){
   ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full, at=q*f.size+vec2(f.jitter.x,-f.jitter.y)*.5*f.size; ivec2 c=ivec2(at); // where this place is in the small picture
   vec3 m1=vec3(0.), m2=vec3(0.), sum=vec3(0.), lo=vec3(1e9), hi=vec3(-1e9); float tot=0., near=-1., best=0.; ivec2 n=c;
@@ -20,7 +15,7 @@ void main(){
   vec3 now=sum/max(tot,1e-4); vec2 m=moved(f,n,near);
   vec2 o=q-vec2(m.x,-m.y); vec3 r=now;
   if(fresh<1. && all(greaterThan(o,vec2(0.))) && all(lessThan(o,vec2(1.)))){
-    m1/=9.; vec3 s=sqrt(max(m2/9.-m1*m1,0.)); float fast=length(m*f.full); vec3 a=max(m1-s*1.25,lo), b=min(m1+s*1.25,hi), h=ycc(fold(sharp(o))), mid=(a+b)*.5, half_=(b-a)*.5+1e-4, e=abs((h-mid)/half_); float far=max(e.x,max(e.y,e.z)); if(far>1.) h=mid+(h-mid)/far;
+    m1/=9.; vec3 s=sqrt(max(m2/9.-m1*m1,0.)); float fast=length(m*f.full); vec3 a=max(m1-s*1.25,lo), b=min(m1+s*1.25,hi), h=ycc(fold(crisp(past,o,f.full))), mid=(a+b)*.5, half_=(b-a)*.5+1e-4, e=abs((h-mid)/half_); float far=max(e.x,max(e.y,e.z)); if(far>1.) h=mid+(h-mid)/far;
     float k=max(fresh*best*1.5,.03); k=mix(k,.25,clamp(fast/60.,0.,1.)*.5); r=mix(h,now,clamp(k,0.,1.));
   }
   imageStore(img2[to],p,vec4(unfold(rgb(r)),1.));

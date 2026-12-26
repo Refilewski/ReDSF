@@ -1,6 +1,6 @@
 //! The frame: what is drawn first and into what, the light, the game's picture effects. Shaders are in src/shaders.
 //! Order and formulas of the effects: the game's post-processing shaders in SfxMisc.fchunk, values from its moods.
-use crate::{clouds::Clouds, gpu::*, math::*, media::{Sky, MOODS}, png, spv, vk::*};
+use crate::{clouds::Clouds, gpu::*, math::*, media::{Sky, MOODS}, nr::Nr, png, spv, vk::*};
 use std::time::Instant;
 
 /// Pictures the city and the car are drawn into: colour and gloss, directions, baked light, movement on the screen, number of the material
@@ -56,25 +56,27 @@ impl Noisy {
 /// Pipelines that need rays. The numbers in calm: over time, between neighbours
 struct Rays { shade: Pipe, shade_calm: [Pipe; 2], bounce: Pipe, bounce_calm: [Pipe; 2], shaft: Pipe, shaft_calm: [Pipe; 2], light: Pipe }
 /// now: which of the pairs belongs to this frame
-struct Targets { parts: [Image; 5], normal2: Image, depth: [Image; 2], colour: Image, out: Image, shade: Option<Noisy>, bounce: Option<Noisy>, shaft: Option<Noisy>, still: [Image; 2], lens: Image }
+struct Targets { parts: [Image; 5], normal2: Image, depth: [Image; 2], colour: Image, out: Image, shade: Option<Noisy>, bounce: Option<Noisy>, shaft: Option<Noisy>, still: [Image; 2], lens: Image, twin: Option<Twin> }
+/// For frame generation: the last picture before the picture effects, the one between it and the new one, the same finished
+struct Twin { was: Image, mid: Image, out: Image }
 #[derive(Clone, Copy)] struct Last { vp: [f32; 16], eye: [f32; 3], rays: [[f32; 3]; 3], jitter: [f32; 2] }
 /// What the picture looks like. rich: light, shadows and reflections from rays instead of the original ones, and the effects below it; edges: 0 as they are, 1 FXAA, 2 from many frames (TAA); scale: size of what is drawn against the window; film, mood: numbers in FILMS and MOODS
-#[derive(Clone, Copy, PartialEq)] pub struct Style { pub rich: bool, pub paths: bool, pub shafts: bool, pub blur: bool, pub focus: bool, pub flare: bool, pub fringe: bool, pub sharp: bool, pub lag: bool, pub frame: bool, pub clouds: bool, pub edges: usize, pub scale: f64, pub sync: usize, pub film: usize, pub mood: usize }
+#[derive(Clone, Copy, PartialEq)] pub struct Style { pub rich: bool, pub paths: bool, pub shafts: bool, pub blur: bool, pub focus: bool, pub flare: bool, pub fringe: bool, pub sharp: bool, pub lag: bool, pub frame: bool, pub clouds: bool, pub large: bool, pub twice: bool, pub nr: bool, pub edges: usize, pub scale: f64, pub sync: usize, pub film: usize, pub mood: usize }
 /// Name in the file and on the command line, in the menu, where it is
-pub const SWITCHES: [(&str, &str, fn(&mut Style) -> &mut bool); 11] = [("rays", "New light: ray traced shadows, light and reflections\tF9", |s| &mut s.rich), ("paths", "Path tracing: all light from rays (slower)", |s| &mut s.paths), ("shafts", "Sun shafts", |s| &mut s.shafts), ("blur", "Motion blur", |s| &mut s.blur), ("focus", "Depth of field", |s| &mut s.focus),
-    ("flare", "Lens flare", |s| &mut s.flare), ("fringe", "Colour fringe", |s| &mut s.fringe), ("sharp", "Sharpening", |s| &mut s.sharp), ("antilag", "Radeon Anti-Lag 2", |s| &mut s.lag), ("frame", "Dark frame of the PS3 picture", |s| &mut s.frame), ("clouds", "Volumetric clouds with shadows instead of the painted ones\tF6", |s| &mut s.clouds)];
+pub const SWITCHES: [(&str, &str, fn(&mut Style) -> &mut bool); 14] = [("rays", "New light: ray traced shadows, light and reflections\tF9", |s| &mut s.rich), ("paths", "Path tracing: all light from rays (slower)", |s| &mut s.paths), ("shafts", "Sun shafts", |s| &mut s.shafts), ("blur", "Motion blur", |s| &mut s.blur), ("focus", "Depth of field", |s| &mut s.focus),
+    ("flare", "Lens flare", |s| &mut s.flare), ("fringe", "Colour fringe", |s| &mut s.fringe), ("sharp", "Sharpening", |s| &mut s.sharp), ("antilag", "Radeon Anti-Lag 2", |s| &mut s.lag), ("frame", "Dark frame of the PS3 picture", |s| &mut s.frame), ("clouds", "Volumetric clouds with shadows instead of the painted ones\tF6", |s| &mut s.clouds), ("large", "Textures four times larger (made by hd.py)\tF5", |s| &mut s.large), ("twice", "Frame generation: one more picture between two\tF4", |s| &mut s.twice), ("dlss5", "DLSS 5: redrawn by a neural network (OpenNR, slow)\tF3", |s| &mut s.nr)];
 pub const EDGES: [&str; 3] = ["Edges: not smoothed", "Edges: FXAA", "Edges: from many frames (TAA)"]; pub const SCALES: [f64; 7] = [0.5, 0.59, 0.67, 0.77, 1., 1.5, 2.]; pub const SYNCS: [(&str, Sync); 3] = [("Wait for the screen (V-Sync)", Sync::Screen), ("Newest picture, no tearing", Sync::Newest), ("Do not wait (FreeSync, G-Sync)", Sync::Now)];
 /// What happens to the finished picture. The game for consoles had colour tables, film grain and a dark frame. The one for PC was sold without them, and the mod "PostProcess Enable" brings them back
 pub const FILMS: [&str; 3] = ["PS3 post process: colours, grain, dark frame", "PS3 colours, fine grain", "PC as sold: no colour table, grain or frame"];
 impl Style {
-    pub fn new() -> Style { Style { rich: true, paths: false, shafts: true, blur: true, focus: false, flare: true, fringe: false, sharp: true, lag: true, frame: true, clouds: true, edges: 2, scale: 1., sync: 0, film: 0, mood: 0 } }
+    pub fn new() -> Style { Style { rich: true, paths: false, shafts: true, blur: true, focus: false, flare: true, fringe: false, sharp: true, lag: true, frame: true, clouds: true, large: true, twice: false, nr: false, edges: 2, scale: 1., sync: 0, film: 0, mood: 0 } }
     pub fn text(mut self) -> String { let mut t: String = SWITCHES.iter().map(|s| format!("{}={}\n", s.0, *(s.2)(&mut self) as u8)).collect(); t += &format!("edges={}\nscale={}\nsync={}\nfilm={}\nmood={}\n", self.edges, self.scale, self.sync, self.film, MOODS[self.mood].0); t }
     /// Lines like in `text`; what is not understood stays as it was
     pub fn read(&mut self, text: &str) { for (k, v) in text.split_whitespace().filter_map(|l| l.split_once('=')) { if let ("mood", Some(i)) = (k, MOODS.iter().position(|m| m.0 == v)) { self.mood = i; } let n: Option<f64> = v.parse().ok(); let Some(n) = n else { continue }; match k { "edges" => self.edges = (n as usize).min(2), "scale" => self.scale = n.clamp(0.33, 2.), "sync" => self.sync = (n as usize).min(2), "film" => self.film = (n as usize).min(2), _ => for s in &SWITCHES { if s.0 == k { *(s.2)(self) = n > 0.; } } } } }
     /// The same as in common.glsl
     fn mode(&self) -> u32 { let on = |b: bool, bit: u32| b as u32 * bit; let edges = on(self.edges == 1, 128); if self.rich { 1 | on(self.shafts, 2) | on(self.paths, 4) | on(self.flare, 8) | on(self.fringe, 16) | on(self.focus, 32) | on(self.sharp, 64) | on(self.clouds, 256) | edges } else { edges } }
 }
-pub struct Screen { light: Pipe, rays: Option<Rays>, still: Pipe, lens: Pipe, post: Vec<Pipe>, noise: Image, blue: Image, moods: Vec<(Air, Image)>, _skies: Vec<[Image; 2]>, clouds: Option<Clouds>, logs: Image, mean: Image, glow: Vec<[Image; 2]>, t: Option<Targets>, world: Option<Accel>, seen: Option<Instant>, begun: Instant, last: Option<Last>, now: usize, made: Option<Style>, rich: bool, pub f: Frame, pub w: i32, pub h: i32, size: (u32, u32), pub look: Style, show: f32 }
+pub struct Screen { light: Pipe, rays: Option<Rays>, still: Pipe, between: Pipe, send: Pipe, nr: Option<Nr>, jump: bool, twin: bool, lens: Pipe, post: Vec<Pipe>, noise: Image, blue: Image, moods: Vec<(Air, Image)>, _skies: Vec<[Image; 2]>, clouds: Option<Clouds>, logs: Image, mean: Image, glow: Vec<[Image; 2]>, t: Option<Targets>, world: Option<Accel>, seen: Option<Instant>, begun: Instant, last: Option<Last>, now: usize, made: Option<Style>, rich: bool, pub f: Frame, pub w: i32, pub h: i32, size: (u32, u32), pub look: Style, show: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Ray { f: u64, to: u32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Calm { f: u64, src: u32, to: u32, past: u32, keep: u32, was: u32, sums: u32, step: i32, most: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Still { f: u64, src: u32, past: u32, to: u32, fresh: f32 }
@@ -88,21 +90,25 @@ impl Screen {
         let post = (0..5).map(|i| g.compute(spv!("post.comp"), &[i])).collect::<Result<_, _>>()?;
         let blue = Image::still(64, 64, 1, 1, RGBA8)?; blue.send(&blue_noise(), &[0], [0, 0, 64, 64, 1]);
         let rays = if g.ray { let calm = |half| -> Result<[Pipe; 2], String> { Ok([g.compute(spv!("calm.comp"), &[0, half])?, g.compute(spv!("calm.comp"), &[1, half])?]) }; Some(Rays { shade: g.compute(spv!("shade.comp"), &[])?, shade_calm: calm(0)?, bounce: g.compute(spv!("bounce.comp"), &[])?, bounce_calm: calm(1)?, shaft: g.compute(spv!("shaft.comp"), &[])?, shaft_calm: calm(2)?, light: g.compute(spv!("light.comp.trace"), &[])? }) } else { None };
-        Ok(Screen { light: g.compute(spv!("light.comp"), &[])?, rays, still: g.compute(spv!("still.comp"), &[])?, lens: g.compute(spv!("lens.comp"), &[])?, made: None, blue, world: None, now: 0, rich: false, size: (0, 0), show: std::env::var("DSF_SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(0.), look: Style::new(), post, noise: n, moods, _skies: domes, clouds: None, logs: Image::target(256, 256, 9, HALF)?, mean: Image::target(1, 1, 1, VK_FORMAT_R32_SFLOAT)?, glow, t: None, seen: None, begun: Instant::now(), last: None, f: Frame::default(), w: 0, h: 0 })
+        Ok(Screen { light: g.compute(spv!("light.comp"), &[])?, rays, still: g.compute(spv!("still.comp"), &[])?, between: g.compute(spv!("between.comp"), &[])?, send: g.compute(spv!("send.comp"), &[])?, nr: None, jump: true, twin: false, lens: g.compute(spv!("lens.comp"), &[])?, made: None, blue, world: None, now: 0, rich: false, size: (0, 0), show: std::env::var("DSF_SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(0.), look: Style::new(), post, noise: n, moods, _skies: domes, clouds: None, logs: Image::target(256, 256, 9, HALF)?, mean: Image::target(1, 1, 1, VK_FORMAT_R32_SFLOAT)?, glow, t: None, seen: None, begun: Instant::now(), last: None, f: Frame::default(), w: 0, h: 0 })
     }
     /// The size of the window
     pub fn resize(&mut self, w: i32, h: i32) -> Result<(), String> {
         let rich = self.look.rich && self.rays.is_some(); let k = self.look.scale; let size = ((w as f64 * k).round() as u32, (h as f64 * k).round() as u32); if (w, h, Some(self.look)) == (self.w, self.h, self.made) { return Ok(()); } self.made = Some(self.look); let (soft, lens) = (self.look.edges == 2, rich && (self.look.blur || self.look.focus)); let half = (size.0.div_ceil(2), size.1.div_ceil(2));
-        self.t = None; (self.w, self.h, self.size, self.rich) = (w, h, size, rich); self.last = None; if !(rich && self.look.clouds) { self.clouds = None; } else if self.clouds.is_none() { self.clouds = Some(Clouds::new()?); } let t = |f| Image::target(size.0, size.1, 1, f); let full = |f| Image::target(w as u32, h as u32, 1, f); let small = |f| Image::target(8, 8, 1, f);
+        if !self.look.nr { self.nr = None; } else if self.nr.is_none() { self.nr = Some(Nr::new()); } self.t = None; (self.w, self.h, self.size, self.rich) = (w, h, size, rich); self.last = None; if !(rich && self.look.clouds) { self.clouds = None; } else if self.clouds.is_none() { self.clouds = Some(Clouds::new()?); } let t = |f| Image::target(size.0, size.1, 1, f); let full = |f| Image::target(w as u32, h as u32, 1, f); let small = |f| Image::target(8, 8, 1, f);
         self.t = Some(Targets { parts: [t(PARTS[0])?, t(PARTS[1])?, t(PARTS[2])?, t(PARTS[3])?, t(PARTS[4])?], normal2: t(PARTS[1])?, depth: [t(DEPTH)?, t(DEPTH)?], colour: t(HALF)?, out: full(RGBA8)?,
-            shade: if rich { Some(Noisy::new(size.0, size.1, VK_FORMAT_R16G16_SFLOAT, false)?) } else { None }, bounce: if rich { Some(Noisy::new(half.0, half.1, HALF, true)?) } else { None }, shaft: if rich && self.look.shafts { Some(Noisy::new(half.0, half.1, HALF, true)?) } else { None }, lens: if lens { full(HALF)? } else { small(HALF)? }, still: if soft { [full(HALF)?, full(HALF)?] } else { [small(HALF)?, small(HALF)?] } }); Ok(())
+            shade: if rich { Some(Noisy::new(size.0, size.1, VK_FORMAT_R16G16_SFLOAT, false)?) } else { None }, bounce: if rich { Some(Noisy::new(half.0, half.1, HALF, true)?) } else { None }, shaft: if rich && self.look.shafts { Some(Noisy::new(half.0, half.1, HALF, true)?) } else { None }, lens: if lens { full(HALF)? } else { small(HALF)? }, still: if soft { [full(HALF)?, full(HALF)?] } else { [small(HALF)?, small(HALF)?] }, twin: if self.look.twice { Some(Twin { was: full(HALF)?, mid: full(HALF)?, out: full(RGBA8)? }) } else { None } }); self.twin = false; Ok(())
     }
     /// A jump to another place: nothing of the last picture is good for the next one
     pub fn cut(&mut self) { self.last = None; if let Some(c) = &mut self.clouds { c.cut(); } }
     pub fn rich(&self) -> bool { self.rich }
+    /// What DLSS 5 does, for the title of the window
+    pub fn redrawn(&self) -> Option<String> { self.nr.as_ref().map(|n| n.text()) }
+    /// Waits until DLSS 5 is ready. For pictures without the window
+    pub fn settle(&mut self) { let size = (self.w as u32, self.h as u32); while let Some(n) = &mut self.nr { if n.ready(size) || !n.waits() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); } }
     /// Fills in what is known about the camera. The rest of `f` belongs to the city and the car
     pub fn begin(&mut self, eye: V3, at: V3, fov: f64) -> Cam {
-        self.now = 1 - self.now; let n = self.now; let Some(t) = &self.t else { panic!("resize first") }; let (w, h) = (self.size.0 as f64, self.size.1 as f64); let c = camera(eye, at, fov, w / h, NEAR); let frame = self.f.frame.wrapping_add(1);
+        self.now = 1 - self.now; self.jump = self.last.is_none(); let n = self.now; let Some(t) = &self.t else { panic!("resize first") }; let (w, h) = (self.size.0 as f64, self.size.1 as f64); let c = camera(eye, at, fov, w / h, NEAR); let frame = self.f.frame.wrapping_add(1);
         let i = frame % 32 + 1; let jitter = if self.look.edges == 2 { [((halton(i, 2) - 0.5) * 2. / w) as f32, ((halton(i, 3) - 0.5) * 2. / h) as f32] } else { [0.; 2] };
         let new = Last { vp: f16(&c.vp), eye: f3(eye), rays: [f3(c.rx), f3(c.ry), f3(c.rz)], jitter }; let old = self.last.unwrap_or(new); let of = |i: &Image| i.tex; let normal = [&t.parts[1], &t.normal2];
         self.f = Frame { vp: new.vp, old: old.vp, eye_old: old.eye, rx: new.rays[0], ry: new.rays[1], rz: new.rays[2], near: NEAR as f32, time: self.begun.elapsed().as_secs_f32(), frame, eye: f3(eye), right: f3(c.right), up: f3(c.up), size: [w as f32, h as f32], full: [self.w as f32, self.h as f32], jitter, jitter_old: old.jitter, sun_size: 0.006, relief: self.rich as u32 as f32, bias: self.look.scale.log2() as f32 - if self.rich && self.look.edges == 2 { 0.5 } else { 0. },
@@ -141,18 +147,26 @@ impl Screen {
     /// The game's tone curve. dt: since the last picture, focus: distance of what should be sharp, effects: also the exposure and glow, and the colour table, film grain and dark frame if the style has them. shift: where the grain starts
     pub fn present(&mut self, f: u64, effects: bool, shift: [f64; 2], dt: f64, focus: f64) {
         let Some(t) = &self.t else { return }; let mut done = if self.look.edges == 2 { &t.still[self.now] } else { &t.colour }; let g = gpu();
+        if let Some(n) = &mut self.nr { if n.ready((self.w as u32, self.h as u32)) { if let Some(i) = n.go(f, &self.send, done, self.jump) { done = i; } g.mark("dlss5"); } } g.second();
         if t.lens.w > 8 { #[repr(C)] #[derive(Clone, Copy)] struct Lens { f: u64, src: u32, to: u32, open: f32, focus: f32 } let open = if self.look.blur && dt > 0. { (0.4 / 60. / dt).min(4.) as f32 } else { 0. }; g.run(&self.lens, &Lens { f, src: done.tex, to: t.lens.store[0], open, focus: focus as f32 }, t.lens.w, t.lens.h); done = &t.lens; g.mark("lens"); }
-        let post = |i: usize, from: &Image, to: &Image, p: Post| g.run(&self.post[i], &Post { f, src: from.tex, to: to.store[0], mean: self.mean.tex, size: [to.w as f32, to.h as f32], ..p }, to.w, to.h); let none = Post::default();
+        let post = |i: usize, from: &Image, to: &Image, p: Post| g.run(&self.post[i], &Post { src: from.tex, to: to.store[0], mean: self.mean.tex, size: [to.w as f32, to.h as f32], ..p }, to.w, to.h); let none = Post { f, ..Post::default() };
         if effects {
             let frames = self.seen.map_or(1e3, |t| t.elapsed().as_secs_f64() * 60.); self.seen = Some(Instant::now()); // the game's rate is per frame; taken as 60 a second
             post(0, done, &self.logs, none); self.logs.shrink(); post(1, &self.logs, &self.mean, Post { k: (1. - (1. - ADAPT_RATE).powf(frames)) as f32, ..none }); post(2, done, &self.glow[0][0], none);
             let blur = |from: usize, to: usize, tap| { let [a, b] = &self.glow[to]; post(3, &self.glow[from][0], b, Post { dir: [1. / b.w as f32, 0.], tap, ..none }); post(3, b, a, Post { dir: [0., 1. / a.h as f32], tap, ..none }); };
             for i in 1..4 { blur(i - 1, i, taps(2.)); } for i in (0..3).rev() { blur(i + 1, i, taps(3.)); }
         }
-        post(4, done, &t.out, Post { glow: self.glow[0][0].tex, film: if !effects { 0 } else if self.look.film < 2 { 1 } else { 2 }, full: effects as u32, grain: if self.look.film == 1 { 0.1 } else { 1. }, shift: shift.map(|x| x as f32), ..none }); g.mark("picture effects");
+        let last = Post { glow: self.glow[0][0].tex, film: if !effects { 0 } else if self.look.film < 2 { 1 } else { 2 }, full: effects as u32, grain: if self.look.film == 1 { 0.1 } else { 1. }, shift: shift.map(|x| x as f32), ..none }; post(4, done, &t.out, last); g.mark("picture effects"); self.twin = t.twin.is_some() && !self.jump;
+        if let Some(w) = &t.twin {
+            if self.twin { let mut half = self.f; for (a, b) in half.vp.iter_mut().zip(half.old) { *a = (*a + b) / 2.; } #[repr(C)] #[derive(Clone, Copy)] struct Between { f: u64, now: u32, was: u32, to: u32 }
+                g.run(&self.between, &Between { f, now: done.tex, was: w.was.tex, to: w.mid.store[0] }, w.mid.w, w.mid.h); post(4, &w.mid, &w.out, Post { f: g.put(bytes(&[half])).2, shift: shift.map(|x| (x + 0.5).fract() as f32), ..last }); }
+            done.copy(&w.was); g.mark("frame between");
+        }
     }
     /// On top of the finished picture
-    pub fn flat(&self, draw: impl FnOnce()) { let Some(t) = &self.t else { return }; gpu().pass(&[(&t.out, false)], None, draw); gpu().mark("instruments"); }
+    pub fn flat(&self, draw: impl Fn()) { for i in [Some(self.out()), self.between()].into_iter().flatten() { gpu().pass(&[(i, false)], None, &draw); } gpu().mark("instruments"); }
     pub fn out(&self) -> &Image { &self.t.as_ref().expect("resize first").out }
-    pub fn picture(&self) -> Result<png::Image, String> { let i = self.out(); Ok(png::Image { w: i.w as usize, h: i.h as usize, px: i.read()? }) }
+    /// The generated picture that belongs before this one
+    pub fn between(&self) -> Option<&Image> { self.t.as_ref()?.twin.as_ref().filter(|_| self.twin).map(|w| &w.out) }
+    pub fn picture(&self, between: bool) -> Result<png::Image, String> { let i = if between { self.between().ok_or("there is no generated picture")? } else { self.out() }; Ok(png::Image { w: i.w as usize, h: i.h as usize, px: i.read()? }) }
 }

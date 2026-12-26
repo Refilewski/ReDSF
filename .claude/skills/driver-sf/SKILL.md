@@ -25,7 +25,7 @@ Nie czytaj plików drugiego projektu ani archiwum `mod/backups/md-*` bez potrzeb
 3. Najpierw przejdź testy bez gry:
    - grafika: testy z sekcji „Budowanie i testy" w `CLAUDE.md`,
    - logger i MCP: `rebase/m5/build.ps1`, potem `python rebase/m5/check_mcp.py`,
-   - jazda: w `rebase/m4` `node check_drive.js 62 tor`, `node check_turn.js 62 171`, `node check_collision.js`, `node check_kerb.js`; w `rebase/m5` `python krok.py` i `python odtworz.py`,
+   - silnik i jazda: `python rebase/sprawdz.py rust` (8 s; buduje silnik i porównuje go z nagraniami z gry). Tylko Rust: wersja web i JS są porzucone,
    - Lua: w `rebase/m3` `python run.py 150 jedzie` (ma ukończyć misję 1) i `python run.py 150 stoi` (ma nie ukończyć).
 4. Wgranie do gry (tylko grafika): `mod/tools/install-postfx-test.ps1`. Robi kopię i `undo.ps1` w `GAME\_backup`.
 

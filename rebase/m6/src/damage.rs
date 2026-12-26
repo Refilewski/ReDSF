@@ -1,0 +1,117 @@
+//! Damage of the car, as in the game: how much a blow does (0x89E9B0), how it adds up (0x881A00), how it spreads over the panels (0x8858F0, 0x89DCF0),
+//! when the glass cracks (0x89B070) and when a panel comes loose, hangs or falls off (0x89DE20). Read from Driver.exe, not measured in the running game.
+//! Mine: how loose panels swing, how those that fell off fly and lie, and when mirrors and spoilers come off (the game does that in another place).
+use crate::{cars::Panel, collision::Land, data::Drive, math::*, vehicle::{Vehicle, STEP}};
+
+const SCALE: f64 = 0.05; // the game's setOverallDamageScalar
+const FAST: f64 = 0.074568; // 1 at 30 mph; from there on damage grows with the square of the speed
+const WALL: f64 = 1.15; // against anything but a car
+/// What state a panel is in
+pub mod state { pub const FIXED: u8 = 0; pub const LOOSE: u8 = 2; pub const HANGS: u8 = 3; pub const OFF: u8 = 4; }
+use state::*;
+
+/// A panel that fell off
+#[derive(Clone, Copy, Debug)]
+pub struct Free { pub pos: V3, pub axes: [V3; 3], vel: V3, ang: V3, still: f64 }
+/// Where a panel is: on the car, turned on its hinge, or lying somewhere
+#[derive(Clone, Copy, Debug)]
+pub enum Place { Shut, Turned(f64), Away(V3, [V3; 3]) }
+impl Place {
+    /// A moment between two steps
+    pub fn between(&self, next: &Place, part: f64) -> Place { match (*self, *next) {
+        (Place::Away(p, a), Place::Away(q, b)) => Place::Away(ease(p, q, part), [0, 1, 2].map(|k| norm(ease(a[k], b[k], part)))), (Place::Turned(a), Place::Turned(b)) => Place::Turned(mix(a, b, part)), (Place::Shut, Place::Turned(b)) => Place::Turned(b * part), _ => *next,
+    } }
+}
+/// low, high: damage at the right side of the car (-x) and at the left one (+x), 0 to 1. crack: 0 to 3, for the glass
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Part { pub low: f64, pub high: f64, pub crack: u8, pub state: u8, angle: f64, spin: f64, free: Option<Free> }
+impl Part { pub fn at(&self, x: f64) -> f64 { clamp((self.low + self.high) / 2. + (self.high - self.low) / 2. * x, 0., 1.) } } // x: -1 to 1 across the car
+
+/// total: 0 new, 1 a wreck
+#[derive(Clone)]
+pub struct Damage { pub total: f64, pub parts: Vec<Part>, panels: Vec<Panel>, half: V3, reach: f64, seen: f64, was: Option<V3> }
+
+/// Turns v around an axis of length 1
+pub fn around(v: V3, axis: V3, a: f64) -> V3 { let (s, c) = a.sin_cos(); add(add(mulk(v, c), cross(axis, v), s), axis, dot(axis, v) * (1. - c)) }
+
+impl Damage {
+    pub fn new(panels: &[Panel], d: &Drive) -> Damage { Damage { total: 0., parts: vec![Part::default(); panels.len()], panels: panels.to_vec(), half: mulk(sub(d.max, d.min), 0.5), reach: d.params[138], seen: 0., was: None } }
+    pub fn repair(&mut self) { self.total = 0.; self.seen = 0.; self.was = None; self.parts.fill(Part::default()); }
+    pub fn panels(&self) -> &[Panel] { &self.panels }
+    /// How wide half the car is
+    pub fn wide(&self) -> f64 { self.half[0] }
+    pub fn places(&self) -> Vec<Place> { self.parts.iter().map(|p| match p.free { Some(f) => Place::Away(f.pos, f.axes), None if p.angle != 0. => Place::Turned(p.angle), None => Place::Shut }).collect() }
+
+    /// After every step of the physics
+    pub fn step(&mut self, car: &Vehicle, land: &dyn Land) {
+        if !car.blows.is_empty() { // a wall touches the car in several places at once: one blow, between them
+            let all: f64 = car.blows.iter().map(|b| b.2).sum(); let mid = |f: fn(&(V3, V3, f64)) -> V3| car.blows.iter().fold([0.; 3], |s, b| add(s, f(b), b.2 / all)); let speed = car.blows.iter().fold(0f64, |m, b| m.max(b.2)); self.blow(mid(|b| b.0), norm(mid(|b| b.1)), speed, Some(car));
+        }
+        let push = self.was.map_or([0.; 3], |w| mulk(sub(car.vel, w), 1. / STEP)); self.was = Some(car.vel); let own = |v: V3| [dot(v, car.x), dot(v, car.y), dot(v, car.z)];
+        let push = own(push); let pull = sub(own([0., -9.81, 0.]), mulk(push, (60. / len(push).max(1e-9)).min(1.))); let air = own(car.vel);
+        for (p, q) in self.parts.iter_mut().zip(&self.panels) { if let Some(f) = &mut p.free { f.step(q.half, land); } else if p.state >= LOOSE { p.swing(q, pull, air); } }
+    }
+
+    /// at: where, seen from the car; n: which way the car is pushed; speed: m/s along n
+    pub fn blow(&mut self, at: V3, n: V3, speed: f64, car: Option<&Vehicle>) {
+        let x = speed * FAST; let from = if n[1] > 0.707 { (1. - n[1]) * 3.4129696 * 0.3 } else if n[1] < -0.707 { 0.3 } else { 1. }; let much = if speed < 0.5 { 0. } else { SCALE * WALL * from * if x > 1. { x * x } else { x } }; if much <= 0.001 { return; }
+        self.total = if self.total < 0.97 { (self.total + much).min(1.) } else if much > 0.03 { 1. } else { self.total }; // nearly a wreck: small knocks do not finish it off
+        if much <= 0.01 && self.total <= self.seen + 0.01 { return; } self.seen = self.total;
+        let side = |x: f64| { let u = x / self.half[0] + 1.; clamp((1. - (1. - u).powi(3)) * u / 2., 0., 1.) }; let d = n.map(f64::abs); let far = dot(n, self.half).abs() * (self.total + 0.01) * self.reach * 1.5;
+        for i in 0..self.parts.len() {
+            if self.gone(i) { continue; } let q = &self.panels[i]; let far = if q.role == 8 { far * 1.5 } else { far }; let away = dot(sub(q.mid, at).map(f64::abs), d) - dot(q.half, d) - 0.25; if away > far { continue; }
+            let part = side(at[0] - q.mid[0]); let fall = 1. - (away.max(0.) / far).powi(2); let hit = 4. * much * fall / (1. - (side(at[0]) - part).abs()).max(0.5); if hit < 0.01 { continue; }
+            let p = &mut self.parts[i]; p.add(hit, part); let next = p.next(q, self.total, hit);
+            if next != p.state { p.state = next; if next == OFF { match car { Some(c) => p.free = Some(Free::new(q, p.angle, c, n)), None => p.state = HANGS } } }
+        }
+    }
+    /// The panel, or one that carries it, fell off
+    fn gone(&self, i: usize) -> bool { self.parts[i].state == OFF || self.panels[i].over.is_some_and(|o| self.gone(o)) }
+}
+
+impl Part {
+    /// part: how much of it goes to the +x side
+    fn add(&mut self, hit: f64, part: f64) {
+        let least = ((self.low.max(self.high) - 0.75) * 2.).max(0.); self.low = clamp(self.low + hit * (1. - part), least, 1.); self.high = clamp(self.high + hit * part, least, 1.); // a side that is nearly crushed takes the other one with it
+        let m = self.low + self.high; self.crack = self.crack.max(if m > 0.6 { 3 } else if m > 0.3 { 2 } else if m > 0.15 { 1 } else { 0 });
+    }
+    fn next(&self, q: &Panel, total: f64, hit: f64) -> u8 {
+        if self.state == OFF { return OFF; } let hangs = q.swings() && !matches!(q.role, 31..=34 | 52..=57); // doors and wings only crumple
+        if !q.loose() || !q.swings() { return if q.loose() && matches!(q.role, 40 | 41 | 124) && self.low + self.high > 1.2 { OFF } else { self.state }; }
+        let most = if matches!(q.role, 5 | 6 | 15 | 35 | 36 | 40 | 41 | 123..=127 | 129..=131 | 136) { if total > 0.75 { OFF } else if total > 0.4 { HANGS } else { LOOSE } } else if total > 0.97 { OFF } else if total > 0.75 { HANGS } else if total > 0.1 { LOOSE } else { FIXED };
+        if most <= self.state { return self.state; } let mut s = self.state; if hit > 0.25 { s = (s + 1).max(LOOSE); if hit > 0.6 { s += 1; } } s = s.min(most); if s == HANGS && !hangs { LOOSE } else { s }
+    }
+    /// pull: what the panel feels as gravity, air: speed of the car, both as seen from it
+    fn swing(&mut self, q: &Panel, pull: V3, air: V3) {
+        let Some((at, axis, limit)) = q.hinge else { return }; if limit == 0. { return; } let arm = around(sub(q.mid, at), axis, self.angle); let size = dot(arm, arm);
+        let (shut, open, turn) = if size < 0.02 { // a bumper: its hinge is in its middle, so it hangs down on the side that got more
+            let most = limit.abs() * if self.state == HANGS { 1.8 } else { 0.6 }; let to = most * clamp((self.low - self.high) * 3., -1., 1.) * axis[2]; (-most, most, 90. * (to - self.angle) - (pull[1] + 9.81) * 0.4)
+        } else {
+            let flat = mulk(arm, 1. / size.sqrt()); let wind = mulk(air, -len(air) * 0.02); let wind = add(wind, flat, -dot(wind, flat)); let lift = if dot(arm, air) > 0. { dot(air, air) * 0.012 } else { 0. };
+            let (a, b) = (limit * 0.08, limit * if self.state == HANGS { 1. } else { 0.3 }); (a.min(b), a.max(b), dot(axis, cross(arm, add(add(pull, wind, 1.), [0., 1., 0.], lift))) / (1.33 * size))
+        };
+        self.spin = (self.spin + turn * STEP) * (-3. * STEP).exp(); self.angle += self.spin * STEP; if self.angle < shut || self.angle > open { self.angle = clamp(self.angle, shut, open); self.spin *= -0.3; }
+    }
+}
+
+impl Free {
+    fn new(q: &Panel, angle: f64, c: &Vehicle, n: V3) -> Free {
+        let (at, turn) = match q.hinge { Some((p, axis, _)) => (add(p, around(sub(q.mid, p), axis, angle), 1.), [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|v| around(v, axis, angle))), None => (q.mid, [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]) };
+        let out = |v: V3| add(add(mulk(c.x, v[0]), c.y, v[1]), c.z, v[2]); let r = out(sub(at, c.com)); let away = out(norm([q.mid[0], 0., q.mid[2]])); let n = out(n);
+        Free { pos: add(c.pos, r, 1.), axes: turn.map(out), vel: add(add(add(c.vel_at(r), away, 1.5), [0., 1., 0.], 2.), n, 1.), ang: add(c.ang, cross(away, [0., 1., 0.]), -3.), still: 0. }
+    }
+    /// A box that falls on the ground. Walls and the car do not stop it
+    fn step(&mut self, half: V3, land: &dyn Land) {
+        if self.still > 0.5 { return; } let half = half.map(|h| h.max(0.03)); let inertia = dot(half, half) * 2. / 9.; self.vel[1] -= 9.81 * STEP; self.pos = add(self.pos, self.vel, STEP);
+        let w = len(self.ang); if w > 1e-6 { let k = mulk(self.ang, 1. / w); let [x, y, _] = self.axes.map(|a| around(a, k, w * STEP)); let x = norm(x); let z = norm(cross(x, y)); self.axes = [x, cross(z, x), z]; }
+        let (mut up, mut on) = (0f64, false);
+        for k in 0..8 {
+            let r = (0..3).fold([0.; 3], |s, j| add(s, self.axes[j], if k >> j & 1 == 1 { half[j] } else { -half[j] })); let p = add(self.pos, r, 1.); let Some(g) = land.ground(p[0], p[2], self.pos[1] + 0.5) else { continue }; let deep = g.h - p[1]; if deep <= 0. { continue; }
+            on = true; up = up.max(deep); let v = add(self.vel, cross(self.ang, r), 1.); let vn = dot(v, g.n); if vn >= 0. { continue; }
+            let soft = |d: V3| { let t = cross(r, d); 1. + dot(t, t) / inertia }; let j = -vn * if vn < -1. { 1.25 } else { 1. } / soft(g.n); let slide = add(v, g.n, -vn); let vt = len(slide); let mut push = mulk(g.n, j); if vt > 1e-3 { let t = mulk(slide, 1. / vt); push = add(push, t, -(0.5 * j).min(vt / soft(t))); }
+            self.vel = add(self.vel, push, 1.); self.ang = add(self.ang, cross(r, push), 1. / inertia);
+        }
+        self.pos[1] += up.min(0.05); let w = len(self.ang); if w > 15. { self.ang = mulk(self.ang, 15. / w); } if on { self.ang = mulk(self.ang, 0.985); }
+        self.still = if on && len(self.vel) < 0.2 && len(self.ang) < 0.4 { self.still + STEP } else { 0. };
+    }
+}

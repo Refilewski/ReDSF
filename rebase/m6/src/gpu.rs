@@ -2,7 +2,7 @@
 //! Kept simple on purpose. One set of descriptors holds every picture, shaders find buffers by address, pictures always stay in the GENERAL layout,
 //! and passes are separated by one barrier for everything (`wait`). Used only from the main thread.
 use crate::vk::*;
-use std::{ffi::{c_char, c_void, CStr, CString}, ptr::{null, null_mut}, sync::{Mutex, MutexGuard, OnceLock}};
+use std::{ffi::{c_char, c_void, CStr, CString}, ptr::{null, null_mut}, sync::{Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
 
 pub const FRAMES: usize = 2; const ARENA: u64 = 48 << 20; const BLOCK: u64 = 128 << 20; const TEXTURES: u32 = 16384; const STORES: u32 = 512; const MARKS: u32 = 64; pub const PUSH: usize = 128;
 const ALL: u64 = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -16,12 +16,14 @@ pub fn ok(r: VkResult, what: &str) -> Result<(), String> { if r >= 0 { Ok(()) } 
 #[derive(Clone, Copy, Default)] struct Place { block: usize, at: u64, size: u64 }
 struct Block { memory: VkDeviceMemory, kind: u32, map: usize, free: Vec<(u64, u64)>, size: u64 }
 enum Trash { Buffer(VkBuffer, Place), Image(VkImage, Vec<VkImageView>, Place, u32, Vec<u32>), Accel(VkAccelerationStructureKHR), Pipe(VkPipeline) }
-#[derive(Default)] struct Frame { pool: VkCommandPool, cmd: VkCommandBuffer, fence: VkFence, ready: VkSemaphore, sent: bool, trash: Vec<Trash>, arena: (VkBuffer, u64, usize), used: u64, queries: VkQueryPool, marks: Vec<&'static str> }
-#[derive(Default)] struct Inner { blocks: Vec<Block>, frames: Vec<Frame>, now: usize, slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, scratch: Option<Buffer>, scratch_used: u64 }
+#[derive(Default)] struct Frame { pool: VkCommandPool, cmds: [VkCommandBuffer; 5], part: usize, fence: VkFence, ready: [VkSemaphore; 2], sent: bool, trash: Vec<Trash>, arena: (VkBuffer, u64, usize), used: u64, queries: VkQueryPool, marks: Vec<&'static str> }
+#[derive(Default)] struct Inner { blocks: Vec<Block>, frames: Vec<Frame>, now: usize, slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, scratch: Option<Buffer>, scratch_used: u64, late: Option<Flat>, fault: Option<String>, gate: Vec<(VkSemaphore, u64)>, shown: Option<Instant>, every: Duration }
+/// A picture to be shown in the window
+#[derive(Clone, Copy)] struct Flat { image: VkImage, w: u32, h: u32 }
 
 pub struct Gpu {
-    pub i: Instance, pub d: Device, vk: VkInstance, phys: VkPhysicalDevice, pub dev: VkDevice, queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, pub lag: bool, tick: f64, align: u64,
-    pub layout: VkPipelineLayout, set: VkDescriptorSet, inner: Mutex<Inner>,
+    pub i: Instance, pub d: Device, vk: VkInstance, phys: VkPhysicalDevice, pub dev: VkDevice, queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, pub lag: bool, pub share: bool, pub luid: [u8; 8], tick: f64, align: u64,
+    pub layout: VkPipelineLayout, set: VkDescriptorSet, inner: Mutex<Inner>, window: Mutex<Option<Surface>>,
 }
 static GPU: OnceLock<Gpu> = OnceLock::new();
 static WRONG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -54,22 +56,23 @@ pub fn start(get: *const c_void) -> Result<(), String> {
     let props = |p| { let mut a = VkPhysicalDeviceProperties2::default(); i.vkGetPhysicalDeviceProperties2(p, &mut a); a.properties };
     let has = |p| { let mut n = 0; i.vkEnumerateDeviceExtensionProperties(p, null(), &mut n, null_mut()); let mut l = vec![VkExtensionProperties::default(); n as usize]; i.vkEnumerateDeviceExtensionProperties(p, null(), &mut n, l.as_mut_ptr()); l.iter().map(|e| text(&e.extensionName)).collect::<Vec<_>>() };
     let phys = all.into_iter().filter(|&p| props(p).apiVersion >= 3 << 12 | 1 << 22).max_by_key(|&p| props(p).deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU).ok_or("No graphics card with Vulkan 1.3")?; let (p, exts) = (props(phys), has(phys));
-    let have = |n: &CStr| exts.iter().any(|e| e.as_bytes() == n.to_bytes()); let ray = [VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME]; let can = ray.iter().all(|e| have(e)) && std::env::var_os("DSF_NO_RAYS").is_none(); let lag = have(VK_AMD_ANTI_LAG_EXTENSION_NAME);
+    let have = |n: &CStr| exts.iter().any(|e| e.as_bytes() == n.to_bytes()); let ray = [VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME]; let can = ray.iter().all(|e| have(e)) && std::env::var_os("DSF_NO_RAYS").is_none(); let lag = have(VK_AMD_ANTI_LAG_EXTENSION_NAME); let other = [VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME];
+    let mut v = VkPhysicalDeviceVulkan11Properties::default(); let mut a = VkPhysicalDeviceProperties2 { pNext: (&raw mut v).cast(), ..Default::default() }; i.vkGetPhysicalDeviceProperties2(phys, &mut a); let (share, luid) = (v.deviceLUIDValid != 0 && other.iter().all(|e| have(e)), v.deviceLUID); // pictures shared with another program, see nr.rs
     let mut n = 0; i.vkGetPhysicalDeviceQueueFamilyProperties(phys, &mut n, null_mut()); let mut q = vec![VkQueueFamilyProperties::default(); n as usize]; i.vkGetPhysicalDeviceQueueFamilyProperties(phys, &mut n, q.as_mut_ptr());
     let family = q.iter().position(|q| q.queueFlags & 3 == 3).ok_or("The graphics card has no queue for drawing")? as u32;
 
     let mut anti = VkPhysicalDeviceAntiLagFeaturesAMD { antiLag: 1, ..Default::default() }; let mut query = VkPhysicalDeviceRayQueryFeaturesKHR { rayQuery: 1, ..Default::default() }; let mut accel = VkPhysicalDeviceAccelerationStructureFeaturesKHR { accelerationStructure: 1, pNext: (&raw mut query).cast(), ..Default::default() };
     let mut v13 = VkPhysicalDeviceVulkan13Features { synchronization2: 1, dynamicRendering: 1, maintenance4: 1, shaderDemoteToHelperInvocation: 1, ..Default::default() };
     if can { v13.pNext = (&raw mut accel).cast(); } if lag { anti.pNext = v13.pNext; v13.pNext = (&raw mut anti).cast(); }
-    let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut v13).cast(), bufferDeviceAddress: 1, descriptorIndexing: 1, runtimeDescriptorArray: 1, scalarBlockLayout: 1, shaderSampledImageArrayNonUniformIndexing: 1, shaderStorageImageArrayNonUniformIndexing: 1, descriptorBindingPartiallyBound: 1,
+    let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut v13).cast(), bufferDeviceAddress: 1, timelineSemaphore: 1, descriptorIndexing: 1, runtimeDescriptorArray: 1, scalarBlockLayout: 1, shaderSampledImageArrayNonUniformIndexing: 1, shaderStorageImageArrayNonUniformIndexing: 1, descriptorBindingPartiallyBound: 1,
         descriptorBindingSampledImageUpdateAfterBind: 1, descriptorBindingStorageImageUpdateAfterBind: 1, descriptorBindingUpdateUnusedWhilePending: 1, ..Default::default() };
     let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), shaderDrawParameters: 1, ..Default::default() };
     let f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), features: VkPhysicalDeviceFeatures { samplerAnisotropy: 1, textureCompressionBC: 1, independentBlend: 1, shaderInt64: 1, shaderStorageImageReadWithoutFormat: 1, shaderStorageImageWriteWithoutFormat: 1, fragmentStoresAndAtomics: 1, ..Default::default() }, ..Default::default() };
-    let mut ext = vec![VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()]; if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); }
+    let mut ext = vec![VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()]; if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); } if share { ext.extend(other.iter().map(|e| e.as_ptr())); }
     let q = VkDeviceQueueCreateInfo { queueFamilyIndex: family, queueCount: 1, pQueuePriorities: &1., ..Default::default() };
     let info = VkDeviceCreateInfo { pNext: (&raw const f).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &q, enabledExtensionCount: ext.len() as u32, ppEnabledExtensionNames: ext.as_ptr(), ..Default::default() }; let mut dev = 0; ok(i.vkCreateDevice(phys, &info, null(), &mut dev), "opening the graphics card")?;
     let proc: unsafe extern "system" fn(VkDevice, *const c_char) -> *const c_void = unsafe { std::mem::transmute(get(vk, c"vkGetDeviceProcAddr".as_ptr())) };
-    let d = Device::load(&|n| unsafe { let f = proc(dev, n.as_ptr()); if f.is_null() && (n.to_bytes().windows(12).any(|w| w == b"Acceleration") || n == c"vkAntiLagUpdateAMD") { 1 as *const c_void } else { f } })?;
+    let d = Device::load(&|n| unsafe { let f = proc(dev, n.as_ptr()); if f.is_null() && (n.to_bytes().windows(12).any(|w| w == b"Acceleration") || n.to_bytes().windows(5).any(|w| w == b"Win32") || n == c"vkAntiLagUpdateAMD") { 1 as *const c_void } else { f } })?;
     let mut queue = 0; d.vkGetDeviceQueue(dev, family, 0, &mut queue); let mut types = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(phys, &mut types);
 
     // the one set of descriptors: samplers, pictures to read, pictures to write
@@ -87,12 +90,12 @@ pub fn start(get: *const c_void) -> Result<(), String> {
     let push = VkPushConstantRange { stageFlags: VK_SHADER_STAGE_ALL as u32, offset: 0, size: PUSH as u32 }; let info = VkPipelineLayoutCreateInfo { setLayoutCount: 1, pSetLayouts: &sl, pushConstantRangeCount: 1, pPushConstantRanges: &push, ..Default::default() }; let mut layout = 0; ok(d.vkCreatePipelineLayout(dev, &info, null(), &mut layout), "pipelines")?;
 
     let v = p.driverVersion; let about = format!("{}, Vulkan {}.{}.{}{}", text(&p.deviceName), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, if can { ", ray tracing" } else { "" }); let _ = v;
-    let g = Gpu { i, d, vk, phys, dev, queue, family, types, about, ray: can, lag, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, inner: Mutex::default() };
+    let g = Gpu { i, d, vk, phys, dev, queue, family, types, about, ray: can, lag, share, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, inner: Mutex::default(), window: Mutex::default() };
     let _ = GPU.set(g); let g = gpu();
     for _ in 0..FRAMES {
         let mut f = Frame::default(); let info = VkCommandPoolCreateInfo { queueFamilyIndex: family, ..Default::default() }; ok(g.d.vkCreateCommandPool(dev, &info, null(), &mut f.pool), "commands")?;
-        let info = VkCommandBufferAllocateInfo { commandPool: f.pool, commandBufferCount: 1, ..Default::default() }; ok(g.d.vkAllocateCommandBuffers(dev, &info, &mut f.cmd), "commands")?;
-        g.d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut f.fence); f.ready = g.semaphore(); let info = VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_TIMESTAMP, queryCount: MARKS, ..Default::default() }; g.d.vkCreateQueryPool(dev, &info, null(), &mut f.queries);
+        let info = VkCommandBufferAllocateInfo { commandPool: f.pool, commandBufferCount: 5, ..Default::default() }; ok(g.d.vkAllocateCommandBuffers(dev, &info, f.cmds.as_mut_ptr()), "commands")?;
+        g.d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut f.fence); f.ready = [g.semaphore(), g.semaphore()]; let info = VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_TIMESTAMP, queryCount: MARKS, ..Default::default() }; g.d.vkCreateQueryPool(dev, &info, null(), &mut f.queries);
         let a = Buffer::host(ARENA)?; f.arena = (a.buf, a.at, a.map); std::mem::forget(a); g.lock().frames.push(f);
     }
     g.begin(); Ok(())
@@ -101,7 +104,7 @@ pub fn start(get: *const c_void) -> Result<(), String> {
 impl Gpu {
     fn lock(&self) -> MutexGuard<'_, Inner> { self.inner.lock().unwrap_or_else(|e| e.into_inner()) }
     fn semaphore(&self) -> VkSemaphore { let mut s = 0; self.d.vkCreateSemaphore(self.dev, &VkSemaphoreCreateInfo::default(), null(), &mut s); s }
-    pub fn cmd(&self) -> VkCommandBuffer { let l = self.lock(); l.frames[l.now].cmd }
+    pub fn cmd(&self) -> VkCommandBuffer { let l = self.lock(); let f = &l.frames[l.now]; f.cmds[f.part] }
 
     // ---- memory
     fn take(&self, need: &VkMemoryRequirements, host: bool) -> Result<(Place, VkDeviceMemory, usize), String> {
@@ -132,27 +135,48 @@ impl Gpu {
     pub fn begin(&self) {
         let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.sent { self.d.vkWaitForFences(self.dev, 1, &f.fence, 1, !0); self.d.vkResetFences(self.dev, 1, &f.fence); f.sent = false; }
         let mut times = vec![]; let n = f.marks.len(); if n > 1 { let mut t = vec![0u64; n]; self.d.vkGetQueryPoolResults(self.dev, f.queries, 0, n as u32, n * 8, t.as_mut_ptr().cast(), 8, VK_QUERY_RESULT_64_BIT as u32); times = (1..n).map(|i| (f.marks[i], t[i].wrapping_sub(t[i - 1]) as f64 * self.tick / 1e6)).collect(); }
-        f.marks.clear(); f.used = 0; let trash = std::mem::take(&mut f.trash); let (pool, cmd, queries) = (f.pool, f.cmd, f.queries); if !times.is_empty() { l.times = times; }
+        f.marks.clear(); f.used = 0; let trash = std::mem::take(&mut f.trash); f.part = 0; let (pool, queries) = (f.pool, f.queries); if !times.is_empty() { l.times = times; }
         for t in trash { match t {
             Trash::Buffer(b, p) => { self.d.vkDestroyBuffer(self.dev, b, null()); Self::give(&mut l, p); } Trash::Accel(a) => self.d.vkDestroyAccelerationStructureKHR(self.dev, a, null()), Trash::Pipe(p) => self.d.vkDestroyPipeline(self.dev, p, null()),
             Trash::Image(i, views, p, tex, store) => { for v in views { self.d.vkDestroyImageView(self.dev, v, null()); } self.d.vkDestroyImage(self.dev, i, null()); Self::give(&mut l, p); if tex != !0 { l.slots[0].1.push(tex); } l.slots[1].1.extend(store); }
         } }
-        drop(l); self.d.vkResetCommandPool(self.dev, pool, 0); let b = VkCommandBufferBeginInfo { flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32, ..Default::default() }; self.d.vkBeginCommandBuffer(cmd, &b); self.d.vkCmdResetQueryPool(cmd, queries, 0, MARKS);
+        drop(l); self.d.vkResetCommandPool(self.dev, pool, 0); self.open(); self.d.vkCmdResetQueryPool(self.cmd(), queries, 0, MARKS);
+    }
+    fn open(&self) {
+        let cmd = self.cmd(); let b = VkCommandBufferBeginInfo { flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32, ..Default::default() }; self.d.vkBeginCommandBuffer(cmd, &b);
         for p in [VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_BIND_POINT_COMPUTE] { self.d.vkCmdBindDescriptorSets(cmd, p, self.layout, 0, 1, &self.set, 0, null()); }
     }
-    fn submit(&self, wait: Option<VkSemaphore>, tell: Option<VkSemaphore>) -> Result<(), String> {
-        let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; self.d.vkEndCommandBuffer(f.cmd); let c = VkCommandBufferSubmitInfo { commandBuffer: f.cmd, ..Default::default() }; let s = |s| VkSemaphoreSubmitInfo { semaphore: s, stageMask: ALL, ..Default::default() }; let (w, t) = (wait.map(s), tell.map(s));
-        let info = VkSubmitInfo2 { waitSemaphoreInfoCount: w.is_some() as u32, pWaitSemaphoreInfos: w.as_ref().map_or(null(), |w| w), commandBufferInfoCount: 1, pCommandBufferInfos: &c, signalSemaphoreInfoCount: t.is_some() as u32, pSignalSemaphoreInfos: t.as_ref().map_or(null(), |t| t), ..Default::default() };
-        ok(self.d.vkQueueSubmit2(self.queue, 1, &info, f.fence), "drawing (the graphics driver stopped)")?; f.sent = true; Ok(())
+    /// last: of this frame, else more commands follow
+    fn submit(&self, wait: Option<VkSemaphore>, tell: Option<(VkSemaphore, u64)>, last: bool) -> Result<(), String> {
+        let mut l = self.lock(); let gate = std::mem::take(&mut l.gate); let now = l.now; let f = &mut l.frames[now]; let cmd = f.cmds[f.part]; self.d.vkEndCommandBuffer(cmd); let c = VkCommandBufferSubmitInfo { commandBuffer: cmd, ..Default::default() }; let s = |(s, value)| VkSemaphoreSubmitInfo { semaphore: s, value, stageMask: ALL, ..Default::default() }; let (w, t): (Vec<_>, Vec<_>) = (wait.map(|w| (w, 0)).into_iter().chain(gate).map(s).collect(), tell.into_iter().map(s).collect());
+        let info = VkSubmitInfo2 { waitSemaphoreInfoCount: w.len() as u32, pWaitSemaphoreInfos: w.as_ptr(), commandBufferInfoCount: 1, pCommandBufferInfos: &c, signalSemaphoreInfoCount: t.len() as u32, pSignalSemaphoreInfos: t.as_ptr(), ..Default::default() };
+        ok(self.d.vkQueueSubmit2(self.queue, 1, &info, if last { f.fence } else { 0 }), "drawing (the graphics driver stopped)")?; if last { f.sent = true; } else { f.part += 1; drop(l); self.open(); } Ok(())
     }
     /// Sends what is written so far and waits until it is done
-    pub fn flush(&self) -> Result<(), String> { self.submit(None, None)?; self.d.vkQueueWaitIdle(self.queue); { let mut l = self.lock(); let n = l.now; l.frames[n].marks.clear(); } self.begin(); Ok(()) }
+    pub fn flush(&self) -> Result<(), String> { self.submit(None, None, true)?; self.d.vkQueueWaitIdle(self.queue); { let mut l = self.lock(); let n = l.now; l.frames[n].marks.clear(); } self.begin(); Ok(()) }
     /// For loading: `flush`, but only when a lot waits to be sent
     pub fn breathe(&self) -> Result<(), String> { let full = { let l = self.lock(); l.frames[l.now].used > ARENA / 2 }; if full { self.flush() } else { Ok(()) } }
-    /// Ends the frame, shows the picture in the window, starts the next one
-    pub fn end(&self, show: Option<(&mut Surface, &Image)>) -> Result<(), String> {
-        let ready = { let l = self.lock(); l.frames[l.now].ready };
-        if let Some((s, i)) = show { if let Some(n) = s.next(ready)? { s.copy(n, i); self.submit(Some(ready), Some(s.done[n as usize]))?; s.present(n)?; } else { self.submit(None, None)?; } } else { self.submit(None, None)?; }
+    /// The window that `end` shows pictures in
+    pub fn window(&self, s: Surface) { *self.window.lock().unwrap_or_else(|e| e.into_inner()) = Some(s); }
+    /// twice: two pictures come in every frame
+    pub fn sync(&self, sync: Sync, twice: bool) { if let Some(s) = self.window.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { s.sync = (sync, twice); } }
+    /// Sends what is written so far together with a picture for the window
+    fn show(&self, i: Flat, last: bool) -> Result<(), String> {
+        let ready = { let l = self.lock(); l.frames[l.now].ready[last as usize] }; let mut w = self.window.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = w.as_mut() { if let Some(n) = s.next(ready)? { s.copy(n, i); self.submit(Some(ready), Some((s.done[n as usize], 0)), last)?; return s.present(n); } } self.submit(None, None, last)
+    }
+    /// Shows the picture that waits for its turn. What the graphics card has to do is cut in two there, so the picture appears between the two halves
+    pub fn second(&self) { let late = self.lock().late.take(); if let Some(i) = late { self.mark("until the real picture"); if let Err(e) = self.submit(None, None, false).and_then(|_| self.show(i, false)) { self.lock().fault = Some(e); } } }
+    /// How long the picture that waits for its turn still has to wait
+    pub fn due(&self) -> Option<Duration> { let l = self.lock(); l.late?; Some((l.shown? + l.every * 9 / 20).saturating_duration_since(Instant::now())) }
+    /// Sends what is written so far; when it is done, the other program is told that n is ready
+    pub fn hand(&self, to: &Gate, n: u64) { if let Err(e) = self.submit(None, Some((to.0, n)), false) { self.lock().fault = Some(e); } }
+    /// What is written from now on waits for n of the other program
+    pub fn after(&self, from: &Gate, n: u64) { self.lock().gate.push((from.0, n)); }
+    /// Ends the frame, shows the picture in the window, starts the next one. With a picture made between the last one and this: that one is shown now, the real one when the graphics card is halfway through the next frame
+    pub fn end(&self, show: Option<(&Image, Option<&Image>)>) -> Result<(), String> {
+        self.second(); if let Some(e) = self.lock().fault.take() { return Err(e); } let flat = |i: &Image| Flat { image: i.image, w: i.w, h: i.h };
+        match show { None => self.submit(None, None, true)?, Some((i, None)) => self.show(flat(i), true)?, Some((i, Some(between))) => { self.show(flat(between), true)?; let mut l = self.lock(); l.late = Some(flat(i)); let t = Instant::now(); if let Some(s) = l.shown.replace(t) { let d = (t - s).min(Duration::from_millis(200)); l.every = if l.every.is_zero() { d } else { (l.every * 7 + d) / 8 }; } } }
         { let mut l = self.lock(); l.now = (l.now + 1) % FRAMES; } self.begin(); Ok(())
     }
     /// Radeon Anti-Lag 2: the driver waits a little before the keys are read, so that they are as fresh as possible. input: just before reading the keys, else just before showing the picture
@@ -163,7 +187,10 @@ impl Gpu {
     /// How long the parts of a finished frame took on the graphics card, in ms
     pub fn times(&self) -> Vec<(&'static str, f64)> { self.lock().times.clone() }
     /// Everything since the last mark counts as `name`
-    pub fn mark(&self, name: &'static str) { let (cmd, q, n) = { let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.marks.len() as u32 == MARKS { return; } f.marks.push(name); (f.cmd, f.queries, f.marks.len() as u32 - 1) }; self.d.vkCmdWriteTimestamp2(cmd, ALL, q, n); }
+    pub fn mark(&self, name: &'static str) {
+        let (cmd, q, n) = { let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.marks.len() as u32 == MARKS { return; } f.marks.push(name); (f.cmds[f.part], f.queries, f.marks.len() as u32 - 1) }; self.d.vkCmdWriteTimestamp2(cmd, ALL, q, n);
+        let half = { let l = self.lock(); let sum = |n: usize| l.times.iter().take(n).map(|t| t.1).sum::<f64>(); l.late.is_some() && sum(n as usize) * 2. >= sum(MARKS as usize) }; if half { self.second(); }
+    }
     /// Everything written before is finished and can be seen by everything after
     pub fn wait(&self) { let b = VkMemoryBarrier2 { srcStageMask: ALL, srcAccessMask: VK_ACCESS_2_MEMORY_WRITE_BIT, dstStageMask: ALL, dstAccessMask: VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, ..Default::default() }; let d = VkDependencyInfo { memoryBarrierCount: 1, pMemoryBarriers: &b, ..Default::default() }; self.d.vkCmdPipelineBarrier2(self.cmd(), &d); }
     fn change(&self, image: VkImage, from: VkImageLayout, to: VkImageLayout) {
@@ -259,6 +286,11 @@ impl Image {
         let g = gpu(); let (b, o, _) = g.put(data); let r: Vec<_> = levels.iter().enumerate().map(|(l, at)| VkBufferImageCopy { bufferOffset: o + *at as u64, bufferRowLength: 0, bufferImageHeight: 0, imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: l as u32, baseArrayLayer: 0, layerCount: 1 }, imageOffset: VkOffset3D { x: x as i32, y: y as i32, z: 0 }, imageExtent: VkExtent3D { width: (w >> l).max(1), height: (h >> l).max(1), depth: d } }).collect();
         g.d.vkCmdCopyBufferToImage(g.cmd(), b, self.image, VK_IMAGE_LAYOUT_GENERAL, r.len() as u32, r.as_ptr());
     }
+    /// Everything into another picture, also of another size
+    pub fn copy(&self, to: &Image) {
+        let g = gpu(); let part = VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }; let all = [VkOffset3D::default(), VkOffset3D { x: self.w as i32, y: self.h as i32, z: 1 }]; let there = [VkOffset3D::default(), VkOffset3D { x: to.w as i32, y: to.h as i32, z: 1 }];
+        g.d.vkCmdBlitImage(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, to.image, VK_IMAGE_LAYOUT_GENERAL, 1, &VkImageBlit { srcSubresource: part, srcOffsets: all, dstSubresource: part, dstOffsets: there }, VK_FILTER_LINEAR); g.wait();
+    }
     /// Smaller versions made by halving
     pub fn shrink(&self) {
         let g = gpu(); let part = |l| VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: l, baseArrayLayer: 0, layerCount: 1 }; let end = |l: u32| VkOffset3D { x: (self.w >> l).max(1) as i32, y: (self.h >> l).max(1) as i32, z: 1 };
@@ -268,11 +300,21 @@ impl Image {
     pub fn picture(w: usize, h: usize, px: &[u8], format: VkFormat, small: bool) -> Result<Image, String> {
         assert_eq!(px.len(), w * h * 4); let i = Image::still(w as u32, h as u32, 1, if small { w.max(h).ilog2() + 1 } else { 1 }, format)?; i.send(px, &[0], [0, 0, w as u32, h as u32, 1]); i.shrink(); Ok(i)
     }
-    /// As it is in the game's files, with its smaller versions. None: not DXT1 or DXT5
-    pub fn compressed(d: &crate::pack::Dds, srgb: bool) -> Result<Option<Image>, String> {
+    /// A picture for a compressed texture, still empty, and where in the file each of its versions is and how long. None: not DXT1 or DXT5
+    pub fn empty(d: &crate::pack::Dds, srgb: bool) -> Result<Option<(Image, Vec<(usize, usize)>)>, String> {
         let (w, h) = (d.w() as u32, d.h() as u32); let (format, block) = match (d.kind(), srgb) { (b"DXT1", true) => (VK_FORMAT_BC1_RGBA_SRGB_BLOCK, 8), (b"DXT1", _) => (VK_FORMAT_BC1_RGBA_UNORM_BLOCK, 8), (b"DXT5", true) => (VK_FORMAT_BC3_SRGB_BLOCK, 16), (b"DXT5", _) => (VK_FORMAT_BC3_UNORM_BLOCK, 16), _ => return Ok(None) };
-        let (mut at, mut levels) = (0, vec![]); let data = &d.bytes[128..]; while levels.len() < d.mips().max(1).min(w.max(h).ilog2() as usize + 1) { let l = levels.len(); let size = ((w >> l).max(1).div_ceil(4) * (h >> l).max(1).div_ceil(4)) as usize * block; if at + size > data.len() { break; } levels.push(at); at += size; } if levels.is_empty() { return Ok(None); }
-        let i = Image::still(w, h, 1, levels.len() as u32, format)?; i.send(&data[..at], &levels, [0, 0, w, h, 1]); Ok(Some(i))
+        let (mut at, mut levels) = (128, vec![]); while levels.len() < d.mips().max(1).min(w.max(h).ilog2() as usize + 1) { let l = levels.len(); let size = ((w >> l).max(1).div_ceil(4) * (h >> l).max(1).div_ceil(4)) as usize * block; if at + size > d.bytes.len() { break; } levels.push((at, size)); at += size; } if levels.is_empty() { return Ok(None); }
+        Ok(Some((Image::still(w, h, 1, levels.len() as u32, format)?, levels)))
+    }
+    /// As it is in the game's files, with its smaller versions
+    pub fn compressed(d: &crate::pack::Dds, srgb: bool) -> Result<Option<Image>, String> {
+        let Some((i, levels)) = Image::empty(d, srgb)? else { return Ok(None) }; let at: Vec<usize> = levels.iter().map(|l| l.0 - 128).collect(); let end = levels.iter().map(|l| l.0 + l.1).max().unwrap_or(128); i.send(&d.bytes[128..end], &at, [0, 0, i.w, i.h, 1]); Ok(Some(i))
+    }
+    /// Some rows of one version. `wait` is up to the caller
+    pub fn rows(&self, level: u32, y: u32, h: u32, data: &[u8]) {
+        let g = gpu(); let (b, o, _) = g.put(data); let (w, all) = ((self.w >> level).max(1), (self.h >> level).max(1));
+        let r = VkBufferImageCopy { bufferOffset: o, imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: level, baseArrayLayer: 0, layerCount: 1 }, imageOffset: VkOffset3D { x: 0, y: y as i32, z: 0 }, imageExtent: VkExtent3D { width: w, height: h.min(all - y), depth: 1 }, ..Default::default() };
+        g.d.vkCmdCopyBufferToImage(g.cmd(), b, self.image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
     }
     /// Pixels read back, for pictures with 8 bits a channel. Slow
     pub fn read(&self) -> Result<Vec<u8>, String> {
@@ -315,27 +357,66 @@ impl Accel {
     }
 }
 
+// ---- shared with another program (nr.rs)
+#[link(name = "kernel32")] extern "system" { fn CloseHandle(h: *mut c_void) -> i32; }
+/// A picture made by another program with Direct3D 12. handle: closed here in every case
+pub struct Shared { image: VkImage, memory: VkDeviceMemory, w: u32, h: u32 }
+impl Shared {
+    pub fn new(handle: usize, w: u32, h: u32, format: VkFormat) -> Result<Shared, String> {
+        let (g, h_) = (gpu(), handle as *mut c_void); let kind = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT; let mut s = Shared { image: 0, memory: 0, w, h };
+        let from = VkExternalMemoryImageCreateInfo { handleTypes: kind as u32, ..Default::default() }; let i = VkImageCreateInfo { pNext: (&raw const from).cast(), imageType: VK_IMAGE_TYPE_2D, format, extent: VkExtent3D { width: w, height: h, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, usage: (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) as u32, ..Default::default() };
+        let r = (|| { ok(g.d.vkCreateImage(g.dev, &i, null(), &mut s.image), "a shared picture")?; let mut need = VkMemoryRequirements::default(); g.d.vkGetImageMemoryRequirements(g.dev, s.image, &mut need); let mut p = VkMemoryWin32HandlePropertiesKHR::default(); ok(g.d.vkGetMemoryWin32HandlePropertiesKHR(g.dev, kind, h_, &mut p), "a shared picture")?;
+            let bits = need.memoryTypeBits & p.memoryTypeBits; let fits = |f: i32| (0..g.types.memoryTypeCount).find(|&t| bits >> t & 1 == 1 && g.types.memoryTypes[t as usize].propertyFlags & f as u32 == f as u32); let t = fits(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT).or(fits(0)).ok_or("no memory for a shared picture")?;
+            let own = VkMemoryDedicatedAllocateInfo { image: s.image, ..Default::default() }; let import = VkImportMemoryWin32HandleInfoKHR { pNext: (&raw const own).cast(), handleType: kind, handle: h_, ..Default::default() }; let a = VkMemoryAllocateInfo { pNext: (&raw const import).cast(), allocationSize: need.size, memoryTypeIndex: t, ..Default::default() };
+            ok(g.d.vkAllocateMemory(g.dev, &a, null(), &mut s.memory), "a shared picture")?; ok(g.d.vkBindImageMemory(g.dev, s.image, s.memory, 0), "a shared picture") })();
+        unsafe { CloseHandle(h_); } r.map(|_| s)
+    }
+    /// Between the engine and the other program. take: it becomes ours
+    fn change(&self, from: VkImageLayout, to: VkImageLayout, take: bool) {
+        let g = gpu(); let (a, b) = if take { (VK_QUEUE_FAMILY_EXTERNAL, g.family) } else { (g.family, VK_QUEUE_FAMILY_EXTERNAL) }; let part = VkImageSubresourceRange { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0, layerCount: 1 };
+        let b = VkImageMemoryBarrier2 { srcStageMask: ALL, srcAccessMask: if take { 0 } else { VK_ACCESS_2_MEMORY_WRITE_BIT }, dstStageMask: ALL, dstAccessMask: if take { VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT } else { 0 }, oldLayout: from, newLayout: to, image: self.image, srcQueueFamilyIndex: a, dstQueueFamilyIndex: b, subresourceRange: part, ..Default::default() };
+        g.d.vkCmdPipelineBarrier2(g.cmd(), &VkDependencyInfo { imageMemoryBarrierCount: 1, pImageMemoryBarriers: &b, ..Default::default() });
+    }
+    fn blit(&self, i: &Image, into: bool) {
+        let g = gpu(); let part = VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }; let all = |w: u32, h: u32| [VkOffset3D::default(), VkOffset3D { x: w as i32, y: h as i32, z: 1 }]; let (here, there) = (all(self.w, self.h), all(i.w, i.h)); let way = |a, b| VkImageBlit { srcSubresource: part, srcOffsets: a, dstSubresource: part, dstOffsets: b }; g.wait();
+        if into { g.d.vkCmdBlitImage(g.cmd(), i.image, VK_IMAGE_LAYOUT_GENERAL, self.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &way(there, here), if (i.w, i.h) == (self.w, self.h) { VK_FILTER_NEAREST } else { VK_FILTER_LINEAR }); } else { g.d.vkCmdBlitImage(g.cmd(), self.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, i.image, VK_IMAGE_LAYOUT_GENERAL, 1, &way(here, there), VK_FILTER_NEAREST); }
+        g.wait();
+    }
+    pub fn fill(&self, from: &Image) { self.change(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true); self.blit(from, true); self.change(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, false); }
+    pub fn read(&self, to: &Image) { self.change(VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true); self.blit(to, false); self.change(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, false); }
+}
+impl Drop for Shared { fn drop(&mut self) { let g = gpu(); g.d.vkQueueWaitIdle(g.queue); g.d.vkDestroyImage(g.dev, self.image, null()); g.d.vkFreeMemory(g.dev, self.memory, null()); } }
+/// A fence of Direct3D 12: it counts up, each side waits for a number of the other
+pub struct Gate(VkSemaphore);
+impl Gate {
+    pub fn new(handle: usize) -> Result<Gate, String> {
+        let g = gpu(); let t = VkSemaphoreTypeCreateInfo { semaphoreType: VK_SEMAPHORE_TYPE_TIMELINE, ..Default::default() }; let i = VkSemaphoreCreateInfo { pNext: (&raw const t).cast(), ..Default::default() }; let mut s = Gate(0); let h = handle as *mut c_void;
+        let r = ok(g.d.vkCreateSemaphore(g.dev, &i, null(), &mut s.0), "a shared fence").and_then(|_| ok(g.d.vkImportSemaphoreWin32HandleKHR(g.dev, &VkImportSemaphoreWin32HandleInfoKHR { semaphore: s.0, handleType: VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT, handle: h, ..Default::default() }), "a shared fence")); unsafe { CloseHandle(h); } r.map(|_| s)
+    }
+}
+impl Drop for Gate { fn drop(&mut self) { let g = gpu(); g.d.vkQueueWaitIdle(g.queue); g.d.vkDestroySemaphore(g.dev, self.0, null()); } }
+
 // ---- the window
 #[derive(Clone, Copy, PartialEq)] pub enum Sync { Screen, Newest, Now } // wait for the screen, show the newest picture, do not wait
-pub struct Surface { s: VkSurfaceKHR, chain: VkSwapchainKHR, images: Vec<VkImage>, done: Vec<VkSemaphore>, size: (u32, u32), pub sync: Sync, made: Option<Sync> }
+pub struct Surface { s: VkSurfaceKHR, chain: VkSwapchainKHR, images: Vec<VkImage>, done: Vec<VkSemaphore>, size: (u32, u32), sync: (Sync, bool), made: Option<(Sync, bool)> }
 impl Surface {
     pub fn new(inst: *mut c_void, window: *mut c_void) -> Result<Surface, String> {
         let g = gpu(); let i = VkWin32SurfaceCreateInfoKHR { hinstance: inst, hwnd: window, ..Default::default() }; let mut s = 0; ok(g.i.vkCreateWin32SurfaceKHR(g.vk, &i, null(), &mut s), "the window")?; let mut yes = 0; g.i.vkGetPhysicalDeviceSurfaceSupportKHR(g.phys, g.family, s, &mut yes); if yes == 0 { return Err("The graphics card cannot draw in this window".into()); }
-        Ok(Surface { s, chain: 0, images: vec![], done: vec![], size: (0, 0), sync: Sync::Screen, made: None })
+        Ok(Surface { s, chain: 0, images: vec![], done: vec![], size: (0, 0), sync: (Sync::Screen, false), made: None })
     }
     fn make(&mut self) -> Result<bool, String> {
         let g = gpu(); let mut c = VkSurfaceCapabilitiesKHR::default(); ok(g.i.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, self.s, &mut c), "the window")?; let e = c.currentExtent; if e.width == 0 || e.height == 0 { return Ok(false); }
         let mut n = 0; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, null_mut()); let mut modes = vec![0; n as usize]; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, modes.as_mut_ptr());
-        let want = match self.sync { Sync::Screen => VK_PRESENT_MODE_FIFO_KHR, Sync::Newest => VK_PRESENT_MODE_MAILBOX_KHR, Sync::Now => VK_PRESENT_MODE_IMMEDIATE_KHR }; let mode = if modes.contains(&want) { want } else { VK_PRESENT_MODE_FIFO_KHR };
+        let want = match self.sync.0 { Sync::Screen => VK_PRESENT_MODE_FIFO_KHR, Sync::Newest => VK_PRESENT_MODE_MAILBOX_KHR, Sync::Now => VK_PRESENT_MODE_IMMEDIATE_KHR }; let mode = if modes.contains(&want) { want } else { VK_PRESENT_MODE_FIFO_KHR };
         let mut n = 0; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, null_mut()); let mut f = vec![VkSurfaceFormatKHR::default(); n as usize]; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, f.as_mut_ptr()); let f = f.iter().find(|f| [VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM].contains(&f.format)).or(f.first()).copied().ok_or("The window has no picture format")?;
-        let most = if c.maxImageCount == 0 { 8 } else { c.maxImageCount }; let old = self.chain; let i = VkSwapchainCreateInfoKHR { surface: self.s, minImageCount: (c.minImageCount + 1).max(3).min(most), imageFormat: f.format, imageColorSpace: f.colorSpace, imageExtent: e, imageArrayLayers: 1, imageUsage: VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32, preTransform: c.currentTransform, compositeAlpha: VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, presentMode: mode, clipped: 1, oldSwapchain: old, ..Default::default() };
+        let most = if c.maxImageCount == 0 { 8 } else { c.maxImageCount }; let old = self.chain; let i = VkSwapchainCreateInfoKHR { surface: self.s, minImageCount: ((c.minImageCount + 1).max(3) + self.sync.1 as u32).min(most), imageFormat: f.format, imageColorSpace: f.colorSpace, imageExtent: e, imageArrayLayers: 1, imageUsage: VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32, preTransform: c.currentTransform, compositeAlpha: VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, presentMode: mode, clipped: 1, oldSwapchain: old, ..Default::default() };
         g.d.vkQueueWaitIdle(g.queue); let mut h = 0; ok(g.d.vkCreateSwapchainKHR(g.dev, &i, null(), &mut h), "the window")?; if old != 0 { g.d.vkDestroySwapchainKHR(g.dev, old, null()); } self.chain = h; self.size = (e.width, e.height); self.made = Some(self.sync);
         let mut n = 0; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, null_mut()); self.images = vec![0; n as usize]; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, self.images.as_mut_ptr()); while self.done.len() < n as usize { self.done.push(g.semaphore()); } Ok(true)
     }
     fn next(&mut self, ready: VkSemaphore) -> Result<Option<u32>, String> {
         for _ in 0..3 { if (self.chain == 0 || self.made != Some(self.sync)) && !self.make()? { return Ok(None); } let mut n = 0; match gpu().d.vkAcquireNextImageKHR(gpu().dev, self.chain, !0, ready, 0, &mut n) { VK_ERROR_OUT_OF_DATE_KHR => self.made = None, r => { ok(r, "the window")?; return Ok(Some(n)); } } } Ok(None)
     }
-    fn copy(&self, n: u32, from: &Image) {
+    fn copy(&self, n: u32, from: Flat) {
         let g = gpu(); let to = self.images[n as usize]; g.wait(); g.change(to, 0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); let part = VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }; let end = |w, h| VkOffset3D { x: w as i32, y: h as i32, z: 1 };
         let b = VkImageBlit { srcSubresource: part, srcOffsets: [VkOffset3D::default(), end(from.w, from.h)], dstSubresource: part, dstOffsets: [VkOffset3D::default(), end(self.size.0, self.size.1)] }; g.d.vkCmdBlitImage(g.cmd(), from.image, VK_IMAGE_LAYOUT_GENERAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR); g.change(to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }

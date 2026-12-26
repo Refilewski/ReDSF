@@ -1,4 +1,4 @@
-//! Vectors and matrices. f64 like in the web version, so both can be compared step by step.
+//! Vectors and matrices. f64.
 pub type V3 = [f64; 3];
 pub type M4 = [f64; 16]; // column by column
 

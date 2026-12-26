@@ -1,12 +1,12 @@
 //! Draws the whole city: full detail around the camera, read while driving, and the game's plain shapes farther away. Shaders: city.vert, city.frag, surface.glsl.
 //! The reach of the fog is mine. The world is right-handed (mirrored, the shop signs would read backwards).
-use crate::{collision::cell_key, gpu::*, jobs::{self, Jobs}, map::{light, Map, Mesh, Shells, CELL}, math::*, pack::{from_half, Dds, Res}, relief, render::{f3, Go, PARTS}, spv, vk::*};
+use crate::{collision::cell_key, gpu::*, jobs::{self, Jobs}, hd::{self, Slow}, map::{light, Map, Mesh, Shells, CELL}, math::*, pack::{from_half, Dds, Res, Uid}, relief, render::{f3, Go, PARTS}, spv, vk::*};
 use std::{collections::HashMap, sync::{mpsc::{channel, sync_channel, Receiver, Sender}, Arc}};
 
 const REACH: f64 = 900.; const KEEP: f64 = 1200.; // full detail: read closer than this, thrown away farther than that
-const CARS: usize = 8; // room for the car and its parts in the list of pieces, three times
-const PER_FRAME: usize = 3 << 20; // bytes sent to the graphics card in one frame, so that reading does not stop the picture
-const SLOTS: [&str; 5] = ["g_texDiffuseMap", "g_texDiffuseMap2", "g_texLines", "g_texRoadMarkings", "g_texClosedupDetailedMap"];
+const CARS: usize = 24; // room for the car and its parts in the list of pieces, three times
+const LARGE: usize = 8 << 20; const PER_FRAME: usize = 3 << 20; // bytes sent to the graphics card in one frame, so that reading does not stop the picture
+pub const SLOTS: [&str; 5] = ["g_texDiffuseMap", "g_texDiffuseMap2", "g_texLines", "g_texRoadMarkings", "g_texClosedupDetailedMap"];
 
 /// The same as Material in common.glsl
 #[repr(C)] #[derive(Clone, Copy, Default)]
@@ -31,7 +31,10 @@ struct Baked { data: Vec<u8>, piece: Piece }
 enum Near { None, Asked, Sending(Baked, Buffer, usize), Ready(#[allow(dead_code)] Buffer, Piece) }
 struct Cell { min: [f64; 2], plain: [Piece; 2], near: Near } // plain: always there, only without the full detail
 
-pub struct City { solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, heights: Option<std::thread::JoinHandle<Res<Vec<u8>>>>, _plain: Buffer, _pictures: Vec<Image> }
+pub struct City { solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<Vec<u8>>>>, _plain: Buffer, _pictures: Vec<Image> }
+
+/// The larger textures: read by a thread of their own, the one being sent, the ones already there
+struct Fine { back: Receiver<(Uid, Dds)>, now: Option<(Uid, Slow)>, tex: HashMap<Uid, u32> }
 
 /// 0 solid, 1 with holes, 2 transparent; is it made of leaves; is it lit without a map
 type Kind = (u8, bool, bool);
@@ -92,6 +95,8 @@ impl City {
         }).collect();
         let kinds: Arc<Vec<Kind>> = Arc::new(materials.iter().map(|m| (if m.flags & BLEND > 0 { 2 } else { (m.flags & TWO > 0) as u8 }, m.flags & LEAF > 0, m.light == light::OPEN_SKY)).collect());
 
+        let own = map.materials.iter().map(|m| SLOTS.map(|k| { let u = m.texture(k); (u, tex.get(&u).copied().unwrap_or(!0)) })).collect();
+
         // the plain shapes of the whole city, in one buffer. Places in the list of pieces: n for the full detail, 2n for these, the car
         let baked = jobs::all(n * 2, |i| map.plain(i / 2, if i % 2 == 0 { Shells::Always } else { Shells::Far }).map(|m| bake(m, &kinds))).into_iter().collect::<Res<Vec<_>>>()?; let all = Buffer::new(baked.iter().map(|b| b.data.len() as u64).sum())?;
         let (pieces, lit_buf, mats) = (Buffer::new((n + CARS) as u64 * 3 * size_of::<Entry>() as u64)?, Buffer::new(size_of_val(&lit[..]) as u64)?, Buffer::new(size_of_val(&materials[..]) as u64)?); g.write(&lit_buf, 0, bytes(&lit)); g.write(&mats, 0, bytes(&materials));
@@ -100,7 +105,7 @@ impl City {
         let mut plain = plain.into_iter(); let cells: Vec<Cell> = map.cells.iter().map(|c| Cell { min: c.min, plain: [plain.next().unwrap(), plain.next().unwrap()], near: Near::None }).collect();
         let at = cells.iter().enumerate().map(|(i, c)| (cell_key(c.min[0] + 1., c.min[1] + 1.), i)).collect(); let (send, back) = channel(); let (vs, fs) = (spv!("city.vert"), spv!("city.frag"));
         Ok(City { solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
-            heights: map.materials.iter().find(|m| m.atlas()).and_then(|m| map.textures.get(&m.texture("g_texDiffuseMap")).copied()).map(|e| { let map = map.clone(); std::thread::spawn(move || relief::heights(&map.texture(e)?)) }), list: materials, cells, at, map, jobs, send, back, asked: 0, kinds, pieces, lit: lit_buf, materials: mats, _plain: all, _pictures: pictures })
+            heights: map.materials.iter().find(|m| m.atlas()).and_then(|m| map.textures.get(&m.texture("g_texDiffuseMap")).copied()).map(|e| { let map = map.clone(); std::thread::spawn(move || relief::heights(&map.texture(e)?)) }), list: materials, own, srgb, fine: None, large: false, cells, at, map, jobs, send, back, asked: 0, kinds, pieces, lit: lit_buf, materials: mats, _plain: all, _pictures: pictures })
     }
     pub fn about(&self) -> String {
         let near: Vec<&Piece> = self.cells.iter().filter_map(|c| if let Near::Ready(_, p) = &c.near { Some(p) } else { None }).collect(); let tri = |p: &mut dyn Iterator<Item = &Piece>| thousands(p.flat_map(|p| &p.draws).map(|d| d.count as usize / 3).sum());
@@ -142,6 +147,20 @@ impl City {
         if any { g.wait(); } Ok(())
     }
 
+    /// Every frame: the game's own textures or the larger ones from hd.py. Those come a bit at a time, each is used as soon as all of it is there. all: wait for them
+    pub fn larger(&mut self, on: bool, all: bool) -> Res<()> {
+        let mut dress = on != self.large; self.large = on; let g = gpu();
+        if on && self.fine.is_none() {
+            let (send, back) = sync_channel(4); self.fine = Some(Fine { back, now: None, tex: HashMap::new() });
+            if let Some(dir) = hd::folder() { let mut want: Vec<Uid> = self.srgb.keys().copied().collect(); want.sort(); std::thread::spawn(move || for u in want { if let Some(d) = hd::read(&dir, u) { if send.send((u, d)).is_err() { return; } } }); }
+        }
+        if let Some(f) = self.fine.as_mut().filter(|_| on) { let mut room = LARGE; loop {
+            if f.now.is_none() { let next = if all { f.back.recv().ok() } else { f.back.try_recv().ok() }; let Some((u, d)) = next else { break }; f.now = Slow::new(d, self.srgb[&u]).unwrap_or_else(|e| { eprintln!("{e}"); None }).map(|s| (u, s)); }
+            if let Some((_, s)) = &mut f.now { if all { g.breathe()?; room = LARGE; } if s.go(&mut room) { let (u, s) = f.now.take().unwrap(); f.tex.insert(u, s.image.tex); self._pictures.push(s.image); dress = true; } else if !all { break; } }
+        } }
+        if dress { let f = self.fine.as_ref().filter(|_| on); for (m, own) in self.list.iter_mut().zip(&self.own) { m.tex = own.map(|(u, t)| f.and_then(|f| f.tex.get(&u)).copied().unwrap_or(t)); } g.wait(); g.write(&self.materials, 0, bytes(&self.list)); g.wait(); }
+        Ok(())
+    }
     /// The relief of the walls is worked out after the start; here it gets into the materials
     fn raise(&mut self) -> Res<()> {
         let Some(h) = self.heights.take() else { return Ok(()) }; let h = h.join().map_err(|_| "The relief of the walls could not be made")??; let g = gpu(); g.breathe()?; let i = relief::picture(&h)?; for m in &mut self.list { if m.flags & ATLAS > 0 { m.height = i.tex; } } self._pictures.push(i);

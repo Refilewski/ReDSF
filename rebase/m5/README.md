@@ -36,7 +36,9 @@ Na prośbę „1click play” paczka działa bez instalowania Pythona: wskazuje 
 3. Zderzenia, prostowanie auta w powietrzu i zachowanie po dachowaniu: najsłabiej zgodne, bo mało nagrań. Kształt zderzeń jest mój.
 4. Wygląd świata: brak odbić otoczenia, świecących lamp, ruchu ulicznego. To teraz największa różnica w obrazie.
 
-**Testy na nagraniach** (kilka sekund każdy; po każdej zmianie fizyki puścić je i `../m4/check_*.js`):
+**Fizykę rozwija się tylko w `../m6/src/vehicle.rs`; testem na nagraniach jest `check gra` (`../m6/README.md`).** Poniższe testy i nazwy plików `.js` dotyczą porzuconej wersji web.
+
+**Testy wersji web na nagraniach:**
 - `python krok.py`: jeden takt gry (0,04 s) z pełnym stanem z logu, każda wielkość osobno. `python krok.py 62-2 "skret kol"` = kroki z największym błędem. Zacząć od tego.
 - `python odtworz.py`: 1,5 s jazdy; `zakret` = zakręty na gazie, `poslizg` = wyjścia z poślizgu, `przebieg 62-2:1804:1912 8` = dowolny odcinek krok po kroku.
 - `node ../m4/check_kerb.js`: bujanie na krawężnikach (160 sztucznych ustawień i 124 z miasta). `VEHICLE=plik` testuje inną wersję fizyki.

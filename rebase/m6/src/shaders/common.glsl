@@ -101,6 +101,11 @@ vec3 placeOld(Frame f, ivec2 p, float z){ vec2 q=(vec2(p)+.5)/f.size*2.-1.; q=ve
 // How far the thing in this pixel has moved on the screen since the last frame. The sky has no depth, so it comes from the camera
 vec2 moved(Frame f, ivec2 p, float z){ if(z>0.) return texelFetch(tex2[f.motion],p,0).xy; vec2 a=ndc(f,vec2(p)+.5); vec4 w=f.old*vec4(look(f,vec2(p)+.5),0.); return w.w>0.?(a-w.xy/w.w)*.5:vec2(0.); }
 vec3 fold(vec3 c){ return c/(1.+luma(c)); } vec3 unfold(vec3 c){ return c/max(1.-luma(c),1e-3); }        // very bright things must not win over the rest
+vec3 crisp(uint t, vec2 q, vec2 s){ // a sharp sample of a picture of the size s, Catmull-Rom from 5 samples
+  vec2 p=q*s, c=floor(p-.5)+.5, r=p-c, w0=r*(-.5+r*(1.-.5*r)), w1=1.+r*r*(-2.5+1.5*r), w2=r*(.5+r*(2.-1.5*r)), w3=r*r*(-.5+.5*r), w=w1+w2, m=(c+w2/w)/s, a=(c-1.)/s, b=(c+2.)/s; vec4 o=vec4(0.);
+  #define ADD(x,y,k) o+=vec4(textureLod(TEX(t,SMOOTH),vec2(x,y),0.).rgb,1.)*(k)
+  ADD(m.x,a.y,w.x*w0.y); ADD(a.x,m.y,w0.x*w.y); ADD(m.x,m.y,w.x*w.y); ADD(b.x,m.y,w3.x*w.y); ADD(m.x,b.y,w.x*w3.y); return max(o.rgb/o.a,0.);
+}
 ivec2 quarter(uint frame){ return ivec2(frame&1u,(frame>>1u^frame)&1u); }                            // which pixel of 2x2 stands for all four
 // Evenly spread random numbers, other ones for each pixel, frame and use
 vec4 dots(Frame f, ivec2 p, uint use){ return fract(texelFetch(tex2[f.blue],(p+ivec2(use*19u,use*37u))&63,0)+float(f.frame&1023u)*vec4(.8566749,.7338919,.6287067,.5385973)); }

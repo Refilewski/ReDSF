@@ -9,6 +9,7 @@ dsf-data.bin
 # OpenNR / OptiScaler: cudze binaria i wagi, zostają tylko na dysku
 opennr-test
 opennr-test/
+/rebase/m6/nr/
 *.onnx
 
 # Binaria i wyniki budowania (wyjątek: third_party, potrzebne do budowania moda)
