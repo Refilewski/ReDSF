@@ -19,7 +19,7 @@ void main(){ L=loc; P=pos; gl_Position=vp*vec4(pos,1.); gl_Position.z-=push*gl_P
 in vec2 L; in vec3 P; out vec4 o; uniform vec2 half_, sweep, cell; uniform sampler2D lightMap;
 float box(vec2 p, vec2 h){ vec2 d=abs(p)-h; return length(max(d,0.))+min(max(d.x,d.y),0.); }
 void main(){
-  float sun=min(texture(lightMap,(P.xz-cell+8.)/528.).g*2.,1.), s=1e3;
+  float sun=min(texture(lightMap,(P.xz-cell+44.)/600.).g*2.,1.), s=1e3;
   for(int i=0;i<8;i++){ float t=float(i)/7.; s=min(s,box(L-sweep*t, half_*mix(1.,.72,t))); } // the body of the car swept along the sun rays
   float near=1.-smoothstep(-.35,.45,box(L,half_-.1));
   o=vec4(0.,0.,0.,1.-(1.-.62*near)*(1.-.62*sun*(1.-smoothstep(-.08,.12,s))));

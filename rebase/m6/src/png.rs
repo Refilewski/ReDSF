@@ -1,4 +1,5 @@
 //! PNG and base64. Only what the exporters write (8 bits per channel, not interlaced); saving is for screenshots.
+#[derive(Clone)]
 pub struct Image { pub w: usize, pub h: usize, pub px: Vec<u8> } // RGBA, alpha not multiplied in
 
 pub fn base64(s: &str) -> Vec<u8> {

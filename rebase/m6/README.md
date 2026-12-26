@@ -1,42 +1,61 @@
-# m6: silnik w Ruście (wznów stąd)
+# m6: silnik w Ruście i Vulkanie (wznów stąd)
 
-Jazda po mieście z `m1/viewer/drive.html` jako zwykły program na Windows: fizyka, kolizje, kamera, obraz, HUD, dym, nagrywanie.
-Czyta te same pliki co wersja web (`m1/viewer/cars`, `city`, `hud`). Tło fizyki, HUD i efektów: `../m5/README.md`.
+Jazda po całym San Francisco jako zwykły program na Windows. Czyta wprost pliki gry użytkownika, bez eksportu.
+Tło fizyki, HUD i efektów: `../m5/README.md`.
 
-**Start:** `..\JEDZ.bat` (za pierwszym razem sam buduje). Budowanie: `build.ps1`, kilka sekund.
-Klawisze jak w podglądzie (W S A D, spacja, C, R, T, N, Tab, ~), do tego F11 pełny ekran. Auto, miejsce i resztę wybiera się z menu okna.
+**Start:** `..\JEDZ.bat` (za pierwszym razem sam buduje). Budowanie: `build.ps1`, kilka sekund; shadery kompiluje `glslc` z Vulkan SDK.
+Klawisze: W S A D, spacja, C, P, R, T, N, Tab, ~, F11 pełny ekran, **F9 nowe światło albo wygląd oryginału**. Auto, miejsce i grafikę (menu „Graphics”) wybiera się z menu okna; ustawienia grafiki zapisują się w `graphics.txt` obok programu.
 
-## Stan (2026-12-25)
+## Stan (2026-12-26)
 
 | Co | Wynik |
 |---|---|
-| fizyka i kamera | 2585 odcinków jazdy i 20 000 punktów kolizji: 0 różnic wobec wersji web (największa 9e-12) |
-| obraz | 8 ujęć 1280x720, wszystkie 6 aut, 4 miejsca i 3 kamery: średnia różnica 0,05-0,11 na 255, głównie krawędzie liter i mapki |
-| dym | porównany na oko (jest losowy), wygląda tak samo |
-| szybkość | 240 kl./s w 2560x1440 (tyle ma monitor); sama klatka 0,8 ms na RX 9070; start ok. 1 s |
-| okno | menu, F11, zwijanie, zmiana rozmiaru, zmiana aut, nagrywanie: przechodzi |
+| miasto | 532 komórki, pełny detal do 900 m doczytywany w czasie jazdy, dalej uproszczone bryły z gry |
+| auta | 150 ze 150 jeździ |
+| dane | siatki, materiały, kolizje i parametry: 0 różnic wobec parserów Pythona (`dane.py`) |
+| fizyka i kamera | 2585 odcinków jazdy i 20 000 punktów kolizji: 0 różnic wobec wersji web |
+| obraz, wygląd oryginału | średnie kolory jak w wersji OpenGL z dokładnością do ok. 1 na 255 |
+| obraz, nowy wygląd | średnio o 5-7 % jaśniejszy i trochę cieplejszy od oryginału (8 miejsc) |
+| Vulkan | warstwa sprawdzająca: 0 błędów na zdjęciach we wszystkich trybach |
+| okno | każda pozycja menu „Graphics”, zmiana auta, miejsca i rozmiaru, pełny ekran, zamknięcie: przechodzi |
 
-**Ocena użytkownika (2026-12-25):** „jest lepiej niz na stronie”.
+Szybkość w 2560x1440 na RX 9070, na postoju: nowy wygląd ok. 150 kl./s (120-170), z path tracingiem 118, przy skali 67 % 376, wygląd oryginału ponad 1000 (bez czekania na ekran).
+W jeździe klatka trwa 5-8 ms. Tuż po starcie, przez pierwsze ok. 30 klatek, zdarzają się klatki do 14 ms.
 
-**Niesprawdzone:** rozglądanie się myszą (test wysyłał komunikaty do okna, a użytkownik o tym nie wspomniał); karty NVIDIA i Intel; inny komputer; dłuższa jazda.
+**Niesprawdzone:** ocena użytkownika (nowego wyglądu jeszcze nie widział); Anti-Lag 2 i FreeSync (włączają się, efektu nie zmierzono); rozglądanie się myszą; karty NVIDIA i Intel; dłuższa jazda.
 
-Celowe różnice wobec wersji web: poprawiony błąd, przez który `vehicle.js:339` pada przy kole na krawędzi drogi (`w.ground` null), i menu okna zamiast panelu.
+## Techniki z listy użytkownika
+
+| Temat | Jest | Nie ma i dlaczego |
+|---|---|---|
+| światło | wypalone światło gry; odbite z promieni (jedno odbicie plus wypalone w trafionym miejscu); path tracing do 4 odbić; snopy słońca; HDR w środku, do ekranu zwykły obraz; czerwone światła stopu | Lumen (tylko Unreal), ReSTIR i DDGI (jedno światło: słońce, i gotowe wypalone, więc niewiele by dały), wyjście HDR na monitor |
+| cienie | z promieni, miękkie zależnie od odległości, zastępują CSM, PCSS, contact shadows i VSM; zacienienie z promieni zamiast SSAO i GTAO | |
+| odbicia | z promieni: lakier, szyby auta, okna budynków. Jezdnia i chodniki celowo suche | SSR, planar i cubemap: gorsze od promieni |
+| materiały | wzory materiałów z gry; wypukłe fasady (parallax z własnym cieniem), wysokość odgadnięta z tekstury | pełne PBR (gra nie ma takich map), SSS (brak postaci), kaustyki, teselacja |
+| geometria | mipmapy, anizotropia 16x, uproszczone bryły w oddali | Nanite (Unreal), mesh shadery i VRS (rysowanie brył to poniżej 1 ms) |
+| krawędzie | TAA, FXAA, rysowanie w 150 % i 200 % (SSAA) | DLAA (NVIDIA), TSR (Unreal), SMAA i MSAA (TAA je zastępuje) |
+| płynność | skala 50-77 % z odtwarzaniem z wielu klatek (własne, w roli FSR); Anti-Lag 2; V-Sync, najnowsza klatka, bez czekania (FreeSync) | DLSS i Reflex (NVIDIA); generowanie klatek: AFMF w sterowniku AMD |
+| kamera | bloom, winieta, ziarno i kolory jak w grze; rozmycie ruchu, flara, wyostrzanie (RCAS z FSR 1, MIT); głębia ostrości i kolorowe brzegi domyślnie wyłączone | |
 
 ## Budowa
 
-- Rust bez żadnych cudzych bibliotek i bez pobierania. OpenGL 3.3 zamiast wgpu: shadery są te same co w wersji web, więc obraz da się porównać piksel w piksel.
+- Rust bez cudzych bibliotek. `vk.rs` (deklaracje Vulkana) robi `vk.py` z nagłówków SDK: uruchom po użyciu nowej nazwy `Vk…`.
 - Windows SDK nie ma na dysku. Linkuje `rust-lld`; `build.ps1` bierze biblioteki z Windhawka i Visual Studio (`target/winlib`).
-- `vehicle.rs`, `collision.rs`, `camera.rs`: obliczenia, bez grafiki, w tej samej kolejności działań co JS. `screen.rs`: niebo i efekty obrazu. `city.rs`, `carmodel.rs`, `smoke.rs`, `hud.rs`: rysowanie.
-  `win.rs`, `gl.rs`: okno i OpenGL. `canvas.rs`: malowanie nieruchomych części HUD. `main.rs`: pętla gry.
+- Pliki gry: `pack.rs`, `map.rs`, `cars.rs`, `media.rs`, `data.rs`. Obliczenia, w tej samej kolejności działań co JS: `vehicle.rs`, `collision.rs`, `camera.rs`.
+- Obraz: `gpu.rs` (Vulkan), `render.rs` (kolejność klatki), `city.rs`, `carmodel.rs`, `smoke.rs`, `hud.rs`, `relief.rs` (wysokość fasad), `src/shaders/`.
+- Klatka: bryły → promienie cienia, odbić światła i snopów → odszumianie → światło → szkło i dym → wygładzanie i skala → efekty kamery → obraz gry → HUD.
+- Bez promieni (starsza karta albo `DSF_NO_RAYS=1`) działa wygląd oryginału.
 
 ## Testy
 
-`python ../sprawdz.py rust`: budowanie, zgodność z wersją web, tor, miasto, zakręty, krawężniki, jeden obraz. Osobno: `target\release\check.exe` (opis w `src/bin/check.rs`).
-Zdjęcie bez okna: `target\release\dsf.exe --shot plik.png --car 171 --place 2 --gas 1 --steps 720` (reszta opcji na początku `main.rs`).
+`python ../sprawdz.py rust`: wszystko naraz. Osobno: `check.exe` (opis w `src/bin/check.rs`), `python dane.py 1` (całe miasto i wszystkie auta).
+Zdjęcie bez okna: `dsf.exe --shot plik.png --place 2 --gas 1 --frames 120 --style "rays=0"` (reszta na początku `main.rs`), wypisuje też czasy karty.
+Błędy Vulkana: `DSF_CHECK=1` i `VK_LAYER_PATH` na `Bin` w SDK. Podgląd składników światła: `DSF_SHOW=1`-`5` (spis w `light.comp`).
 
 Długie jazdy na granicy przyczepności mogą się różnić od JS w ostatniej cyfrze: różnica na 16. miejscu narasta. Sam JS zaburzony o 1e-13 zmienia się tak samo.
 
 ## Dalej
 
-1. `m5/krok.py` i `odtworz.py` porównują z nagraniami gry nadal fizykę z JS. Przepiąć je na Rust; do tego czasu zmianę fizyki robić w obu miejscach (`check kroki` pilnuje zgodności).
-2. Czytać pliki gry bezpośrednio, bez eksportu Pythonem (`m1/export_*.py`, `m2`). Wtedy program zastąpi też `share/`.
+1. Ocena użytkownika: nowy wygląd kontra F9. Od niej zależy siła światła, snopów i odbić (`set` w `render.rs`).
+2. `m5/krok.py` i `odtworz.py` porównują z nagraniami gry nadal fizykę z JS. Przepiąć je na Rust; do tego czasu zmianę fizyki robić w obu miejscach (`check kroki` pilnuje zgodności).
+3. Program może zastąpić `share/`: odbiorca wskazuje folder gry i jedzie.

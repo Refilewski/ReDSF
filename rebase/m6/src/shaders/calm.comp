@@ -1,0 +1,39 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Takes the noise away: first over time (WHAT 0), then between neighbours that lie on the same surface (WHAT 1). The idea is SVGF (Schied and others, 2017)
+layout(local_size_x=8,local_size_y=8) in;
+layout(constant_id=0) const int WHAT=0; layout(constant_id=1) const int HALF_=0; // HALF_: a pixel stands for 2x2, 2: light in the air, also in front of the sky
+layout(push_constant,scalar) uniform Push { Frame f; uint src, to, past, keep, was, sums; int step_; float most; }; // past: the last result, keep: this one, with its age; was, sums: mean and mean of squares
+float depth_(uint t, ivec2 p){ float z=texelFetch(tex2[t],p,0).r; return HALF_==2?max(z,f.near/1500.):z; }
+ivec2 whole(ivec2 p, uint frame){ return HALF_!=0?min(p*2+quarter(frame),ivec2(f.size)-1):p; }
+void main(){
+  ivec2 size=HALF_!=0?(ivec2(f.size)+1)/2:ivec2(f.size), h=ivec2(gl_GlobalInvocationID.xy), p=whole(h,f.frame); if(any(greaterThanEqual(h,size))) return; float z=depth_(f.depth,p); vec4 now=texelFetch(tex2[src],h,0);
+  if(z<=0.){ imageStore(img2[to],h,now); if(WHAT==0){ imageStore(img2[keep],h,vec4(now.rgb,0.)); if(HALF_!=0) imageStore(img2[sums],h,vec4(0.)); } return; }
+  vec3 R=place(f,p,z), g=unoct(texelFetch(tex2[f.normal],p,0).zw); float far=length(R);
+  if(WHAT==0){
+    vec2 m=moved(f,p,texelFetch(tex2[f.depth],p,0).r), at=((vec2(p)+.5)/f.size-vec2(m.x,-m.y))*vec2(size)-.5; ivec2 a=ivec2(floor(at)); vec2 r=at-vec2(a); vec4 past_=vec4(0.); vec2 sum=vec2(0.); float all=0.; bool car=(texelFetch(texu[f.id],p,0).r&0x8000u)!=0;
+    for(int i=0;i<4;i++){
+      ivec2 q=a+ivec2(i&1,i>>1); if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,size))) continue; ivec2 o=whole(q,f.frame-1u); float y=depth_(f.depthOld,o); if(y<=0.) continue;
+      vec3 Q=placeOld(f,o,y), k=unoct(texelFetch(tex2[f.normalOld],o,0).zw); if(HALF_==2?abs(length(Q)-far)>.3*far:car?abs(length(Q)-far)>.15*far:abs(dot(Q-R,g))>.02+far*.006||dot(k,g)<.8) continue;
+      float w=((i&1)!=0?r.x:1.-r.x)*((i>>1)!=0?r.y:1.-r.y)+1e-4; past_+=w*texelFetch(tex2[past],q,0); if(HALF_!=0) sum+=w*texelFetch(tex2[was],q,0).xy; all+=w;
+    }
+    float age=0., edge=0.; if(all>.01){ past_/=all; sum/=all; age=past_.a; }
+    if(HALF_==0){ // shadows move with the car: the past may not differ from what is around now
+      float mid=0.; for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) mid+=texelFetch(tex2[src],clamp(h+ivec2(x,y)*2,ivec2(0),size-1),0).r/25.; edge=sqrt(mid*(1.-mid)); float c=clamp(past_.r,mid-edge,mid+edge); if(c!=past_.r) age=min(age,4.); past_.r=c;
+      edge=mid*(1.-mid);
+    }
+    age=min(age+1.,most); vec4 o=mix(past_,now,1./age); float l=luma(now.rgb), v;
+    if(HALF_!=0){ sum=mix(sum,vec2(l,l*l),1./age); imageStore(img2[sums],h,vec4(sum,0.,0.)); v=max(sum.y-sum.x*sum.x,0.)/age*(age<6.?8.:1.)+(age<4.?.2:0.); } else v=max(o.r*(1.-o.r),edge)/sqrt(age);
+    imageStore(img2[keep],h,vec4(o.rgb,age)); imageStore(img2[to],h,vec4(HALF_!=0?o.rgb:o.rgg,v)); return;
+  }
+  float wide=2.*f.sunSize*f.size.y/(2.*length(f.ry)*far); // how many pixels the edge of a shadow is wide when the thing that throws it is 1 m away
+  float l=HALF_!=0?luma(now.rgb):now.r, s=HALF_!=0?3.*sqrt(max(now.a,0.))+.015:2.5*sqrt(max(now.a,0.))+.01, all=1.; vec4 o=now; vec3 n=unoct(texelFetch(tex2[f.normal],p,0).xy);
+  if(HALF_!=0 || now.a>1e-4) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    if(x==0&&y==0) continue; ivec2 q=h+ivec2(x,y)*step_; if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,size))) continue; ivec2 u=whole(q,f.frame); float e=depth_(f.depth,u); if(e<=0.) continue;
+    vec3 Q=place(f,u,e); vec4 k=texelFetch(tex2[f.normal],u,0), v=texelFetch(tex2[src],q,0);
+    float w=HALF_==2?exp(-abs(length(Q)-far)/(.15*far)):(x!=0&&y!=0?.25:.5)*exp(-abs(dot(Q-R,g))/(.01+far*.002)-abs((HALF_!=0?luma(v.rgb):v.r)-l)/s)*pow(max(dot(unoct(k.xy),n),0.),HALF_!=0?16.:4.); if(HALF_==0){ float d=float(step_)*length(vec2(x,y)), e=.7+.4*wide*max(now.g/max(1.-now.r,.03),v.g/max(1.-v.r,.03)); w*=exp(-.5*d*d/(e*e)); }
+    o+=vec4(v.rgb,v.a*w)*w; all+=w;
+  }
+  o/=vec4(vec3(all),all*all); imageStore(img2[to],h,o); if(keep!=NONE) imageStore(img2[keep],h,vec4(o.rgb,texelFetch(tex2[past],h,0).a)); // the first round goes back into the past
+}

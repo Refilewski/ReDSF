@@ -27,12 +27,10 @@ pub fn matrix(x: V3, y: V3, z: V3, t: V3) -> M4 {
     [x[0], x[1], x[2], 0., y[0], y[1], y[2], 0., z[0], z[1], z[2], 0., t[0], t[1], t[2], 1.]
 }
 
-pub struct View { pub vp: M4, pub inv: M4 }
-/// fov: vertical, in radians. inv: view direction for the background
-pub fn view(eye: V3, at: V3, fov: f64, asp: f64, near: f64, far: f64) -> View {
-    let z = norm(sub(eye, at)); let x = norm(cross([0., 1., 0.], z)); let y = cross(z, x); let f = 1. / (fov / 2.).tan();
-    let view = [x[0], y[0], z[0], 0., x[1], y[1], z[1], 0., x[2], y[2], z[2], 0., -dot(x, eye), -dot(y, eye), -dot(z, eye), 1.];
-    let proj = [f / asp, 0., 0., 0., 0., f, 0., 0., 0., 0., (far + near) / (near - far), -1., 0., 0., 2. * far * near / (near - far), 0.];
-    let ip = [asp / f, 0., 0., 0., 0., 1. / f, 0., 0., 0., 0., 0., (near - far) / (2. * far * near), 0., 0., -1., (far + near) / (2. * far * near)];
-    View { vp: mul(&proj, &view), inv: mul(&matrix(x, y, z, eye), &ip) }
+/// vp: from a point seen from the camera's place to the screen, depth = near / distance. rx, ry, rz: the ray of a point of the screen (-1 to 1) is x*rx + y*ry + rz
+pub struct Cam { pub vp: M4, pub rx: V3, pub ry: V3, pub rz: V3, pub right: V3, pub up: V3, pub eye: V3 }
+/// fov: vertical, in radians
+pub fn camera(eye: V3, at: V3, fov: f64, asp: f64, near: f64) -> Cam {
+    let z = norm(sub(eye, at)); let x = norm(cross([0., 1., 0.], z)); let y = cross(z, x); let f = 1. / (fov / 2.).tan(); let col = |i: usize| [x[i] * f / asp, y[i] * f, 0., -z[i]];
+    let (a, b, c) = (col(0), col(1), col(2)); Cam { vp: [a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], c[0], c[1], c[2], c[3], 0., 0., near, 0.], rx: mulk(x, asp / f), ry: mulk(y, 1. / f), rz: mulk(z, -1.), right: x, up: y, eye }
 }

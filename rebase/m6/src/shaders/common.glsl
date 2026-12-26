@@ -1,0 +1,71 @@
+// Shared by all shaders: every picture in one list, buffers by address, the frame's numbers, the sky.
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_shader_image_load_formatted : require
+layout(set=0,binding=0) uniform sampler smp[6];
+layout(set=0,binding=1) uniform texture2D tex2[];
+layout(set=0,binding=1) uniform texture3D tex3[];
+layout(set=0,binding=1) uniform utexture2D texu[];
+layout(set=0,binding=2) uniform image2D img2[];
+layout(set=0,binding=2) uniform image3D img3[];
+const int REPEAT=0, EDGE=1, SMOOTH=2, POINT=3, TILES=4, TILES_POINT=5; // samplers: 0, 1 with smaller versions and anisotropy; 4: smaller versions; 2, 3: none
+#define TEX(t,s) sampler2D(tex2[nonuniformEXT(t)],smp[s])
+const uint NONE=0xFFFFFFFFu;
+
+layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Words { uint w[]; };
+struct Draw { uint material, first, move, count; };
+layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Draws { Draw d[]; };
+struct Piece { Words verts, index; Draws draws; uint cell, car; }; // car: its points are laid out in another way
+layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Pieces { Piece p[]; };
+struct Cell { uint top, walls; vec2 corner; }; // light maps
+layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Cells { Cell c[]; };
+const uint LEAF=1, ATLAS=2, TWO=4, BLEND=8;
+struct Material { uint diffuse, diffuse2, lines, marks, detail, flags; int light; float alphaRef; vec4 detailUv; vec3 tint; float push; vec3 spec; float shine; vec2 fade; uint height; float depth; };
+layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Materials { Material m[]; };
+struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal
+layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer CarMaterials { CarMaterial m[]; };
+struct Move { mat4 now, old; }; // places of the car's body and wheels, seen from the camera now and a frame ago
+layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Moves { Move m[]; };
+layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
+  mat4 vp, old;                                                    // from the camera (without its place) to the screen; a frame ago
+  vec3 rx; float near; vec3 ry; float time; vec3 rz; uint frame;    // the ray of a pixel: x*rx + y*ry + rz
+  vec3 eye; float bias; vec3 eyeOld; float sunSize; vec3 right; float fog; vec3 up; uint mode;
+  vec2 size, full, jitter, jitterOld;                              // size: what is drawn, full: the window
+  uint64_t pieces, cells, materials, moves, carMaterials, world;
+  vec3 c2; uint carCell; vec3 c3; float relief; vec4 paint; vec4 coat;    // paint: power, bias, reflection, its power; coat: sheen, its power
+  uint albedo, normal, baked, motion, id, depth, noise, colour;    // pictures of this frame
+  vec3 rxOld; uint depthOld; vec3 ryOld; uint normalOld; vec3 rzOld; uint blue; // the last frame
+  uint shadow, bounce, shaft, history;                             // finished light from the rays; the last picture
+  vec4 set0, set1, set2, set3;                                     // strengths of the effects, see render.rs
+};
+const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128; // mode, the same in render.rs
+
+const vec3 SUN=vec3(3.,2.923,2.554), SPEC=vec3(3.,2.93,2.26), CARSPEC=vec3(40.,39.125,30.194);
+const vec3 SUNDIR=normalize(vec3(.25,.76,-.6)), AMBDIR=normalize(vec3(.25,.76,.6)), SPECDIR=normalize(vec3(.384,.768,-.512));
+const vec3 HAZE=vec3(.646,.767,1.)*vec3(1.05,1.,.86);
+vec3 ambient(vec3 n){ return vec3(.147,.170,.2)*dot(n,AMBDIR)+vec3(.454,.517,.6); }
+vec3 sky(vec3 d){
+  vec3 s = mix(vec3(.75,.80,.86), vec3(.20,.33,.58), pow(clamp(d.y,0.,1.),.55));
+  vec3 g = mix(vec3(.20,.18,.16), vec3(.07,.065,.06), clamp(-d.y*2.,0.,1.));
+  return mix(g, s, smoothstep(-.03,.03,d.y));
+}
+float luma(vec3 c){ return dot(c,vec3(.2125,.7154,.0721)); }
+vec2 oct(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z); return n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.); }
+vec3 unoct(vec2 e){ vec3 n=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y); if(n.y<0.) n.xz=(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.); return normalize(n); }
+
+// ---- places on the screen
+vec2 ndc(Frame f, vec2 p){ vec2 q=p/f.size*2.-1.; return vec2(q.x,-q.y)-f.jitter; }                    // p: in pixels, the middle of the first one is .5
+vec3 look(Frame f, vec2 p){ vec2 q=ndc(f,p); return q.x*f.rx+q.y*f.ry+f.rz; }
+vec3 place(Frame f, ivec2 p, float z){ return look(f,vec2(p)+.5)*(f.near/z); }                       // from the camera
+vec3 placeOld(Frame f, ivec2 p, float z){ vec2 q=(vec2(p)+.5)/f.size*2.-1.; q=vec2(q.x,-q.y)-f.jitterOld; return (q.x*f.rxOld+q.y*f.ryOld+f.rzOld)*(f.near/z)+f.eyeOld-f.eye; }
+// How far the thing in this pixel has moved on the screen since the last frame. The sky has no depth, so it comes from the camera
+vec2 moved(Frame f, ivec2 p, float z){ if(z>0.) return texelFetch(tex2[f.motion],p,0).xy; vec2 a=ndc(f,vec2(p)+.5); vec4 w=f.old*vec4(look(f,vec2(p)+.5),0.); return w.w>0.?(a-w.xy/w.w)*.5:vec2(0.); }
+vec3 fold(vec3 c){ return c/(1.+luma(c)); } vec3 unfold(vec3 c){ return c/max(1.-luma(c),1e-3); }        // very bright things must not win over the rest
+ivec2 quarter(uint frame){ return ivec2(frame&1u,(frame>>1u^frame)&1u); }                            // which pixel of 2x2 stands for all four
+// Evenly spread random numbers, other ones for each pixel, frame and use
+vec4 dots(Frame f, ivec2 p, uint use){ return fract(texelFetch(tex2[f.blue],(p+ivec2(use*19u,use*37u))&63,0)+float(f.frame&1023u)*vec4(.8566749,.7338919,.6287067,.5385973)); }
+mat3 around(vec3 n){ float s=n.z>=0.?1.:-1., a=-1./(s+n.z), b=n.x*n.y*a; return mat3(vec3(1.+s*n.x*n.x*a,s*b,-s*n.x),vec3(b,s+n.y*n.y*a,-n.y),n); }
+vec3 skyLight(vec3 d){ return sky(d)*vec3(1.39,1.29,1.11); }                                          // as much of it as the ambient light of the game under an open sky

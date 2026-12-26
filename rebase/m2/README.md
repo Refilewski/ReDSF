@@ -42,8 +42,8 @@ Potwierdzone na plikach:
   w środku 112 px z ramką 8 px, UV powtarza się wewnątrz kafelka.
 - Światło jest wypieczone na trzy sposoby: (1) detale budynków w kolorze wierzchołka, x = niebo,
   y = słońce, z/w = normalna, znak x = znak jej osi Y; (2) bryły budynków w teksturze 512 x 512
-  regionu, zielony = niebo, alfa = słońce; (3) ziemia w rzucie z góry 528 x 528, 1 teksel = 1 m
-  z ramką 8, czerwony = niebo, zielony x 2 = słońce z cieniami.
+  regionu, zielony = niebo, alfa = słońce; (3) ziemia w rzucie z góry 528 x 528 na 600 m
+  (44 m zapasu z każdej strony; potwierdzone na plikach: cienie z promieni zgadzają się z mapą w 97-99%), czerwony = niebo, zielony x 2 = słońce z cieniami.
 - Jezdnia: tekstura * oznaczenia * 4, na to linie (r = farba, g = połysk, b = krycie).
 - Liście to płaskie listki obracane do kamery: POSITION = uv, kąt, rozmiar; NORMAL.yzw = środek.
 

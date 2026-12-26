@@ -164,7 +164,7 @@ def testy():
     py, ps = sys.executable, shutil.which("pwsh") or "powershell"
     skrypt = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"]
     check, exe = (str(HERE / f"m6/target/release/{n}.exe") for n in ("check", "dsf"))
-    obraz = [HERE / "m1/viewer/hud/hud.js", HERE / "m1/viewer/cars/index.js"] + auta(62) + kolizja + siatka
+    gra = [GAME / "Install/san_francisco.dngc", GAME / "Install/dngvehicles.sp"]  # silnik w Ruście czyta pliki gry, nie eksport dla wersji web
     return [
         Test("jazda", "check_drive tor", "m4", ["node", "check_drive.js", "62", "tor"], auta(62) + kolizja, liczby=tor),
         Test("jazda", "check_drive miasto", "m4", ["node", "check_drive.js", "62", "miasto", "1"], auta(62) + kolizja, liczby=miasto),
@@ -175,12 +175,15 @@ def testy():
         Test("jazda", "odtworz", "m5", [py, "odtworz.py"], auta(62, 276) + nagrania, liczby=odtworz),
         # silnik w Ruście: te same testy co w m4 i zgodność z wersją web krok po kroku
         Test("rust", "rust build", "m6", skrypt, dobrze=r"^\s*Finished"),
-        Test("rust", "rust kroki", "m6", [check, "kroki"], auta(62, 171, 276) + kolizja, dobrze=r"^Zgodne z wersją web", liczby=kroki),
-        Test("rust", "rust tor", "m6", [check, "tor", "62"], auta(62) + kolizja, liczby=tor),
-        Test("rust", "rust miasto", "m6", [check, "miasto", "62", "1"], auta(62) + kolizja, liczby=miasto),
-        Test("rust", "rust turn", "m6", [check, "turn", "62", "171"], auta(62, 171), liczby=zakrety),
-        Test("rust", "rust kerb", "m6", [check, "kerb", "62"], auta(62) + kolizja, dobrze=r"^sztuczny .*buja sie: 0$", liczby=krawezniki),
-        Test("rust", "rust obraz", "m6", [exe, "--shot", str(WYNIKI / "obraz.png"), "--frames", "120", "--gas", "1"], obraz, dobrze=r"błąd OpenGL 0x0;"),
+        Test("rust", "rust kroki", "m6", [check, "kroki"], gra + auta(62, 171, 276) + kolizja, dobrze=r"^Zgodne z wersją web", liczby=kroki),
+        Test("rust", "rust tor", "m6", [check, "tor", "62"], gra, liczby=tor),
+        Test("rust", "rust miasto", "m6", [check, "miasto", "62", "1"], gra, liczby=miasto),
+        Test("rust", "rust turn", "m6", [check, "turn", "62", "171"], gra, liczby=zakrety),
+        Test("rust", "rust kerb", "m6", [check, "kerb", "62"], gra, dobrze=r"^sztuczny .*buja sie: 0$", liczby=krawezniki),
+        Test("rust", "rust auta", "m6", [check, "auta"], gra, dobrze=r"^auta: 150 z 150 jeździ"),
+        Test("rust", "rust dane", "m6", [py, "dane.py"], gra, dobrze=r"^Zgodne z parserami Pythona"),
+        Test("rust", "rust obraz", "m6", [exe, "--shot", str(WYNIKI / "obraz.png"), "--frames", "120", "--gas", "1"], gra, dobrze=r"błędy Vulkana: 0;"),
+        Test("rust", "rust obraz bez promieni", "m6", [exe, "--shot", str(WYNIKI / "obraz-dawny.png"), "--frames", "120", "--gas", "1", "--style", "rays=0"], gra, dobrze=r"błędy Vulkana: 0;"),
         # „jedzie” na końcu, żeby out/used.tsv został z ukończonej misji
         Test("lua", "misja 1: stoi", "m3", [py, "run.py", "150", "stoi"], skrypty, lua, dobrze=r"^MISJA 1 NIEUKONCZONA"),
         Test("lua", "misja 1: jedzie", "m3", [py, "run.py", "150", "jedzie"], skrypty, lua, dobrze=r"^MISJA 1 UKONCZONA", liczby=misja),

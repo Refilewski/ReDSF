@@ -8,11 +8,25 @@ if (-not (Test-Path "$lib\ok")) {
     $vc = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\lib\x64\msvcrt.lib" | Sort-Object FullName | Select-Object -Last 1
     if (-not $vc) { throw "Brak msvcrt.lib z Visual Studio (VC\Tools\MSVC)" }
     New-Item -ItemType Directory -Force $lib | Out-Null
-    foreach ($n in "kernel32", "ntdll", "userenv", "ws2_32", "dbghelp", "synchronization", "user32", "gdi32", "opengl32", "ucrt") {
+    foreach ($n in "kernel32", "ntdll", "userenv", "ws2_32", "dbghelp", "synchronization", "user32", "gdi32", "ucrt") {
         Copy-Item "$mingw\lib$n.a" "$lib\$n.lib"
     }
     Copy-Item $vc.FullName, (Join-Path $vc.DirectoryName "vcruntime.lib") $lib
     New-Item -ItemType File "$lib\ok" | Out-Null
 }
+# shadery: src\shaders -> target\spv. Kompilator z Vulkan SDK (vulkan.lunarg.com), wersja "dalej" (FORWARD) i mapa (MAP) z tych samych plikow
+$sdk = Get-ChildItem "$env:USERPROFILE\VulkanSDK\*\Bin\glslc.exe", "C:\VulkanSDK\*\Bin\glslc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+if (-not $sdk) { throw "Brak Vulkan SDK (glslc.exe) w $env:USERPROFILE\VulkanSDK" }
+$from = Join-Path $PSScriptRoot "src\shaders"; $to = Join-Path $PSScriptRoot "target\spv"; New-Item -ItemType Directory -Force $to | Out-Null
+$shared = (Get-ChildItem "$from\*.glsl" | Measure-Object LastWriteTime -Maximum).Maximum
+$jobs = foreach ($f in Get-ChildItem "$from\*.vert", "$from\*.frag", "$from\*.comp") {
+    $kinds = @(@($f.Name)); if ($f.Name -in "city.frag", "car.frag") { $kinds += , @("$($f.Name).forward", "-DFORWARD"); if ($f.Name -eq "car.frag") { $kinds += , @("$($f.Name).rays", "-DFORWARD", "-DTRACE") } } elseif ($f.Name -eq "light.comp") { $kinds += , @("$($f.Name).trace", "-DTRACE") } elseif ($f.Name -eq "sprite.frag") { $kinds += , @("$($f.Name).map", "-DMAP") }
+    foreach ($k in $kinds) {
+        $k = @($k); $out = "$to\$($k[0]).spv"; if ((Test-Path $out) -and (Get-Item $out).LastWriteTime -gt $f.LastWriteTime -and (Get-Item $out).LastWriteTime -gt $shared) { continue }
+        Start-Process $sdk.FullName -ArgumentList (@("--target-env=vulkan1.3", "-O") + @($k | Select-Object -Skip 1) + @("`"$($f.FullName)`"", "-o", "`"$out`"")) -NoNewWindow -PassThru | ForEach-Object { $null = $_.Handle; $_ }
+    }
+}
+foreach ($j in $jobs) { $j.WaitForExit(); if ($j.ExitCode) { $bad = $true } }
+if ($bad) { throw "Blad w shaderach" }
 Push-Location $PSScriptRoot   # .cargo\config.toml działa tylko z tego folderu
 try { cargo build --release --offline @args; if ($LASTEXITCODE) { throw "cargo: kod $LASTEXITCODE" } } finally { Pop-Location }

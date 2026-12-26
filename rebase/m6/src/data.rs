@@ -1,43 +1,58 @@
-//! Where the data is and how it is read. For now these are the files saved by the Python exporters for the web viewer (m1/viewer).
-use crate::{json::Json, math::V3, png};
-use std::{env, fs, path::PathBuf};
-
-pub struct Data { pub viewer: PathBuf }
+//! The user's own copy of the game: where it is and what is read from it. Nothing is ever written there.
+use crate::{cars::Garage, map::Map, math::V3, media::Label, pack::Res};
+use std::{env, fs, path::{Path, PathBuf}};
 
 /// What the physics needs to know about a car
 #[derive(Clone)]
 pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3 } // wheels: hub, radius
 
-impl Data {
-    /// DSF_DATA, or m1/viewer in one of the folders above the program or the current one
-    pub fn find() -> Result<Data, String> {
-        if let Some(d) = env::var_os("DSF_DATA") { return Ok(Data { viewer: d.into() }); }
-        for s in [env::current_exe().ok(), env::current_dir().ok()].iter().flatten() {
-            for d in s.ancestors() {
-                for v in ["m1/viewer", "rebase/m1/viewer"] { let v = d.join(v); if v.join("cars/index.js").exists() { return Ok(Data { viewer: v }); } }
-            }
-        }
-        Err("No data: m1/viewer/cars/index.js not found. Run the exporters first (m1/README.md).".into())
+const NEEDED: [&str; 8] = ["Install/dngvehicles.sp", "Install/san_francisco.dngc", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
+/// The first file of the game that is not there
+pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| !game.join(f).is_file()) }
+/// Next to the program: the folder chosen by the user
+fn note() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("game-folder.txt")) }
+pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, game.to_string_lossy().as_bytes()); } }
+
+/// Settings of the picture, next to the program
+pub fn style() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("graphics.txt")) }
+
+/// DSF_GAME_DIR, the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
+pub fn find_game() -> Option<PathBuf> {
+    let mut list: Vec<PathBuf> = env::var_os("DSF_GAME_DIR").map(PathBuf::from).into_iter().collect(); list.extend(note().and_then(|n| fs::read_to_string(n).ok()).map(|s| PathBuf::from(s.trim())));
+    for s in [env::current_exe().ok(), env::current_dir().ok()].iter().flatten() { for d in s.ancestors() { list.extend([d.join("Driver San Francisco"), d.to_path_buf()]); } }
+    list.into_iter().find(|d| missing(d).is_none())
+}
+pub fn need_game() -> Res<PathBuf> { find_game().ok_or_else(|| "The game was not found. Set DSF_GAME_DIR to the folder of Driver: San Francisco (the one with Driver.exe).".into()) }
+
+pub fn garage(game: &Path) -> Res<Garage> { Garage::open(&game.join("Install/dngvehicles.sp")) }
+/// The original map, also when a mod has changed the installed one and left a copy
+pub fn map(game: &Path) -> Res<Map> {
+    let kept = game.join("_backup/oryginal-mapy/san_francisco.dngc"); let p = env::var_os("DSF_MAP").map(PathBuf::from).unwrap_or(if kept.is_file() { kept } else { game.join("Install/san_francisco.dngc") }); Map::open(&p)
+}
+
+/// For the recordings: m5/logs of the project, or a folder next to the program
+pub fn logs() -> PathBuf {
+    let exe = env::current_exe().unwrap_or_default(); for d in exe.ancestors() { for l in ["m5/logs", "rebase/m5/logs"] { if d.join(l).is_dir() { return d.join(l); } } } exe.with_file_name("logs")
+}
+
+/// CHALLENGER R/T -> Challenger R/T: short words and those with digits stay as they are
+fn plain(s: &str) -> String {
+    let word = |w: &str| if w.chars().count() < 4 || w.chars().any(|c| c.is_ascii_digit()) { w.to_string() } else { let mut c = w.chars(); c.next().into_iter().chain(c.as_str().to_lowercase().chars()).collect() };
+    s.split(' ').map(|w| w.split('-').map(word).collect::<Vec<_>>().join("-")).collect::<Vec<_>>().join(" ")
+}
+/// A car on the list: make and the rest of the name, different for every car
+#[derive(Clone)]
+pub struct Name { pub id: u32, pub make: String, pub model: String }
+impl Name { pub fn full(&self) -> String { if self.make == OTHER { self.model.clone() } else { format!("{} {}", self.make, self.model) } } }
+const OTHER: &str = "Other";
+pub fn names(g: &Garage, labels: &std::collections::HashMap<u32, Label>) -> Vec<Name> {
+    let mut all: Vec<(Name, Vec<String>)> = g.list.iter().map(|i| {
+        let l = labels.get(&i.id).filter(|l| !l.make.is_empty() && !l.model.is_empty()); let (make, model) = l.map_or((OTHER.into(), i.model.clone()), |l| (plain(&l.make), plain(&l.model)));
+        (Name { id: i.id, make, model }, [i.class.split('|').next().unwrap_or("").trim().to_string(), l.map_or(String::new(), |l| l.year.clone()), format!("no. {}", i.id)].into_iter().filter(|s| !s.is_empty()).collect())
+    }).collect();
+    for k in 0..3 { // the same name twice: add the game's own label, the year, the number
+        let same: Vec<bool> = all.iter().map(|a| all.iter().filter(|b| (&a.0.make, &a.0.model) == (&b.0.make, &b.0.model)).count() > 1).collect();
+        for (a, _) in all.iter_mut().zip(same).filter(|q| q.1) { if let Some(e) = a.1.get(k) { a.0.model = if k == 0 { format!("{} ({e})", a.0.model) } else { format!("{}, {e})", a.0.model.trim_end_matches(')')) }; } }
     }
-    pub fn bytes(&self, name: &str) -> Result<Vec<u8>, String> { let p = self.viewer.join(name); fs::read(&p).map_err(|e| format!("{}: {e}", p.display())) }
-    pub fn text(&self, name: &str) -> Result<String, String> { String::from_utf8(self.bytes(name)?).map_err(|_| format!("{name}: not UTF-8")) }
-    pub fn json(&self, name: &str) -> Result<Json, String> { Json::parse(&self.text(name)?).map_err(|e| format!("{name}: {e}")) }
-    pub fn png(&self, name: &str) -> Result<png::Image, String> { png::read(&self.bytes(name)?).map_err(|e| format!("{name}: {e}")) }
-    /// The value of `window.NAME=` in one of the .js data files
-    pub fn var(&self, file: &str, name: &str) -> Result<Json, String> { find_var(&self.text(file)?, name).map_err(|e| format!("{file}: {e}")) }
-    pub fn car(&self, id: u32) -> Result<Json, String> { self.var(&format!("cars/{id}.js"), "CAR") }
-    pub fn logs(&self) -> PathBuf { self.viewer.join("../../m5/logs") }
-}
-
-fn find_var(text: &str, name: &str) -> Result<Json, String> {
-    let key = format!("window.{name}="); let from = text.find(&key).ok_or(format!("no {key}"))? + key.len();
-    let rest = &text[from..]; let body = &rest[..rest.find(";window.").unwrap_or_else(|| rest.trim_end().trim_end_matches(';').len())];
-    if let Some(s) = body.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) { return Ok(Json::Str(s.into())); }
-    Json::parse(body)
-}
-
-pub fn drive(car: &Json) -> Drive {
-    let d = &car["drive"]; let mut params = vec![0.; 700];
-    for (k, v) in d["params"].obj() { if let Some(p) = k.parse::<usize>().ok().and_then(|i| params.get_mut(i)) { *p = v.f(); } }
-    Drive { params, wheels: d["wheels"].arr().iter().map(|w| (w["hub"].v3(), w["radius"].f())).collect(), hub_y: d["hubY"].f(), min: car["min"].v3(), max: car["max"].v3() }
+    let mut all: Vec<Name> = all.into_iter().map(|a| a.0).collect(); all.sort_by(|a, b| (a.make == OTHER, &a.make, &a.model).cmp(&(b.make == OTHER, &b.make, &b.model))); all
 }

@@ -14,7 +14,7 @@ void main(){
   P=pos; T=uv; T3=uv3; N=nrm.xyz; H=nrm.w; L=light; tile=vec2(0.);
   if(leaf) P+=uv.w*(cos(uv.z)*camRight+sin(uv.z)*camUp);   // leaf turned towards the camera
   if(atlas) tile=(floor(light.zw*255.+.5))/32.+1./512.;
-  M=(P.xz-cell+8.)/528.;                                    // light map of the cell seen from above, 1 texel = 1 m
+  M=(P.xz-cell+44.)/600.;                                    // light map of the cell seen from above: 528 texels for 600 m, 44 m more on each side than the cell
   gl_Position=vp*vec4(P,1.); gl_Position.z-=push*gl_Position.w;
 }`, `
 in vec3 P,N; in vec4 T; in vec2 T3,M; in vec4 L; in float H; flat in vec2 tile; out vec4 o;

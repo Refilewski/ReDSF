@@ -162,7 +162,7 @@ class Exporter:
             m = inst.matrix
             mirrored = np.linalg.det(m[:3, :3]) < 0
             inverse = np.linalg.inv(m[:3, :3]).T
-            origin = [(m[3, 0] - cell.min_x + 8) / 528, (m[3, 2] - cell.min_z + 8) / 528]
+            origin = [(m[3, 0] - cell.min_x + 44) / 600, (m[3, 2] - cell.min_z + 44) / 600]
             # LOD lists complement each other (trunk in mask 2, crown in mask 6); mask 1 is the far replacement
             for su in (s for lod in part.lods if lod.mask != 1 for s in lod.submodels):
                 sub = lib.submodels.get(su)

@@ -1,0 +1,241 @@
+//! All cars from Install/dngvehicles.sp: shapes, materials, paints, wheels and handling data.
+//! Rewritten from driversf-forza (MIT, Copyright (c) 2026 xob0t): formats/{vehicles,vehicle_mesh,upvh,vo3d}.py, convert/paint.py, convert/forza2dsf/wheels.py (rest height)
+//! and the "physical" scene of game/car_render.py, plus m1/export_car.py. `check dane` compares every car with those programs.
+//! A car is three entries of the archive: 0 the full one (textures, paints, wheels, handling; its shape is for damage), 1 the interior, 2 the clean exterior drawn here.
+use crate::{data::Drive, math::V3, pack::*};
+use std::{collections::{BTreeMap, HashMap, HashSet}, path::Path};
+
+const fn id(b: [u8; 8]) -> Uid { u64::from_le_bytes(b) }
+const PAINT: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x35, 0x8a, 0xfd, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x96, 0x53, 0xb1, 0x4e, 0x2a])];
+const GLASS: [Uid; 3] = [id([0x00, 0x12, 0x83, 0x36, 0x9a, 0xfd, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x99, 0x53, 0xb1, 0x4e, 0x2a]), id([0x00, 0x12, 0xcc, 0x85, 0x76, 0x95, 0x34, 0x29])]; // the last one: windows seen from inside
+const TRIM: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x3b, 0x12, 0xfe, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x97, 0x53, 0xb1, 0x4e, 0x2a])];
+const TYRE: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x37, 0xb2, 0xfd, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x9b, 0x53, 0xb1, 0x4e, 0x2a])];
+const CHROME: [Uid; 2] = [id([0xa0, 0x12, 0xf0, 0x13, 0x06, 0xd5, 0x7a, 0x2a]), id([0x00, 0x12, 0x83, 0x38, 0xd7, 0xfd, 0x10, 0x27])];
+
+/// Handling values the game uses when a car leaves them out (Driver.exe, FUN_0088AC20). 239, 594 and 604 are whole numbers in the same four bytes.
+const DEFAULTS: &str = "0:1700 1:1000 2:770 3:0.3 4:0 13:15 14:0.005 15:6200 16:12500 17:3200 18:500 24:10 25:0 26:1 30:0.2 32:0 36:1 37:0.76 38:0 39:0 40:2383 41:12000 42:13000 138:1 139:1.79 140:-17 141:-17 160:160 161:30 \
+    162:50 163:70 166:0.9 183:0.9 184:0.7 185:0.85 186:0.95 187:50 188:0.2 189:1 190:30.9999 239:1 254:0.75 255:0.85 256:0.95 257:0.9 258:0.7 259:0.5 275:-0.35 276:0.38 277:0.52 278:0.66 279:0.81 280:0.95 \
+    281:1 282:6 292:-1 298:35 299:1 300:0 301:1.05 302:6.7 303:0 304:0.2 305:-2 306:-1 307:1.5 308:60 309:105 310:0 311:75 312:0.14 313:-0.06 314:3 315:0 316:0 317:0 318:0.13 319:-2 320:1 321:30 322:3 \
+    323:-5 324:0 325:5 326:15 327:0 328:0.48 329:-0.75 330:0.5 331:0.7 332:0.5 333:1 334:0.7 335:0.2 336:3 337:0 338:0.6 339:-2.2 340:0 341:0 342:0 343:1.221 344:0.03 345:0.485 346:0 347:0 348:0 349:0 \
+    350:0 351:0 352:0.2 353:0.2 354:0.75 355:0.0035 356:0.003 357:0.1 358:0.0035 359:0 360:0.3 361:0.25 362:0.25 363:1.2 364:0.2 365:100 366:0.2 367:9000 368:1080 369:9000 370:1080 371:0 372:0 373:0.0001 \
+    374:0.00015 375:0.2 376:10 377:0.9 378:0.45 379:1 380:1 381:2 382:0.05 383:10 384:30 385:1.5 386:3 387:2.5 388:1 389:7 390:3 391:1 392:2 393:1 394:0 395:0.6 396:0.2 397:0 398:0.4 399:-4 400:75 401:0.1 \
+    402:0.1 403:0.052 404:1.5 405:-0.04 406:0.025 407:0.9 408:30 409:0.05 410:1 411:10 412:0.1 413:0.2 414:0.25 415:0.008 416:-0.001 417:0.02 418:0.3 419:0.125 420:0 421:0.6 422:0.2 423:0 424:0.4 425:4 \
+    426:75 427:60 428:90 429:135 430:0 431:0.3 432:0.19 433:0 434:0 435:-10 436:70 437:1 438:0.05 439:0.052 440:1.2 441:0.05 442:0 443:0.8 444:10 445:0 446:0 447:0 448:0.001 449:0 450:0 451:0 452:0.8 \
+    453:0.3 454:0 455:0 456:10 457:70 458:45 459:90 460:135 461:0.125 462:0.125 463:0 464:0 465:15 466:15 467:10 468:15 469:100000 470:15 471:0.6 472:0.6 473:2 474:0.2 475:0 476:0.5 477:0.25 478:0.05 479:2 \
+    480:0.3 481:1.5 482:0.05 483:0.03 484:0.2 485:0.03 486:1.5 487:1.1 488:0.9 489:0.8 490:0.7 491:1 492:0 493:0 494:0 495:0 496:0 497:1 498:0 499:0 500:0.3 501:1 502:2 503:0.75 504:0.3 505:1 506:1.25 \
+    507:0 508:2 509:0 510:0 511:0 512:0 513:2000 514:2 515:2 516:0.2 517:1 518:0 519:0 520:0.5 521:8 522:0.6 523:0.75 524:0.45 525:1 526:1 527:0 528:0 529:1 530:0.5 531:15 532:0 533:0.4 534:2 535:0 536:0.9 \
+    537:0.8 538:0 539:0 540:100 541:160 542:0.2 543:80 544:85 545:0 546:0.9 547:-0.8 548:0 549:0 550:4.5 551:14 552:0 553:1 554:-5 555:0 556:0 557:0 558:0 559:0 560:-1 561:-1 562:-1 563:92.5 564:160 565:0 \
+    566:5 567:2 568:1 569:1 570:4 571:0.1 572:0.05 573:0.2 574:0.15 575:0.05 576:-0.075 577:0.05 578:0.25 579:0.3 580:-0.15 581:0.05 582:-0.075 583:0 584:45 585:0 586:0.1 587:0.1 588:0 589:0 590:0 591:0 \
+    592:0 593:0 594:1 595:0 596:0.5 597:1 598:0 599:0 600:1 601:1.5 602:0.6 603:0.6 604:0 605:255 606:0";
+
+/// A colour from the palette: c2 facing the camera, c3 at the edges, then the clear coat
+#[derive(Clone, Copy, Debug)]
+pub struct Paint { pub c2: V3, pub c3: V3, pub power: f64, pub bias: f64, pub reflect: f64, pub reflect_power: f64, pub sheen: f64, pub sheen_power: f64 }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind { Paint, Glass, Trim, Tyre, Chrome, Lights, Gloss, Chassis, Decal }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mask { None, Green, Alpha }
+/// Vertices: position, normal, uv, sky light. groups: wheel (-1: body), first vertex, count
+pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, pub packed: bool, pub inside: bool, pub spec: f64, pub spec_power: f64, pub mask: Mask, pub reflect: f64, pub f0: f64, pub fresnel: f64, pub colour: V3, pub verts: Vec<f32>, pub groups: Vec<(i32, i32, i32)> }
+/// bodies: how many versions of the body there are, like an open and a closed roof
+pub struct Car { pub materials: Vec<Material>, pub textures: Vec<Dds>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive }
+
+/// One car of the list. class: the game's own label, like "Cop Car 04"
+pub struct Info { pub id: u32, pub model: String, pub class: String }
+
+struct Params(HashMap<String, (u32, [u8; 16])>);
+impl Params {
+    fn add(&mut self, b: &[u8]) { self.0.entry(text(&b[..32])).or_insert((u32_(b, 48), b[32..48].try_into().unwrap())); }
+    fn number(&self, n: &str) -> Option<f64> { self.0.get(n).filter(|p| p.0 == 1).map(|p| f32_(&p.1, 0) as f64) }
+    fn colour(&self, n: &str) -> Option<V3> { self.0.get(n).filter(|p| p.0 == 3).map(|p| [0, 4, 8].map(|o| f32_(&p.1, o) as f64)) }
+}
+struct Look { path: String, tex: Option<Uid>, params: Params }
+fn look(s: &impl Source, m: Entry) -> Res<(Uid, Look)> {
+    let mut l = Look { path: text(&m.down(s, &["MATX"])?.read(s)?), tex: None, params: Params(HashMap::new()) };
+    for c in m.kids(s)?.iter().filter(|c| c.is("MARC")) { for p in c.kids(s)?.iter().filter(|p| p.is("MARP")) { l.params.add(&p.read(s)?); } }
+    l.tex = l.params.0.get("g_texDiffuseMap").filter(|p| p.0 == 9).map(|p| u64_(&p.1, 0)); Ok((u64_(&m.down(s, &["MAHE"])?.read(s)?, 0), l))
+}
+fn texture(s: &impl Source, t: Entry) -> Res<(Uid, Dds)> { Ok((u64_(&t.down(s, &["UIDC"])?.read(s)?, 0), Dds { bytes: t.down(s, &["DXTC"])?.read(s)?.into_owned() })) }
+
+/// Vertex data: where each semantic starts and how many numbers of which type it has
+struct Buffer { count: usize, stride: usize, parts: Vec<(u32, usize, u32, usize)>, data: Vec<u8> }
+impl Buffer {
+    fn has(&self, semantic: u32) -> Option<(usize, u32, usize)> { self.parts.iter().find(|p| p.0 == semantic).map(|p| (p.1, p.2, p.3)) }
+    fn get(&self, (n, kind, at): (usize, u32, usize), i: usize) -> [f32; 4] {
+        let mut out = [0.; 4]; let o = i * self.stride + at;
+        for (k, x) in out.iter_mut().enumerate().take(n) { *x = match kind { 1 => u16_(&self.data, o + k * 2) as i16 as f32, 8 => from_half(u16_(&self.data, o + k * 2)), _ => self.data[o + k] as f32 }; } out
+    }
+}
+struct Sub { material: Uid, vb: Uid, base: usize, ib: Uid, first: usize, count: usize }
+/// Parts: their submodels at every level of detail
+struct Shape { vbs: HashMap<Uid, Buffer>, ibs: HashMap<Uid, Vec<u16>>, subs: Vec<Sub>, parts: Vec<(Uid, Vec<usize>)> }
+
+fn shape(s: &impl Source, car: Entry) -> Res<Shape> {
+    let mut m = Shape { vbs: HashMap::new(), ibs: HashMap::new(), subs: vec![], parts: vec![] }; let mut names = HashMap::new();
+    for e in car.down(s, &["MDXN", "DRSP"])?.kids(s)? {
+        if e.is("VXCK") {
+            let (h, d) = (e.down(s, &["VXHD"])?, e.down(s, &["VDCL"])?); let (h, d) = (h.read(s)?, d.read(s)?); let (mut parts, mut at) = (vec![], 0);
+            for i in 0..u32_(&d, 0) as usize { let o = 4 + i * 16; let (n, kind) = (u32_(&d, o + 4) as usize, u32_(&d, o + 8)); parts.push((u32_(&d, o), n, kind, at)); at += n * if matches!(kind, 1 | 8) { 2 } else { 1 }; }
+            let stride = u32_(&h, 12) as usize; if at != stride { return Err(format!("a vertex of {stride} bytes, {at} described")); }
+            m.vbs.insert(u64_(&h, 0), Buffer { count: u32_(&h, 8) as usize, stride, parts, data: e.down(s, &["VXDT"])?.read(s)?.into_owned() });
+        } else if e.is("IXCK") {
+            let h = e.down(s, &["IXHD"])?; let h = h.read(s)?; if u32_(&h, 12) != 2 { return Err("indices of an unknown size".into()); }
+            m.ibs.insert(u64_(&h, 0), e.down(s, &["IXDT"])?.read(s)?[..u32_(&h, 8) as usize * 2].chunks_exact(2).map(|b| u16_(b, 0)).collect());
+        } else if e.is("SBMC") {
+            let d = e.down(s, &["SBBH"])?; let d = d.read(s)?; names.insert(u64_(&d, 0), m.subs.len());
+            m.subs.push(Sub { material: u64_(&d, 8), vb: u64_(&d, 16), base: u32_(&d, 0x20) as usize, ib: u64_(&d, 0x30), first: u32_(&d, 0x38) as usize, count: u32_(&d, 0x3C) as usize });
+        }
+    }
+    let d = car.down(s, &["NONR", "MODL"])?; let d = d.read(s)?;
+    for p in 0..u32_(&d, 0) as usize {
+        let r = 0x10 + p * 0x60; let (lods, at) = (u32_(&d, r + 0x48) as usize, u32_(&d, r + 0x4C) as usize); let mut subs = vec![];
+        for k in 0..lods { let o = at + k * 16; let (n, list) = (u32_(&d, o + 4) as usize, u32_(&d, o + 8) as usize); for i in 0..n { subs.push(*names.get(&u64_(&d, list + i * 8)).ok_or("a part without its shape")?); } }
+        m.parts.push((u64_(&d, r + 0x40), subs));
+    }
+    Ok(m)
+}
+
+/// Handling values: the car's own ones (VO3D) over the defaults
+fn handling(b: &[u8]) -> Res<Vec<f64>> {
+    if &b[4..8] != b"VO3D" { return Err("no handling data".into()); }
+    let mut p = vec![0.; 700];
+    for q in DEFAULTS.split(' ') { let (i, v) = q.split_once(':').unwrap(); let i: usize = i.parse().unwrap(); p[i] = if matches!(i, 239 | 594 | 604) { f32::from_bits(v.parse().unwrap()) as f64 } else { v.parse().unwrap() }; }
+    for r in b[16..].chunks_exact(8).take(u32_(b, 12) as usize) { if let Some(q) = p.get_mut(u16_(r, 0) as usize) { *q = f32_(r, 4) as f64; } }
+    Ok(p)
+}
+/// How far above the hub table the game draws the wheels of a standing car: front, rear
+fn rest(p: &[f64], front: f64, rear: f64) -> [f64; 2] {
+    const SAG: f64 = 17. / 100.; const RAMP: f64 = 0.1; let (mass, k, travel, dead) = (p[0], p[1], p[3], p[4]); let sag = dead.max(SAG * mass / k); let part = if front != rear { ((p[32] - rear) / (front - rear)).max(0.05).min(0.95) } else { 0.5 };
+    let force = |c: f64, k: f64| { let e = if c > travel { (c - travel) * 5. + travel } else if c <= dead { 0. } else if c < dead + RAMP { (c - dead) / RAMP * (RAMP + dead) } else { c }; k * (1. + (c / travel).max(0.).min(1.) * p[507]) * e };
+    [(part, 1.), (1. - part, p[505])].map(|(share, scale)| {
+        let load = SAG * mass * 2. * share; let (mut lo, mut hi) = (0., 5.); for _ in 0..60 { let mid = (lo + hi) / 2.; if force(mid, k * scale) < load { lo = mid; } else { hi = mid; } }
+        ((lo + hi) / 2. * (1. - k / p[469]) - sag - p[25]).max(p[292]).min(p[188])
+    })
+}
+fn turned(q: [f64; 4]) -> [[f32; 3]; 3] {
+    let n = q.iter().map(|x| x * x).sum::<f64>().sqrt(); let [x, y, z, w] = if n == 0. { q } else { q.map(|v| v / n) };
+    [[1. - 2. * (y * y + z * z), 2. * (x * y - z * w), 2. * (x * z + y * w)], [2. * (x * y + z * w), 1. - 2. * (x * x + z * z), 2. * (y * z - x * w)], [2. * (x * z - y * w), 2. * (y * z + x * w), 1. - 2. * (x * x + y * y)]].map(|r| r.map(|x| x as f32))
+}
+
+pub const ALL: usize = usize::MAX;
+pub struct Garage { pack: Pack, root: Vec<Entry>, slots: HashMap<u32, usize>, looks: HashMap<Uid, Look>, shared: HashMap<Uid, Entry>, pub list: Vec<Info> } // slots: car + 1000 * kind -> entry
+impl Garage {
+    pub fn open(path: &Path) -> Res<Garage> {
+        let s = Pack::open(path)?; let root = root(&s)?; let common = *root.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; let nonr = common.down(&s, &["NONR"])?;
+        let d = nonr.down(&s, &["SSLP"])?; let d = d.read(&s)?; let records: Vec<(u32, usize, u16)> = (0..u16_(&d, 2) as usize).map(|i| { let o = 0x1C + i * 6; (u16_(&d, o) as u32, u16_(&d, o + 2) as usize, u16_(&d, o + 4)) }).collect();
+        let d = nonr.down(&s, &["VSCT"])?; let d = d.read(&s)?; let short: HashMap<u32, String> = (0..u16_(&d, 6) as usize).map(|i| { let o = 8 + i * 28; (u16_(&d, o) as u32, text(&d[o + 6..o + 22])) }).collect();
+        // names longer than 16 letters are cut there; the list of source files has them whole
+        let full = match root.iter().find(|e| e.is("BINF")) { Some(e) => e.read(&s)?.iter().map(|&c| c as char).collect::<String>(), None => String::new() }; let full: Vec<&str> = full.split("\\Vehicles\\Vehicles\\").skip(1).filter_map(|p| p.split_once("\\Model\\")).map(|p| p.0).filter(|p| !p.contains('\\')).collect();
+        let mut list = vec![];
+        for &(id, slot, kind) in &records {
+            if kind != 0 { continue; } let e = root.get(slot).ok_or("a car outside the archive")?; let name = short.get(&id).map_or("?", |s| s.as_str());
+            let model = if full.contains(&name) { name } else { full.iter().find(|f| f.to_lowercase().starts_with(&name.to_lowercase())).copied().unwrap_or(name) }; list.push(Info { id, model: model.replace('_', " "), class: e.name(&s)? });
+        }
+        let (mut looks, mut shared) = (HashMap::new(), HashMap::new()); let c = s.part(&common)?;
+        common.walk(&c, "MACO", &mut |m| { let (u, l) = look(&c, m)?; looks.insert(u, l); Ok(()) })?; common.walk(&c, "TEXC", &mut |t| { shared.insert(u64_(&t.down(&c, &["UIDC"])?.read(&c)?, 0), t); Ok(()) })?;
+        Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, list })
+    }
+
+    /// body: which version of the body; ALL: all of them at once, for the tests
+    pub fn load(&self, car: u32, body: usize) -> Res<Car> { guarded(&format!("Car {car}"), || self.read(car, body)) }
+    fn read(&self, car: u32, body: usize) -> Res<Car> {
+        let entry = |kind: u32| self.slots.get(&(car + kind * 1000)).and_then(|&i| self.root.get(i)).copied(); let main = entry(0).ok_or("not in the game")?; let clean = entry(2).ok_or("no exterior")?;
+        let mut parts = vec![]; for e in [Some(main), entry(1), Some(clean)] { parts.push(match e { Some(e) => Some((e, self.pack.part(&e)?)), None => None }); }
+        let (mut looks, mut textures) = (HashMap::new(), HashMap::new());
+        for (e, s) in parts.iter().flatten() { for q in e.down(s, &["MDXN", "DRSP"])?.kids(s)? { if q.is("TEXC") { let (u, t) = texture(s, q)?; textures.insert(u, t); } else if q.is("MACO") { let (u, l) = look(s, q)?; looks.insert(u, l); } } }
+        let (_, s) = parts[0].as_ref().unwrap(); let data = |tag| -> Res<Vec<u8>> { Ok(main.down(s, &["NONR", tag])?.read(s)?.into_owned()) };
+
+        // paints: the first set that has the second tint colour
+        let mut paints = vec![];
+        if let Some(sets) = main.down(s, &["NONR"])?.kid(s, "SPSR")? { for set in sets.kids(s)?.iter().filter(|e| e.is("SPSS")) {
+            for p in set.kids(s)? {
+                let mut q = Params(HashMap::new()); for m in p.kids(s)?.iter().filter(|m| m.is("MARP")) { q.add(&m.read(s)?); } let or = |n: &str, d| q.number(n).unwrap_or(d);
+                let (Some(c2), Some(c3)) = (q.colour("g_vec3TintColour2"), q.colour("g_vec3TintColour3")) else { break };
+                paints.push(Paint { c2, c3, power: or("g_fresnelpower", 1.), bias: or("g_fresnelbias", 0.), reflect: or("g_hCustomReflectionAmount", 0.5), reflect_power: or("g_hCustomFresnelPower", 1.), sheen: or("g_hSecondSpecularIntensity", 0.1), sheen_power: or("g_hSecondSpecularPower", 5.) });
+            }
+            if !paints.is_empty() { break; }
+        } }
+
+        // wheels (UPVH): place and turn of every hub, and which wheel shape goes on which hub
+        let h = data("UPVH")?; if &h[..4] != b"AWHF" { return Err("no wheel table".into()); }
+        let (records, wheels) = (u32_(&h, 16) as usize, u16_(&h, 0x52) as usize); let mut at = 0x60 + records * 0x50;
+        let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
+        for (n, size) in [(byte(0x2A), 0x30), (byte(0x2B), 0xB0), (word(0x28), 0x20), (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14), (word(0x32), 0x40)] { table(n, size); }
+        let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
+        let mut hubs: Vec<([f32; 3], [[f32; 3]; 3])> = (0..wheels).map(|i| { let o = first + i * 0x20; ([0, 4, 8].map(|k| f32_(&h, o + k)), turned([16, 20, 24, 28].map(|k| f32_(&h, o + k) as f64))) }).collect(); if hubs.is_empty() { return Err("no wheels".into()); }
+        let params = handling(&data("VO3D")?)?; let hub_y = hubs.iter().map(|h| h.0[1] as f64).sum::<f64>() / wheels as f64;
+        if wheels > 1 { // from the table to a car standing on its springs
+            let zs: Vec<f64> = hubs.iter().map(|h| h.0[2] as f64).collect(); let mid = zs.iter().sum::<f64>() / wheels as f64; let mean = |front: bool| { let q: Vec<f64> = zs.iter().copied().filter(|z| (*z > mid) == front).collect(); if q.is_empty() { zs[0] } else { q.iter().sum::<f64>() / q.len() as f64 } };
+            let up = rest(&params, mean(true), mean(false)); for h in &mut hubs { h.0[1] += up[(h.0[2] as f64 <= mid) as usize] as f32; }
+        }
+        let mut on: HashMap<Uid, Vec<usize>> = HashMap::new(); let mut bodies: Vec<[Uid; 2]> = vec![]; // versions of the body: parts of the interior and the exterior
+        for r in (0..records).map(|i| 0x60 + i * 0x50) {
+            let (link, wheel) = (u16_(&h, r + 0x3E) as i16, u16_(&h, r + 0x42) as i16);
+            if u16_(&h, r + 8) == 5 && link >= 0 && (link as usize) < n_links { bodies.push([0, 8].map(|o| u64_(&h, links + link as usize * 0x10 + o).rotate_left(32))); } if u16_(&h, r + 8) != 2 || link < 0 || link as usize >= n_links || wheel < 0 || wheel as usize >= wheels { continue; }
+            let part = u64_(&h, links + link as usize * 0x10 + 8); if part != u64::MAX { let v = on.entry(part.rotate_left(32)).or_default(); if !v.contains(&(wheel as usize)) { v.push(wheel as usize); v.sort(); } }
+        }
+
+        // triangles by material and by the wheel they turn with
+        struct Pile { m: Material, tex: Option<Uid>, by: BTreeMap<i32, Vec<f32>> }
+        let mut piles: Vec<Pile> = vec![]; let mut known: HashMap<(Uid, u8), usize> = HashMap::new(); let first_paint = paints.first().map_or([0.3, 0.02, 0.02], |p| p.c2);
+        let mut pile = |piles: &mut Vec<Pile>, uid: Uid, inside: bool, wheel: bool| -> usize {
+            let l = looks.get(&uid).or_else(|| self.looks.get(&uid)); let path = l.map_or("", |l| l.path.as_str()); let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_string(); let low = name.to_lowercase();
+            let class = if PAINT.contains(&uid) { 0 } else if GLASS.contains(&uid) { 1 } else if TRIM.contains(&uid) { 2 } else if TYRE.contains(&uid) { 3 } else if CHROME.contains(&uid) { 4 } else if inside { 5 } else if low.contains("_lights") { 6 } else if wheel { 7 } else { 8 };
+            *known.entry((uid, class)).or_insert_with(|| {
+                let own = looks.contains_key(&uid); let number = |n: &str, d: f64| if own { l.and_then(|l| l.params.number(n)).unwrap_or(d) } else { d };
+                let kind = match class { 0 => Kind::Paint, 1 => Kind::Glass, 2 => Kind::Trim, 3 => Kind::Tyre, 4 => Kind::Chrome,
+                    _ if low.contains("_lights") || l.is_some_and(|l| l.params.0.contains_key("g_texDecalNormalMap")) => if number("g_hSpecularIntensity", 1.) >= 0.5 { Kind::Lights } else { Kind::Gloss }, _ => Kind::Chassis };
+                // how the game's programs light each kind (driversf-forza, research/forza-materials.md, "Gloss")
+                let (spec, spec_power, mask, reflect, f0, fresnel) = match kind {
+                    Kind::Paint => (1., 1500., Mask::Green, 0., 0., 1.), Kind::Glass => (0., 1., Mask::None, 0., 0., 1.), Kind::Trim => (0.01, 7.5, Mask::Green, 0., 0., 5.), Kind::Chrome => (1., 150., Mask::Green, 1., 1., 5.), Kind::Tyre => (1., 30., Mask::Green, 0.5, 0.2, 1.),
+                    Kind::Lights | Kind::Gloss => (number("g_hSpecularIntensity", 1.).max(0.), number("g_hSpecularPower", 150.).max(1.), Mask::None, number("g_hReflectionAmount", 1.).max(0.), number("g_hReflectionFresnelBias", 0.).max(0.).min(1.), number("g_hFresnelPower", 1.).max(0.5)),
+                    Kind::Chassis | Kind::Decal => (0.03, 24., Mask::Alpha, 0., 0., 5.),
+                };
+                let (kind, reflect) = if low.contains("global_props") { (Kind::Decal, 0.) } else { (kind, reflect) }; // a colour sheet of decals with rs_alphablendenable (confirmed in the files)
+                let tex = l.and_then(|l| l.tex).filter(|t| textures.contains_key(t) || self.shared.contains_key(t)); let packed = kind != Kind::Decal && tex.is_some_and(|t| !textures.contains_key(&t));
+                let colour = match kind { Kind::Paint => first_paint, Kind::Trim => [0.02, 0.02, 0.022], Kind::Tyre => [0.018; 3], Kind::Chrome => [0.85, 0.86, 0.88], _ => [0.3; 3] };
+                piles.push(Pile { m: Material { name, kind, tex: None, packed, inside: true, spec, spec_power, mask, reflect, f0, fresnel, colour, verts: vec![], groups: vec![] }, tex, by: BTreeMap::new() }); piles.len() - 1
+            })
+        };
+        let mut radius = vec![0f32; wheels];
+        for (kind, at) in [(2, 2), (1, 1)] {
+            let Some((e, s)) = &parts[at] else { continue }; let m = shape(s, *e)?; let mut seen = HashSet::new();
+            let shown = |uid: &Uid| body == ALL || bodies.get(body.min(bodies.len().max(1) - 1)).is_none_or(|b| b[kind as usize - 1] == *uid) || bodies.iter().all(|b| b[kind as usize - 1] != *uid);
+            for (uid, subs) in m.parts.iter().filter(|p| shown(&p.0)) {
+                // the game's table says which parts are wheels. driversf-forza takes every part with a tyre: in 8 cars that is the whole body, with the spare wheel in it
+                let places = if kind == 2 { on.get(uid) } else { None }; let (wheel, places) = (places.is_some(), places.map_or(&[][..], |p| p));
+                for q in subs.iter().map(|&i| &m.subs[i]) {
+                    if !seen.insert((q.vb, q.ib, q.first, q.count, q.base)) { continue; } // parts that list the same shape
+                    let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shape without vertices")?, m.ibs.get(&q.ib).ok_or("a shape without indices")?); let ib = &ib[q.first..q.first + q.count];
+                    if kind == 1 && (GLASS.contains(&q.material) || vb.stride == 20) { continue; } // the outer glass covers the cabin; needles are tiny
+                    if wheel { if let Some(p) = vb.has(9).filter(|p| p.0 > 3) { let mut any = false; if ib.iter().map(|&i| i as usize + q.base).filter(|&i| i < vb.count).all(|i| { any = true; vb.get(p, i)[3] == 2. }) && any { continue; } } } // blurred spokes, seen only at speed
+                    let (pos, nrm, uv) = (vb.has(0).ok_or("a shape without positions")?, vb.has(5), vb.has(8)); let n = pile(&mut piles, q.material, kind == 1, wheel); piles[n].m.inside &= kind == 1; let still = [None]; let places: Vec<Option<usize>> = places.iter().map(|&i| Some(i)).collect();
+                    for place in if wheel { &places[..] } else { &still[..] } {
+                        let out = piles[n].by.entry(place.map_or(-1, |i| i as i32)).or_default();
+                        for t in ib.chunks_exact(3) {
+                            let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().any(|&i| i >= vb.count) { continue; }
+                            let turn = |v: [f32; 3]| place.map_or(v, |i| hubs[i].1.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]));
+                            let points = t.map(|i| { let p = vb.get(pos, i); let v = turn([p[0] / 4096., p[1] / 4096., p[2] / 4096.]); (place.map_or(v, |i| std::array::from_fn(|k| v[k] + hubs[i].0[k])), if pos.0 > 3 { p[3] / 4096. } else { 0.5 }) });
+                            let flat = || { let d = |a: usize| -> [f32; 3] { std::array::from_fn(|k| points[a].0[k] - points[0].0[k]) }; let (a, b) = (d(1), d(2)); let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; let l = n.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12); n.map(|x| x / l) };
+                            for (k, &i) in t.iter().enumerate() {
+                                let (p, ao) = points[k]; let n = match nrm { Some(e) => { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let (a, b) = ((q[0] - 128.) / 127. * PI, (q[1] - 128.) / 128. * PI); turn([a.sin() * b.sin(), a.cos(), a.sin() * b.cos()]) } None => flat() };
+                                let u = uv.map_or([0.; 4], |e| vb.get(e, i)); out.extend([p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], ao]);
+                                if let Some(i) = place { radius[*i] = radius[*i].max((p[1] - hubs[*i].0[1]).hypot(p[2] - hubs[*i].0[2])); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (mut out, mut used): (Vec<Material>, Vec<Uid>) = (vec![], vec![]); let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for mut p in piles {
+            for (wheel, v) in p.by { if v.is_empty() { continue; } p.m.groups.push((wheel, p.m.verts.len() as i32 / 9, v.len() as i32 / 9)); p.m.verts.extend(v); } if p.m.verts.is_empty() { continue; }
+            for v in p.m.verts.chunks_exact(9) { for k in 0..3 { lo[k] = lo[k].min(v[k]); hi[k] = hi[k].max(v[k]); } }
+            p.m.tex = p.tex.map(|t| used.iter().position(|u| *u == t).unwrap_or_else(|| { used.push(t); used.len() - 1 })); out.push(p.m);
+        }
+        let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => t, None => texture(&self.pack, self.shared[&u])?.1 }); }
+        let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
+        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi) };
+        Ok(Car { materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+    }
+}

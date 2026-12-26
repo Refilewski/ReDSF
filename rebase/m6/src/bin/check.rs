@@ -4,7 +4,9 @@
 //!   check miasto 62 1         15 minutes of random driving, seed 1
 //!   check turn 62 171         turns on a flat plane
 //!   check kerb 62             rocking on kerbs
-use dsf::{camera::Chase, collision::*, data::{self, Data, Drive}, json::Json, math::*, vehicle::*};
+//!   check auta                every car of the game: does it drive
+//!   check zrzut FOLDER [n]    what was read from the game's files, every n-th car and cell, for dane.py
+use dsf::{camera::Chase, collision::*, data::{self, Drive}, json::Json, map::Map, math::*, vehicle::*};
 use std::{collections::{BTreeMap, HashMap}, time::Instant};
 
 type Res = Result<bool, String>;
@@ -125,7 +127,7 @@ fn turns(id: u32, name: &str, d: &Drive) {
 }
 
 /// A car standing with a wheel on the corner of a kerb must not rock
-fn kerb(d: &Drive, w: &World, info: &Json) -> Res {
+fn kerb(d: &Drive, w: &World, cells: &[P2]) -> Res {
     // biggest swing in seconds 3-6: height [mm], pitch, roll and heading [deg]; then how far the car moved
     let swing = |land: &dyn Land, at: V3, yaw: f64, hold: bool| {
         let mut c = Vehicle::new(d, land); c.place(land, at, yaw); let (mut lo, mut hi, p0) = ([1e9f64; 4], [-1e9f64; 4], c.pos);
@@ -137,9 +139,9 @@ fn kerb(d: &Drive, w: &World, info: &Json) -> Res {
         let a: f64 = yaw / 57.2958; let h = d.wheels[k].0; let (x, z) = (h[0] * a.cos() + h[2] * a.sin(), -h[0] * a.sin() + h[2] * a.cos());
         out[0].1.push((swing(&Kerb, [e - x, 0.2, e / 2. - z], yaw, hold), format!("kolo {k} obrot {yaw} odsuniecie {e} reczny {}", hold as i32)));
     } } } }
-    let mut r = Lcg(7, 16807); let cells = info["cells"].arr(); let (mut n, mut t) = (0, 0.);
+    let mut r = Lcg(7, 16807); let (mut n, mut t) = (0, 0.);
     while n < 150 && t < 4e5 { // places where the height changes by 8-25 cm within 8 cm, not on a roof or stairs
-        t += 1.; let c = &cells[(r.rnd() * cells.len() as f64) as usize]; let (x, z) = (c["min"][0].f() + r.rnd() * 512., c["min"][1].f() + r.rnd() * 512.);
+        t += 1.; let c = &cells[(r.rnd() * cells.len() as f64) as usize]; let (x, z) = (c[0] + r.rnd() * 512., c[1] + r.rnd() * 512.);
         let Some(g) = w.ground(x, z, 1e4) else { continue }; let Some(q) = w.ground(x + 0.08, z + 0.03, g.h + 0.5) else { continue }; let step = (g.h - q.h).abs();
         if step < 0.08 || step > 0.25 || g.n[1] < 0.95 || q.n[1] < 0.95 || (0..8).any(|k| { let a = k as f64 * 0.785; w.ground(x + 6. * a.sin(), z + 6. * a.cos(), g.h + 2.).is_none_or(|e| (e.h - g.h).abs() > 0.6) }) { continue; }
         let yaw = r.rnd() * 360.; let a = yaw / 57.2958; let h = d.wheels[n % 4].0;
@@ -209,7 +211,7 @@ fn all(c: &mut Vehicle, cam: &mut Chase, j: &Json, f: &mut dyn FnMut(&str, &mut 
     for (k, shot) in [("last", &mut cam.last), ("shot", &mut cam.shot)] { for (n, mut s) in shot_slots(shot) { f(&format!("kamera {k}.{n}"), &mut s, &j["cam"][k][n]); } }
 }
 
-fn steps(data: &Data, w: &World, file: &str) -> Res {
+fn steps(drive: &dyn Fn(u32) -> Result<Drive, String>, w: &World, file: &str) -> Res {
     const MOST: f64 = 1e-6; let j = Json::parse(&std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?)?; let mut ok = true;
     let mut worst = 0f64; let mut wrong = 0;
     for p in j["points"].arr() {
@@ -218,13 +220,13 @@ fn steps(data: &Data, w: &World, file: &str) -> Res {
         e = e.max(G(&mut w.ground(x, z, y)).off(&p["ground"]));
         e = e.max(match w.wall(x, y, z) { None if p["wall"].is_null() => 0., Some(q) if !p["wall"].is_null() => A(&mut [q.depth, q.n[0], q.n[1], q.n[2], q.solid as i32 as f64]).off(&p["wall"]), _ => f64::INFINITY });
         if w.solids(x, z, 3.).len() != p["near"].f() as usize { e = f64::INFINITY; }
-        worst = worst.max(e); wrong += (e > MOST) as usize;
+        worst = worst.max(e); wrong += (e > MOST) as usize; if e > MOST && wrong < 6 { println!("  inny punkt: {x} {y} {z}"); }
     }
     println!("kolizje: {} punktów, różnych {wrong}, największa różnica {worst:.1e}", j["points"].arr().len()); ok &= wrong == 0;
 
     let mut cars: HashMap<u32, Drive> = HashMap::new(); let mut errors: BTreeMap<String, (f64, usize, usize)> = BTreeMap::new(); let (mut bad, mut hit, mut fly) = (0, 0, 0); let cases = j["cases"].arr();
     for (i, q) in cases.iter().enumerate() {
-        let id = q["id"].f() as u32; if !cars.contains_key(&id) { cars.insert(id, data::drive(&data.car(id)?)); }
+        let id = q["id"].f() as u32; if !cars.contains_key(&id) { cars.insert(id, drive(id)?); }
         let mut c = Vehicle::new(&cars[&id], w); let mut cam = Chase::new(&c);
         all(&mut c, &mut cam, &q["before"], &mut |_, s, j| s.set(j)); c.safe = safe(&q["before"]["car"]["safe"]);
         let input = Input { gas: q["input"]["gas"].f(), brake: q["input"]["brake"].f(), steer: q["input"]["steer"].f(), hand: q["input"]["hand"].b() };
@@ -242,22 +244,62 @@ fn steps(data: &Data, w: &World, file: &str) -> Res {
     Ok(ok)
 }
 
+/// The nine cells used by the web version, so that the numbers of both can be compared
+fn nine(m: &Map) -> Result<Vec<CellData>, String> { let (a, b) = cell_key(-432.667, 2009.081); m.collision(|c| { let (x, z) = cell_key(c.min[0] + 1., c.min[1] + 1.); (x - a).abs() < 2 && (z - b).abs() < 2 }) }
+
+/// Every car: ten seconds of full gas, then turning and braking, on a flat plane
+fn cars(g: &dsf::cars::Garage) -> Res {
+    let all = dsf::jobs::all(g.list.len(), |i| { let id = g.list[i].id; let go = || -> Result<(usize, usize, f64, f64), String> {
+        let car = g.load(id, 0)?; let mut c = Vehicle::new(&car.drive, &Flat); run(&mut c, &Flat, 12., |t| Input { gas: (t > 1.) as i32 as f64, ..NONE }, |_, _| {}); let fast = c.speed() * 3.6; run(&mut c, &Flat, 6., |t| Input { steer: 1., brake: (t > 3.) as i32 as f64, ..NONE }, |_, _| {});
+        if !c.pos.iter().chain(&c.vel).all(|v| v.is_finite()) { return Err("NaN".into()); } if c.pos[1].abs() > 3. || c.y[1] < 0.5 { return Err(format!("leży albo odleciało: wysokość {}, pion {}", f(c.pos[1], 1), f(c.y[1], 2))); } Ok((car.drive.wheels.len(), c.gears.len(), fast, c.speed() * 3.6))
+    }; dsf::pack::guarded(&format!("{id} {}", g.list[i].class), go) });
+    let bad: Vec<&String> = all.iter().filter_map(|r| r.as_ref().err()).collect(); let good: Vec<_> = g.list.iter().zip(&all).filter_map(|(i, r)| r.as_ref().ok().map(|r| (i, r))).collect(); let slow: Vec<String> = good.iter().filter(|q| q.1.2 < 30.).map(|q| format!("{} {}", q.0.id, q.0.class)).collect();
+    println!("auta: {} z {} jeździ, najszybsze po 11 s {} km/h; na 6 kołach: {}; prawie stoi (przyczepy): {}", good.len(), all.len(), f(good.iter().map(|q| q.1.2).fold(0., f64::max), 0), good.iter().filter(|q| q.1.0 == 6).count(), if slow.is_empty() { "nic".into() } else { slow.join(", ") });
+    for b in &bad { println!("  {b}"); } Ok(bad.is_empty())
+}
+
+/// Files for dane.py: every number as it goes to the graphics card and to the physics
+fn dump(g: &dsf::cars::Garage, m: &Map, dir: &str, step: usize) -> Res {
+    use dsf::{gpu::bytes, map::Shells}; let dir = std::path::Path::new(dir); std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; let save = |n: String, b: Vec<u8>| std::fs::write(dir.join(&n), b).map_err(|e| format!("{n}: {e}")); let one = |b: &mut Vec<u8>, x: &[u8]| { b.extend((x.len() as u32).to_le_bytes()); b.extend(x); };
+    let words = |v: &[f64]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(); let step = step.max(1);
+    for r in dsf::jobs::all(g.list.len().div_ceil(step), |i| -> Result<(), String> {
+        let id = g.list[i * step].id; let c = g.load(id, dsf::cars::ALL)?; let mut b = vec![]; let d = &c.drive; one(&mut b, &words(&d.params)); one(&mut b, &words(&d.wheels.iter().flat_map(|w| [w.0[0], w.0[1], w.0[2], w.1]).chain([d.hub_y]).chain(d.min).chain(d.max).collect::<Vec<_>>()));
+        one(&mut b, &words(&c.paints.iter().flat_map(|p| p.c2.into_iter().chain(p.c3).chain([p.power, p.bias, p.reflect, p.reflect_power, p.sheen, p.sheen_power])).collect::<Vec<_>>())); one(&mut b, &(c.materials.len() as u32).to_le_bytes());
+        for m in &c.materials {
+            one(&mut b, format!("{}|{:?}|{:?}|{}|{}|{:?}", m.name, m.kind, m.mask, m.packed, m.inside, m.groups).as_bytes()); one(&mut b, &words(&[m.spec, m.spec_power, m.reflect, m.f0, m.fresnel, m.colour[0], m.colour[1], m.colour[2]])); one(&mut b, bytes(&m.verts));
+            match m.tex { Some(t) => { let p = c.textures[t].rgba()?; one(&mut b, &bytes(&[p.w as u32, p.h as u32]).iter().copied().chain(p.px).collect::<Vec<u8>>()); } None => one(&mut b, &[]) }
+        }
+        save(format!("auto-{id}"), b)
+    }) { r?; }
+    for r in dsf::jobs::all(m.cells.len().div_ceil(step), |i| -> Result<(), String> {
+        let n = i * step; let c = &m.cells[n]; let mut b = vec![]; one(&mut b, &words(&c.min));
+        for q in [m.detail(n)?, m.plain(n, Shells::All)?] { one(&mut b, &q.groups.iter().flat_map(|g| m.materials[g.material].uid.to_le_bytes().into_iter().chain((g.first as u32).to_le_bytes()).chain((g.count as u32).to_le_bytes())).collect::<Vec<u8>>()); one(&mut b, &q.verts); one(&mut b, bytes(&q.index)); }
+        save(format!("komorka-{}", c.name), b)
+    }) { r?; }
+    let mut b = vec![]; for q in &m.materials { let v = |n: &str, or| q.four(n, or); one(&mut b, format!("{:016x}|{}|{}|{}", q.uid, q.path, q.light, q.leaf).as_bytes());
+        one(&mut b, &words(&[q.number("g_hAlphaTestRefValue", -1.), q.blend() as i32 as f64, q.atlas() as i32 as f64, q.number("g_hSpecularPower", 0.)].into_iter().chain(v("g_vecClosedupDetailedMapParams", [1., 1., 1., 0.])).chain(v("g_vec3LinesTint", [1.; 4])).collect::<Vec<_>>())); } save("materialy".into(), b)?;
+    for c in m.collision(|_| true)?.iter().step_by(step) { let mut b = vec![]; one(&mut b, &words(&c.min)); one(&mut b, &c.terrain); one(&mut b, &words(c.boxes.concat().as_slice())); save(format!("kolizja-{}-{}", c.min[0], c.min[1]), b)?; }
+    println!("zapisane: co {step}. z {} aut i {} komórek", g.list.len(), m.cells.len()); Ok(true)
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let arg = |i: usize| a.get(i).map(|s| s.as_str()).unwrap_or(""); let id = |i: usize| arg(i).parse().unwrap_or(62);
     let go = || -> Res {
-        let data = Data::find()?; let drive = |id| -> Result<Drive, String> { Ok(data::drive(&data.car(id)?)) };
+        let game = data::need_game()?; let garage = data::garage(&game)?; let drive = |id| -> Result<Drive, String> { Ok(garage.load(id, 0)?.drive) }; let world = || -> Result<World, String> { Ok(World::new(nine(&data::map(&game)?)?)) };
         match arg(0) {
             "tor" => tor(&drive(id(1))?),
-            "miasto" => miasto(&drive(id(1))?, &World::load(&data)?, arg(2).parse().unwrap_or(1)),
-            "turn" => { for i in 1..a.len().max(2) { let c = data.car(id(i))?; turns(id(i), c["name"].str(), &data::drive(&c)); } Ok(true) }
-            "kerb" => kerb(&drive(id(1))?, &World::load(&data)?, &data.json("city/collision.json")?),
+            "miasto" => miasto(&drive(id(1))?, &world()?, arg(2).parse().unwrap_or(1)),
+            "turn" => { for i in 1..a.len().max(2) { turns(id(i), garage.list.iter().find(|c| c.id == id(i)).map_or("", |c| c.class.as_str()), &drive(id(i))?); } Ok(true) }
+            "kerb" => { let c = nine(&data::map(&game)?)?; let mins: Vec<P2> = c.iter().map(|c| c.min).collect(); kerb(&drive(id(1))?, &World::new(c), &mins) }
+            "auta" => cars(&garage),
+            "zrzut" => dump(&garage, &data::map(&game)?, arg(1), arg(2).parse().unwrap_or(1)),
             "kroki" if arg(1).is_empty() => {
                 let file = std::env::temp_dir().join(format!("dsf-kroki-{}.json", std::process::id())); let path = file.to_string_lossy();
                 let ran = std::process::Command::new("node").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/kroki.js")).arg(&file).status().map_err(|e| format!("node: {e}"))?;
-                let r = if ran.success() { steps(&data, &World::load(&data)?, &path) } else { Err("kroki.js nie przeszedł".into()) }; let _ = std::fs::remove_file(&file); r
+                let r = if ran.success() { steps(&drive, &world()?, &path) } else { Err("kroki.js nie przeszedł".into()) }; let _ = std::fs::remove_file(&file); r
             }
-            "kroki" => steps(&data, &World::load(&data)?, arg(1)),
-            _ => Err("check kroki [FILE] | tor [car] | miasto [car] [seed] | turn [cars] | kerb [car]".into()),
+            "kroki" => steps(&drive, &world()?, arg(1)),
+            _ => Err("check kroki [FILE] | tor [car] | miasto [car] [seed] | turn [cars] | kerb [car] | auta | zrzut FOLDER [n]".into()),
         }
     };
     match go() { Ok(true) => {} Ok(false) => std::process::exit(1), Err(e) => { eprintln!("Błąd: {e}"); std::process::exit(2) } }

@@ -1,0 +1,17 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// What a real camera does: things that move are smeared, things far from the point of focus are soft
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { Frame f; uint src, to; float open, focus; }; // open: for how many frames the shutter stays open
+bool car(ivec2 p){ return (texelFetch(texu[f.id],p,0).r&0x8000u)!=0 && texelFetch(tex2[f.depth],p,0).r>0.; }
+float soft(float z){ float far=z>0.?f.near/z:4000.; return (f.mode&FOCUS)==0?0.:clamp(abs(far-focus)/far-.25,0.,1.)*f.full.y/360.; }
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy), top=ivec2(f.size)-1; if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full; ivec2 c=min(ivec2(q*f.size),top);
+  float z=texelFetch(tex2[f.depth],c,0).r, r=soft(z), e=dots(f,p,9u).x; vec2 v=moved(f,c,z)*open; v.y=-v.y; v*=min(1.,.04/max(length(v),1e-5)); bool own=car(c); vec4 o=vec4(textureLod(TEX(src,SMOOTH),q,0.).rgb,1.);
+  if(length(v*f.full)>1. || r>.4) for(int i=0;i<12;i++){
+    float k=(float(i)+e)/12., a=float(i)*2.39996+e*6.2832; vec2 u=q+v*(k-.5)+vec2(cos(a),sin(a))*sqrt(k)*r/f.full; ivec2 s=clamp(ivec2(u*f.size),ivec2(0),top); if(car(s)!=own) continue; // the car must not leave a trail on the road
+    float w=r>.4?clamp(soft(texelFetch(tex2[f.depth],s,0).r)+.3,0.,1.):1.; o+=vec4(textureLod(TEX(src,SMOOTH),u,0.).rgb,1.)*w;
+  }
+  imageStore(img2[to],p,vec4(o.rgb/o.a,1.));
+}

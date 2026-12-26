@@ -20,7 +20,7 @@ void main(){
   vec3 R=reflect(-E,n); float RL=max(dot(R,specDir),1e-4);
   vec3 ambDir=normalize(vec3(sunDir.x,sunDir.y,-sunDir.z));
   float dirA=1.+.66*(ao-1.);
-  if(inCity){ vec2 m=texture(lightMap,(P.xz-cell+8.)/528.).rg; ao*=m.r; dirA*=min(m.g*2.,1.); }
+  if(inCity){ vec2 m=texture(lightMap,(P.xz-cell+44.)/600.).rg; ao*=m.r; dirA*=min(m.g*2.,1.); }
   vec3 light = ao*(vec3(.147,.170,.2)*dot(n,ambDir)+vec3(.454,.517,.6)) + max(dot(n,sunDir),0.)*SUN*dirA;
   vec3 env=sky(R);
   if(prog==0){            // paint

@@ -1,0 +1,344 @@
+//! Vulkan 1.3: device, memory, buffers, pictures, pipelines, ray tracing structures, frames and the window's surface. Nothing here knows about the game.
+//! Kept simple on purpose. One set of descriptors holds every picture, shaders find buffers by address, pictures always stay in the GENERAL layout,
+//! and passes are separated by one barrier for everything (`wait`). Used only from the main thread.
+use crate::vk::*;
+use std::{ffi::{c_char, c_void, CStr, CString}, ptr::{null, null_mut}, sync::{Mutex, MutexGuard, OnceLock}};
+
+pub const FRAMES: usize = 2; const ARENA: u64 = 48 << 20; const BLOCK: u64 = 128 << 20; const TEXTURES: u32 = 16384; const STORES: u32 = 512; const MARKS: u32 = 64; pub const PUSH: usize = 128;
+const ALL: u64 = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+/// A compiled shader, put in the exe by build.ps1
+#[macro_export] macro_rules! spv { ($n:literal) => { &include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/target/spv/", $n, ".spv"))[..] }; }
+
+pub fn bytes<T: Copy>(v: &[T]) -> &[u8] { unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) } }
+pub fn ok(r: VkResult, what: &str) -> Result<(), String> { if r >= 0 { Ok(()) } else { Err(format!("Vulkan: {what} failed ({r})")) } }
+
+/// Where something lies in a block of memory
+#[derive(Clone, Copy, Default)] struct Place { block: usize, at: u64, size: u64 }
+struct Block { memory: VkDeviceMemory, kind: u32, map: usize, free: Vec<(u64, u64)>, size: u64 }
+enum Trash { Buffer(VkBuffer, Place), Image(VkImage, Vec<VkImageView>, Place, u32, Vec<u32>), Accel(VkAccelerationStructureKHR), Pipe(VkPipeline) }
+#[derive(Default)] struct Frame { pool: VkCommandPool, cmd: VkCommandBuffer, fence: VkFence, ready: VkSemaphore, sent: bool, trash: Vec<Trash>, arena: (VkBuffer, u64, usize), used: u64, queries: VkQueryPool, marks: Vec<&'static str> }
+#[derive(Default)] struct Inner { blocks: Vec<Block>, frames: Vec<Frame>, now: usize, slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, scratch: Option<Buffer>, scratch_used: u64 }
+
+pub struct Gpu {
+    pub i: Instance, pub d: Device, vk: VkInstance, phys: VkPhysicalDevice, pub dev: VkDevice, queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, pub lag: bool, tick: f64, align: u64,
+    pub layout: VkPipelineLayout, set: VkDescriptorSet, inner: Mutex<Inner>,
+}
+static GPU: OnceLock<Gpu> = OnceLock::new();
+static WRONG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Mistakes reported by the checking layer (only with DSF_CHECK=1)
+pub fn mistakes() -> usize { WRONG.load(std::sync::atomic::Ordering::Relaxed) }
+/// Panics when used before `start`
+pub fn gpu() -> &'static Gpu { GPU.get().expect("Vulkan is not started") }
+
+unsafe extern "system" fn told(_: i32, _: u32, d: *const VkDebugUtilsMessengerCallbackDataEXT, _: *mut c_void) -> u32 {
+    if WRONG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 { eprintln!("Vulkan: {}\n", CStr::from_ptr((*d).pMessage).to_string_lossy()); } 0
+}
+fn text(b: &[c_char]) -> String { b.iter().take_while(|c| **c != 0).map(|c| *c as u8 as char).collect() }
+
+/// get: address of vkGetInstanceProcAddr
+pub fn start(get: *const c_void) -> Result<(), String> {
+    if get.is_null() { return Err("This computer has no Vulkan (vulkan-1.dll). Install the newest driver of the graphics card.".into()); }
+    // SAFETY: the signature is the one of the specification; every structure lives until the end of the call it is passed to
+    let get: unsafe extern "system" fn(VkInstance, *const c_char) -> *const c_void = unsafe { std::mem::transmute(get) };
+    let create: unsafe extern "system" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult = unsafe { std::mem::transmute(get(0, c"vkCreateInstance".as_ptr())) };
+    let check = std::env::var_os("DSF_CHECK").is_some();
+    let app = VkApplicationInfo { pApplicationName: c"dsf".as_ptr(), apiVersion: 3 << 12 | 1 << 22, ..Default::default() };
+    let mut ext = vec![VK_KHR_SURFACE_EXTENSION_NAME.as_ptr(), VK_KHR_WIN32_SURFACE_EXTENSION_NAME.as_ptr()]; let mut layers = vec![]; if check { ext.push(VK_EXT_DEBUG_UTILS_EXTENSION_NAME.as_ptr()); layers.push(c"VK_LAYER_KHRONOS_validation".as_ptr()); }
+    let info = VkInstanceCreateInfo { pApplicationInfo: &app, enabledLayerCount: layers.len() as u32, ppEnabledLayerNames: layers.as_ptr(), enabledExtensionCount: ext.len() as u32, ppEnabledExtensionNames: ext.as_ptr(), ..Default::default() };
+    let mut vk = 0; ok(unsafe { create(&info, null(), &mut vk) }, "starting")?;
+    let i = Instance::load(&|n| unsafe { let f = get(vk, n.as_ptr()); if f.is_null() && n == c"vkCreateDebugUtilsMessengerEXT" { 1 as *const c_void } else { f } })?;
+    if check { let m = VkDebugUtilsMessengerCreateInfoEXT { messageSeverity: VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT as u32 | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT as u32, messageType: VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT as u32, pfnUserCallback: told as *const c_void, ..Default::default() }; let mut h = 0; i.vkCreateDebugUtilsMessengerEXT(vk, &m, null(), &mut h); }
+
+    // the card: a real one before the one inside the processor
+    let mut n = 0; i.vkEnumeratePhysicalDevices(vk, &mut n, null_mut()); let mut all = vec![0; n as usize]; i.vkEnumeratePhysicalDevices(vk, &mut n, all.as_mut_ptr());
+    let props = |p| { let mut a = VkPhysicalDeviceProperties2::default(); i.vkGetPhysicalDeviceProperties2(p, &mut a); a.properties };
+    let has = |p| { let mut n = 0; i.vkEnumerateDeviceExtensionProperties(p, null(), &mut n, null_mut()); let mut l = vec![VkExtensionProperties::default(); n as usize]; i.vkEnumerateDeviceExtensionProperties(p, null(), &mut n, l.as_mut_ptr()); l.iter().map(|e| text(&e.extensionName)).collect::<Vec<_>>() };
+    let phys = all.into_iter().filter(|&p| props(p).apiVersion >= 3 << 12 | 1 << 22).max_by_key(|&p| props(p).deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU).ok_or("No graphics card with Vulkan 1.3")?; let (p, exts) = (props(phys), has(phys));
+    let have = |n: &CStr| exts.iter().any(|e| e.as_bytes() == n.to_bytes()); let ray = [VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME]; let can = ray.iter().all(|e| have(e)) && std::env::var_os("DSF_NO_RAYS").is_none(); let lag = have(VK_AMD_ANTI_LAG_EXTENSION_NAME);
+    let mut n = 0; i.vkGetPhysicalDeviceQueueFamilyProperties(phys, &mut n, null_mut()); let mut q = vec![VkQueueFamilyProperties::default(); n as usize]; i.vkGetPhysicalDeviceQueueFamilyProperties(phys, &mut n, q.as_mut_ptr());
+    let family = q.iter().position(|q| q.queueFlags & 3 == 3).ok_or("The graphics card has no queue for drawing")? as u32;
+
+    let mut anti = VkPhysicalDeviceAntiLagFeaturesAMD { antiLag: 1, ..Default::default() }; let mut query = VkPhysicalDeviceRayQueryFeaturesKHR { rayQuery: 1, ..Default::default() }; let mut accel = VkPhysicalDeviceAccelerationStructureFeaturesKHR { accelerationStructure: 1, pNext: (&raw mut query).cast(), ..Default::default() };
+    let mut v13 = VkPhysicalDeviceVulkan13Features { synchronization2: 1, dynamicRendering: 1, maintenance4: 1, shaderDemoteToHelperInvocation: 1, ..Default::default() };
+    if can { v13.pNext = (&raw mut accel).cast(); } if lag { anti.pNext = v13.pNext; v13.pNext = (&raw mut anti).cast(); }
+    let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut v13).cast(), bufferDeviceAddress: 1, descriptorIndexing: 1, runtimeDescriptorArray: 1, scalarBlockLayout: 1, shaderSampledImageArrayNonUniformIndexing: 1, shaderStorageImageArrayNonUniformIndexing: 1, descriptorBindingPartiallyBound: 1,
+        descriptorBindingSampledImageUpdateAfterBind: 1, descriptorBindingStorageImageUpdateAfterBind: 1, descriptorBindingUpdateUnusedWhilePending: 1, ..Default::default() };
+    let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), shaderDrawParameters: 1, ..Default::default() };
+    let f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), features: VkPhysicalDeviceFeatures { samplerAnisotropy: 1, textureCompressionBC: 1, independentBlend: 1, shaderInt64: 1, shaderStorageImageReadWithoutFormat: 1, shaderStorageImageWriteWithoutFormat: 1, fragmentStoresAndAtomics: 1, ..Default::default() }, ..Default::default() };
+    let mut ext = vec![VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()]; if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); }
+    let q = VkDeviceQueueCreateInfo { queueFamilyIndex: family, queueCount: 1, pQueuePriorities: &1., ..Default::default() };
+    let info = VkDeviceCreateInfo { pNext: (&raw const f).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &q, enabledExtensionCount: ext.len() as u32, ppEnabledExtensionNames: ext.as_ptr(), ..Default::default() }; let mut dev = 0; ok(i.vkCreateDevice(phys, &info, null(), &mut dev), "opening the graphics card")?;
+    let proc: unsafe extern "system" fn(VkDevice, *const c_char) -> *const c_void = unsafe { std::mem::transmute(get(vk, c"vkGetDeviceProcAddr".as_ptr())) };
+    let d = Device::load(&|n| unsafe { let f = proc(dev, n.as_ptr()); if f.is_null() && (n.to_bytes().windows(12).any(|w| w == b"Acceleration") || n == c"vkAntiLagUpdateAMD") { 1 as *const c_void } else { f } })?;
+    let mut queue = 0; d.vkGetDeviceQueue(dev, family, 0, &mut queue); let mut types = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(phys, &mut types);
+
+    // the one set of descriptors: samplers, pictures to read, pictures to write
+    let modes = [(true, true, 16., 1000.), (false, true, 16., 1000.), (false, true, 0., 0.), (false, false, 0., 0.), (true, true, 0., 1000.), (true, false, 0., 0.)]; // repeats, smooth, anisotropy, smaller versions
+    let smp = modes.map(|(repeat, smooth, aniso, lod)| {
+        let edge = if repeat { VK_SAMPLER_ADDRESS_MODE_REPEAT } else { VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE }; let f = if smooth { VK_FILTER_LINEAR } else { VK_FILTER_NEAREST };
+        let s = VkSamplerCreateInfo { magFilter: f, minFilter: f, mipmapMode: if lod > 0. { VK_SAMPLER_MIPMAP_MODE_LINEAR } else { VK_SAMPLER_MIPMAP_MODE_NEAREST }, addressModeU: edge, addressModeV: edge, addressModeW: edge, anisotropyEnable: (aniso > 0.) as u32, maxAnisotropy: aniso, maxLod: if lod > 0. { lod } else { 16. }, ..Default::default() };
+        let mut h = 0; d.vkCreateSampler(dev, &s, null(), &mut h); h });
+    let kinds = [(VK_DESCRIPTOR_TYPE_SAMPLER, smp.len() as u32), (VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, TEXTURES), (VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, STORES)];
+    let binds: Vec<_> = kinds.iter().enumerate().map(|(i, &(t, n))| VkDescriptorSetLayoutBinding { binding: i as u32, descriptorType: t, descriptorCount: n, stageFlags: VK_SHADER_STAGE_ALL as u32, pImmutableSamplers: if i == 0 { smp.as_ptr() } else { null() } }).collect();
+    let late = (VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT) as u32; let how = [0, late, late]; let how = VkDescriptorSetLayoutBindingFlagsCreateInfo { bindingCount: 3, pBindingFlags: how.as_ptr(), ..Default::default() };
+    let info = VkDescriptorSetLayoutCreateInfo { pNext: (&raw const how).cast(), flags: VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT as u32, bindingCount: 3, pBindings: binds.as_ptr(), ..Default::default() }; let mut sl = 0; ok(d.vkCreateDescriptorSetLayout(dev, &info, null(), &mut sl), "descriptors")?;
+    let sizes = kinds.map(|(t, n)| VkDescriptorPoolSize { type_: t, descriptorCount: n }); let info = VkDescriptorPoolCreateInfo { flags: VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT as u32, maxSets: 1, poolSizeCount: 3, pPoolSizes: sizes.as_ptr(), ..Default::default() }; let mut pool = 0; ok(d.vkCreateDescriptorPool(dev, &info, null(), &mut pool), "descriptors")?;
+    let info = VkDescriptorSetAllocateInfo { descriptorPool: pool, descriptorSetCount: 1, pSetLayouts: &sl, ..Default::default() }; let mut set = 0; ok(d.vkAllocateDescriptorSets(dev, &info, &mut set), "descriptors")?;
+    let push = VkPushConstantRange { stageFlags: VK_SHADER_STAGE_ALL as u32, offset: 0, size: PUSH as u32 }; let info = VkPipelineLayoutCreateInfo { setLayoutCount: 1, pSetLayouts: &sl, pushConstantRangeCount: 1, pPushConstantRanges: &push, ..Default::default() }; let mut layout = 0; ok(d.vkCreatePipelineLayout(dev, &info, null(), &mut layout), "pipelines")?;
+
+    let v = p.driverVersion; let about = format!("{}, Vulkan {}.{}.{}{}", text(&p.deviceName), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, if can { ", ray tracing" } else { "" }); let _ = v;
+    let g = Gpu { i, d, vk, phys, dev, queue, family, types, about, ray: can, lag, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, inner: Mutex::default() };
+    let _ = GPU.set(g); let g = gpu();
+    for _ in 0..FRAMES {
+        let mut f = Frame::default(); let info = VkCommandPoolCreateInfo { queueFamilyIndex: family, ..Default::default() }; ok(g.d.vkCreateCommandPool(dev, &info, null(), &mut f.pool), "commands")?;
+        let info = VkCommandBufferAllocateInfo { commandPool: f.pool, commandBufferCount: 1, ..Default::default() }; ok(g.d.vkAllocateCommandBuffers(dev, &info, &mut f.cmd), "commands")?;
+        g.d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut f.fence); f.ready = g.semaphore(); let info = VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_TIMESTAMP, queryCount: MARKS, ..Default::default() }; g.d.vkCreateQueryPool(dev, &info, null(), &mut f.queries);
+        let a = Buffer::host(ARENA)?; f.arena = (a.buf, a.at, a.map); std::mem::forget(a); g.lock().frames.push(f);
+    }
+    g.begin(); Ok(())
+}
+
+impl Gpu {
+    fn lock(&self) -> MutexGuard<'_, Inner> { self.inner.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn semaphore(&self) -> VkSemaphore { let mut s = 0; self.d.vkCreateSemaphore(self.dev, &VkSemaphoreCreateInfo::default(), null(), &mut s); s }
+    pub fn cmd(&self) -> VkCommandBuffer { let l = self.lock(); l.frames[l.now].cmd }
+
+    // ---- memory
+    fn take(&self, need: &VkMemoryRequirements, host: bool) -> Result<(Place, VkDeviceMemory, usize), String> {
+        let t = &self.types; let want = if host { VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT } else { VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT } as u32; let fits = |i: &u32, w: u32, not: u32| need.memoryTypeBits >> i & 1 == 1 && t.memoryTypes[*i as usize].propertyFlags & w == w && t.memoryTypes[*i as usize].propertyFlags & not == 0;
+        let kind = (0..t.memoryTypeCount).find(|i| fits(i, want, if host { VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT as u32 } else { VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT as u32 })).or((0..t.memoryTypeCount).find(|i| fits(i, want, 0))).or((0..t.memoryTypeCount).find(|i| fits(i, 0, 0))).ok_or("No memory of the right kind")?;
+        let mut l = self.lock(); let (al, size) = (need.alignment.max(1024), need.size.next_multiple_of(1024)); // 1024: pictures and buffers may be neighbours
+        for (b, k) in l.blocks.iter_mut().enumerate().filter(|b| b.1.kind == kind) {
+            for j in 0..k.free.len() { let (at, room) = k.free[j]; let start = at.next_multiple_of(al); if start + size <= at + room { k.free.remove(j); if start > at { k.free.push((at, start - at)); } if start + size < at + room { k.free.push((start + size, at + room - start - size)); } return Ok((Place { block: b, at: start, size }, k.memory, if k.map > 0 { k.map + start as usize } else { 0 })); } }
+        }
+        let all = VkMemoryAllocateFlagsInfo { flags: VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT as u32, ..Default::default() }; let info = VkMemoryAllocateInfo { pNext: (&raw const all).cast(), allocationSize: size.max(BLOCK), memoryTypeIndex: kind, ..Default::default() }; let mut memory = 0;
+        if self.d.vkAllocateMemory(self.dev, &info, null(), &mut memory) < 0 { return Err(format!("The graphics card has no more memory ({} MB more were needed)", size >> 20)); }
+        let mut map = null_mut(); if host { ok(self.d.vkMapMemory(self.dev, memory, 0, !0, 0, &mut map), "memory")?; } let free = if size < BLOCK { vec![(size, BLOCK - size)] } else { vec![] };
+        l.blocks.push(Block { memory, kind, map: map as usize, free, size: size.max(BLOCK) }); Ok((Place { block: l.blocks.len() - 1, at: 0, size }, memory, map as usize))
+    }
+    fn give(l: &mut Inner, p: Place) {
+        let f = &mut l.blocks[p.block].free; f.push((p.at, p.size)); f.sort(); let mut out: Vec<(u64, u64)> = vec![]; for &(a, n) in f.iter() { match out.last_mut() { Some(q) if q.0 + q.1 == a => q.1 += n, _ => out.push((a, n)) } } *f = out;
+    }
+    /// Megabytes taken from the driver, and used of them
+    pub fn memory(&self) -> (u64, u64) { let l = self.lock(); let all: u64 = l.blocks.iter().map(|b| b.size).sum(); let free: u64 = l.blocks.iter().flat_map(|b| &b.free).map(|f| f.1).sum(); (all >> 20, (all - free) >> 20) }
+    fn slot(&self, kind: usize, view: VkImageView) -> u32 {
+        let n = { let mut l = self.lock(); let s = &mut l.slots[kind]; s.1.pop().unwrap_or_else(|| { s.0 += 1; s.0 - 1 }) }; assert!(n < [TEXTURES, STORES][kind], "too many pictures");
+        let i = VkDescriptorImageInfo { sampler: 0, imageView: view, imageLayout: VK_IMAGE_LAYOUT_GENERAL }; let w = VkWriteDescriptorSet { dstSet: self.set, dstBinding: kind as u32 + 1, dstArrayElement: n, descriptorCount: 1, descriptorType: [VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE][kind], pImageInfo: &i, ..Default::default() };
+        self.d.vkUpdateDescriptorSets(self.dev, 1, &w, 0, null()); n
+    }
+
+    // ---- frames
+    /// Starts writing commands. Waits for the frame before the last one
+    pub fn begin(&self) {
+        let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.sent { self.d.vkWaitForFences(self.dev, 1, &f.fence, 1, !0); self.d.vkResetFences(self.dev, 1, &f.fence); f.sent = false; }
+        let mut times = vec![]; let n = f.marks.len(); if n > 1 { let mut t = vec![0u64; n]; self.d.vkGetQueryPoolResults(self.dev, f.queries, 0, n as u32, n * 8, t.as_mut_ptr().cast(), 8, VK_QUERY_RESULT_64_BIT as u32); times = (1..n).map(|i| (f.marks[i], t[i].wrapping_sub(t[i - 1]) as f64 * self.tick / 1e6)).collect(); }
+        f.marks.clear(); f.used = 0; let trash = std::mem::take(&mut f.trash); let (pool, cmd, queries) = (f.pool, f.cmd, f.queries); if !times.is_empty() { l.times = times; }
+        for t in trash { match t {
+            Trash::Buffer(b, p) => { self.d.vkDestroyBuffer(self.dev, b, null()); Self::give(&mut l, p); } Trash::Accel(a) => self.d.vkDestroyAccelerationStructureKHR(self.dev, a, null()), Trash::Pipe(p) => self.d.vkDestroyPipeline(self.dev, p, null()),
+            Trash::Image(i, views, p, tex, store) => { for v in views { self.d.vkDestroyImageView(self.dev, v, null()); } self.d.vkDestroyImage(self.dev, i, null()); Self::give(&mut l, p); if tex != !0 { l.slots[0].1.push(tex); } l.slots[1].1.extend(store); }
+        } }
+        drop(l); self.d.vkResetCommandPool(self.dev, pool, 0); let b = VkCommandBufferBeginInfo { flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32, ..Default::default() }; self.d.vkBeginCommandBuffer(cmd, &b); self.d.vkCmdResetQueryPool(cmd, queries, 0, MARKS);
+        for p in [VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_BIND_POINT_COMPUTE] { self.d.vkCmdBindDescriptorSets(cmd, p, self.layout, 0, 1, &self.set, 0, null()); }
+    }
+    fn submit(&self, wait: Option<VkSemaphore>, tell: Option<VkSemaphore>) -> Result<(), String> {
+        let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; self.d.vkEndCommandBuffer(f.cmd); let c = VkCommandBufferSubmitInfo { commandBuffer: f.cmd, ..Default::default() }; let s = |s| VkSemaphoreSubmitInfo { semaphore: s, stageMask: ALL, ..Default::default() }; let (w, t) = (wait.map(s), tell.map(s));
+        let info = VkSubmitInfo2 { waitSemaphoreInfoCount: w.is_some() as u32, pWaitSemaphoreInfos: w.as_ref().map_or(null(), |w| w), commandBufferInfoCount: 1, pCommandBufferInfos: &c, signalSemaphoreInfoCount: t.is_some() as u32, pSignalSemaphoreInfos: t.as_ref().map_or(null(), |t| t), ..Default::default() };
+        ok(self.d.vkQueueSubmit2(self.queue, 1, &info, f.fence), "drawing (the graphics driver stopped)")?; f.sent = true; Ok(())
+    }
+    /// Sends what is written so far and waits until it is done
+    pub fn flush(&self) -> Result<(), String> { self.submit(None, None)?; self.d.vkQueueWaitIdle(self.queue); { let mut l = self.lock(); let n = l.now; l.frames[n].marks.clear(); } self.begin(); Ok(()) }
+    /// For loading: `flush`, but only when a lot waits to be sent
+    pub fn breathe(&self) -> Result<(), String> { let full = { let l = self.lock(); l.frames[l.now].used > ARENA / 2 }; if full { self.flush() } else { Ok(()) } }
+    /// Ends the frame, shows the picture in the window, starts the next one
+    pub fn end(&self, show: Option<(&mut Surface, &Image)>) -> Result<(), String> {
+        let ready = { let l = self.lock(); l.frames[l.now].ready };
+        if let Some((s, i)) = show { if let Some(n) = s.next(ready)? { s.copy(n, i); self.submit(Some(ready), Some(s.done[n as usize]))?; s.present(n)?; } else { self.submit(None, None)?; } } else { self.submit(None, None)?; }
+        { let mut l = self.lock(); l.now = (l.now + 1) % FRAMES; } self.begin(); Ok(())
+    }
+    /// Radeon Anti-Lag 2: the driver waits a little before the keys are read, so that they are as fresh as possible. input: just before reading the keys, else just before showing the picture
+    pub fn fresh(&self, on: bool, input: bool, frame: u64) {
+        if !self.lag { return; } let p = VkAntiLagPresentationInfoAMD { stage: if input { VK_ANTI_LAG_STAGE_INPUT_AMD } else { VK_ANTI_LAG_STAGE_PRESENT_AMD }, frameIndex: frame, ..Default::default() };
+        self.d.vkAntiLagUpdateAMD(self.dev, &VkAntiLagDataAMD { mode: if on { VK_ANTI_LAG_MODE_ON_AMD } else { VK_ANTI_LAG_MODE_OFF_AMD }, pPresentationInfo: &p, ..Default::default() });
+    }
+    /// How long the parts of a finished frame took on the graphics card, in ms
+    pub fn times(&self) -> Vec<(&'static str, f64)> { self.lock().times.clone() }
+    /// Everything since the last mark counts as `name`
+    pub fn mark(&self, name: &'static str) { let (cmd, q, n) = { let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.marks.len() as u32 == MARKS { return; } f.marks.push(name); (f.cmd, f.queries, f.marks.len() as u32 - 1) }; self.d.vkCmdWriteTimestamp2(cmd, ALL, q, n); }
+    /// Everything written before is finished and can be seen by everything after
+    pub fn wait(&self) { let b = VkMemoryBarrier2 { srcStageMask: ALL, srcAccessMask: VK_ACCESS_2_MEMORY_WRITE_BIT, dstStageMask: ALL, dstAccessMask: VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, ..Default::default() }; let d = VkDependencyInfo { memoryBarrierCount: 1, pMemoryBarriers: &b, ..Default::default() }; self.d.vkCmdPipelineBarrier2(self.cmd(), &d); }
+    fn change(&self, image: VkImage, from: VkImageLayout, to: VkImageLayout) {
+        let b = VkImageMemoryBarrier2 { srcStageMask: ALL, srcAccessMask: VK_ACCESS_2_MEMORY_WRITE_BIT, dstStageMask: ALL, dstAccessMask: VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, oldLayout: from, newLayout: to, image, srcQueueFamilyIndex: !0, dstQueueFamilyIndex: !0, subresourceRange: VkImageSubresourceRange { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, baseMipLevel: 0, levelCount: !0, baseArrayLayer: 0, layerCount: !0 }, ..Default::default() };
+        let d = VkDependencyInfo { imageMemoryBarrierCount: 1, pImageMemoryBarriers: &b, ..Default::default() }; self.d.vkCmdPipelineBarrier2(self.cmd(), &d);
+    }
+
+    // ---- data on its way to the graphics card
+    /// Bytes for this frame only: buffer, offset, address
+    pub fn put(&self, data: &[u8]) -> (VkBuffer, u64, u64) {
+        let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; let at = f.used.next_multiple_of(self.align);
+        if at + data.len() as u64 <= ARENA { f.used = at + data.len() as u64; unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), (f.arena.2 + at as usize) as *mut u8, data.len()); } return (f.arena.0, at, f.arena.1 + at); }
+        drop(l); let b = Buffer::host(data.len() as u64).expect("no memory"); b.fill(0, data); (b.buf, 0, b.at) // thrown away with this frame
+    }
+    pub fn write(&self, to: &Buffer, at: u64, data: &[u8]) { if data.is_empty() { return; } let (b, o, _) = self.put(data); let c = VkBufferCopy { srcOffset: o, dstOffset: at, size: data.len() as u64 }; self.d.vkCmdCopyBuffer(self.cmd(), b, to.buf, 1, &c); }
+
+    // ---- drawing
+    pub fn compute(&self, code: &[u8], spec: &[u32]) -> Result<Pipe, String> {
+        let m = self.module(code)?; let e: Vec<_> = (0..spec.len() as u32).map(|i| VkSpecializationMapEntry { constantID: i, offset: i * 4, size: 4 }).collect(); let s = VkSpecializationInfo { mapEntryCount: e.len() as u32, pMapEntries: e.as_ptr(), dataSize: spec.len() * 4, pData: spec.as_ptr().cast() };
+        let info = VkComputePipelineCreateInfo { stage: VkPipelineShaderStageCreateInfo { stage: VK_SHADER_STAGE_COMPUTE_BIT, module: m, pName: c"main".as_ptr(), pSpecializationInfo: &s, ..Default::default() }, layout: self.layout, ..Default::default() }; let mut p = 0; let r = self.d.vkCreateComputePipelines(self.dev, 0, 1, &info, null(), &mut p); self.d.vkDestroyShaderModule(self.dev, m, null()); ok(r, "a shader")?; Ok(Pipe(p, VK_PIPELINE_BIND_POINT_COMPUTE))
+    }
+    fn module(&self, code: &[u8]) -> Result<VkShaderModule, String> { let c: Vec<u32> = code.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(); let i = VkShaderModuleCreateInfo { codeSize: code.len(), pCode: c.as_ptr(), ..Default::default() }; let mut m = 0; ok(self.d.vkCreateShaderModule(self.dev, &i, null(), &mut m), "a shader")?; Ok(m) }
+    pub fn graphics(&self, l: &Look) -> Result<Pipe, String> {
+        let (v, f) = (self.module(l.vs)?, self.module(l.fs)?); let stage = |s, m| VkPipelineShaderStageCreateInfo { stage: s, module: m, pName: c"main".as_ptr(), ..Default::default() }; let stages = [stage(VK_SHADER_STAGE_VERTEX_BIT, v), stage(VK_SHADER_STAGE_FRAGMENT_BIT, f)];
+        let input = VkPipelineVertexInputStateCreateInfo::default(); let shape = VkPipelineInputAssemblyStateCreateInfo { topology: if l.strip { VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP } else { VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST }, ..Default::default() }; let port = VkPipelineViewportStateCreateInfo { viewportCount: 1, scissorCount: 1, ..Default::default() };
+        let raster = VkPipelineRasterizationStateCreateInfo { cullMode: if l.cull { VK_CULL_MODE_BACK_BIT as u32 } else { 0 }, frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE, lineWidth: 1., ..Default::default() }; let multi = VkPipelineMultisampleStateCreateInfo { rasterizationSamples: l.samples, ..Default::default() };
+        let depth = VkPipelineDepthStencilStateCreateInfo { depthTestEnable: l.test as u32, depthWriteEnable: l.write as u32, depthCompareOp: VK_COMPARE_OP_GREATER_OR_EQUAL, ..Default::default() }; // 1 is near, 0 is endlessly far
+        let b = VkPipelineColorBlendAttachmentState { blendEnable: l.blend as u32, srcColorBlendFactor: VK_BLEND_FACTOR_ONE, dstColorBlendFactor: VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, srcAlphaBlendFactor: VK_BLEND_FACTOR_ONE, dstAlphaBlendFactor: VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, colorWriteMask: 15, ..Default::default() }; let blends = vec![b; l.colours.len()]; let blend = VkPipelineColorBlendStateCreateInfo { attachmentCount: blends.len() as u32, pAttachments: blends.as_ptr(), ..Default::default() };
+        let live = [VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR]; let live = VkPipelineDynamicStateCreateInfo { dynamicStateCount: 2, pDynamicStates: live.as_ptr(), ..Default::default() }; let to = VkPipelineRenderingCreateInfo { colorAttachmentCount: l.colours.len() as u32, pColorAttachmentFormats: l.colours.as_ptr(), depthAttachmentFormat: if l.test || l.write { DEPTH } else { 0 }, ..Default::default() };
+        let info = VkGraphicsPipelineCreateInfo { pNext: (&raw const to).cast(), stageCount: 2, pStages: stages.as_ptr(), pVertexInputState: &input, pInputAssemblyState: &shape, pViewportState: &port, pRasterizationState: &raster, pMultisampleState: &multi, pDepthStencilState: &depth, pColorBlendState: &blend, pDynamicState: &live, layout: self.layout, ..Default::default() };
+        let mut p = 0; let r = self.d.vkCreateGraphicsPipelines(self.dev, 0, 1, &info, null(), &mut p); for m in [v, f] { self.d.vkDestroyShaderModule(self.dev, m, null()); } ok(r, "a shader")?; Ok(Pipe(p, VK_PIPELINE_BIND_POINT_GRAPHICS))
+    }
+    pub fn bind(&self, p: &Pipe) { self.d.vkCmdBindPipeline(self.cmd(), p.1, p.0); }
+    pub fn push<T: Copy>(&self, v: &T) { assert!(size_of::<T>() <= PUSH); self.d.vkCmdPushConstants(self.cmd(), self.layout, VK_SHADER_STAGE_ALL as u32, 0, size_of::<T>() as u32, (v as *const T).cast()); }
+    /// A compute pass over so many pixels, in groups of 8x8, with a barrier after it
+    pub fn run<T: Copy>(&self, p: &Pipe, v: &T, w: u32, h: u32) { self.bind(p); self.push(v); self.d.vkCmdDispatch(self.cmd(), w.div_ceil(8), h.div_ceil(8), 1); self.wait(); }
+    /// Draws into pictures. The colours are cleared to zero where asked, the depth to far away
+    pub fn pass(&self, colours: &[(&Image, bool)], depth: Option<(&Image, bool)>, draw: impl FnOnce()) {
+        let (w, h) = colours.first().map(|c| (c.0.w, c.0.h)).or(depth.map(|d| (d.0.w, d.0.h))).unwrap(); let part = |i: &Image, clear| VkRenderingAttachmentInfo { imageView: i.view, imageLayout: VK_IMAGE_LAYOUT_GENERAL, loadOp: if clear { VK_ATTACHMENT_LOAD_OP_CLEAR } else { VK_ATTACHMENT_LOAD_OP_LOAD }, storeOp: VK_ATTACHMENT_STORE_OP_STORE, ..Default::default() };
+        let c: Vec<_> = colours.iter().map(|c| part(c.0, c.1)).collect(); let d = depth.map(|d| part(d.0, d.1)); let area = VkRect2D { offset: VkOffset2D { x: 0, y: 0 }, extent: VkExtent2D { width: w, height: h } };
+        let r = VkRenderingInfo { renderArea: area, layerCount: 1, colorAttachmentCount: c.len() as u32, pColorAttachments: c.as_ptr(), pDepthAttachment: d.as_ref().map_or(null(), |d| d), ..Default::default() }; let cmd = self.cmd(); self.d.vkCmdBeginRendering(cmd, &r);
+        let v = VkViewport { x: 0., y: h as f32, width: w as f32, height: -(h as f32), minDepth: 0., maxDepth: 1. }; self.d.vkCmdSetViewport(cmd, 0, 1, &v); self.d.vkCmdSetScissor(cmd, 0, 1, &area); draw(); self.d.vkCmdEndRendering(cmd); self.wait();
+    }
+}
+
+/// How a pipeline for drawing works. colours: formats of the pictures drawn into
+pub struct Look<'a> { pub vs: &'a [u8], pub fs: &'a [u8], pub colours: &'a [VkFormat], pub test: bool, pub write: bool, pub cull: bool, pub blend: bool, pub strip: bool, pub samples: i32 }
+impl Default for Look<'_> { fn default() -> Self { Look { vs: &[], fs: &[], colours: &[], test: true, write: true, cull: true, blend: false, strip: false, samples: 1 } } }
+pub struct Pipe(VkPipeline, VkPipelineBindPoint);
+impl Drop for Pipe { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; l.frames[n].trash.push(Trash::Pipe(self.0)); } }
+
+/// at: address for the shaders
+pub struct Buffer { pub buf: VkBuffer, pub at: u64, pub size: u64, place: Place, map: usize }
+impl Buffer {
+    pub fn new(size: u64) -> Result<Buffer, String> { Buffer::make(size, false) }
+    /// Written straight by the processor
+    pub fn host(size: u64) -> Result<Buffer, String> { Buffer::make(size, true) }
+    fn make(size: u64, host: bool) -> Result<Buffer, String> {
+        let g = gpu(); let mut usage = (VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) as u32;
+        if g.ray { usage |= (VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) as u32; }
+        let i = VkBufferCreateInfo { size: size.max(16), usage, ..Default::default() }; let mut buf = 0; ok(g.d.vkCreateBuffer(g.dev, &i, null(), &mut buf), "a buffer")?;
+        let mut need = VkMemoryRequirements::default(); g.d.vkGetBufferMemoryRequirements(g.dev, buf, &mut need); let (place, memory, map) = g.take(&need, host)?; ok(g.d.vkBindBufferMemory(g.dev, buf, memory, place.at), "a buffer")?;
+        let a = VkBufferDeviceAddressInfo { buffer: buf, ..Default::default() }; Ok(Buffer { buf, at: g.d.vkGetBufferDeviceAddress(g.dev, &a), size, place, map })
+    }
+    pub fn fill(&self, at: u64, data: &[u8]) { assert!(self.map > 0 && at + data.len() as u64 <= self.size); unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), (self.map + at as usize) as *mut u8, data.len()); } }
+    pub fn read(&self) -> &[u8] { assert!(self.map > 0); unsafe { std::slice::from_raw_parts(self.map as *const u8, self.size as usize) } }
+}
+impl Drop for Buffer { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; l.frames[n].trash.push(Trash::Buffer(self.buf, self.place)); } }
+
+pub const DEPTH: VkFormat = VK_FORMAT_D32_SFLOAT; pub const HALF: VkFormat = VK_FORMAT_R16G16B16A16_SFLOAT; pub const RGBA8: VkFormat = VK_FORMAT_R8G8B8A8_UNORM; pub const SRGB8: VkFormat = VK_FORMAT_R8G8B8A8_SRGB; pub const R8: VkFormat = VK_FORMAT_R8_UNORM;
+/// tex: its number for reading in shaders; store: numbers for writing, one for each smaller version
+pub struct Image { pub image: VkImage, pub view: VkImageView, pub tex: u32, pub store: Vec<u32>, pub w: u32, pub h: u32, pub levels: u32, views: Vec<VkImageView>, place: Place, format: VkFormat }
+impl Image {
+    /// A picture only for reading
+    pub fn still(w: u32, h: u32, depth: u32, levels: u32, format: VkFormat) -> Result<Image, String> { Image::make([w, h, depth], levels, format, 1, false) }
+    /// A picture drawn into or written by compute shaders
+    pub fn target(w: u32, h: u32, levels: u32, format: VkFormat) -> Result<Image, String> { Image::make([w, h, 1], levels, format, 1, true) }
+    pub fn volume(w: u32, h: u32, d: u32, format: VkFormat) -> Result<Image, String> { Image::make([w, h, d], 1, format, 1, true) }
+    pub fn multi(w: u32, h: u32, format: VkFormat, samples: i32) -> Result<Image, String> { Image::make([w, h, 1], 1, format, samples, true) }
+    fn make([w, h, d]: [u32; 3], levels: u32, format: VkFormat, samples: i32, target: bool) -> Result<Image, String> {
+        let g = gpu(); let deep = format == DEPTH; let flat = d == 1; let store = target && !deep && samples == 1; let mut usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT; if target && flat { usage |= if deep { VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT } else { VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT }; } if store { usage |= VK_IMAGE_USAGE_STORAGE_BIT; }
+        let i = VkImageCreateInfo { imageType: if flat { VK_IMAGE_TYPE_2D } else { VK_IMAGE_TYPE_3D }, format, extent: VkExtent3D { width: w, height: h, depth: d }, mipLevels: levels, arrayLayers: 1, samples, usage: usage as u32, ..Default::default() }; let mut image = 0; ok(g.d.vkCreateImage(g.dev, &i, null(), &mut image), "a picture")?;
+        let mut need = VkMemoryRequirements::default(); g.d.vkGetImageMemoryRequirements(g.dev, image, &mut need); let (place, memory, _) = g.take(&need, false)?; ok(g.d.vkBindImageMemory(g.dev, image, memory, place.at), "a picture")?;
+        let aspect = if deep { VK_IMAGE_ASPECT_DEPTH_BIT } else { VK_IMAGE_ASPECT_COLOR_BIT } as u32; let see = |first, count| { let v = VkImageViewCreateInfo { image, viewType: if flat { VK_IMAGE_VIEW_TYPE_2D } else { VK_IMAGE_VIEW_TYPE_3D }, format, subresourceRange: VkImageSubresourceRange { aspectMask: aspect, baseMipLevel: first, levelCount: count, baseArrayLayer: 0, layerCount: 1 }, ..Default::default() }; let mut h = 0; g.d.vkCreateImageView(g.dev, &v, null(), &mut h); h };
+        let view = see(0, levels); let mut views = vec![view]; let b = VkImageMemoryBarrier2 { srcStageMask: ALL, dstStageMask: ALL, dstAccessMask: VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, newLayout: VK_IMAGE_LAYOUT_GENERAL, image, srcQueueFamilyIndex: !0, dstQueueFamilyIndex: !0, subresourceRange: VkImageSubresourceRange { aspectMask: aspect, baseMipLevel: 0, levelCount: levels, baseArrayLayer: 0, layerCount: 1 }, ..Default::default() };
+        let dep = VkDependencyInfo { imageMemoryBarrierCount: 1, pImageMemoryBarriers: &b, ..Default::default() }; g.d.vkCmdPipelineBarrier2(g.cmd(), &dep);
+        if store { let zero = VkClearColorValue::default(); g.d.vkCmdClearColorImage(g.cmd(), image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &b.subresourceRange); g.wait(); }
+        let tex = if samples == 1 { g.slot(0, view) } else { !0 }; let store = if store { (0..levels).map(|l| { let v = if levels == 1 { view } else { let v = see(l, 1); views.push(v); v }; g.slot(1, v) }).collect() } else { vec![] };
+        Ok(Image { image, view, tex, store, w, h, levels, views, place, format })
+    }
+    /// Sends the pixels of some versions, the largest first: offsets into data. `wait` is up to the caller
+    pub fn send(&self, data: &[u8], levels: &[usize], [x, y, w, h, d]: [u32; 5]) {
+        let g = gpu(); let (b, o, _) = g.put(data); let r: Vec<_> = levels.iter().enumerate().map(|(l, at)| VkBufferImageCopy { bufferOffset: o + *at as u64, bufferRowLength: 0, bufferImageHeight: 0, imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: l as u32, baseArrayLayer: 0, layerCount: 1 }, imageOffset: VkOffset3D { x: x as i32, y: y as i32, z: 0 }, imageExtent: VkExtent3D { width: (w >> l).max(1), height: (h >> l).max(1), depth: d } }).collect();
+        g.d.vkCmdCopyBufferToImage(g.cmd(), b, self.image, VK_IMAGE_LAYOUT_GENERAL, r.len() as u32, r.as_ptr());
+    }
+    /// Smaller versions made by halving
+    pub fn shrink(&self) {
+        let g = gpu(); let part = |l| VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: l, baseArrayLayer: 0, layerCount: 1 }; let end = |l: u32| VkOffset3D { x: (self.w >> l).max(1) as i32, y: (self.h >> l).max(1) as i32, z: 1 };
+        for l in 1..self.levels { g.wait(); let b = VkImageBlit { srcSubresource: part(l - 1), srcOffsets: [VkOffset3D::default(), end(l - 1)], dstSubresource: part(l), dstOffsets: [VkOffset3D::default(), end(l)] }; g.d.vkCmdBlitImage(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, self.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR); } g.wait();
+    }
+    /// An RGBA picture with 8 bits a channel and all the smaller versions
+    pub fn picture(w: usize, h: usize, px: &[u8], format: VkFormat, small: bool) -> Result<Image, String> {
+        assert_eq!(px.len(), w * h * 4); let i = Image::still(w as u32, h as u32, 1, if small { w.max(h).ilog2() + 1 } else { 1 }, format)?; i.send(px, &[0], [0, 0, w as u32, h as u32, 1]); i.shrink(); Ok(i)
+    }
+    /// As it is in the game's files, with its smaller versions. None: not DXT1 or DXT5
+    pub fn compressed(d: &crate::pack::Dds, srgb: bool) -> Result<Option<Image>, String> {
+        let (w, h) = (d.w() as u32, d.h() as u32); let (format, block) = match (d.kind(), srgb) { (b"DXT1", true) => (VK_FORMAT_BC1_RGBA_SRGB_BLOCK, 8), (b"DXT1", _) => (VK_FORMAT_BC1_RGBA_UNORM_BLOCK, 8), (b"DXT5", true) => (VK_FORMAT_BC3_SRGB_BLOCK, 16), (b"DXT5", _) => (VK_FORMAT_BC3_UNORM_BLOCK, 16), _ => return Ok(None) };
+        let (mut at, mut levels) = (0, vec![]); let data = &d.bytes[128..]; while levels.len() < d.mips().max(1).min(w.max(h).ilog2() as usize + 1) { let l = levels.len(); let size = ((w >> l).max(1).div_ceil(4) * (h >> l).max(1).div_ceil(4)) as usize * block; if at + size > data.len() { break; } levels.push(at); at += size; } if levels.is_empty() { return Ok(None); }
+        let i = Image::still(w, h, 1, levels.len() as u32, format)?; i.send(&data[..at], &levels, [0, 0, w, h, 1]); Ok(Some(i))
+    }
+    /// Pixels read back, for pictures with 8 bits a channel. Slow
+    pub fn read(&self) -> Result<Vec<u8>, String> {
+        let g = gpu(); let b = Buffer::host((self.w * self.h * 4) as u64)?; g.wait(); let r = VkBufferImageCopy { imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }, imageExtent: VkExtent3D { width: self.w, height: self.h, depth: 1 }, ..Default::default() };
+        g.d.vkCmdCopyImageToBuffer(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, b.buf, 1, &r); g.wait(); g.flush()?; Ok(b.read().to_vec())
+    }
+}
+impl Drop for Image { fn drop(&mut self) { let _ = self.format; let mut l = gpu().lock(); let n = l.now; let t = Trash::Image(self.image, std::mem::take(&mut self.views), self.place, self.tex, std::mem::take(&mut self.store)); l.frames[n].trash.push(t); } }
+
+// ---- ray tracing
+/// Triangles of one material: addresses of the points (three f32 first) and of the numbers of the points. solid: without holes
+#[derive(Clone, Copy)] pub struct Shape { pub points: u64, pub stride: u64, pub last: u32, pub index: u64, pub count: u32, pub solid: bool }
+/// Something rays can hit. at: address
+pub struct Accel { pub at: u64, handle: VkAccelerationStructureKHR, _buf: Buffer }
+impl Drop for Accel { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; l.frames[n].trash.push(Trash::Accel(self.handle)); } }
+/// Where a thing stands (rows of a 3x4 matrix), its number for the shaders, which rays see it
+#[derive(Clone, Copy)] pub struct Stand { pub m: [f32; 12], pub id: u32, pub mask: u8, pub at: u64 }
+
+impl Accel {
+    pub fn shapes(s: &[Shape]) -> Result<Accel, String> {
+        let geo: Vec<_> = s.iter().map(|s| VkAccelerationStructureGeometryKHR { geometryType: VK_GEOMETRY_TYPE_TRIANGLES_KHR, flags: if s.solid { VK_GEOMETRY_OPAQUE_BIT_KHR } else { VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR } as u32,
+            geometry: VkAccelerationStructureGeometryDataKHR { triangles: VkAccelerationStructureGeometryTrianglesDataKHR { vertexFormat: VK_FORMAT_R32G32B32_SFLOAT, vertexData: VkDeviceOrHostAddressConstKHR { deviceAddress: s.points }, vertexStride: s.stride, maxVertex: s.last, indexType: if s.index > 0 { VK_INDEX_TYPE_UINT32 } else { VK_INDEX_TYPE_NONE_KHR }, indexData: VkDeviceOrHostAddressConstKHR { deviceAddress: s.index }, ..Default::default() } }, ..Default::default() }).collect();
+        let count: Vec<u32> = s.iter().map(|s| s.count / 3).collect(); Accel::build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, &geo, &count)
+    }
+    /// Everything that is in the world now. Built again for each frame
+    pub fn world(all: &[Stand]) -> Result<Accel, String> {
+        let list: Vec<_> = all.iter().map(|s| { let mut t = VkTransformMatrixKHR::default(); for r in 0..3 { t.matrix[r].copy_from_slice(&s.m[r * 4..r * 4 + 4]); } VkAccelerationStructureInstanceKHR { transform: t, instanceCustomIndex_mask: s.id | (s.mask as u32) << 24, instanceShaderBindingTableRecordOffset_flags: (VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR as u32) << 24, accelerationStructureReference: s.at } }).collect();
+        let (_, _, at) = gpu().put(bytes(&list)); let geo = VkAccelerationStructureGeometryKHR { geometryType: VK_GEOMETRY_TYPE_INSTANCES_KHR, geometry: VkAccelerationStructureGeometryDataKHR { instances: VkAccelerationStructureGeometryInstancesDataKHR { data: VkDeviceOrHostAddressConstKHR { deviceAddress: at }, ..Default::default() } }, ..Default::default() };
+        Accel::build(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, &[geo], &[list.len() as u32])
+    }
+    fn build(kind: i32, geo: &[VkAccelerationStructureGeometryKHR], count: &[u32]) -> Result<Accel, String> {
+        let g = gpu(); let mut info = VkAccelerationStructureBuildGeometryInfoKHR { type_: kind, flags: VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR as u32, geometryCount: geo.len() as u32, pGeometries: geo.as_ptr(), ..Default::default() }; let mut size = VkAccelerationStructureBuildSizesInfoKHR::default();
+        g.d.vkGetAccelerationStructureBuildSizesKHR(g.dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, count.as_ptr(), &mut size); let buf = Buffer::new(size.accelerationStructureSize)?;
+        let c = VkAccelerationStructureCreateInfoKHR { buffer: buf.buf, size: size.accelerationStructureSize, type_: kind, ..Default::default() }; let mut h = 0; ok(g.d.vkCreateAccelerationStructureKHR(g.dev, &c, null(), &mut h), "a structure for rays")?; info.dstAccelerationStructure = h;
+        // room to work in, shared: builds take pieces of it one after another and wait when it is full
+        let need = size.buildScratchSize + 256; let mut l = g.lock(); if l.scratch.as_ref().is_none_or(|s| s.size < need) { let old = l.scratch.take(); drop(l); drop(old); let new = Buffer::new(need.max(32 << 20))?; l = g.lock(); l.scratch = Some(new); l.scratch_used = 0; }
+        let turn = l.scratch_used + need > l.scratch.as_ref().unwrap().size; if turn { l.scratch_used = 0; } info.scratchData.deviceAddress = (l.scratch.as_ref().unwrap().at + l.scratch_used).next_multiple_of(256); l.scratch_used += need; drop(l); if turn || kind == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR { g.wait(); }
+        let r: Vec<_> = count.iter().map(|&n| VkAccelerationStructureBuildRangeInfoKHR { primitiveCount: n, ..Default::default() }).collect(); let p = r.as_ptr(); g.d.vkCmdBuildAccelerationStructuresKHR(g.cmd(), 1, &info, &p);
+        let a = VkAccelerationStructureDeviceAddressInfoKHR { accelerationStructure: h, ..Default::default() }; Ok(Accel { at: g.d.vkGetAccelerationStructureDeviceAddressKHR(g.dev, &a), handle: h, _buf: buf })
+    }
+}
+
+// ---- the window
+#[derive(Clone, Copy, PartialEq)] pub enum Sync { Screen, Newest, Now } // wait for the screen, show the newest picture, do not wait
+pub struct Surface { s: VkSurfaceKHR, chain: VkSwapchainKHR, images: Vec<VkImage>, done: Vec<VkSemaphore>, size: (u32, u32), pub sync: Sync, made: Option<Sync> }
+impl Surface {
+    pub fn new(inst: *mut c_void, window: *mut c_void) -> Result<Surface, String> {
+        let g = gpu(); let i = VkWin32SurfaceCreateInfoKHR { hinstance: inst, hwnd: window, ..Default::default() }; let mut s = 0; ok(g.i.vkCreateWin32SurfaceKHR(g.vk, &i, null(), &mut s), "the window")?; let mut yes = 0; g.i.vkGetPhysicalDeviceSurfaceSupportKHR(g.phys, g.family, s, &mut yes); if yes == 0 { return Err("The graphics card cannot draw in this window".into()); }
+        Ok(Surface { s, chain: 0, images: vec![], done: vec![], size: (0, 0), sync: Sync::Screen, made: None })
+    }
+    fn make(&mut self) -> Result<bool, String> {
+        let g = gpu(); let mut c = VkSurfaceCapabilitiesKHR::default(); ok(g.i.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, self.s, &mut c), "the window")?; let e = c.currentExtent; if e.width == 0 || e.height == 0 { return Ok(false); }
+        let mut n = 0; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, null_mut()); let mut modes = vec![0; n as usize]; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, modes.as_mut_ptr());
+        let want = match self.sync { Sync::Screen => VK_PRESENT_MODE_FIFO_KHR, Sync::Newest => VK_PRESENT_MODE_MAILBOX_KHR, Sync::Now => VK_PRESENT_MODE_IMMEDIATE_KHR }; let mode = if modes.contains(&want) { want } else { VK_PRESENT_MODE_FIFO_KHR };
+        let mut n = 0; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, null_mut()); let mut f = vec![VkSurfaceFormatKHR::default(); n as usize]; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, f.as_mut_ptr()); let f = f.iter().find(|f| [VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM].contains(&f.format)).or(f.first()).copied().ok_or("The window has no picture format")?;
+        let most = if c.maxImageCount == 0 { 8 } else { c.maxImageCount }; let old = self.chain; let i = VkSwapchainCreateInfoKHR { surface: self.s, minImageCount: (c.minImageCount + 1).max(3).min(most), imageFormat: f.format, imageColorSpace: f.colorSpace, imageExtent: e, imageArrayLayers: 1, imageUsage: VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32, preTransform: c.currentTransform, compositeAlpha: VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, presentMode: mode, clipped: 1, oldSwapchain: old, ..Default::default() };
+        g.d.vkQueueWaitIdle(g.queue); let mut h = 0; ok(g.d.vkCreateSwapchainKHR(g.dev, &i, null(), &mut h), "the window")?; if old != 0 { g.d.vkDestroySwapchainKHR(g.dev, old, null()); } self.chain = h; self.size = (e.width, e.height); self.made = Some(self.sync);
+        let mut n = 0; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, null_mut()); self.images = vec![0; n as usize]; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, self.images.as_mut_ptr()); while self.done.len() < n as usize { self.done.push(g.semaphore()); } Ok(true)
+    }
+    fn next(&mut self, ready: VkSemaphore) -> Result<Option<u32>, String> {
+        for _ in 0..3 { if (self.chain == 0 || self.made != Some(self.sync)) && !self.make()? { return Ok(None); } let mut n = 0; match gpu().d.vkAcquireNextImageKHR(gpu().dev, self.chain, !0, ready, 0, &mut n) { VK_ERROR_OUT_OF_DATE_KHR => self.made = None, r => { ok(r, "the window")?; return Ok(Some(n)); } } } Ok(None)
+    }
+    fn copy(&self, n: u32, from: &Image) {
+        let g = gpu(); let to = self.images[n as usize]; g.wait(); g.change(to, 0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); let part = VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }; let end = |w, h| VkOffset3D { x: w as i32, y: h as i32, z: 1 };
+        let b = VkImageBlit { srcSubresource: part, srcOffsets: [VkOffset3D::default(), end(from.w, from.h)], dstSubresource: part, dstOffsets: [VkOffset3D::default(), end(self.size.0, self.size.1)] }; g.d.vkCmdBlitImage(g.cmd(), from.image, VK_IMAGE_LAYOUT_GENERAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR); g.change(to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    }
+    fn present(&mut self, n: u32) -> Result<(), String> { let g = gpu(); let p = VkPresentInfoKHR { waitSemaphoreCount: 1, pWaitSemaphores: &self.done[n as usize], swapchainCount: 1, pSwapchains: &self.chain, pImageIndices: &n, ..Default::default() }; match g.d.vkQueuePresentKHR(g.queue, &p) { VK_ERROR_OUT_OF_DATE_KHR | VK_SUBOPTIMAL_KHR => { self.made = None; Ok(()) } r => ok(r, "the window") } }
+}
+pub fn cstring(s: &str) -> CString { CString::new(s).unwrap_or_default() }

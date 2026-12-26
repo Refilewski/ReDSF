@@ -1,0 +1,221 @@
+//! The whole city from Install/san_francisco.dngc: 532 cells of 512 m with everything that stands in them, the plain shapes for the distance, light maps and collision.
+//! Rewritten from dsf-enhanced (MIT, Copyright (c) 2026 xob0t), tools/worldlod: formats/{archive,gebi,modl}.py, materials.py, plus m2/export_city.py and m4/export_collision.py.
+//! `check dane` compares every cell with those programs.
+//!
+//! Vertex, 32 bytes:  +0 f32 x3 place in the world   +12 f16 x4 uv, uv2   +20 f16 x2 uv3   +24 i8 x4 normal; w: height of the leaf in the crown
+//!                    +28 u8 x4 depends on the material: sky light, sun, atlas tile x, y or blend weight
+use crate::{collision::CellData, pack::*};
+use std::{collections::HashMap, path::Path};
+
+pub const CELL: f64 = 512.;
+const ATLAS: Uid = 0x000000C80003FFFC; // the only 4096 texture: 32 x 32 facade tiles
+const POSITION: u32 = 0; const NORMAL: u32 = 5; const UV0: u32 = 8; const UV1: u32 = 9; const COLOUR: u32 = 19; // what a number in a vertex means
+/// Where a material takes its light from: read from the names of the constants in its GPU program
+pub mod light { pub const VERTEX: i32 = 0; pub const WALLS: i32 = 1; pub const TOP: i32 = 2; pub const ONE_SAMPLE: i32 = 3; pub const UNLIT: i32 = 4; pub const OPEN_SKY: i32 = 5; }
+
+pub struct Material { pub uid: Uid, pub path: String, pub light: i32, pub leaf: bool, values: HashMap<String, (u32, [u8; 16])> } // leaf: leaves turned towards the camera
+impl Material {
+    /// The first number of a value
+    pub fn number(&self, n: &str, or: f64) -> f64 { self.values.get(n).map_or(or, |(k, b)| if matches!(k, 1 | 3) { f32_(b, 0) as f64 } else { u32_(b, 0) as f64 }) }
+    pub fn four(&self, n: &str, or: [f64; 4]) -> [f64; 4] { self.values.get(n).map_or(or, |(_, b)| [0, 4, 8, 12].map(|o| f32_(b, o) as f64)) }
+    pub fn texture(&self, n: &str) -> Uid { self.values.get(n).filter(|v| v.0 == 9).map_or(0, |(_, b)| u64_(b, 0)) }
+    pub fn atlas(&self) -> bool { self.texture("g_texDiffuseMap") == ATLAS }
+    pub fn blend(&self) -> bool { self.values.get("rs_alphablendenable").is_some_and(|(k, b)| if matches!(k, 1 | 3) { f32_(b, 4) == 1. } else { u32_(b, 4) == 1 }) && !self.path.contains("trafficlight") }
+}
+/// Lower case, without the folder of the level
+fn short(path: &str) -> String {
+    let p = path.replace('\\', "/").to_lowercase();
+    for kind in ["materials", "textures"] { for perm in ["permanent/", ""] { if let Some(q) = p.strip_prefix(&format!("r:/resources/levels/san_francisco/{kind}/{perm}")) { return q.into(); } } } p
+}
+/// Names of constants in a GPU program: g_... and s_...
+fn names(b: &[u8]) -> Vec<&[u8]> {
+    let word = |c: u8| c == b'_' || c.is_ascii_alphanumeric(); let (mut out, mut i) = (vec![], 0);
+    while i + 2 < b.len() { if matches!(b[i], b'g' | b's') && b[i + 1] == b'_' && word(b[i + 2]) { let n = b[i..].iter().take_while(|c| word(**c)).count(); out.push(&b[i..i + n]); i += n; } else { i += 1; } } out
+}
+
+struct Buffer { count: usize, stride: usize, parts: Vec<(u32, usize, u32, usize)>, data: Vec<u8> } // parts: semantic, how many numbers, type, offset
+/// Numbers of one kind for every vertex
+#[derive(Clone, Copy)]
+struct Attr<'a> { b: &'a Buffer, n: usize, kind: u32, at: usize }
+impl Buffer { fn attr(&self, semantic: u32) -> Option<Attr<'_>> { self.parts.iter().find(|p| p.0 == semantic).map(|p| Attr { b: self, n: p.1, kind: p.2, at: p.3 }) } }
+impl Attr<'_> {
+    fn get(&self, i: usize) -> [f32; 4] {
+        let mut out = [0.; 4]; let (o, d) = (i * self.b.stride + self.at, &self.b.data);
+        for (k, x) in out.iter_mut().enumerate().take(self.n) { *x = match self.kind { 1 => u16_(d, o + k * 2) as i16 as f32, 8 => from_half(u16_(d, o + k * 2)), 9 => f32_(d, o + k * 4), _ => d[o + k] as f32 }; } out
+    }
+    fn float(&self) -> bool { matches!(self.kind, 8 | 9) }
+    fn bytes(&self) -> bool { matches!(self.kind, 2 | 6) }
+}
+struct Sub { material: Uid, vb: Uid, vb2: Uid, base: usize, base2: usize, ib: Uid, first: usize, count: usize }
+struct Part { subs: Vec<Uid>, trailer: u32 } // subs: at every level of detail except 1, the replacement for far away; the others complement each other (trunk in one, crown in another)
+#[derive(Default)]
+struct Library { parts: HashMap<Uid, Part>, subs: HashMap<Uid, Sub>, vbs: HashMap<Uid, Buffer>, ibs: HashMap<Uid, Vec<u32>> }
+impl Library {
+    fn read(s: &impl Source, region: Entry) -> Res<Library> {
+        let mut l = Library::default();
+        if let Some(m) = region.down(s, &["NONR"])?.kid(s, "MODL")? {
+            let d = m.read(s)?;
+            for p in 0..u32_(&d, 0) as usize {
+                let o = 0x10 + p * 0x60; let (lods, at) = (u32_(&d, o + 0x48) as usize, u32_(&d, o + 0x4C) as usize); let mut subs = vec![];
+                for k in 0..lods { let q = at + k * 16; let (mask, n, list) = (u32_(&d, q), u32_(&d, q + 4) as usize, u32_(&d, q + 8) as usize); if mask != 1 { subs.extend((0..n).map(|i| u64_(&d, list + i * 8))); } }
+                l.parts.insert(u64_(&d, o + 0x40), Part { subs, trailer: u32_(&d, o + 0x5C) });
+            }
+        }
+        region.walk(s, "SBMC", &mut |e| { let d = e.down(s, &["SBBH"])?; let d = d.read(s)?;
+            l.subs.insert(u64_(&d, 0), Sub { material: u64_(&d, 8), vb: u64_(&d, 16), vb2: u64_(&d, 24), base: u32_(&d, 32) as usize, base2: u32_(&d, 36) as usize, ib: u64_(&d, 48), first: u32_(&d, 56) as usize, count: u32_(&d, 60) as usize }); Ok(()) })?;
+        region.walk(s, "VXCK", &mut |e| {
+            let (h, d) = (e.down(s, &["VXHD"])?, e.down(s, &["VDCL"])?); let (h, d) = (h.read(s)?, d.read(s)?); let (mut parts, mut at) = (vec![], 0);
+            for i in 0..u32_(&d, 0) as usize { let o = 4 + i * 16; let (n, kind) = (u32_(&d, o + 4) as usize, u32_(&d, o + 8)); parts.push((u32_(&d, o), n, kind, at)); at += n * match kind { 1 | 8 => 2, 9 => 4, 2 | 6 => 1, k => return Err(format!("numbers of an unknown type {k}")) }; }
+            l.vbs.insert(u64_(&h, 0), Buffer { count: u32_(&h, 8) as usize, stride: u32_(&h, 12) as usize, parts, data: e.down(s, &["VXDT"])?.read(s)?.into_owned() }); Ok(())
+        })?;
+        region.walk(s, "IXCK", &mut |e| {
+            let h = e.down(s, &["IXHD"])?; let h = h.read(s)?; let (n, size) = (u32_(&h, 8) as usize, u32_(&h, 12) as usize); let d = e.down(s, &["IXDT"])?; let d = d.read(s)?;
+            l.ibs.insert(u64_(&h, 0), d[..n * size].chunks_exact(size).map(|b| if size == 2 { u16_(b, 0) as u32 } else { u32_(b, 0) }).collect()); Ok(())
+        })?;
+        Ok(l)
+    }
+}
+
+/// A placed model: rows of the matrix are the axes, the last one the place
+struct Instance { model: Uid, m: [[f64; 3]; 4] }
+fn instances(b: &[u8]) -> Vec<Instance> {
+    let (at, count, uids) = (u32_(b, 4) as usize, u16_(b, 12) as usize & 0x7FFF, u32_(b, 0x20) as usize); let ten = f32::from_bits(0x3AB53234) as f64; let nine = f32::from_bits(0x3B141743) as f64; let step = f32::from_bits(0x3AC0300C) as f64; // constants of Driver.exe
+    (0..count).map(|i| {
+        let o = at + i * 20; let (r0, r4, y, model, rc, r10) = (u32_(b, o), u32_(b, o + 4), u16_(b, o + 8), u16_(b, o + 10) as usize, u32_(b, o + 12), u32_(b, o + 16));
+        let rot = if r4 >> 31 != 0 { // only turned to a side
+            let (hi, lo) = (r0 >> 16, r0 & 0xFFFF); if hi == 0xFFFE { [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] } else { let f = |v: u32| (v as i32 - 0x7FFF) as f64 / 32767.; let (c, s) = (f(hi), f(lo)); [[c, 0., s], [0., 1., 0.], [-s, 0., c]] }
+        } else { // the three smallest numbers of a quaternion
+            let mut q = [0f64; 4]; let (big, t) = ((r0 >> 30) as usize, (r0 >> 28 & 3) as usize); q[t] = ((r0 >> 18 & 0x3FF) as i32 - 0x1FF) as f64 * ten; let mut total = q[t] * q[t]; let mut shift = 9;
+            for (i, v) in q.iter_mut().enumerate() { if i != big && i != t { *v = ((r0 >> shift & 0x1FF) as i32 - 0xFF) as f64 * nine; total += *v * *v; shift = 0; } } q[big] = (1. - total).max(0.).sqrt(); let [x, y, z, w] = q;
+            [[1. - 2. * (y * y + z * z), 2. * (x * y + z * w), 2. * (x * z - y * w)], [2. * (x * y - z * w), 1. - 2. * (x * x + z * z), 2. * (y * z + x * w)], [2. * (x * z + y * w), 2. * (y * z - x * w), 1. - 2. * (x * x + y * y)]]
+        };
+        let size = |s: u32| (r10 >> s & 0x3FF) as f64 * step + 0.5; let k = [size(22) * (1 - (r10 & 2) as i32) as f64, size(12), size(2)]; let place = |v: u32| ((v & 0xFFFFF) as i32 - 0x5A000) as f64 / 64.;
+        Instance { model: u64_(b, uids + model * 8), m: [rot[0].map(|x| x * k[0]), rot[1].map(|x| x * k[1]), rot[2].map(|x| x * k[2]), [place(r4), (y as i32 - 0x3200) as f64 / 128., place(rc)]] }
+    }).collect()
+}
+
+/// Triangles of one material in a cell. first, count: indices
+pub struct Group { pub material: usize, pub first: usize, pub count: usize, pub min: [f32; 3], pub max: [f32; 3] }
+#[derive(Default)]
+pub struct Mesh { pub verts: Vec<u8>, pub index: Vec<u32>, pub groups: Vec<Group> }
+
+/// top: light seen from above, walls: light baked onto the walls
+pub struct Cell { pub name: String, pub min: [f64; 2], entry: Entry, pub top: Option<Entry>, pub walls: Option<Entry>, detail: bool, shells: Vec<usize> }
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shells { All, Always, Far } // Far: only where the full detail is not loaded (low quality terrain and the like)
+
+pub struct Map { pack: Pack, pub cells: Vec<Cell>, pub materials: Vec<Material>, by: HashMap<Uid, usize>, pub textures: HashMap<Uid, Entry>, lib: Library, shells: Vec<Instance> }
+impl Map {
+    pub fn open(path: &Path) -> Res<Map> {
+        let s = Pack::open(path)?; let root = root(&s)?; let all = *root.iter().find(|e| e.is("GEGR")).ok_or("not a map of the city")?;
+        let mut textures = HashMap::new(); all.walk(&s, "TEXC", &mut |t| { textures.insert(u64_(&t.down(&s, &["UIDC"])?.read(&s)?, 0), t.down(&s, &["DXTC"])?); Ok(()) })?;
+        let mut programs = HashMap::new(); all.walk(&s, "GPCH", &mut |g| { programs.insert(u64_(&g.down(&s, &["GPCI"])?.read(&s)?, 0), g); Ok(()) })?;
+        let mut materials = vec![];
+        all.walk(&s, "MACO", &mut |m| {
+            let mut values = HashMap::new(); let marc = m.down(&s, &["MARC"])?; for p in marc.kids(&s)?.iter().filter(|p| p.is("MARP")) { let b = p.read(&s)?; values.insert(text(&b[..32]), (u32_(&b, 48), b[32..48].try_into().unwrap())); }
+            let program = programs.get(&u64_(&marc.down(&s, &["MARH"])?.read(&s)?, 16)).ok_or("a material without its program")?.down(&s, &["GPPM"])?; let program = program.read(&s)?; let used = names(&program); let has = |n: &str| used.contains(&n.as_bytes());
+            let light = if has("g_vLightMapSingleSample") { light::ONE_SAMPLE } else if has("g_samLightMap") { if has("g_vLightMapOffsetScale") { light::TOP } else { light::WALLS } }
+                else if has("s_LightDirectionalDirection") { light::OPEN_SKY } else if has("s_LightDirectionalColour") { light::VERTEX } else { light::UNLIT }; // OPEN_SKY: flyovers, water, far terrain; the sun from the normal, no map
+            materials.push(Material { uid: u64_(&m.down(&s, &["MAHE"])?.read(&s)?, 0), path: short(&text(&m.down(&s, &["MATX"])?.read(&s)?)), light, leaf: false, values }); Ok(())
+        })?;
+        materials.sort_by_key(|m| m.uid); let by = materials.iter().enumerate().map(|(i, m)| (m.uid, i)).collect();
+        let lib = Library::read(&s, all)?; let shells = instances(&all.down(&s, &["NONR", "GEBI"])?.read(&s)?); let mut cells = vec![];
+        for r in root.iter().filter(|e| e.is("GEIR")) {
+            let nonr = r.down(&s, &["NONR"])?; let Some(place) = nonr.kid(&s, "SCND")? else { continue }; let place = place.read(&s)?; let min = [f32_(&place, 0x18) as f64, f32_(&place, 0x1C) as f64]; let (mut top, mut walls) = (None, None); // the ones without SCND are empty
+            r.walk(&s, "TEXC", &mut |t| { let t = t.down(&s, &["DXTC"])?; match u32_(&s.get(t.at + 16, 4)?, 0) { 528 => top = Some(t), 512 => walls = Some(t), _ => {} } Ok(()) })?;
+            let here = (0..shells.len()).filter(|&i| (0..2).all(|k| (shells[i].m[3][k * 2] - min[k] - CELL / 2.).abs() < 1.)).collect();
+            cells.push(Cell { name: r.name(&s)?, min, entry: *r, top, walls, detail: nonr.kid(&s, "GEBI")?.is_some(), shells: here });
+        }
+        let mut m = Map { pack: s, cells, materials, by, textures, lib, shells }; for i in 0..m.materials.len() { m.materials[i].leaf = m.leaves(&m.lib, m.materials[i].uid); } Ok(m)
+    }
+    /// Is this the material of flat leaves: the buffers say so
+    fn leaves(&self, lib: &Library, uid: Uid) -> bool { lib.subs.values().any(|s| s.material == uid && lib.vbs.get(&s.vb).is_some_and(leafy)) }
+    pub fn texture(&self, t: Entry) -> Res<Dds> { Ok(Dds { bytes: t.read(&self.pack)?.into_owned() }) }
+
+    /// Everything that stands in a cell, in full detail
+    pub fn detail(&self, cell: usize) -> Res<Mesh> {
+        let c = &self.cells[cell]; if !c.detail { return Ok(Mesh::default()); }
+        guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let list = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?); self.bake(c, &mut list.iter(), &own) })
+    }
+    /// The plain shapes of a cell, for the distance
+    pub fn plain(&self, cell: usize, which: Shells) -> Res<Mesh> {
+        let c = &self.cells[cell]; let own = Library::default();
+        guarded(&c.name, || self.bake(c, &mut c.shells.iter().map(|&i| &self.shells[i]).filter(|i| which == Shells::All || (which == Shells::Always) == self.lib.parts.get(&i.model).is_some_and(|p| p.trailer == 9)), &own))
+    }
+    fn bake(&self, cell: &Cell, list: &mut dyn Iterator<Item = &Instance>, own: &Library) -> Res<Mesh> {
+        struct Pile { material: usize, verts: Vec<u8>, index: Vec<u32>, min: [f32; 3], max: [f32; 3] }
+        let mut piles: Vec<Pile> = vec![]; let mut known: HashMap<usize, usize> = HashMap::new(); let mut cache: HashMap<Uid, (Vec<V>, Vec<u32>, bool)> = HashMap::new();
+        for q in list {
+            let Some(part) = own.parts.get(&q.model).or_else(|| self.lib.parts.get(&q.model)) else { continue }; let m = &q.m; let t = m.map(|r| r.map(|x| x as f32));
+            let cof = |a: usize, b: usize| -> [f64; 3] { [m[a][1] * m[b][2] - m[a][2] * m[b][1], m[a][2] * m[b][0] - m[a][0] * m[b][2], m[a][0] * m[b][1] - m[a][1] * m[b][0]] };
+            let side = [cof(1, 2), cof(2, 0), cof(0, 1)]; let det: f64 = (0..3).map(|k| m[0][k] * side[0][k]).sum(); let normal = side.map(|r| r.map(|x| (x / det) as f32)); // the inverse, turned over
+            let origin = [0, 2].map(|k| to_half((m[3][k] - cell.min[k / 2] + 44.) / 600.)); let tall = (0..3).map(|k| m[1][k] * m[1][k]).sum::<f64>().sqrt();
+            for uid in &part.subs {
+                let Some(sub) = own.subs.get(uid).or_else(|| self.lib.subs.get(uid)) else { continue }; let &n = self.by.get(&sub.material).ok_or("a shape without its material")?; let mat = &self.materials[n]; if mat.path.starts_with("occluder") { continue; }
+                if !cache.contains_key(uid) { cache.insert(*uid, self.local(own, sub, mat)?); } let (verts, tri, leaf) = &cache[uid];
+                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32;
+                let (centre, low) = if *leaf { (mat.number("g_fTreeCenterAltitude", 0.), mat.number("g_fLeavesAltitude", 0.)) } else { (0., 0.) }; let middle: [f32; 3] = std::array::from_fn(|k| (m[3][k] + centre * m[1][k]) as f32); let wide = from_half(to_half(tall));
+                p.verts.reserve(verts.len() * 32);
+                for v in verts {
+                    let mut v = *v; let at: [f32; 3] = std::array::from_fn(|k| v.pos[0] * t[0][k] + v.pos[1] * t[1][k] + v.pos[2] * t[2][k] + t[3][k]); let unit = |d: [f32; 3]| { let l = d.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-3); d.map(|x| (x / l * 127.) as i8) };
+                    if *leaf {
+                        v.uv[3] = to_half((from_half(v.uv[3]) * wide) as f64); let d = unit(std::array::from_fn(|k| at[k] - middle[k])); let up = (at[1] as f64 - m[3][1] - tall * low) / (tall * (centre - low)).max(0.1); v.nrm = [d[0], d[1], d[2], (up.max(0.).min(1.) * 127.) as i8];
+                    } else { let n = [0, 1, 2].map(|k| v.nrm[k] as f32); let d = unit(std::array::from_fn(|k| n[0] * normal[0][k] + n[1] * normal[1][k] + n[2] * normal[2][k])); v.nrm[..3].copy_from_slice(&d); }
+                    if mat.light == light::ONE_SAMPLE { v.uv3 = origin; } v.pos = at; for k in 0..3 { p.min[k] = p.min[k].min(at[k]); p.max[k] = p.max[k].max(at[k]); } v.write(&mut p.verts);
+                }
+                if det < 0. { p.index.extend(tri.chunks_exact(3).flat_map(|t| [t[2] + base, t[1] + base, t[0] + base])); } else { p.index.extend(tri.iter().map(|i| i + base)); }
+            }
+        }
+        let mut out = Mesh::default(); out.verts.reserve_exact(piles.iter().map(|p| p.verts.len()).sum()); out.index.reserve_exact(piles.iter().map(|p| p.index.len()).sum());
+        for p in piles { let base = (out.verts.len() / 32) as u32; out.groups.push(Group { material: p.material, first: out.index.len(), count: p.index.len(), min: p.min, max: p.max }); out.verts.extend(p.verts); out.index.extend(p.index.into_iter().map(|i| i + base)); } Ok(out)
+    }
+
+    /// One shape in its own axes: the vertices it uses, its triangles, is it leaves
+    fn local(&self, own: &Library, sub: &Sub, mat: &Material) -> Res<(Vec<V>, Vec<u32>, bool)> {
+        let buffer = |u: &Uid| own.vbs.get(u).or_else(|| self.lib.vbs.get(u)); let vb = buffer(&sub.vb).ok_or("a shape without vertices")?; let ib = own.ibs.get(&sub.ib).or_else(|| self.lib.ibs.get(&sub.ib)).ok_or("a shape without indices")?;
+        let ib = ib.get(sub.first..sub.first + sub.count / 3 * 3).ok_or("a shape outside its indices")?; if ib.is_empty() { return Ok((vec![], vec![], false)); } let (lo, hi) = ib.iter().fold((u32::MAX, 0), |(a, b), &i| (a.min(i), b.max(i)));
+        let mut to = vec![u32::MAX; (hi - lo + 1) as usize]; for &i in ib { to[(i - lo) as usize] = 0; } let mut used = vec![]; for (i, t) in to.iter_mut().enumerate() { if *t == 0 { *t = used.len() as u32; used.push(i + lo as usize); } }
+        let tri: Vec<u32> = ib.iter().map(|i| to[(i - lo) as usize]).collect(); if used.last().is_some_and(|i| i + sub.base >= vb.count) { return Err("a shape outside its vertices".into()); }
+        let (pos, uv, nrm, uv1) = (vb.attr(POSITION).ok_or("no positions")?, vb.attr(UV0), vb.attr(NORMAL), vb.attr(UV1)); let half = |v: [f32; 4]| v.map(|x| to_half(x as f64)); let leaf = leafy(vb);
+        let colour = vb.attr(COLOUR).map(|a| (a, sub.base)).or_else(|| buffer(&sub.vb2).and_then(|b| b.attr(COLOUR)).map(|a| (a, sub.base2))); let lines = mat.values.contains_key("g_vec4LinesRepeatingUV").then(|| mat.four("g_vec4LinesRepeatingUV", [0.; 4]).map(|x| x as f32)); let atlas = mat.atlas();
+        let verts = used.iter().map(|&i| {
+            let n = i + sub.base; let mut v = V { pos: [0.; 3], uv: [0; 4], uv3: [0; 2], nrm: [0; 4], light: [0; 4] }; let p = pos.get(n);
+            if leaf { let c = nrm.unwrap().get(n); v.pos = [c[1], c[2], c[3]]; v.uv = half(p); return v; } // a flat leaf: "position" is uv, angle and size, "normal" the middle
+            v.pos = if pos.kind == 1 { [p[0] / 64., p[1] / 64., p[2] / 64.] } else { [p[0], p[1], p[2]] }; let t = uv.map(|a| a.get(n)); if let Some(t) = t { v.uv = half(t); if !t.iter().all(|x| x.is_finite()) { for (k, x) in t.iter().enumerate() { if !x.is_finite() { v.uv[k] = 0; } } } }
+            if let Some(a) = uv1 { let q = half(a.get(n)); v.uv3 = [q[0], q[1]]; } else if let (Some(k), Some(t)) = (lines, t) { v.uv3 = [0, 1].map(|i| to_half(((t[i] + k[i + 2]) * k[i]) as f64)); } // lines on the road: uv moved and scaled
+            match nrm { Some(a) if a.bytes() => { let q = a.get(n); for k in 0..3 { v.nrm[k] = (q[k] - 128.).max(-127.) as i8; } v.light[2] = q[3] as u8; } None => v.nrm[1] = 127, _ => {} } // light: blend weight of two terrain textures. Hedges have no normals: the game lights the whole bush evenly
+            if mat.light == light::VERTEX {
+                let c = colour.map_or([255., 128., 128., 128.], |(a, base)| a.get(i + base)); let f = c.map(|x| x / 127.5 - 1.); for k in 0..2 { v.light[k] = (f[k].abs() * 255.) as u8; }
+                let y = (1. - f[2] * f[2] - f[3] * f[3]).max(0.).min(1.).sqrt() * if f[0] > 0. { 1. } else if f[0] < 0. { -1. } else { 0. }; v.nrm[..3].copy_from_slice(&[f[2], y, f[3]].map(|x| (x * 127.) as i8));
+            }
+            if atlas { let t = p[3] as i32; v.light[2] = (t >> 8 & 31) as u8; v.light[3] = (t & 31) as u8; } v
+        }).collect();
+        Ok((verts, tri, leaf))
+    }
+
+    /// Ground (GRTD) and solid boxes (GEPM) of the cells
+    pub fn collision(&self, want: impl Fn(&Cell) -> bool) -> Res<Vec<CellData>> {
+        self.cells.iter().filter(|c| want(c)).map(|c| guarded(&c.name, || {
+            let n = c.entry.down(&self.pack, &["NONR"])?; let mut terrain = n.down(&self.pack, &["GRTD"])?.read(&self.pack)?.into_owned(); terrain.resize(terrain.len().next_multiple_of(4), 0); let mut boxes = vec![];
+            if let Some(b) = n.kid(&self.pack, "GEPM")? {
+                let b = b.read(&self.pack)?; let mut at = 0x10 + u32_(&b, 0x1C) as usize;
+                for _ in 0..u32_(&b, 0x14) { // boxes relative to the middle of the cell: a matrix and half sizes
+                    let (size, body) = (u32_(&b, at) as usize, u32_(&b, at + 4) as usize); if size != body + 0x10 || body % 0x60 != 0 { return Err("boxes of an unknown size".into()); }
+                    for o in (at + 0x10..at + size).step_by(0x60) { let f = |k: usize| f32_(&b, o + k * 4); let (x, z) = ((c.min[0] + 256.) as f32, (c.min[1] + 256.) as f32); boxes.push([u32_(&b, o + 0x44) as f32, f(12) + x, f(13), f(14) + z, f(0), f(1), f(2), f(4), f(5), f(6), f(8), f(9), f(10), f(20), f(21), f(22)].map(|x| x as f64)); }
+                    at += size;
+                }
+            }
+            Ok(CellData { min: c.min, terrain, boxes })
+        })).collect()
+    }
+}
+fn leafy(b: &Buffer) -> bool { b.attr(POSITION).is_some_and(|a| a.float()) && b.attr(NORMAL).is_some_and(|a| a.float()) }
+
+#[derive(Clone, Copy)]
+struct V { pos: [f32; 3], uv: [u16; 4], uv3: [u16; 2], nrm: [i8; 4], light: [u8; 4] }
+impl V {
+    fn write(&self, out: &mut Vec<u8>) {
+        let mut b = [0u8; 32]; for k in 0..3 { b[k * 4..][..4].copy_from_slice(&self.pos[k].to_le_bytes()); } for k in 0..4 { b[12 + k * 2..][..2].copy_from_slice(&self.uv[k].to_le_bytes()); b[24 + k] = self.nrm[k] as u8; b[28 + k] = self.light[k]; }
+        for k in 0..2 { b[20 + k * 2..][..2].copy_from_slice(&self.uv3[k].to_le_bytes()); } out.extend(b);
+    }
+}

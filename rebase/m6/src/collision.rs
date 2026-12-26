@@ -1,12 +1,14 @@
-//! City collision read straight from the game's data (saved by m4/export_collision.py). From m1/viewer/collision.js.
+//! City collision straight from the game's data (read by map.rs). From m1/viewer/collision.js.
 //! GRTD: 24x24 grid per 512 m cell -> fields halved (x and z in turn) -> tree of lines -> plane. GEPM: solid boxes.
-use crate::{data::Data, json::Json, math::*};
+use crate::math::*;
 use std::collections::HashMap;
 
 const CELL: f64 = 512.; const GRID: f64 = 24.; const VOID: i16 = 16000; const STEEP: f64 = 0.5; const BOX_CELL: f64 = 16.;
 pub const WALL: i32 = 64;
-type P2 = [f64; 2];
+pub type P2 = [f64; 2];
 
+/// Collision of one cell of the map. boxes: kind, centre, three axes, half sizes
+pub struct CellData { pub min: P2, pub terrain: Vec<u8>, pub boxes: Vec<[f64; 16]> }
 /// A surface at a point: height, normal, type (-1: top of a box)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface { pub h: f64, pub n: V3, pub kind: i32 }
@@ -39,32 +41,24 @@ impl Cell {
     fn u16(&self, o: usize) -> u16 { u16::from_le_bytes([self.data[o], self.data[o + 1]]) }
     fn i16(&self, o: usize) -> i16 { self.u16(o) as i16 }
 }
-pub struct World { cells: HashMap<(i32, i32), Cell>, pub boxes: Vec<Solid>, grid: HashMap<(i32, i32), Vec<u32>>, pub border: [f64; 4] } // x0, x1, z0, z1
+pub struct World { cells: HashMap<(i32, i32), Cell>, pub boxes: Vec<Solid>, grid: HashMap<(i32, i32), Vec<u32>> }
 
-fn cell_key(x: f64, z: f64) -> (i32, i32) { (((x + 256.) / CELL).floor() as i32, ((z + 256.) / CELL).floor() as i32) }
+/// Column and row of the 512 m cell; its corner is at 512 * key - 256
+pub fn cell_key(x: f64, z: f64) -> (i32, i32) { (((x + 256.) / CELL).floor() as i32, ((z + 256.) / CELL).floor() as i32) }
 fn slope(a: u16) -> f64 { let s = a as f64 / 65535.; if a & 1 == 1 { -s * s } else { s * s } } // component of the normal, sign in bit 0
 
 impl World {
-    pub fn load(d: &Data) -> Result<World, String> { World::new(&d.json("city/collision.json")?, &d.bytes("city/collision.bin")?) }
-    pub fn new(info: &Json, bin: &[u8]) -> Result<World, String> {
-        let mut w = World { cells: HashMap::new(), boxes: vec![], grid: HashMap::new(), border: [f64::MAX, f64::MIN, f64::MAX, f64::MIN] };
-        for c in info["cells"].arr() {
-            let (x, z) = (c["min"][0].f(), c["min"][1].f()); let (at, size) = (c["terrain"][0].f() as usize, c["terrain"][1].f() as usize);
-            let data = bin.get(at..at + size).ok_or("collision.bin is too short")?.to_vec();
-            let nodes = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
-            w.border = [w.border[0].min(x), w.border[1].max(x + CELL), w.border[2].min(z), w.border[3].max(z + CELL)];
-            w.cells.insert(cell_key(x, z), Cell { data, x, z, leaves: 0x2c + nodes * 2 });
-            let (at, n) = (c["boxes"][0].f() as usize, c["boxes"][1].f() as usize);
-            for b in bin.get(at..at + n * 64).ok_or("collision.bin is too short")?.chunks_exact(64) {
-                let mut f = [0.; 16]; for (i, q) in b.chunks_exact(4).enumerate() { f[i] = f32::from_le_bytes(q.try_into().unwrap()) as f64; }
-                w.add_box(&f);
-            }
+    pub fn new(cells: Vec<CellData>) -> World {
+        let mut w = World { cells: HashMap::new(), boxes: vec![], grid: HashMap::new() };
+        for c in cells {
+            let nodes = u32::from_le_bytes(c.terrain[8..12].try_into().unwrap()) as usize; let [x, z] = c.min;
+            w.cells.insert(cell_key(x, z), Cell { data: c.terrain, x, z, leaves: 0x2c + nodes * 2 }); for f in &c.boxes { w.add_box(f); }
         }
-        if w.cells.is_empty() { return Err("collision.json: no cells".into()); }
-        Ok(w)
+        w
     }
+    pub fn has(&self, key: (i32, i32)) -> bool { self.cells.contains_key(&key) }
 
-    /// The box projected on the ground as a rectangle or hull, plus its height range. f: kind, centre, three axes, half sizes
+    /// The box projected on the ground as a rectangle or hull, plus its height range
     fn add_box(&mut self, f: &[f64; 16]) {
         let c = [f[1], f[2], f[3]]; let ax = [[f[4], f[5], f[6]], [f[7], f[8], f[9]], [f[10], f[11], f[12]]]; let h = [f[13], f[14], f[15]];
         let (mut pts, mut lo, mut hi) = (vec![], 1e9f64, -1e9f64);
@@ -128,9 +122,13 @@ impl Land for World {
     fn known(&self, x: f64, z: f64) -> bool { let mut any = false; self.surfaces(x, z, |_| any = true); any }
     /// GRTD walls are almost vertical (n.y = 0.1), so their upper part overlaps what is behind them
     fn wall(&self, x: f64, y: f64, z: f64) -> Option<Wall> {
-        let ([x0, x1, z0, z1], gap) = (self.border, 3.);
-        for (d, n) in [(x0 + gap - x, [1., 0., 0.]), (x - x1 + gap, [-1., 0., 0.]), (z0 + gap - z, [0., 0., 1.]), (z - z1 + gap, [0., 0., -1.])] {
-            if d > 0. { return Some(Wall { depth: d, n, solid: true }); }
+        // the edge of the map: a cell with nothing beside it. A point outside looks from the closest cell
+        const GAP: f64 = 3.; let (i, j) = cell_key(x, z);
+        if let Some((i, j)) = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)].map(|(a, b)| (i + a, j + b)).into_iter().find(|c| self.has(*c)) {
+            let (x0, z0) = (i as f64 * CELL - 256., j as f64 * CELL - 256.);
+            for (a, b, d, n) in [(-1, 0, x0 + GAP - x, [1., 0., 0.]), (1, 0, x - (x0 + CELL) + GAP, [-1., 0., 0.]), (0, -1, z0 + GAP - z, [0., 0., 1.]), (0, 1, z - (z0 + CELL) + GAP, [0., 0., -1.])] {
+                if d > 0. && !self.has((i + a, j + b)) { return Some(Wall { depth: d, n, solid: true }); }
+            }
         }
         let (mut best, mut solid): (Option<Wall>, bool) = (None, true);
         self.surfaces(x, z, |s| {

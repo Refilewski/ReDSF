@@ -1,0 +1,145 @@
+//! The frame: what is drawn first and into what, the light, the game's picture effects. Shaders are in src/shaders.
+//! Order and formulas of the effects: the game's post-processing shaders in SfxMisc.fchunk, values of the "ClearDay" mood.
+use crate::{gpu::*, math::*, png, spv, vk::*};
+use std::time::Instant;
+
+/// Pictures the city and the car are drawn into: colour and gloss, directions, baked light, movement on the screen, number of the material
+pub const PARTS: [VkFormat; 5] = [HALF, VK_FORMAT_R16G16B16A16_SNORM, RGBA8, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16_UINT];
+pub const NEAR: f64 = 0.2; const ADAPT_RATE: f64 = 0.0247; const GRAIN: f32 = 0.25;
+
+/// The same as Frame in common.glsl
+#[repr(C)] #[derive(Clone, Copy, Default)]
+pub struct Frame {
+    pub vp: [f32; 16], pub old: [f32; 16], pub rx: [f32; 3], pub near: f32, pub ry: [f32; 3], pub time: f32, pub rz: [f32; 3], pub frame: u32,
+    pub eye: [f32; 3], pub bias: f32, pub eye_old: [f32; 3], pub sun_size: f32, pub right: [f32; 3], pub fog: f32, pub up: [f32; 3], pub mode: u32,
+    pub size: [f32; 2], pub full: [f32; 2], pub jitter: [f32; 2], pub jitter_old: [f32; 2],
+    pub pieces: u64, pub cells: u64, pub materials: u64, pub moves: u64, pub car_materials: u64, pub world: u64,
+    pub c2: [f32; 3], pub car_cell: u32, pub c3: [f32; 3], pub relief: f32, pub paint: [f32; 4], pub coat: [f32; 4],
+    pub albedo: u32, pub normal: u32, pub baked: u32, pub motion: u32, pub id: u32, pub depth: u32, pub noise: u32, pub colour: u32,
+    pub rx_old: [f32; 3], pub depth_old: u32, pub ry_old: [f32; 3], pub normal_old: u32, pub rz_old: [f32; 3], pub blue: u32, pub shadow: u32, pub bounce: u32, pub shaft: u32, pub history: u32, pub set: [[f32; 4]; 4],
+}
+/// What a drawing shader is told: the frame's numbers and which piece it draws
+#[repr(C)] #[derive(Clone, Copy)] pub struct Go { pub f: u64, pub piece: u32, pub pad: u32 }
+pub fn f3(v: V3) -> [f32; 3] { v.map(|x| x as f32) }
+pub fn f16(m: &M4) -> [f32; 16] { m.map(|x| x as f32) }
+
+#[repr(C)] #[derive(Clone, Copy, Default)] struct Post { f: u64, src: u32, to: u32, mean: u32, glow: u32, lut: u32, full: u32, size: [f32; 2], dir: [f32; 2], tap: [[f32; 2]; 4], k: f32, grain: f32, shift: [f32; 2] }
+
+/// 7 samples that stand for 13 pixels: middle, then pairs taken with one sample between two pixels
+fn taps(sigma: f64) -> [[f32; 2]; 4] {
+    let g = |x: f64| (-x * x / 2. / sigma.powi(2)).exp(); let pair = |x: f64| { let (a, b) = (g(x), g(x + 1.)); [x + b / (a + b), a + b] };
+    let t = [[0., g(0.)], pair(1.), pair(3.), pair(5.)]; let sum = t[0][1] + 2. * (t[1][1] + t[2][1] + t[3][1]); t.map(|[x, w]| [x as f32, (w / sum) as f32])
+}
+
+/// 64x64 points with random numbers that are never similar for neighbours, so that the noise of the rays is fine and easy to remove.
+/// Each next point goes where there is the most room (after R. Ulichney, "void and cluster", 1993)
+fn blue_noise() -> Vec<u8> {
+    const N: usize = 64; let reach: Vec<f32> = (0..N * N).map(|i| { let d = |x: usize| x.min(N - x) as f32; (-(d(i % N).powi(2) + d(i / N).powi(2)) / 4.5).exp() }).collect(); let mut out = vec![0; N * N * 4];
+    let one = |seed: u64| { let mut r = crate::smoke::Random(seed); let mut full: Vec<f32> = (0..N * N).map(|_| r.next() as f32 * 1e-3).collect(); let mut rank = vec![0u8; N * N];
+        for k in 0..N * N { let at = (0..N * N).min_by(|&a, &b| full[a].total_cmp(&full[b])).unwrap(); rank[at] = (k * 256 / (N * N)) as u8; for y in 0..N { for x in 0..N { full[y * N + x] += reach[((y + N - at / N) % N) * N + (x + N - at % N) % N]; } } full[at] += 1e6; } rank };
+    std::thread::scope(|s| { let one = &one; let t: Vec<_> = (1..5u64).map(|c| s.spawn(move || one(c * 0x1E3779B97F4A7C15))).collect(); for (c, t) in t.into_iter().enumerate() { for (i, v) in t.join().unwrap().into_iter().enumerate() { out[i * 4 + c] = v; } } }); out
+}
+fn halton(mut i: u32, b: u32) -> f64 { let (mut f, mut r) = (1., 0.); while i > 0 { f /= b as f64; r += f * (i % b) as f64; i /= b; } r }
+
+/// Pictures of a light that is found with rays: as it comes, the past (this frame and the last one), two for smoothing
+struct Noisy { raw: Image, past: [Image; 2], sums: Option<[Image; 2]>, work: [Image; 2] }
+impl Noisy {
+    fn new(w: u32, h: u32, raw: VkFormat, sums: bool) -> Result<Noisy, String> { let t = |f| Image::target(w, h, 1, f); Ok(Noisy { raw: t(raw)?, past: [t(HALF)?, t(HALF)?], sums: if sums { Some([t(VK_FORMAT_R16G16_SFLOAT)?, t(VK_FORMAT_R16G16_SFLOAT)?]) } else { None }, work: [t(HALF)?, t(HALF)?] }) }
+}
+/// Pipelines that need rays. The numbers in calm: over time, between neighbours
+struct Rays { shade: Pipe, shade_calm: [Pipe; 2], bounce: Pipe, bounce_calm: [Pipe; 2], shaft: Pipe, shaft_calm: [Pipe; 2], light: Pipe }
+/// now: which of the pairs belongs to this frame
+struct Targets { parts: [Image; 5], normal2: Image, depth: [Image; 2], colour: Image, out: Image, shade: Option<Noisy>, bounce: Option<Noisy>, shaft: Option<Noisy>, still: [Image; 2], lens: Image }
+#[derive(Clone, Copy)] struct Last { vp: [f32; 16], eye: [f32; 3], rays: [[f32; 3]; 3], jitter: [f32; 2] }
+/// What the picture looks like. rich: light, shadows and reflections from rays instead of the original ones, and the effects below it; edges: 0 as they are, 1 FXAA, 2 from many frames (TAA); scale: size of what is drawn against the window
+#[derive(Clone, Copy, PartialEq)] pub struct Style { pub rich: bool, pub paths: bool, pub shafts: bool, pub blur: bool, pub focus: bool, pub flare: bool, pub fringe: bool, pub sharp: bool, pub lag: bool, pub edges: usize, pub scale: f64, pub sync: usize }
+/// Name in the file and on the command line, in the menu, where it is
+pub const SWITCHES: [(&str, &str, fn(&mut Style) -> &mut bool); 9] = [("rays", "New light: ray traced shadows, light and reflections\tF9", |s| &mut s.rich), ("paths", "Path tracing: all light from rays (slower)", |s| &mut s.paths), ("shafts", "Sun shafts", |s| &mut s.shafts), ("blur", "Motion blur", |s| &mut s.blur), ("focus", "Depth of field", |s| &mut s.focus),
+    ("flare", "Lens flare", |s| &mut s.flare), ("fringe", "Colour fringe", |s| &mut s.fringe), ("sharp", "Sharpening", |s| &mut s.sharp), ("antilag", "Radeon Anti-Lag 2", |s| &mut s.lag)];
+pub const EDGES: [&str; 3] = ["Edges: not smoothed", "Edges: FXAA", "Edges: from many frames (TAA)"]; pub const SCALES: [f64; 7] = [0.5, 0.59, 0.67, 0.77, 1., 1.5, 2.]; pub const SYNCS: [(&str, Sync); 3] = [("Wait for the screen (V-Sync)", Sync::Screen), ("Newest picture, no tearing", Sync::Newest), ("Do not wait (FreeSync, G-Sync)", Sync::Now)];
+impl Style {
+    pub fn new() -> Style { Style { rich: true, paths: false, shafts: true, blur: true, focus: false, flare: true, fringe: false, sharp: true, lag: true, edges: 2, scale: 1., sync: 0 } }
+    pub fn text(mut self) -> String { let mut t: String = SWITCHES.iter().map(|s| format!("{}={}\n", s.0, *(s.2)(&mut self) as u8)).collect(); t += &format!("edges={}\nscale={}\nsync={}\n", self.edges, self.scale, self.sync); t }
+    /// Lines like in `text`; what is not understood stays as it was
+    pub fn read(&mut self, text: &str) { for (k, v) in text.split_whitespace().filter_map(|l| l.split_once('=')) { let n: Option<f64> = v.parse().ok(); let Some(n) = n else { continue }; match k { "edges" => self.edges = (n as usize).min(2), "scale" => self.scale = n.clamp(0.33, 2.), "sync" => self.sync = (n as usize).min(2), _ => for s in &SWITCHES { if s.0 == k { *(s.2)(self) = n > 0.; } } } } }
+    /// The same as in common.glsl
+    fn mode(&self) -> u32 { let on = |b: bool, bit: u32| b as u32 * bit; let edges = on(self.edges == 1, 128); if self.rich { 1 | on(self.shafts, 2) | on(self.paths, 4) | on(self.flare, 8) | on(self.fringe, 16) | on(self.focus, 32) | on(self.sharp, 64) | edges } else { edges } }
+}
+pub struct Screen { light: Pipe, rays: Option<Rays>, still: Pipe, lens: Pipe, post: Vec<Pipe>, noise: Image, blue: Image, lut: Image, logs: Image, mean: Image, glow: Vec<[Image; 2]>, t: Option<Targets>, world: Option<Accel>, seen: Option<Instant>, begun: Instant, last: Option<Last>, now: usize, made: Option<Style>, rich: bool, pub f: Frame, pub w: i32, pub h: i32, size: (u32, u32), pub look: Style, show: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct Ray { f: u64, to: u32 }
+#[repr(C)] #[derive(Clone, Copy)] struct Calm { f: u64, src: u32, to: u32, past: u32, keep: u32, was: u32, sums: u32, step: i32, most: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct Still { f: u64, src: u32, past: u32, to: u32, fresh: f32 }
+impl Screen {
+    pub fn new(lut: &[u8], noise: &[u8]) -> Result<Screen, String> {
+        if lut.len() != 16 * 16 * 16 * 3 || noise.len() != 128 * 128 { return Err("The game's colour table or film grain has a different size than expected".into()); }
+        let g = gpu(); let n = Image::still(128, 128, 1, 1, R8)?; n.send(noise, &[0], [0, 0, 128, 128, 1]); let l = Image::still(16, 16, 16, 1, RGBA8)?; let px: Vec<u8> = lut.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(); l.send(&px, &[0], [0, 0, 16, 16, 16]);
+        let mut glow = vec![]; for (w, h) in [(320, 176), (160, 88), (80, 44), (40, 22)] { glow.push([Image::target(w, h, 1, HALF)?, Image::target(w, h, 1, HALF)?]); } // picture and a spare one for the other direction
+        let post = (0..5).map(|i| g.compute(spv!("post.comp"), &[i])).collect::<Result<_, _>>()?;
+        let blue = Image::still(64, 64, 1, 1, RGBA8)?; blue.send(&blue_noise(), &[0], [0, 0, 64, 64, 1]);
+        let rays = if g.ray { let calm = |half| -> Result<[Pipe; 2], String> { Ok([g.compute(spv!("calm.comp"), &[0, half])?, g.compute(spv!("calm.comp"), &[1, half])?]) }; Some(Rays { shade: g.compute(spv!("shade.comp"), &[])?, shade_calm: calm(0)?, bounce: g.compute(spv!("bounce.comp"), &[])?, bounce_calm: calm(1)?, shaft: g.compute(spv!("shaft.comp"), &[])?, shaft_calm: calm(2)?, light: g.compute(spv!("light.comp.trace"), &[])? }) } else { None };
+        Ok(Screen { light: g.compute(spv!("light.comp"), &[])?, rays, still: g.compute(spv!("still.comp"), &[])?, lens: g.compute(spv!("lens.comp"), &[])?, made: None, blue, world: None, now: 0, rich: false, size: (0, 0), show: std::env::var("DSF_SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(0.), look: Style::new(), post, noise: n, lut: l, logs: Image::target(256, 256, 9, HALF)?, mean: Image::target(1, 1, 1, VK_FORMAT_R32_SFLOAT)?, glow, t: None, seen: None, begun: Instant::now(), last: None, f: Frame::default(), w: 0, h: 0 })
+    }
+    /// The size of the window
+    pub fn resize(&mut self, w: i32, h: i32) -> Result<(), String> {
+        let rich = self.look.rich && self.rays.is_some(); let k = self.look.scale; let size = ((w as f64 * k).round() as u32, (h as f64 * k).round() as u32); if (w, h, Some(self.look)) == (self.w, self.h, self.made) { return Ok(()); } self.made = Some(self.look); let (soft, lens) = (self.look.edges == 2, rich && (self.look.blur || self.look.focus)); let half = (size.0.div_ceil(2), size.1.div_ceil(2));
+        self.t = None; (self.w, self.h, self.size, self.rich) = (w, h, size, rich); self.last = None; let t = |f| Image::target(size.0, size.1, 1, f); let full = |f| Image::target(w as u32, h as u32, 1, f); let small = |f| Image::target(8, 8, 1, f);
+        self.t = Some(Targets { parts: [t(PARTS[0])?, t(PARTS[1])?, t(PARTS[2])?, t(PARTS[3])?, t(PARTS[4])?], normal2: t(PARTS[1])?, depth: [t(DEPTH)?, t(DEPTH)?], colour: t(HALF)?, out: full(RGBA8)?,
+            shade: if rich { Some(Noisy::new(size.0, size.1, VK_FORMAT_R16G16_SFLOAT, false)?) } else { None }, bounce: if rich { Some(Noisy::new(half.0, half.1, HALF, true)?) } else { None }, shaft: if rich && self.look.shafts { Some(Noisy::new(half.0, half.1, HALF, true)?) } else { None }, lens: if lens { full(HALF)? } else { small(HALF)? }, still: if soft { [full(HALF)?, full(HALF)?] } else { [small(HALF)?, small(HALF)?] } }); Ok(())
+    }
+    /// A jump to another place: nothing of the last picture is good for the next one
+    pub fn cut(&mut self) { self.last = None; }
+    pub fn rich(&self) -> bool { self.rich }
+    /// Fills in what is known about the camera. The rest of `f` belongs to the city and the car
+    pub fn begin(&mut self, eye: V3, at: V3, fov: f64) -> Cam {
+        self.now = 1 - self.now; let n = self.now; let Some(t) = &self.t else { panic!("resize first") }; let (w, h) = (self.size.0 as f64, self.size.1 as f64); let c = camera(eye, at, fov, w / h, NEAR); let frame = self.f.frame.wrapping_add(1);
+        let i = frame % 32 + 1; let jitter = if self.look.edges == 2 { [((halton(i, 2) - 0.5) * 2. / w) as f32, ((halton(i, 3) - 0.5) * 2. / h) as f32] } else { [0.; 2] };
+        let new = Last { vp: f16(&c.vp), eye: f3(eye), rays: [f3(c.rx), f3(c.ry), f3(c.rz)], jitter }; let old = self.last.unwrap_or(new); let of = |i: &Image| i.tex; let normal = [&t.parts[1], &t.normal2];
+        self.f = Frame { vp: new.vp, old: old.vp, eye_old: old.eye, rx: new.rays[0], ry: new.rays[1], rz: new.rays[2], near: NEAR as f32, time: self.begun.elapsed().as_secs_f32(), frame, eye: f3(eye), right: f3(c.right), up: f3(c.up), size: [w as f32, h as f32], full: [self.w as f32, self.h as f32], jitter, jitter_old: old.jitter, sun_size: 0.006, relief: self.rich as u32 as f32, bias: self.look.scale.log2() as f32 - if self.rich && self.look.edges == 2 { 0.5 } else { 0. },
+            albedo: of(&t.parts[0]), normal: normal[n].tex, baked: of(&t.parts[2]), motion: of(&t.parts[3]), id: of(&t.parts[4]), depth: t.depth[n].tex, colour: t.colour.tex, noise: self.noise.tex, blue: self.blue.tex, rx_old: old.rays[0], ry_old: old.rays[1], rz_old: old.rays[2], depth_old: t.depth[1 - n].tex, normal_old: normal[1 - n].tex,
+            shadow: t.shade.as_ref().map_or(0, |s| s.work[0].tex), bounce: t.bounce.as_ref().map_or(0, |s| s.work[0].tex), shaft: t.shaft.as_ref().map_or(0, |s| s.work[0].tex), mode: if self.rich { self.look.mode() } else { Style { rich: false, ..self.look }.mode() }, set: [[0.8, 1.08, 0.2, 0.], [0., 0.8, 0., 0.], [0.; 4], [0., 0., 0., self.show]], ..Frame::default() };
+        self.world = None; c
+    }
+    /// Everything the rays can hit in this frame
+    pub fn world(&mut self, all: &[Stand]) -> Result<(), String> { let a = Accel::world(all)?; self.f.world = a.at; self.world = Some(a); gpu().wait(); gpu().mark("list for rays"); Ok(()) }
+    /// The frame's numbers, for the shaders
+    pub fn send(&self) -> u64 { gpu().put(bytes(&[self.f])).2 }
+    /// Everything solid
+    pub fn solid(&self, draw: impl FnOnce()) { let Some(t) = &self.t else { return }; let c: Vec<_> = t.parts.iter().enumerate().map(|(i, p)| (if i == 1 && self.now == 1 { &t.normal2 } else { p }, true)).collect(); gpu().pass(&c, Some((&t.depth[self.now], true)), draw); gpu().mark("shapes"); }
+    pub fn light(&self, f: u64) {
+        let Some(t) = &self.t else { return }; let g = gpu(); let (w, h) = self.size; let ray = |to: &Image| Ray { f, to: to.store[0] };
+        let (Some(r), Some(s), Some(b), true) = (&self.rays, &t.shade, &t.bounce, self.rich) else { g.run(&self.light, &ray(&t.colour), w, h); g.mark("light"); return };
+        let (n, o) = (self.now, 1 - self.now); let start = self.last.is_none();
+        let calm = |p: &[Pipe; 2], x: &Noisy, rounds: i32, most: f32| {
+            let (w, h) = (x.raw.w, x.raw.h); let base = Calm { f, src: x.raw.tex, to: x.work[rounds as usize & 1].store[0], past: x.past[o].tex, keep: x.past[n].store[0], was: x.sums.as_ref().map_or(!0, |s| s[o].tex), sums: x.sums.as_ref().map_or(!0, |s| s[n].store[0]), step: 1, most: if start { 1. } else { most } }; g.run(&p[0], &base, w, h);
+            for i in 0..rounds { let from = (rounds - i) as usize & 1; g.run(&p[1], &Calm { src: x.work[from].tex, to: x.work[1 - from].store[0], past: x.past[n].tex, keep: if i == 0 && x.sums.is_some() { x.past[n].store[0] } else { !0 }, step: 1 << i, ..base }, w, h); }
+        };
+        g.run(&r.shade, &ray(&s.raw), w, h); g.mark("shadow rays"); calm(&r.shade_calm, s, 3, 12.); g.mark("shadow smoothing");
+        g.run(&r.bounce, &ray(&b.raw), b.raw.w, b.raw.h); g.mark("light rays"); calm(&r.bounce_calm, b, 4, 40.); g.mark("light smoothing");
+        if let Some(s) = &t.shaft { g.run(&r.shaft, &ray(&s.raw), s.raw.w, s.raw.h); calm(&r.shaft_calm, s, 2, 16.); g.mark("sun shafts"); }
+        g.run(&r.light, &ray(&t.colour), w, h); g.mark("light and reflections");
+    }
+    /// Everything that can be seen through
+    pub fn over(&self, draw: impl FnOnce()) { let Some(t) = &self.t else { return }; gpu().pass(&[(&t.colour, false)], Some((&t.depth[self.now], false)), draw); gpu().mark("glass and smoke"); }
+    /// Makes one smooth picture of the last frames and remembers the camera
+    pub fn still(&mut self, f: u64) {
+        let Some(t) = &self.t else { return }; let (n, o) = (self.now, 1 - self.now); if self.look.edges == 2 { gpu().run(&self.still, &Still { f, src: t.colour.tex, past: t.still[o].tex, to: t.still[n].store[0], fresh: if self.last.is_none() { 1. } else { 0.08 } }, self.w as u32, self.h as u32); gpu().mark("smooth edges"); }
+        let q = &self.f; self.last = Some(Last { vp: q.vp, eye: q.eye, rays: [q.rx, q.ry, q.rz], jitter: q.jitter });
+    }
+    /// The game's tone curve and its colour table. dt: since the last picture, focus: distance of what should be sharp, effects: also the exposure, glow, film grain and dark frame. shift: where the grain starts
+    pub fn present(&mut self, f: u64, effects: bool, shift: [f64; 2], dt: f64, focus: f64) {
+        let Some(t) = &self.t else { return }; let mut done = if self.look.edges == 2 { &t.still[self.now] } else { &t.colour }; let g = gpu();
+        if t.lens.w > 8 { #[repr(C)] #[derive(Clone, Copy)] struct Lens { f: u64, src: u32, to: u32, open: f32, focus: f32 } let open = if self.look.blur && dt > 0. { (0.4 / 60. / dt).min(4.) as f32 } else { 0. }; g.run(&self.lens, &Lens { f, src: done.tex, to: t.lens.store[0], open, focus: focus as f32 }, t.lens.w, t.lens.h); done = &t.lens; g.mark("lens"); }
+        let post = |i: usize, from: &Image, to: &Image, p: Post| g.run(&self.post[i], &Post { f, src: from.tex, to: to.store[0], mean: self.mean.tex, size: [to.w as f32, to.h as f32], ..p }, to.w, to.h); let none = Post::default();
+        if effects {
+            let frames = self.seen.map_or(1e3, |t| t.elapsed().as_secs_f64() * 60.); self.seen = Some(Instant::now()); // the game's rate is per frame; taken as 60 a second
+            post(0, done, &self.logs, none); self.logs.shrink(); post(1, &self.logs, &self.mean, Post { k: (1. - (1. - ADAPT_RATE).powf(frames)) as f32, ..none }); post(2, done, &self.glow[0][0], none);
+            let blur = |from: usize, to: usize, tap| { let [a, b] = &self.glow[to]; post(3, &self.glow[from][0], b, Post { dir: [1. / b.w as f32, 0.], tap, ..none }); post(3, b, a, Post { dir: [0., 1. / a.h as f32], tap, ..none }); };
+            for i in 1..4 { blur(i - 1, i, taps(2.)); } for i in (0..3).rev() { blur(i + 1, i, taps(3.)); }
+        }
+        post(4, done, &t.out, Post { glow: self.glow[0][0].tex, lut: self.lut.tex, full: effects as u32, grain: if self.rich { GRAIN / 10. } else { GRAIN }, shift: shift.map(|x| x as f32), ..none }); g.mark("picture effects");
+    }
+    /// On top of the finished picture
+    pub fn flat(&self, draw: impl FnOnce()) { let Some(t) = &self.t else { return }; gpu().pass(&[(&t.out, false)], None, draw); gpu().mark("instruments"); }
+    pub fn out(&self) -> &Image { &self.t.as_ref().expect("resize first").out }
+    pub fn picture(&self) -> Result<png::Image, String> { let i = self.out(); Ok(png::Image { w: i.w as usize, h: i.h as usize, px: i.read()? }) }
+}
