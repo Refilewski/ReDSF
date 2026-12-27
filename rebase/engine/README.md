@@ -214,4 +214,6 @@ Without driving: `dsf.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --h
    5. HDR: the picture for the screen is 8-bit (`gpu.rs`), although the engine calculates in a wider range
    6. a denoiser and an upscaler with a neural network in place of our own, for quieter reflections and light
 
+7. **The longer plan for the graphics: [`GRAPHICS.md`](GRAPHICS.md)** (added at the user's wish on 2026-12-27): ten subjects compared with the code, the order of steps, small gaps, the preset "Cinematic Ultra". It starts with the same step as point 6 (lamps) and goes on from there.
+
 **Opinions from Discord** (2026-12-26, pasted by the user, about one forwarded picture): "devoid of any life or style", "I don't like how it looks now", "what's the point". One person does not want a remaster without a team of artists, or work with AI. Suggested by Claude, not decided by the user: start with the original look; say "a new engine for your own copy of the game" instead of "remaster"; ask for the same place in both and what looks worse.
