@@ -278,7 +278,7 @@ Without driving: `ReDSF.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" -
 
 Before any download: say what, from where, how big and under which licence, and wait for the user's yes. Long work on the graphics card only in small batches and after asking (it crashed the driver once).
 
-**Still waiting: the user's verdict** on the sounds, the traffic, the people and everything in point 1 (2026-12-27, nothing of it judged yet, nothing committed). Open question, asked on 2026-12-27 and not answered: should snow also be slippery? Now it only changes the look.
+**Still waiting: the user's verdict** on the sounds, the traffic, the people and everything in point 1 (2026-12-27, nothing of it judged yet). Open question, asked on 2026-12-27 and not answered: should snow also be slippery? Now it only changes the look.
 
 **After that (the user's plan for 2026-12-28): the graphics from point 6**, in its order. Written on 2026-12-27 except the neural upscaler (6.6) and dents on other cars (0.3). Next: the user's verdict on all of it. Original and Console must stay as they are.
 
@@ -328,5 +328,7 @@ Before any download: say what, from where, how big and under which licence, and 
    8. indicators of the cars
    9. people: the game's own animations (0.7), hands of the driver that move along the rim in sharp turns
    10. props that fall over (5.1), colour of the speedometer and the map (5.8, 5.9): from the user's roadmap, but they are seen too
+
+7. **The longer plan for the graphics: [`GRAPHICS.md`](GRAPHICS.md)** (added at the user's wish on 2026-12-27): ten subjects compared with the code, the order of steps, small gaps, the preset "Cinematic Ultra". It was written online the same day, before point 6 was done here: its steps 1, 4 and 5 and wind-blown leaves, wet paint and life in the city are (partly) finished. Read the state in point 6 first.
 
 **Opinions from Discord** (2026-12-26, pasted by the user, about one forwarded picture): "devoid of any life or style", "I don't like how it looks now", "what's the point". One person does not want a remaster without a team of artists, or work with AI. Suggested by Claude, not decided by the user: start with the original look; say "a new engine for your own copy of the game" instead of "remaster"; ask for the same place in both and what looks worse.
