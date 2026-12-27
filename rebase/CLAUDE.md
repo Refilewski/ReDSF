@@ -10,7 +10,7 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 | `film/` | replays, a film editor in the engine (keys G and J), recording for YouTube and TikTok, Original beside Modern; MCP `dsf-film`; editing in the free DaVinci Resolve through its Console, own MCP `dsf-resolve`, how to: the skill `davinci-resolve` | written 2026-12-27, not judged: `film/README.md` |
 | `physics/` | a logger of the game's physics, MCP `dsf-physics`, how the game drives | works; `record.bat` not yet tried with the game |
 | `missions/` | the original Lua scripts on stand-ins | mission 1 runs to its end |
-| `release.py` | the zip for a release on GitHub | 0.1.0 of 2026-12-27; Discord waits for the number of an application |
+| `release.py` | the zip for a release on GitHub | 0.1.1 of 2026-12-27; Discord waits for the number of an application |
 | `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
 | `FORMATS.md` | everything known about the game's files | |
 | `lib/` | copies of other people's code (driversf-forza, only the part that is used; worldlod from dsf-enhanced; Lua 5.1.2; all MIT) | |

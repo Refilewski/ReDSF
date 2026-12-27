@@ -7,8 +7,6 @@ Two separate fan projects around the PC version of Driver: San Francisco (2011, 
 
 You can drive all 150 cars around the whole city, with traffic, pedestrians, damage, the game's sounds and its music. **There are no missions, no story and no garages.** It is an experiment, not a replacement for the game.
 
-**Release 0.1.0 is older than this page and the code.** It does not have: traffic and people, the game's sounds and music, snow, night and weather in Original, FSR 4, and the latest changes to Modern that the pictures below show. To see those, build from the source.
-
 Most of the code and of this page was written by an AI (Claude) that I direct. Where this page says that something matches the game, it was measured against the running game; the numbers, the method and [what was not checked](#what-does-not-work) are below.
 
 ![Four places: the game from 2011, the look Original and the look Modern](rebase/compare/images/looks.jpg)
@@ -100,7 +98,7 @@ Not checked: NVIDIA and Intel cards, driving against the game in cars other than
 
 You need Windows, your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
 
-**Ready program:** the zip from [Releases](https://github.com/Refilewski/ReDSF/releases). It is version 0.1.0; what it does not have yet is listed at the top of this page.
+**Ready program:** the zip from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.1. AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation.
 
 **From the source:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
 
