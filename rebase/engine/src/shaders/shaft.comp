@@ -1,0 +1,18 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Light of the sun in the dusty air: how much of it reaches a few points between the camera and the thing in the pixel. One result for 2x2 pixels
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { Frame f; uint to; };
+#define RAYS_
+#include "surface.glsl"
+#include "trace.glsl"
+void main(){
+  ivec2 h=ivec2(gl_GlobalInvocationID.xy), p=min(h*2+quarter(f.frame),ivec2(f.size)-1); if(any(greaterThanEqual(h*2,ivec2(f.size)))) return;
+  vec3 R=place(f,p,max(texelFetch(tex2[f.depth],p,0).r,f.near/1500.)); float far=length(R), end=min(far,260.); vec3 d=R/far; float lit=0., e=dots(f,h,2u).z; const float THICK=.006;
+  if(f.night>0.){ // the street lamps in the damp air: one place on the way for each frame
+    float most=min(far,140.), wet=(f.mode&RAIN)!=0?1.7:1., t=most*e*e, k=2.*most*e; vec3 no, c=lamps(f,f.eye+d*t,vec3(0.),-d,2.,no); imageStore(img2[to],h,vec4(min(c*(k*.0008*wet*exp(-t*.012)),4.),1.)); return; }
+  { float u=e, t=-log(1.-u*(1.-exp(-THICK*end)))/THICK; lit+=shut(f.eye+d*t,SUNDIR,500.)?0.:shade(f,f.eye+d*t); } // more points where there is more to see
+  float c=dot(d,SUNDIR), g=.55, way=(1.-g*g)/pow(1.+g*g-2.*g*c,1.5); lit*=(1.-exp(-THICK*end))*mix(1.,way,.7);
+  imageStore(img2[to],h,vec4(vec3(lit),1.));
+}

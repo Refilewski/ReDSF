@@ -1,67 +1,64 @@
-# Rebase (dawniej remaster): nowy silnik dla Driver: San Francisco (projekt fanowski)
+# Rebase (formerly remaster): a new engine for Driver: San Francisco (fan project)
 
-Zasady wspólne: `../CLAUDE.md`. Użytkownik na razie sprawdza, **czy to się opłaca**: tanie próby zamiast architektury.
+Shared rules: `../CLAUDE.md`. Goal: an engine that reads the files of the user's own PC 1.04 copy, with the original missions in Lua. Model: BL2_ReBased.
+The user is still finding out **whether it is worth it**: cheap tries before architecture.
 
-Cel: silnik czytający pliki gry PC 1.04 z własnej kopii użytkownika, z oryginalnymi misjami w Lua. Wzór: BL2_ReBased.
-
-## Stan
-
-| Etap | Co jest | Wynik |
+| Folder | What is there | State |
 |---|---|---|
-| `m1/` | auta w przeglądarce 3D | 450 siatek czyta się bez błędu |
-| `m2/` | fragment miasta | 9 komórek z pełnym detalem |
-| `m3/` | oryginalne Lua na atrapach silnika | misja 1 przechodzi do końca |
-| `m4/` | jazda, kolizje z plików, własna fizyka | „jest o wiele lepiej"; z oryginałem nieporównana |
-| `m5/` | logger fizyki z oryginału i serwer MCP `dsf-fizyka` | fizyka liczona w takcie gry i sprawdzona takt po takcie z nagraniami; HUD, kamera i efekty obrazu jak w grze; tej wersji użytkownik jeszcze nie ocenił |
-| `m6/` | silnik w Ruście i Vulkanie, zwykły program (`JEDZ.bat`), czyta wprost pliki gry | całe miasto i 150 aut; światło, cienie i odbicia z promieni, niebo z gry i chmury przestrzenne z cieniem, ok. 150 kl./s w 1440p; dwa wyglądy do wyboru, jak w czystej grze na PC i nowoczesny (F2); obraz jak z PS3 albo jak na PC i 19 nastrojów gry (F6-F9); tekstury 4x, własne generowanie klatek i dlss5 przez OpenNR (F3-F5). Użytkownik o wersji w OpenGL: „jest lepiej niz na stronie”; dwóch wyglądów, nieba, chmur i F3-F5 jeszcze nie ocenił |
-| `porownaj/` | prawdziwa gra i nasz silnik obok siebie: teleport, to samo auto, 11 widoków, ta sama jazda, MCP `dsf-para` | działa na żywej grze; obraz Original różni się średnio o 0,003-0,018 (na początku 0,05) w 21 miejscach, 4 autach i 19 nastrojach, jazda 1-2 m po 6 s, także po uderzeniu w ścianę; spis reszty różnic w `porownaj/README.md` |
-| `share/` | podgląd po angielsku w jednym pliku HTML, bez danych z gry | odbiorca wskazuje folder gry i jedzie, bez instalowania czegokolwiek; działa z dysku w Brave; tekst na Driver Madness w `post.md`, wysyła użytkownik |
+| `engine/` | **the engine**: Rust and Vulkan, an ordinary program (`play.bat`) | the whole city, 150 cars, three styles (F2), six levels of quality, a menu (Esc), a free camera, night, rain, storm, sea, damage. Resume from `engine/README.md` |
+| `compare/` | the real game and our engine side by side, MCP `dsf-pair`; `shots.py` guards the engine's picture without the game | picture finished, driving next: `compare/README.md` |
+| `physics/` | a logger of the game's physics, MCP `dsf-physics`, how the game drives | works; `record.bat` not yet tried with the game |
+| `missions/` | the original Lua scripts on stand-ins | mission 1 runs to its end |
+| `release.py` | the zip for a release on GitHub | 0.1.0 of 2026-12-27; Discord waits for the number of an application |
+| `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
+| `FORMATS.md` | everything known about the game's files | |
+| `lib/` | copies of other people's code (driversf-forza, worldlod from dsf-enhanced, Lua 5.1.2; all MIT) | |
 
-**Wznowione 2026-12-26 na prośbę użytkownika.** **Następny krok:** `porownaj/README.md`, „Dalej”: jazda: ruch wzdłuż ściany po uderzeniu i przewracane słupki i budki (na zdjęciach też je widać). Obraz skończony, z zasięgiem cieni i obrazem z konsoli włącznie; czeka na ocenę użytkownika. **Teraz: Modern „ulepszony w chuj”** (prośba użytkownika 2026-12-26), „na grę która wygląda jak na 2026 przystało”. Reszta planów: `m6/README.md`, „Dalej” (tam też opinie z Discorda o wyglądzie). **Od 2026-12-26 tylko Rust (`m6/`)**: wersja web i JS w `m1/`, `m4/` i `m5/` porzucone decyzją użytkownika, nie rozwijać ich i nie naprawiać. Osobno czeka wysłanie `share/dist/dsf-remaster.html` (`m5/README.md`, „Dalej”, punkt 1).
-Stara wersja web, z której powstaje `share/`: `python m1/serwer.py 8138`, http://localhost:8138/drive.html.
-`lib/`: używane kopie cudzego kodu (driversf-forza, worldlod z dsf-enhanced, Lua 5.1.2; wszystkie MIT).
+**The user's order:** picture 1:1 (finished), driving 1:1, Modern "that looks as it should in 2026" (written 2026-12-26 and 27), then traffic. The user has not judged the finished Original and the whole of the new Modern yet.
 
-## Narzędzia: zadanie w toku (stan 2026-12-25)
+**Tests:** `python rebase/test.py [rust|lua|compare|logger|x32dbg] [--changed] [--save]`, all but x32dbg in about 50 s. The numbers to compare with are in `test.json`.
+A new script uses `common/`: no own paths, no own process or pipe code, no own MCP protocol. Python packages: `requirements.txt`.
 
-Zadanie użytkownika w 5 punktach, tylko narzędzia i workflow. Po każdym punkcie zatrzymać się i napisać: co działa, czego nie sprawdzono, co dalej.
-Granice: bez zmian fizyki, grafiki, silnika, kodu loggera i plików gry; nie włączać gry; pobranie (plik, źródło, rozmiar), commit i push za zgodą; wpisy `rea` i `dsf-fizyka` w `.mcp.json` bez zmian.
+## Rules
 
-- [x] 1. `python rebase/sprawdz.py [rust|lua|logger] [--zapisz]`: wszystkie testy jedną komendą, punkt odniesienia w `sprawdz.json`.
-- [x] 4. x32dbg z własnym MCP (`m5/x32dbg`, opis w skillu `driver-sf`). Test na programie zastępczym przechodzi. **Z grą niesprawdzone**: czy da się podłączyć i czy zniesie to razem z modem i loggerem.
-- [x] 2. Nagrywanie jednym kliknięciem: `NAGRAJ.bat` (`m5/nagraj.py`), uruchamia użytkownik. Kopia zapisów, start gry, logger, na końcu nazwa sesji i podsumowanie; do gry już włączonej tylko się podłącza.
-  Pilnuje najnowszego procesu `Driver.exe`, a nie samego przyrostu logu (w menu głównym log stoi). Test na programach zastępczych przechodzi (`m5/check_nagraj.py`). **Z grą niesprawdzone.**
-- [x] 3. Ghidra MCP 7.2.0 (bethington/ghidra-mcp, Apache-2.0) na projekcie `dsf`, Java 26 wystarcza. Najpierw `m5/ghidra/serwer.ps1` (ok. 5 s, bez okna, tylko 127.0.0.1), potem MCP `ghidra`: `connect_instance project=dsf`,
-  kod: `get_functions function=0x… fields=decompiled_code,callers`. Koniec: `serwer.ps1 -Stop` (zapisuje) albo `-Stop -BezZapisu`. Dopóki działa, `dekompiluj.ps1` nie wejdzie do projektu.
-  **Nie używać `--expose facade`**: nieznaną nazwę narzędzia zamienia na podobną i tak `decompile_function` usunęło funkcję (`delete_function`). Kopia projektu sprzed MCP: `%USERPROFILE%\ghidra\dsf-kopia-2026-12-25`.
-- [ ] 5. Skill i dokumenty: lista testów → `sprawdz.py`, ręczne kroki loggera → skrypt z punktu 2, wybór narzędzia (Ghidra MCP: czytanie i nazywanie kodu; REA: inne pliki; x32dbg: „kto to zapisuje”; logger: pomiary), jedno miejsce na każdą informację, `.gitignore`. Bez dziennika.
+- The game's folder is read only. Data from the game is in `.gitignore` and never goes to the repository. Exception at the user's request: finished comparison pictures in `compare/images/`.
+- Do not publish decompiled code or Ubisoft's scripts. Do not use prototypes from X360 devkits or their symbols.
+- Before using someone else's code check its licence and write down the source.
+- Mark every finding about a format: confirmed on files / from someone else's documentation / guess.
+- Only the Rust engine is developed. The HTML version is gone for good (user, 2026-12-27); it is in the git history up to `c7cefd9`.
 
-Znalezione przy okazji, nienaprawione:
-- `m5/README.md` podaje 0-100 km/h 4,67 s i hamowanie 20,6 m, a test daje 4,40 s i 20,8 m. Przyczyna nieznana.
+## Tools for the game's code
 
-## Zasady projektu
+| Question | Tool |
+|---|---|
+| read or name a function in `Driver.exe` | MCP `ghidra` (below) |
+| who writes to this address in the running game | MCP `x32dbg` (`physics/x32dbg`, how to: the skill `driver-sf`). Its test without the game passes; **not tried with the game** |
+| measure driving | logger, MCP `dsf-physics` |
+| any other binary | MCP `rea` (analyses the file from scratch each time) |
 
-- Folder gry tylko do odczytu. Dane z gry są w `.gitignore` i nigdy nie trafiają do repo.
-- Nie publikuj zdekompilowanego kodu ani skryptów Ubisoftu. Nie używaj prototypów z devkitów X360 ani ich symboli.
-- Przed użyciem cudzego kodu sprawdź licencję i zapisz źródło.
-- Każde ustalenie o formacie oznacz: potwierdzone na plikach / z cudzej dokumentacji / hipoteza.
+**x32dbg first, then Ghidra** (user, 2026-12-27) when the question is what writes a value or which code runs: find it in the running game, then read that function in Ghidra. First tasks: scraping along a wall, the wheel after a hard front hit (`engine/README.md`, "Next").
 
-## Wiadomo już
+**Ghidra** (bethington/ghidra-mcp 7.2.0, Apache-2.0, project `dsf`): first `physics/ghidra/server.ps1` (about 5 s, no window, 127.0.0.1 only), then `connect_instance project=dsf` and `get_functions function=0x… fields=decompiled_code,callers`.
+The end: `server.ps1 -Stop` (saves) or `-Stop -Discard`. While it runs, `decompile.ps1` cannot open the project.
+**Do not use `--expose facade`**: it turns an unknown tool name into a similar one, and that is how `decompile_function` deleted a function (`delete_function`). A copy of the project from before: `%USERPROFILE%\ghidra\dsf-kopia-2026-12-25`.
 
-- Wersje konsolowe (opisy i kod repozytoriów przejrzane 2026-12-25, nic nie uruchamiano): BallisticOK/DriverSFRecomp i YottaImoto/DRVSF-NX to
-  rekompilacja X360 (kod maszynowy przepisany na C++, bez nazw), nie czytelne źródła. Wymagają własnej kopii X360.
-  DRVSF-NX (GPL-3.0, nie kopiować kodu) ma w `app/src/cpu/dsf_native_hooks.cpp` opisane funkcje drogi/kolizji (BSP) i planowania jazdy AI.
-  Do odczytu fizyki pierwszy wybór to PC-towy `Driver.exe` w Ghidrze: na nim działa logger i mamy już adresy.
-- dsf-linux nie nadaje się na fork: brak licencji, silnik tylko w binariach (sprawdzone 2026-12-25).
-- Windows SDK nie ma na dysku: C++ buduj clangiem z Windhawk (`m5/build.ps1`, `m3/build_lua.sh`), Rust przez `m6/build.ps1` (rust-lld).
-- `Install/san_francisco.dngc` jest od 2026-12-25 znów oryginalny (kopia w `_backup/oryginal-mapy/`); wcześniej miał podmieniony połysk 5 tekstur dróg.
-- Dokumentacja formatów: `lib/driversf-forza/research/` (dngvehicles, handling, lua-api).
-- **Własne miasto obok oryginalnego** (trop z Discorda „driver-chat” od FenderBender, 2026-12-26). Potwierdzone w `Media/ScriptsLuaScripts.fchunk` (`configuration/configs.lua`, `configselector.lua`): konfiguracja startowa podaje pliki
-  po nazwie: `City` (`Install\san_francisco.dngc`), `CityAIData` (`Media\san_franciscoAI.fchunk`, 4,4 MB, dane AI dróg), `CityLockingPackage` (`Install\citylocking.sp`), `SpooledVehicles` (`Install\dngvehicles.sp`), `SkyPackage`, `Challenges` i inne.
-  Jest też wpis „City Art Dev” z osobnym miastem, AI i blokadami (tych plików w wydanej grze nie ma). Hipoteza: nowy `configEntry` wystarczy, żeby gra wczytała własne miasto bez podmiany oryginału; w grze niesprawdzone. Dla rebase: `san_franciscoAI.fchunk` to miejsce na drogi dla ruchu ulicznego.
-- **Nowe ustalenia z xob0t/driversf-forza** (MIT, wydanie v1.0.2 z 2026-12-25; nasza kopia w `lib/` jest z 6 grudnia). Przejrzane 2026-12-26 na GitHubie, nic nie pobrano. Opisy z cudzej dokumentacji, liczby aut policzone na naszych plikach gry (150 aut):
-  - `research/handling.md`: brakujące części fizyki są już w `m6` (opis w `m6/README.md`, „Fizyka”). Sprostowanie: moment silnika (p512) działa we wszystkich autach, nie w 23; parametr mówi tylko, w którą stronę kręci się wał.
-  - `research/damage.md`, `pdl.md`, `panel-playback.md`: zniszczenia, zawiasy, bryły zderzeń części. `research/traffic.md` i `game/traffic_ai.py`: które auta jeżdżą po której drodze (`san_franciscoAI.fchunk`, sekcja AIEX); samego przebiegu dróg nie opisują.
-  - Forki Somemustangidunno: `driversf-forza-custom` (MIT) ma `research/panel-state.md` (część auta: naruszona od 0,19 uszkodzeń, wisi od 0,50, odpada od 0,54-0,80; jeden pomiar autora). Wydanie v1.0.6b (2026-12-26) to tylko poprawka awarii auta SWAT w modzie do gry, silnikowi niepotrzebna. `driversf-felony-scanner` (MIT) to odtwarzacz radia policji; nagrania są z NFS, nie brać.
-- Decyzja (2026-12-26): silnik w Ruście i Vulkanie 1.3, bez cudzych bibliotek (`m6/README.md`). Do budowania shaderów potrzebny Vulkan SDK (`%USERPROFILE%\VulkanSDK`, zainstalowany bez wpisów w rejestrze).
-- **Nastroje gry** (`moods.lua`, potwierdzone na plikach i filmach): fabuła to „Coma” (ciepła sepia), czas sprzed wypadku to „ClearDay”, wyzwania filmowe mają własne. Każdy podaje światło, niebo, mgłę, ekspozycję i numer tabeli barw; spis 32 tabel jest w `Driver.exe` (0x9E42F0 w pliku). Wersja web i `share/` mają nadal tylko „ClearDay”.
-- Mapa światła ulic (528 × 528) obejmuje **600 m**: komórkę 512 m i po 44 m z każdej strony. Potwierdzone na plikach: cienie z promieni zgadzają się z wypalonymi w 97-99 %. Wcześniej cienie leżały nawet 30 m obok. Estakady gra oświetla bez tej mapy.
+## Decisions and findings
+
+- The engine is in Rust and Vulkan 1.3 without other people's libraries (2026-12-26). Shaders need the Vulkan SDK (`%USERPROFILE%\VulkanSDK`, installed without registry entries).
+- The Windows SDK 10.0.26100 is installed since 2026-12-27 (the user's wish: no Windhawk any more). C++ is built with Visual Studio 18 (`common/cpp.py`), Rust through `engine/build.ps1`.
+- Installed on 2026-12-27 with the user's consent: `flip-evaluator` 1.7 (NVIDIA FLIP, BSD-3: what of a difference the eye notices; the fourth column of `compare/` and `shots.py`) and `capstone` 5.0.9 (BSD: `physics/asm.py`, instead of dumpbin; writes the game's constants beside the code).
+- Looked at, not installed, each needs the user's consent: `etcpak` or `ispc_texcomp` (texture compression for `engine/hd.py`; licences not checked), Tracy and Radeon GPU Profiler (where a frame's time goes).
+  Not worth it: the official MCP SDK (`common/stdio_mcp.py` is small and has no dependencies), `ash` (against the decision above).
+- Console versions (descriptions and code read on 2026-12-25, nothing was run): BallisticOK/DriverSFRecomp and YottaImoto/DRVSF-NX are recompilations of the X360 version (machine code rewritten as C++, without names), not readable sources. They need an X360 copy.
+  DRVSF-NX (GPL-3.0, do not copy code) describes functions of roads and collisions (BSP) and of planning AI driving in `app/src/cpu/dsf_native_hooks.cpp`. For physics the first choice is the PC `Driver.exe` in Ghidra.
+- dsf-linux cannot be forked: no licence, the engine exists only as binaries (2026-12-25).
+
+## Tidying of 2026-12-27
+
+Done: English everywhere, folders with clear names, no web version, shared code in `common/`, `test.py` in parallel, `tools/dev.py`, `compare/shots.py`. Everything passes without the game.
+`compare/` was tried with the running game on 2026-12-27 (`check_mcp.py game`, 24 s: OK; pictures of seven places).
+The x32dbg test passes with the MSVC build (2026-12-27); once, with other tests running beside it, attaching failed in try 8 of 8. Run it alone.
+**Not tried with the running game since then:** F12, `physics/record.py`, `physics/x32dbg`.
+Names of MCP servers changed (`dsf-fizyka` → `dsf-physics`, `dsf-para` → `dsf-pair`) and the tools of `x32dbg` too: they appear after a new session, and the app may ask to allow them again.
+
+`snoopiiModMenu_1.0.0.zip` in the main folder is the user's (a Lua mod menu by someone else): never commit it, ask before moving it.

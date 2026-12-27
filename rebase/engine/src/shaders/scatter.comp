@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// For frame generation (between.comp): every pixel of the new picture says where its thing was half a frame ago. Of those that come to the same place the nearest one stays. Holds up for thin bars, where asking the neighbours fails
+layout(local_size_x=8,local_size_y=8) in;
+layout(constant_id=0) const int WHAT=0; // 0 clears the picture
+layout(set=0,binding=2,r32ui) uniform uimage2D imgu[];
+layout(push_constant,scalar) uniform Push { Frame f; uint to; };
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.size)))) return; if(WHAT==0){ imageStore(imgu[to],p,uvec4(0u)); return; }
+  float z=texelFetch(tex2[f.depth],p,0).r; vec2 m=moved(f,p,z)*vec2(1.,-1.)*f.size, at=vec2(p)+.5-vec2(f.jitter.x,-f.jitter.y)*.5*f.size-m*.5; ivec2 q=ivec2(floor(at)); if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,ivec2(f.size)))||any(greaterThan(abs(m),vec2(1020.)))) return;
+  uvec2 k=uvec2(m+1024.5); uint d=z>0.?uint(clamp((log2(z)+15.)*68.,1.,1023.)):0u; imageAtomicMax(imgu[to],q,d<<22|k.x<<11|k.y);
+}

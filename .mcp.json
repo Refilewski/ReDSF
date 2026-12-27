@@ -1,15 +1,15 @@
 {
   "mcpServers": {
-    "dsf-fizyka": {
+    "dsf-physics": {
       "command": "python",
       "args": [
-        "rebase/m5/mcp_server.py"
+        "rebase/physics/mcp_server.py"
       ]
     },
-    "dsf-para": {
+    "dsf-pair": {
       "command": "python",
       "args": [
-        "rebase/porownaj/mcp_server.py"
+        "rebase/compare/mcp_server.py"
       ]
     },
     "rea": {
@@ -29,7 +29,7 @@
     "x32dbg": {
       "command": "python",
       "args": [
-        "rebase/m5/x32dbg/mcp_server.py"
+        "rebase/physics/x32dbg/mcp_server.py"
       ]
     },
     "ghidra": {

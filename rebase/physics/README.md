@@ -1,0 +1,110 @@
+# Physics recorded from the game
+
+A logger records the physics of the running game. The formulas come from `Driver.exe` and are checked against those recordings.
+The engine that uses them is `../engine` (`src/vehicle.rs`); its test on recordings is `check game`.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `..\record.bat` (`record.py`) | the user starts it: copies the saves to `_backup\saves-*`, starts the game and the logger, prints a summary after the game ends. **Not yet tried with the game.** |
+| `build.py` | builds `bin/dsf_logger.dll` and `bin/attach.exe` and runs two tests without the game. About 7 us for each step of the player's car |
+| MCP `dsf-physics` (`mcp_server.py`) | `sessions`, `summary`, `fields`, `series`, `events`, `params`, `disasm`, `refs`. Test: `python check_mcp.py` after `build.py`. The same in a console: `python dsflog.py [session [field,field]]`, `python asm.py 0x8C0DF0` |
+| `compare_drive.py` | compares a drive recorded in the engine (key N) with the recordings of the game |
+| `ghidra\server.ps1` | the MCP server `ghidra` for reading and naming the game's code, see `../CLAUDE.md` |
+| `ghidra\decompile.ps1 0x8BD9B0 0x8C0DF0` | pseudo-C of functions in about 6 s, written to `%USERPROFILE%\ghidra\dsf\c` |
+| `x32dbg/` | the MCP server `x32dbg`: who writes to this address. Description in the `driver-sf` skill |
+| MCP `rea` | opens any binary, but analyses the file from scratch in each session (4.5 min for `Driver.exe`) |
+
+Pseudo-C is the game's code: keep it outside the project, never publish it, write your own code for the engine.
+In the game's folder the logger changes nothing apart from that copy of the saves.
+
+**Recordings** in `logs/` (only on the disk): `20261225-013610` (98 s, ambulance, id 276), `20261225-014342` (125 s) and `20261225-022952` (over 200 s, Challenger, id 62), `20261225-022737` (14 s, another car).
+
+**Weakest agreement, because there are few recordings:** hits, straightening the car in the air, what happens after a roll.
+
+## How the game drives
+
+Forces are worked out once every 0.04 s, then the speed changes in one jump and the car goes in a straight line until the next beat. Addresses are in `Driver.exe` 1.04 (base 0x400000, no ASLR). `pN` is parameter N of the car.
+
+**Engine and gearbox** (checked on two recordings: engine, shaft and clutch within 0.1 % in 95 % of steps, no wrong gear in 3078 and 2446 steps)
+- `0x8C3CF0` engine, clutch and shaft together, `0x8C2F00` gears, `0x8BC3F0` mean speed of the driven wheels, `0x8C0DF0` share of each wheel.
+- The clutch grips by 0.1 a step. The gear does not change while the driven wheels slip a lot.
+- Rear wheels turn at different speeds (p497: Challenger 1.4, ambulance 1.8).
+- Below 2.24 m/s a tyre grips one step after it starts to slip (+0x118). Without this the wheels never break loose and 0-100 takes 7.1 s.
+
+**Brake and handbrake** (`Vehicle.lock`; `0x8BCBB0`, `0x8C0DF0`, `0x8B8110`)
+- The brake takes a part of the wheel's speed: f = brake * (1 - p366), rear f * p393 (at most 1); below 0.9 divided by 3.6. Full brake: rear locked, front 0.228 (Challenger) and 0.222 (ambulance). Handbrake: rear only, locked.
+- The pseudo-C has a factor of 0.95 next to f, but the recordings do not show it, so it is left out.
+- Force = 25 * p368 * share of the axle * mu(slip), along the slip.
+- Below p276 * p361 * p360 * idle * 2.5 (Challenger 5.5 m/s) the brake key changes to reverse and the engine does the braking (`0x8BC6E0`, `Vehicle.pedals`). In the recording reverse comes in at 15-17 km/h, in ours at 18-20.
+- At full brake and below 1 m/s the game holds the car in place (wheel +0x15F).
+
+**Steering `0x8AF860`** (`Vehicle.steering`, within 0.2° in 95 % of steps): +0xBC = angle of the wheels (2048 = 180°), +0xD28 = angle of the front axle's path, +0x133C = slip of the body, +0xDC = steering wheel -1..1 (keyboard: 2.25/s from zero, 4.5/s back).
+The wheels follow the path of the front (counter-steer p380) plus what the tyre holds (p379); from a slip of 1/p381 rad the steering wheel works directly.
+
+**Assist `0x8BD9B0`** (`Vehicle.assist`, within 0.002 in all steps): p353 is the threshold of the rear's slip, p354 the slope, p352 the strength, and it works when counter-steering. +0xD64 = lengthwise tyre forces, +0xD68 = the braking part of turned wheels.
+
+**Tyre `0x8B8110`**: one formula for throttle, brake and sideways. The sideways force acts p527/p528 above the road. The load does not change the grip until the wheel is almost in the air: full grip while the spring is pressed, then it fades over 0.3 m above p4. Tyre heat: `0x8B7010`.
+
+**Other forces**
+- Rolling resistance `0x8BA760`: -p13 / 4 / number of wheels * wheel speed * min(|speed|, 1), along the wheel. It is part of +0xD68, so it changes the balance.
+- Damping of rotation `0x8BE990`: 25 * p14 per second (Challenger 0.125, ambulance and DeLorean 0).
+- The spring works along the normal of the road, without the part along the car. Straightening in the air: `0x8BE410`.
+- Forces and torques stored in the controls (+0x04, +0x14) times 25 give the change in the car's motion to about 1 %.
+
+**Kerbs**: the face of a kerb has its own type of surface (29), and the wheel stays on the plane it was on.
+
+## Measured in the game
+
+Challenger, full throttle, almost straight, corrected for slope, medians in m/s²:
+
+| km/h | 85 | 95 | 115 | 125 | 135 | 155 | 165 | 0-100 |
+|---|---|---|---|---|---|---|---|---|
+| game | 5.2 | 3.7 | 3.7 | 3.4 | 2.5 | 1.6 | 1.9 | 4.28 s (one start) |
+
+Ambulance, driving in a mission: 55 km/h 3.8 m/s², 75: 2.8, 95: 2.4, 115: 1.8, 135: 1.0, 145: 0.6; top speed 147 km/h; braking 12.5-16 m/s² (often while turning).
+Full throttle with full lock from 86 km/h spins the Challenger in 3 s in the game (slip 89°); so does ours.
+
+Open: `test.py` gives 0-100 km/h 4.40 s and braking from 60 mph 20.8 m, while the web version had 4.67 s and 20.6 m. The reason is not known.
+
+## Memory of the game
+
+From the assembly; "confirmed" means seen in recordings.
+- Physics step `0x8C0DF0`: thiscall, ecx = car, arguments: specification, controls; `ret 8`. The first 5 bytes (`83 EC 38 53 55`) are whole instructions, so a jump fits. Called by `0x8C4840`.
+- Confirmed: 25 steps a second on average, but the position moves with a step of 1/24 or 1/30 s at 60 fps. Speed and rotation do not change inside `0x8C0DF0`: it only works out forces.
+- Car: +0x00 4×4 matrix (position +0x30), +0x40 speed, +0x54 rotation about the vertical [rad/s], +0xBC angle of the wheels, +0xC8 throttle, +0xCC brake, +0xD0 flags in bytes (seen 1 and 256, not zero while the handbrake works), +0xDC steering wheel, +0xE0 engine,
+  +0x1AC wheels every 0x164, +0xD20 balance front/rear, +0xD24 balance left/right = 0.5 + p496*(+0xD54), +0xD34 previous speed, +0xD44 acceleration (difference * 25), +0xD54 the same smoothed (0.25 a step), +0xD80 number of wheels.
+- Wheel (from driversf-forza): +0x128 speed of the ground, +0x130 slip angle, +0x134 wheel speed, +0x13C lengthwise slip.
+- Specification: parameter pN is at `0x2960 + 4*N`. Controls: +0xB4/+0xB8 scale front/rear, +0xBC/+0xC0 sides, +0xD8 throttle.
+- The player's car: `m = *(*0xFE7228 + 0x684)`; when `*(m+0x688) == 0`, the object is `*(m+0x678)`, its matrix is at +0x44. Its link to the physics object (`*(*(object+0x53C)+8)`) is a guess, so the logger can also match by position.
+
+## Camera (`../engine/src/camera.rs`)
+
+Step `0x5B0AD0`, start `0x5B0400`, field of view `0x5AF940`, mounts `0x88DF80`. Own code. The step of 1/120 s follows from constants in the code. Standing still it was compared with a picture of the game (Desanne, id 266): 0-4 px of 720 vertically.
+- **Place:** p300-p302 above and behind the car, looking at p303-p305, counted from the middle of the model + (0, p599, p598). Challenger: 5.4-5.7 m behind and about 1.8 m above the road.
+- **Field of view**, horizontal at 16:9: p308 = 60° standing, up to p309 = 105° at p311 = 75 m/s (curve p602, p603). At 100 km/h about 83°. The camera then comes closer by p600 = 1 m * speed / p311.
+- **Direction** follows the front of the car (0.0328 a step, about 0.25 s), in a slide 0.3 of the slip angle is added, in the air and in a spin the camera is pulled as if on a string.
+- **Tilt** comes from the path of the last 5 m, not from the body, so braking does not rock it. Shaking comes from vertical acceleration and noise.
+- C: chase, bonnet (p535-p537), bumper (p327-p329, car hidden). The field of view of the last two and how far forward the bumper camera is are approximate. Missing: the view from the cabin, shocks +0x4F0, looking back, camera from a stick. Mine: stopping at walls.
+
+## Instruments
+
+- From the game's files: digits, letters (Agency FB from `Fonts.fchunk`), brand and model plates, the car's arrow, places of garages (`garages/data/data.lua`).
+- Places, shapes and colours were measured on two pictures of the game at 1280x720, because the SDFF scene "Master" has not been read.
+- **The yellow bar is the state of the car, not the engine speed.** The grey one is for abilities.
+
+## Picture effects
+
+Order and formulas from the shaders in `SfxMisc.fchunk`, values from `moods.lua`, constants from `Driver.exe` (`0x5DC580`).
+- **Grain**: the game's noise texture, pixel by pixel, in another place each frame, strength 0.25 / (brightness + 0.3). Confirmed on 38 pictures of the game (correlation 0.63-0.97).
+- **Dark frame**: (1 - 0.6 * d²)², d grows over the last 40 pixels.
+- **Exposure**: mean of the logarithms of brightness, 2 in a dark picture and 1.5 in a bright one, reached slowly (0.0247 a frame).
+- **Glow**: what is brighter than the mean + 0.5, blurred, added with a weight of 0.1.
+- The clean PC version has a final shader without the colour table, grain, frame and brightness correction. The mod `PostProcess_Enable_v1.5` replaces only that shader.
+- The game has shaders for blur by depth and by speed. It is not known when it uses them.
+- Smoke: texture from the game (`SfxParticles.fchunk`), amount by the game's formula (`0x8B9C40`), movement is mine.
+
+## Log format
+
+Records one after another: `{u32 'DSFR', u16 type, u16 agreement, u32 size, u32 step, u64 QPC}`, then data. Types: 1 start (JSON), 2 the player's car (state and controls before and after the step), 3 another car, 4 specification, 5 event, 6 the player's object. Layout: `dsflog.py`. At most 2 GB for a session.

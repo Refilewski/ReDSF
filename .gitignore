@@ -1,4 +1,4 @@
-# Gra i wszystko, co z niej wyciągnięte: nigdy do repo
+# The game and everything taken from it: never in the repository
 /Driver San Francisco/
 *.sp
 *.dngc
@@ -6,13 +6,13 @@
 *.dds
 dsf-data.bin
 
-# OpenNR / OptiScaler: cudze binaria i wagi, zostają tylko na dysku
+# OpenNR / OptiScaler: other people's binaries and weights, only on the disk
 opennr-test
 opennr-test/
-/rebase/m6/nr/
+/rebase/engine/nr/
 *.onnx
 
-# Binaria i wyniki budowania (wyjątek: third_party, potrzebne do budowania moda)
+# Binaries and build results (except third_party, needed to build the mod)
 *.dll
 *.exe
 *.asi
@@ -21,17 +21,20 @@ opennr-test/
 *.pdb
 !**/third_party/**
 
-# Kopie robocze, zrzuty, logi
+# Working copies, pictures, logs
 /mod/backups/
 /mod/zrzuty/
-/rebase/zrzuty/
-/rebase/porownaj/bin/
-/rebase/porownaj/out/
+/rebase/screenshots/
+/rebase/compare/bin/
+/rebase/compare/out/
 /mod/src/
 /rebase/lib/driversf-forza/research/img/
 *.log
 
-# Lokalne
+# A Lua mod menu by someone else, put here by the user
+/snoopiiModMenu_*.zip
+
+# Local
 __pycache__/
 .venv/
 .claude/settings.local.json

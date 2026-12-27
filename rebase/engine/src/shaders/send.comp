@@ -1,0 +1,14 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// For DLSS 5 (nr.rs): distance and movement of every pixel of the window, the way the other program wants them
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { Frame f; uint depth, motion; };
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.full)))) return;
+  ivec2 s=clamp(ivec2(((vec2(p)+.5)/f.full+vec2(f.jitter.x,-f.jitter.y)*.5)*f.size),ivec2(0),ivec2(f.size)-1); float z=texelFetch(tex2[f.depth],s,0).r; vec2 m=moved(f,s,z);
+  if(!PLAIN && z>0. && (texelFetch(texu[f.id],s,0).r&0x8000u)==0){ vec3 P=place(f,s,z); // the edge of the car's shadow moves with the car
+    if(byCar(f,P,.3)){ float lo=1., hi=0.; for(int i=0;i<9;i++){ float v=texelFetch(tex2[f.shadow],clamp(s+(ivec2(i%3,i/3)-1)*2,ivec2(0),ivec2(f.size)-1),0).r; lo=min(lo,v); hi=max(hi,v); } if(hi-lo>.15){ vec2 a=spot(f.vp,P), b=spot(f.old,P-f.carGo.xyz+f.eye-f.eyeOld); if(b.x>-1.) m=vec2(a.x-b.x,b.y-a.y); } } }
+  const float N=.15, F=19000.; imageStore(img2[depth],p,vec4(clamp((z/f.near*N-N/F)/(1.-N/F),0.,1.))); // its camera sees from N to F metres, 1 is the nearest
+  imageStore(img2[motion],p,vec4(-m.x,m.y,0.,0.)); // from here to where it was, in parts of the screen, y down
+}

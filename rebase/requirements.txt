@@ -1,0 +1,6 @@
+numpy
+pillow
+psutil
+pefile
+flip-evaluator
+capstone

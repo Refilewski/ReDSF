@@ -1,0 +1,36 @@
+//! Small pictures of all cars for the menu. The game has none, so the engine takes them itself: each car in the open air above the city, in the sun.
+//! Made once by `dsf.exe --icons`, which the menu starts on its own, and kept in one file next to the program. Made from the game's files, so never in the repository.
+use crate::Game; use dsf::{data::Name, gpu::*, math::*, pack::Res, png, render::Style};
+use std::path::{Path, PathBuf};
+
+pub const W: usize = 256; pub const H: usize = 144; pub const ROW: usize = 10; const LARGE: (i32, i32) = (1280, 720);
+/// The number of cars is in the name: another list of cars, other pictures
+pub fn file(cars: &[Name]) -> Option<PathBuf> { Some(std::env::current_exe().ok()?.with_file_name(format!("car-icons-{}.png", cars.len()))) }
+/// Where in the file the picture of a car is, as parts of the whole
+pub fn part(i: usize, n: usize) -> [f64; 4] { let rows = n.div_ceil(ROW) as f64; [(i % ROW) as f64 / ROW as f64, (i / ROW) as f64 / rows, 1. / ROW as f64, 1. / rows] }
+
+impl Game {
+    pub fn icons(&mut self, to: &Path) -> Res<()> {
+        let n = self.cars.len(); let mut all = png::Image { w: ROW * W, h: n.div_ceil(ROW) * H, px: vec![0; ROW * W * n.div_ceil(ROW) * H * 4] };
+        self.screen.look = Style { edges: 0, large: false, clouds: false, shafts: false, blur: false, flare: false, frame: false, ..Style::new().with_quality(3) }; self.screen.resize(LARGE.0, LARGE.1)?; self.clean = true;
+        let turn = 0.25f64.atan2(-0.6) + 0.45; let at = self.places[1].at; // the camera has the sun behind its shoulder
+        for i in 0..n {
+            let id = self.cars[i].id; self.put(at, (turn - 0.62) * 180. / std::f64::consts::PI)?; if self.choose(id, 0).is_err() { continue; } self.car.pos[1] += 300.; self.restart(); self.screen.anew();
+            let (lo, hi) = (self.car.lo, self.car.hi); let long = (hi[2] - lo[2]).max(3.); let mid = add(self.car.pos, [0., 1., 0.], (lo[1] + hi[1]) / 2.); self.view = Some((add(mid, [turn.sin(), 0.24, turn.cos()], long * 3.4), mid, 20.));
+            for _ in 0..14 { self.draw(0., [0.5; 2])?; gpu().end(None)?; } self.draw(0., [0.5; 2])?; let img = self.screen.picture(false)?;
+            let depth = self.screen.pieces().into_iter().find(|p| p.0 == "depth").ok_or("no depth")?.2.read()?; gpu().end(None)?; let far = (dsf::render::NEAR / (long * 6.)) as f32; let near = |x: usize, y: usize| { let o = (y * img.w + x) * 4; f32::from_le_bytes(depth[o..o + 4].try_into().unwrap()) > far };
+            shrink(&img, near, &mut all, (i % ROW * W, i / ROW * H)); std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let half = to.with_extension("part"); std::fs::write(&half, png::write(&all)).and_then(|_| std::fs::rename(&half, to)).map_err(|e| format!("{}: {e}", to.display()))
+    }
+}
+/// The part of the picture the car covers, as large as fits into its place, a little brighter, because the menu is dark
+fn shrink(img: &png::Image, car: impl Fn(usize, usize) -> bool, to: &mut png::Image, at: (usize, usize)) {
+    let mut b = [img.w, img.h, 0, 0]; for y in 0..img.h { for x in 0..img.w { if car(x, y) { b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)]; } } } if b[2] <= b[0] { return; }
+    let (w, h) = ((b[2] - b[0]) as f64, (b[3] - b[1]) as f64); let k = (w / (W - 8) as f64).max(h / (H - 8) as f64); let (x0, y0) = ((b[0] + b[2]) as f64 / 2. - W as f64 / 2. * k, (b[1] + b[3]) as f64 / 2. - H as f64 / 2. * k);
+    for y in 0..H { for x in 0..W {
+        let (mut c, mut on, mut all) = ([0f64; 3], 0., 0.); let run = |a: f64| (a.floor() as i64, ((a + k).ceil() as i64).max(a.floor() as i64 + 1)); let ((i0, i1), (j0, j1)) = (run(x0 + x as f64 * k), run(y0 + y as f64 * k));
+        for j in j0..j1 { for i in i0..i1 { all += 1.; if i < 0 || j < 0 || i >= img.w as i64 || j >= img.h as i64 || !car(i as usize, j as usize) { continue; } on += 1.; let o = (j as usize * img.w + i as usize) * 4; for q in 0..3 { c[q] += img.px[o + q] as f64; } } }
+        if on > 0. { let o = ((at.1 + y) * to.w + at.0 + x) * 4; for q in 0..3 { to.px[o + q] = ((c[q] / on / 255.).powf(0.72) * 255.) as u8; } to.px[o + 3] = (255. * on / all) as u8; }
+    } }
+}

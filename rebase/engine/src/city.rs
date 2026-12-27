@@ -1,0 +1,224 @@
+//! Draws the whole city: full detail around the camera, read while driving, and the game's plain shapes farther away. Shaders: city.vert, city.frag, surface.glsl.
+//! The reach of the fog is mine. The world is right-handed (mirrored, the shop signs would read backwards).
+use crate::{collision::cell_key, gpu::*, jobs::{self, Jobs}, hd::{self, Slow}, map::{light, Map, ABOVE, Mesh, Shells, CELL}, math::*, pack::{from_half, Dds, Res, Uid}, relief, render::{f3, Go, PARTS}, spv, vk::*};
+use std::{collections::HashMap, sync::{mpsc::{channel, sync_channel, Receiver, Sender}, Arc}};
+
+const REACH: f64 = 900.; const KEEP: f64 = 1200.; // full detail: read closer than this, thrown away farther than that
+const CARS: usize = 24; // room for the car and its parts in the list of pieces, three times
+const LARGE: usize = 8 << 20; const PER_FRAME: usize = 3 << 20; // bytes sent to the graphics card in one frame, so that reading does not stop the picture
+pub const SLOTS: [&str; 5] = ["g_texDiffuseMap", "g_texDiffuseMap2", "g_texLines", "g_texRoadMarkings", "g_texClosedupDetailedMap"];
+const SLOT: [usize; 5] = [0, 1, 2, 3, 4];
+
+/// The same as Material in common.glsl
+#[repr(C)] #[derive(Clone, Copy, Default)]
+struct Material { tex: [u32; 5], flags: u32, light: i32, alpha_ref: f32, detail_uv: [f32; 4], tint: [f32; 3], push: f32, spec: [f32; 3], shine: f32, fade: [f32; 2], height: u32, lines2: u32, filters: u32, sharper: f32 }
+const WATER: u32 = 65536; const LEAF: u32 = 1; const ATLAS: u32 = 2; const TWO: u32 = 4; const BLEND: u32 = 8; const GROUND: u32 = 16; const SHADOWED: u32 = 32; const WINDOW: u32 = 64; const STAINED: u32 = 128; const TINTED: u32 = 256; const WORLD: u32 = 512; const ABOVE_: u32 = 1024; const EVEN: u32 = 2048; const DULL: u32 = 4096; const MASKED: u32 = 8192; const SHAPED: u32 = 16384; const FACING: u32 = 32768; // GROUND: the fine detail lies on the ground and not on the texture
+/// Number of the sampler in common.glsl with this much anisotropy
+pub fn sampler(aniso: u32) -> u32 { match aniso { 0 | 1 => 4, 2..=4 => 6, _ => 7 } }
+/// The same as Draw, Piece and Cell there. first and count are in numbers of points
+#[repr(C)] #[derive(Clone, Copy)] pub struct Draw { pub material: u32, pub first: u32, pub part: u32, pub count: u32 }
+#[repr(C)] #[derive(Clone, Copy, Default)] pub struct Entry { pub verts: u64, pub index: u64, pub draws: u64, pub cell: u32, pub car: u32 }
+#[repr(C)] #[derive(Clone, Copy)] struct Lit { top: u32, walls: u32, corner: [f32; 2] }
+
+/// What one place in a buffer has for one cell: points, numbers of points, draws. solid: how many of the draws, the first ones, have no holes; holes: how many come after them.
+/// leaves: where the triangles of a draw for the rays are, 0: the same as for drawing, !0: nowhere. decks: heights of what lies flat and is lit without a map, every 4 m from min, and how many in a row
+#[derive(Default)]
+struct Piece { buf: VkBuffer, at: u64, split: [u64; 2], draws: Vec<Draw>, boxes: Vec<(V3, V3)>, solid: usize, holes: usize, min: V3, max: V3, leaves: Vec<u64>, decks: (usize, Vec<f32>), accel: Option<Accel> }
+const DECK: f64 = 4.;
+impl Piece {
+    /// Does a car stand on a flyover here
+    fn deck(&self, p: V3) -> bool { let (w, d) = &self.decks; let (x, z) = ((p[0] - self.min[0]) / DECK, (p[2] - self.min[2]) / DECK); x >= 0. && z >= 0. && (x as usize) < *w && d.get(z as usize * w + x as usize).is_some_and(|h| (p[1] - *h as f64).abs() < 3.) }
+}
+/// Ready to be sent: triangles sorted into solid ones, ones with holes, transparent ones, and by material
+struct Baked { data: Vec<u8>, piece: Piece }
+enum Near { None, Asked, Sending(Baked, Buffer, usize), Ready(#[allow(dead_code)] Buffer, Piece) }
+struct Cell { min: [f64; 2], plain: [Piece; 2], near: Near } // plain: always there, only without the full detail
+
+pub struct City { cube: Option<Image>, solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
+
+/// The larger textures: read by a thread of their own, the one being sent, the ones already there
+struct Fine { back: Receiver<(Uid, Dds)>, now: Option<(Uid, Slow)>, tex: HashMap<Uid, u32> }
+
+/// 0 solid, 1 with holes, 2 transparent; is it made of leaves; is it lit without a map; does it lie on a wall and so throws no shadow
+type Kind = (u8, bool, bool, bool);
+fn bake(m: Mesh, kinds: &[Kind]) -> Baked {
+    let mut order: Vec<_> = m.groups.iter().filter(|g| g.count > 0).collect(); order.sort_by_key(|g| (kinds[g.material], g.material)); let mut p = Piece { min: [f64::MAX; 3], max: [f64::MIN; 3], ..Piece::default() }; let mut data = m.verts; p.split[0] = data.len() as u64; let mut first = 0;
+    for g in order {
+        let (min, max) = (g.min.map(|x| x as f64), g.max.map(|x| x as f64)); for k in 0..3 { p.min[k] = p.min[k].min(min[k]); p.max[k] = p.max[k].max(max[k]); } match kinds[g.material].0 { 0 => p.solid += 1, 1 => p.holes += 1, _ => {} }
+        p.draws.push(Draw { material: g.material as u32, first, part: 0, count: g.count as u32 }); p.boxes.push((min, max)); first += g.count as u32; data.extend(bytes(&m.index[g.first..g.first + g.count]));
+    }
+    p.split[1] = data.len() as u64; data.extend(bytes(&p.draws));
+    let wide = ((p.max[0] - p.min[0]) / DECK).ceil().max(0.) as usize; let point = |i: u32| -> V3 { std::array::from_fn(|k| f32::from_le_bytes(data[i as usize * 32 + k * 4..][..4].try_into().unwrap()) as f64) };
+    for t in m.groups.iter().filter(|g| kinds[g.material].2).flat_map(|g| m.index[g.first..g.first + g.count].chunks_exact(3)) {
+        let [a, b, c] = [point(t[0]), point(t[1]), point(t[2])]; let n = cross(sub(b, a), sub(c, a)); if n[1].abs() < 0.7 * len(n) || n[1] == 0. { continue; } if p.decks.1.is_empty() { p.decks = (wide, vec![f32::MIN; wide * ((p.max[2] - p.min[2]) / DECK).ceil() as usize]); }
+        let cells = |k: usize| { let (lo, hi) = (a[k].min(b[k]).min(c[k]), a[k].max(b[k]).max(c[k])); ((lo - p.min[k]) / DECK) as usize..=((hi - p.min[k]) / DECK) as usize };
+        for j in cells(2) { for i in cells(0) {
+            let q = [p.min[0] + (i as f64 + 0.5) * DECK, 0., p.min[2] + (j as f64 + 0.5) * DECK]; let side = |a: V3, b: V3| ((b[2] - a[2]) * (q[0] - a[0]) - (b[0] - a[0]) * (q[2] - a[2])) * n[1].signum(); if side(a, b).min(side(b, c)).min(side(c, a)) < 0. { continue; }
+            if let Some(h) = p.decks.1.get_mut(j * wide + i) { *h = h.max((a[1] - (n[0] * (q[0] - a[0]) + n[2] * (q[2] - a[2])) / n[1]) as f32); }
+        } }
+    }
+    // leaves turn towards the camera; for the rays they stand still, turned towards the sun, so that their shadows are whole
+    let (sun, at) = (norm([0.25, 0.76, -0.6]), p.split[0] as usize); let a = norm(cross([0., 1., 0.], sun)); let b = cross(sun, a);
+    for d in &p.draws {
+        p.leaves.push(if kinds[d.material as usize].1 { data.len() as u64 } else if kinds[d.material as usize].3 { !0 } else { 0 }); if !kinds[d.material as usize].1 { continue; }
+        for i in d.first..d.first + d.count {
+            let i = u32::from_le_bytes(data[at + i as usize * 4..][..4].try_into().unwrap()) as usize * 32; let f = |o: usize| f32::from_le_bytes(data[i + o..][..4].try_into().unwrap()) as f64; let h = |o: usize| from_half(u16::from_le_bytes(data[i + o..][..2].try_into().unwrap())) as f64;
+            let (pos, turn, r) = ([f(0), f(4), f(8)], h(16), h(18)); let q = f3(add(add(pos, a, r * turn.cos()), b, r * turn.sin())); data.extend(bytes(&q));
+        }
+    }
+    Baked { data, piece: p }
+}
+/// Six sides of a cube in one row, RGBA
+fn sides(d: &Dds) -> Res<(usize, usize, Vec<u8>)> {
+    let (n, block) = (d.w(), if d.kind() == b"DXT1" { 8 } else { 16 }); let one: usize = (0..d.mips()).map(|l| (n >> l).max(1).div_ceil(4).pow(2) * block).sum(); let mut px = vec![0; n * n * 24];
+    for i in 0..6 { let mut b = d.bytes[..128].to_vec(); b.extend(d.bytes.get(128 + i * one..128 + (i + 1) * one).ok_or("the picture for the windows is not a cube")?); let s = Dds { bytes: b }.rgba()?; for y in 0..n { px[(y * 6 + i) * n * 4..][..n * 4].copy_from_slice(&s.px[y * n * 4..][..n * 4]); } } Ok((n * 6, n, px))
+}
+/// Planes around what is seen, from the matrix (row 4 ± row k); the last two: in front of the camera
+struct Planes([[f64; 4]; 6]);
+impl Planes {
+    fn new(c: &Cam) -> Planes {
+        let row = |r: usize| [c.vp[r], c.vp[4 + r], c.vp[8 + r]]; let w = row(3);
+        Planes(std::array::from_fn(|i| { let q = if i < 4 { row(i / 2) } else { [0.; 3] }; let s = if i % 2 == 0 { 1. } else { -1. }; let n: V3 = std::array::from_fn(|k| w[k] + s * q[k]); [n[0], n[1], n[2], -dot(n, c.eye)] }))
+    }
+    fn see(&self, min: &V3, max: &V3) -> bool { self.0.iter().all(|q| q[3] + (0..3).map(|i| q[i] * if q[i] > 0. { max[i] } else { min[i] }).sum::<f64>() > 0.) }
+}
+
+impl City {
+    /// tell: hears how much is done, 0-1
+    pub fn load(map: Arc<Map>, jobs: Arc<Jobs>, tell: &mut dyn FnMut(f64)) -> Res<City> {
+        let g = gpu(); let n = map.cells.len();
+        // every texture of the city, about 220 MB: read on several threads, sent to the graphics card on this one
+        let mut srgb: HashMap<u64, bool> = HashMap::new(); for m in &map.materials { for (i, k) in SLOTS.into_iter().enumerate() { let t = m.slot(i); if t != 0 { *srgb.entry(t).or_default() |= k.starts_with("g_texDiffuse"); } } }
+        srgb.extend([(ABOVE[0], true), (ABOVE[1], false)]); let mut want: Vec<_> = map.textures.iter().filter_map(|(u, e)| Some((*u, *e, *srgb.get(u)?))).collect(); for (u, _) in srgb.iter().filter(|s| !s.1) { if let Some(e) = map.textures.get(u) { if map.materials.iter().any(|m| !m.wet() && m.texture(SLOTS[2]) == *u) { want.push((!u, *e, true)); } } } let shared = want.len(); for (i, c) in map.cells.iter().enumerate() { for (k, e) in [c.top, c.walls].into_iter().enumerate() { if let Some(e) = e { want.push(((i * 2 + k) as u64, e, false)); } } }
+        let (around, sun) = map.around()?; want.push(((n * 2 + 3) as u64, sun, false)); let white = Image::picture(1, 1, &[255, 128, 255, 255], RGBA8, false)?; let mut lit: Vec<Lit> = map.cells.iter().map(|c| Lit { top: white.tex, walls: white.tex, corner: c.min.map(|x| x as f32) }).collect(); lit.extend([Lit { top: white.tex, walls: white.tex, corner: [0.; 2] }; 2]); // full light, and what lies around the city
+        let (mut tex, mut pictures) = (HashMap::new(), vec![white]); let (send, files) = sync_channel::<(usize, Res<Dds>)>(32); let mut bad = None;
+        std::thread::scope(|s| {
+            for t in 0..8 { let (send, want, map) = (send.clone(), &want, &map); s.spawn(move || for i in (t..want.len()).step_by(8) { if send.send((i, map.texture(want[i].1))).is_err() { break; } }); } drop(send);
+            for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 12 + 1) == 0 { tell(0.6 * done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
+        });
+        if let Some(e) = bad { return Err(e); }
+        let materials: Vec<Material> = map.materials.iter().map(|m| {
+            let v = |k: &str, or| m.four(k, or).map(|x| x as f32); let n = |k: &str, or| m.number(k, or) as f32; let t = v("g_vec3LinesTint", [1.; 4]); let alpha_ref = n("g_hAlphaTestRefValue", -1.);
+            Material { tex: SLOT.map(|i| tex.get(&m.slot(i)).copied().unwrap_or(!0)), light: m.light, flags: m.leaf as u32 * LEAF | m.atlas() as u32 * ATLAS | m.blend() as u32 * BLEND | (m.leaf || alpha_ref >= 0. || m.blend()) as u32 * TWO | (m.light == light::TOP || m.path.contains("overpass") || m.path.contains("underbridge")) as u32 * GROUND | m.shadowed as u32 * SHADOWED | m.window as u32 * WINDOW | m.stained as u32 * STAINED | m.tinted() as u32 * TINTED | m.detail_from_above() as u32 * WORLD | m.plain_ground() as u32 * ABOVE_ | (m.leaf && m.even) as u32 * EVEN | m.path.contains("gen_sign_billboard_0") as u32 * DULL | m.masked as u32 * MASKED | m.shaped as u32 * SHAPED | (m.shadowed && m.even && !m.leaf) as u32 * FACING | m.wet() as u32 * WATER, alpha_ref, detail_uv: if m.leaf { let (centre, low) = (n("g_fTreeCenterAltitude", 0.), n("g_fLeavesAltitude", 0.)); [centre, if (centre - low).abs() < 1e-3 { 1e-3 } else { centre - low }, n("g_hMoveFreq", 0.), n("g_hMoveScale", 0.)] } else { v("g_vecClosedupDetailedMapParams", [1., 1., 1., 0.]) }, tint: [t[0], t[1], t[2]],
+                spec: ["g_hSpecularPower", "g_hSecondSpecularIntensity", "g_hSecondSpecularPower"].map(|k| n(k, 0.)), shine: n("g_hSpecularIntensity", 1.), fade: ["g_fadeDistanceMin", "g_fadeDistanceMax"].map(|k| n(k, 0.)), push: if m.path.contains("zbias") { 1e-5 } else { 0. }, height: !0, lines2: Some(m.texture(SLOTS[2])).filter(|u| *u != 0).and_then(|u| tex.get(&!u).or_else(|| tex.get(&u))).copied().unwrap_or(!0), filters: sampler(m.filter(0).0) | sampler(m.filter(1).0) << 8, sharper: m.filter(0).1, ..Material::default() }
+        }).collect();
+        let above = ABOVE.map(|u| tex.get(&u).copied().unwrap_or(!0)); let materials: Vec<Material> = materials.into_iter().map(|m| if m.flags & ABOVE_ > 0 { Material { lines2: above[0], filters: above[1], ..m } } else { m }).collect();
+        let mirrored = |own: &dyn Fn(&crate::map::Material) -> bool| map.materials.iter().find(|m| own(m)).and_then(|m| map.textures.get(&m.texture("g_texCubeMap")).copied()).map(|e| -> Res<Image> { let (w, h, px) = sides(&map.texture(e)?)?; Ok(Image::picture(w, h, &px, SRGB8, false)?) }).transpose();
+        let cube = mirrored(&|m| m.window)?; let clouds = mirrored(&|m| m.wet() && map.textures.contains_key(&m.texture("g_texCubeMap")))?; let materials: Vec<Material> = materials.into_iter().zip(&map.materials).map(|(mut m, q)| { if let (true, Some(c)) = (q.wet(), &clouds) { m.tex[4] = c.tex; } m }).collect(); // what the water mirrors lies where others have their fine pattern
+        let kinds: Arc<Vec<Kind>> = Arc::new(materials.iter().zip(&map.materials).map(|(m, q)| (if m.flags & BLEND > 0 { 2 } else { (m.flags & TWO > 0) as u8 }, m.flags & LEAF > 0, m.light == light::OPEN_SKY, m.flags & BLEND > 0 && (q.path.contains("decal") || q.path.contains("stain")))).collect());
+
+        let own = map.materials.iter().map(|m| SLOT.map(|i| { let u = m.slot(i); (u, if let (4, true, Some(c)) = (i, m.wet(), &clouds) { c.tex } else { tex.get(&u).copied().unwrap_or(!0) }) })).collect();
+
+        tell(0.6);
+        pictures.extend(clouds);
+        // the plain shapes of the whole city, in one buffer. Places in the list of pieces: n for the full detail, 2n for these, the car
+        let baked = jobs::all(n * 2, |i| map.plain(i / 2, if i % 2 == 0 { Shells::Always } else { Shells::Far }).map(|m| bake(m, &kinds))).into_iter().collect::<Res<Vec<_>>>()?; let all = Buffer::new(baked.iter().map(|b| b.data.len() as u64).sum())?;
+        let (pieces, lit_buf, mats) = (Buffer::new(((n + CARS) * 3 + 1) as u64 * size_of::<Entry>() as u64)?, Buffer::new(size_of_val(&lit[..]) as u64)?, Buffer::new(size_of_val(&materials[..]) as u64)?); g.write(&lit_buf, 0, bytes(&lit)); g.write(&mats, 0, bytes(&materials));
+        let (mut at, mut entries, mut plain) = (0, vec![Entry::default(); (n + CARS) * 3 + 1], vec![]);
+        for (i, b) in baked.into_iter().enumerate() { let mut p = b.piece; p.buf = all.buf; p.at = at; p.split = p.split.map(|s| s + at); g.breathe()?; g.write(&all, at, &b.data); entries[n + i] = p.entry(all.at, i / 2); at += b.data.len() as u64; plain.push(p); }
+        let b = bake(around, &kinds); let hills = Buffer::new(b.data.len() as u64)?; g.write(&hills, 0, &b.data); let mut around = b.piece; around.buf = hills.buf; entries[(n + CARS) * 3] = around.entry(hills.at, n + 1); g.write(&pieces, 0, bytes(&entries)); g.wait(); if g.ray { for p in &mut plain { p.build(all.at)?; } g.wait(); }
+        tell(0.95); let mut plain = plain.into_iter(); let cells: Vec<Cell> = map.cells.iter().map(|c| Cell { min: c.min, plain: [plain.next().unwrap(), plain.next().unwrap()], near: Near::None }).collect();
+        let at = cells.iter().enumerate().map(|(i, c)| (cell_key(c.min[0] + 1., c.min[1] + 1.), i)).collect(); let (send, back) = channel(); let (vs, fs) = (spv!("city.vert"), spv!("city.frag"));
+        // the street lamps for the night, in squares of 32 m: for each square where its list starts, the lists of all that reach it, then the places
+        let list_ = map.lamps()?; const N: usize = 320; let mut squares: Vec<Vec<u32>> = vec![vec![]; N * N]; for (i, p) in list_.iter().enumerate() { let at = |x: f32, d: f32| ((x + d) / 32.).floor() as i32 + 160; for z in at(p[2], -30.)..=at(p[2], 30.) { for x in at(p[0], -30.)..=at(p[0], 30.) { if (0..N as i32).contains(&x) && (0..N as i32).contains(&z) { squares[z as usize * N + x as usize].push(i as u32); } } } }
+        let mut words: Vec<u32> = vec![]; let mut from = (N * N + 1) as u32; for s in &squares { words.push(from); from += s.len() as u32; } words.push(from); words.extend(squares.iter().flatten()); let lamps_at = words.len() as u32; words.extend(list_.iter().flatten().map(|x| x.to_bits())); let lamps = Buffer::new(words.len() as u64 * 4)?; g.write(&lamps, 0, bytes(&words)); g.wait();
+        let sea_id = map.materials.iter().position(|m| m.path.starts_with("water/lowpolysea")).unwrap_or(0) as u32;
+        Ok(City { rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
+            heights: map.materials.iter().find(|m| m.atlas()).and_then(|m| map.textures.get(&m.texture("g_texDiffuseMap")).copied()).map(|e| { let map = map.clone(); std::thread::spawn(move || relief::heights(&map.texture(e)?)) }), list: materials, own, srgb, fine: None, large: false, cells, at, map, jobs, send, back, asked: 0, kinds, pieces, lit: lit_buf, materials: mats, around, _around: hills, _plain: all, _pictures: pictures })
+    }
+    pub fn about(&self) -> String {
+        let near: Vec<&Piece> = self.cells.iter().filter_map(|c| if let Near::Ready(_, p) = &c.near { Some(p) } else { None }).collect(); let tri = |p: &mut dyn Iterator<Item = &Piece>| thousands(p.flat_map(|p| &p.draws).map(|d| d.count as usize / 3).sum());
+        format!("The whole city: {} cells of 512 m\nIn full detail now: {} cells, {} triangles\nPlain shapes for the distance: {} triangles", self.cells.len(), near.len(), tri(&mut near.iter().copied()), tri(&mut self.cells.iter().flat_map(|c| &c.plain)))
+    }
+    /// Whose light map is for a car here; behind the last cell there is one with full light. The maps describe the street, and the game lights its flyovers without them
+    pub fn light_at(&self, p: V3) -> u32 { if self.cells.iter().any(|c| matches!(&c.near, Near::Ready(_, q) if q.deck(p))) { self.cells.len() as u32 } else { self.cell_at(p[0], p[2]) } }
+    /// Number of the cell a place is in; behind the last one there is one with nothing in it
+    pub fn cell_at(&self, x: f64, z: f64) -> u32 { self.at.get(&cell_key(x, z)).copied().unwrap_or(self.cells.len()) as u32 }
+    /// Place of the car in the list of pieces
+    pub fn car(&self) -> u32 { self.cells.len() as u32 * 3 }
+    /// The lamps themselves, at night
+    pub fn glow(&self, f: u64) { let g = gpu(); g.bind(&self.glow); g.push(&[f, self.lamps.at + self.lamps_at as u64 * 4]); g.d.vkCmdDraw(g.cmd(), 4, self.lamps_n, 0, 0); }
+    pub fn set_car(&self, e: &[Entry]) { gpu().wait(); gpu().write(&self.pieces, self.car() as u64 * size_of::<Entry>() as u64, bytes(e)); gpu().wait(); }
+    pub fn fill(&self, f: &mut crate::render::Frame) { f.pieces = self.pieces.at; f.cells = self.lit.at; f.materials = self.materials.at; f.rooms = self.rooms; (f.lamps, f.lamps_at, f.sea_id) = (self.lamps.at, self.lamps_at, self.sea_id); f.cube = self.cube.as_ref().map_or(!0, |c| c.tex); }
+
+    /// Distance to a cell, 0 inside
+    fn far(&self, i: usize, eye: V3) -> f64 { let c = &self.cells[i].min; let d = |k: usize| (c[k] - eye[k * 2]).max(eye[k * 2] - c[k] - CELL).max(0.); d(0).hypot(d(1)) }
+    /// Every frame: asks for the cells that came close, sends a bit of what was read, throws away what is far behind
+    pub fn stream(&mut self, eye: V3) -> Res<()> { if self.heights.as_ref().is_some_and(|h| h.is_finished()) { self.raise()?; } self.ask(eye); while let Ok((i, b)) = self.back.try_recv() { self.take(i, b)?; } self.send(PER_FRAME) }
+    /// Waits until everything closer than this is there. For the start and for jumps to another place
+    pub fn settle(&mut self, eye: V3, reach: f64) -> Res<()> {
+        if reach > REACH { self.raise()?; }
+        self.stream(eye)?; while (0..self.cells.len()).any(|i| self.far(i, eye) < reach.min(REACH) && !matches!(self.cells[i].near, Near::Ready(..))) { if self.asked > 0 { let Ok((i, b)) = self.back.recv() else { break }; self.take(i, b)?; } self.send(usize::MAX)?; self.ask(eye); } Ok(())
+    }
+    fn ask(&mut self, eye: V3) {
+        for i in 0..self.cells.len() { if matches!(self.cells[i].near, Near::Ready(..)) && self.far(i, eye) > KEEP { self.cells[i].near = Near::None; } }
+        while self.asked < 6 {
+            let next = (0..self.cells.len()).filter(|&i| matches!(self.cells[i].near, Near::None)).map(|i| (self.far(i, eye), i)).filter(|q| q.0 < REACH).min_by(|a, b| a.0.total_cmp(&b.0)); let Some((_, i)) = next else { return }; self.cells[i].near = Near::Asked; self.asked += 1;
+            let (map, send, kinds) = (self.map.clone(), self.send.clone(), self.kinds.clone()); self.jobs.add(move || { let m = map.detail(i).unwrap_or_else(|e| { eprintln!("{e}"); Mesh::default() }); let _ = send.send((i, bake(m, &kinds))); });
+        }
+    }
+    fn take(&mut self, i: usize, b: Baked) -> Res<()> { self.asked -= 1; let to = Buffer::new(b.data.len() as u64)?; self.cells[i].near = Near::Sending(b, to, 0); Ok(()) }
+    fn send(&mut self, mut room: usize) -> Res<()> {
+        let g = gpu(); let calm = room == usize::MAX; let mut any = false;
+        for (i, c) in self.cells.iter_mut().enumerate() {
+            let Near::Sending(b, to, done) = &mut c.near else { continue }; if room == 0 { break; }
+            while *done < b.data.len() && room > 0 { if calm { g.breathe()?; } if !any { g.wait(); any = true; } let n = (b.data.len() - *done).min(room).min(8 << 20); g.write(to, *done as u64, &b.data[*done..*done + n]); *done += n; room -= n; }
+            if *done == b.data.len() { let Near::Sending(b, to, _) = std::mem::replace(&mut c.near, Near::None) else { unreachable!() }; let mut p = b.piece; p.buf = to.buf; g.write(&self.pieces, (i * size_of::<Entry>()) as u64, bytes(&[p.entry(to.at, i)])); if g.ray { g.wait(); p.build(to.at)?; } c.near = Near::Ready(to, p); }
+        }
+        if any { g.wait(); } Ok(())
+    }
+
+    /// Every frame: the game's own textures or the larger ones from hd.py. Those come a bit at a time, each is used as soon as all of it is there. all: wait for them
+    pub fn larger(&mut self, on: bool, all: bool) -> Res<()> {
+        let mut dress = on != self.large; self.large = on; let g = gpu();
+        if on && self.fine.is_none() {
+            let (send, back) = sync_channel(4); self.fine = Some(Fine { back, now: None, tex: HashMap::new() });
+            if let Some(dir) = hd::folder() { let mut want: Vec<Uid> = self.srgb.keys().copied().collect(); want.sort(); std::thread::spawn(move || for u in want { if let Some(d) = hd::read(&dir, u) { if send.send((u, d)).is_err() { return; } } }); }
+        }
+        if let Some(f) = self.fine.as_mut().filter(|_| on) { let mut room = LARGE; loop {
+            if f.now.is_none() { let next = if all { f.back.recv().ok() } else { f.back.try_recv().ok() }; let Some((u, d)) = next else { break }; f.now = Slow::new(d, self.srgb[&u]).unwrap_or_else(|e| { eprintln!("{e}"); None }).map(|s| (u, s)); }
+            if let Some((_, s)) = &mut f.now { if all { g.breathe()?; room = LARGE; } if s.go(&mut room) { let (u, s) = f.now.take().unwrap(); f.tex.insert(u, s.image.tex); self._pictures.push(s.image); dress = true; } else if !all { break; } }
+        } }
+        if dress { let f = self.fine.as_ref().filter(|_| on); for (m, own) in self.list.iter_mut().zip(&self.own) { m.tex = own.map(|(u, t)| f.and_then(|f| f.tex.get(&u)).copied().unwrap_or(t)); } g.wait(); g.write(&self.materials, 0, bytes(&self.list)); g.wait(); }
+        Ok(())
+    }
+    /// The relief of the walls is worked out after the start; here it gets into the materials
+    fn raise(&mut self) -> Res<()> {
+        let Some(h) = self.heights.take() else { return Ok(()) }; let h = h.join().map_err(|_| "The relief of the walls could not be made")??; let g = gpu(); g.breathe()?; let i = relief::picture(&h.0)?; let r = Image::still(32, 32, 1, 1, R8)?; r.send(&h.1, &[0], [0, 0, 32, 32, 1]); self.rooms = r.tex; self._pictures.push(r); for m in &mut self.list { if m.flags & ATLAS > 0 { m.height = i.tex; } } self._pictures.push(i);
+        g.wait(); g.write(&self.materials, 0, bytes(&self.list)); g.wait(); Ok(())
+    }
+    /// The city for the rays: the same pieces as for drawing, but everywhere
+    pub fn stand(&self, all: &mut Vec<Stand>) {
+        let n = self.cells.len(); let mut put = |id: usize, p: &Piece| if let Some(a) = &p.accel { all.push(Stand { m: [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.], id: id as u32, mask: 1, at: a.at }); };
+        for (i, c) in self.cells.iter().enumerate() { match &c.near { Near::Ready(_, p) => put(i, p), _ => put(n + i * 2 + 1, &c.plain[1]) } put(n + i * 2, &c.plain[0]); }
+    }
+    /// Pieces of the city that are seen, the closest first, with their places in the list
+    fn seen<'a>(&'a self, planes: &Planes, eye: V3, around: bool) -> Vec<(u32, &'a Piece)> {
+        let n = self.cells.len(); let mut all = vec![];
+        for (i, c) in self.cells.iter().enumerate() { let far = self.far(i, eye); let near = match &c.near { Near::Ready(_, p) => (i, p), _ => (n + i * 2 + 1, &c.plain[1]) }; for (k, p) in [near, (n + i * 2, &c.plain[0])] { if !p.draws.is_empty() && planes.see(&p.min, &p.max) { all.push((far, k as u32, p)); } } }
+        if around { all.push((f64::MAX, ((n + CARS) * 3) as u32, &self.around)); }
+        all.sort_by(|a, b| a.0.total_cmp(&b.0)); all.into_iter().map(|(_, k, p)| (k, p)).collect()
+    }
+    /// blend: false: everything solid; true: what is transparent, like marks on the walls. f: address of the frame's numbers
+    /// around: also the hills and the sea around the city, only for the look of the original game
+    pub fn draw(&self, c: &Cam, f: u64, blend: bool, around: bool) {
+        let g = gpu(); let cmd = g.cmd(); let planes = Planes::new(c); let seen = self.seen(&planes, c.eye, around);
+        for (kind, pipe) in [(0, &self.solid), (1, &self.holes), (2, &self.clear)] {
+            if (kind == 2) != blend { continue; } g.bind(pipe);
+            for j in 0..seen.len() {
+                let (k, p) = &seen[if blend { seen.len() - 1 - j } else { j }]; let range = match kind { 0 => 0..p.solid, 1 => p.solid..p.solid + p.holes, _ => p.solid + p.holes..p.draws.len() }; if range.is_empty() { continue; }
+                g.push(&Go { f, piece: *k, pad: 0 }); g.d.vkCmdBindIndexBuffer(cmd, p.buf, p.split[0], VK_INDEX_TYPE_UINT32); for i in range { if planes.see(&p.boxes[i].0, &p.boxes[i].1) { let d = &p.draws[i]; g.d.vkCmdDrawIndexed(cmd, d.count, 1, d.first, 0, i as u32); } }
+            }
+        }
+    }
+}
+impl Piece {
+    /// For the rays: everything, also wires and wire fences, except marks on the walls. The number of a shape is the number of the draw
+    fn build(&mut self, buf: u64) -> Res<()> {
+        let n = self.draws.len(); if n == 0 { return Ok(()); } let points = ((self.split[0] - self.at) / 32) as u32;
+        let s: Vec<Shape> = (0..n).map(|i| { let d = &self.draws[i]; let solid = i < self.solid; match self.leaves[i] { l @ (0 | u64::MAX) => Shape { points: buf + self.at, stride: 32, last: points - 1, index: buf + self.split[0] + d.first as u64 * 4, count: if l == 0 { d.count } else { 0 }, solid }, l => Shape { points: buf + self.at + l, stride: 12, last: d.count - 1, index: 0, count: d.count, solid } } }).collect();
+        self.accel = Some(Accel::shapes(&s)?); Ok(())
+    }
+    fn entry(&self, buf: u64, cell: usize) -> Entry { Entry { verts: buf + self.at, index: buf + self.split[0], draws: buf + self.split[1], cell: cell as u32, car: 0 } }
+}
+fn thousands(n: usize) -> String { let s = n.to_string(); s.bytes().enumerate().flat_map(|(i, c)| (i > 0 && (s.len() - i) % 3 == 0).then_some(',').into_iter().chain([c as char])).collect() }

@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Shadow of the sun: one ray for a pixel, to a random point of the sun. r: how much sun, g: how far the thing is that throws the shadow
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { Frame f; uint to; };
+#define RAYS_
+#include "surface.glsl"
+#include "trace.glsl"
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.size)))) return; float z=texelFetch(tex2[f.depth],p,0).r; if(z<=0.){ imageStore(img2[to],p,vec4(1.,0.,0.,0.)); return; }
+  vec3 R=place(f,p,z); float far=length(R); vec4 n=texelFetch(tex2[f.normal],p,0); vec3 g=unoct(n.zw); uint id=texelFetch(texu[f.id],p,0).r; vec4 k=texelFetch(tex2[f.baked],p,0); bool car=(id&0x8000u)!=0; float old=k.y; bool leaf=false, wet=false;
+  if(!car){ Material m=Materials(f.materials).m[id]; leaf=(m.flags&LEAF)!=0; wet=(m.flags&WATER)!=0; if(m.light==4){ imageStore(img2[to],p,vec4(1.,0.,0.,0.)); return; } if(m.light<2){ float nl=dot(unoct(n.xy),SUNDIR); old=nl>.02?min(old/nl,1.):0.; } else if(m.light==5) old=1.; }
+  bool grey=(f.mode&RAIN)!=0&&f.flash.w<=.04; // behind thick clouds there is no sun to follow: the ray goes up and tells whether rain falls here, see wet() in light.comp
+  float s=old, t=0., gone=car?0.:smoothstep(5000.,6000.,far); // very far away there is only the light baked by the game
+  if(gone<1.){
+    s=0.; if(leaf||(grey?g.y>.1:dot(g,SUNDIR)>0.)){ vec2 e=dots(f,p,0u).xy; float r=sqrt(e.x)*f.sunSize, a=e.y*6.2832; mat3 b=around(SUNDIR); vec3 d=grey?normalize(vec3((e.x-.5)*.25,1.,(e.y-.5)*.25)):normalize(SUNDIR+(b[0]*cos(a)+b[1]*sin(a))*r); t=blocked(up_(R+f.eye,wet)+g*(.004+far*.0008),d,leaf?.9:.01,grey?90.:1500.,CITY|CAR); s=t<0.?1.:0.; t=max(t,0.); }
+    s=mix(s,old,gone);
+  }
+  imageStore(img2[to],p,vec4(s,t,0.,0.));
+}

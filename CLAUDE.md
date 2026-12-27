@@ -1,24 +1,35 @@
-# redsf: monorepo Driver: San Francisco, dwa osobne projekty
+# ReDSF: a monorepo for Driver: San Francisco, two separate projects
 
-Odpowiadaj po polsku. Użytkownik ma ograniczony limit: czytaj tylko pliki projektu, którego dotyczy prośba.
+Answer the user in Polish. **Everything written in the repository is in English** (user's decision, 2026-12-27).
+The user has a limited quota: read only the files of the project the request is about.
 
-| Projekt | Folder | Zacznij od |
+| Project | Folder | Start with |
 |---|---|---|
-| **Mod** na grafikę: ładniejszy oryginał na Radeonie (FSR, NR, AO/GI/SSR, menu) | `mod/` | `mod/CLAUDE.md`, potem `STATUS.md` |
-| **Rebase** (dawniej remaster): nowy silnik czytający pliki gry | `rebase/` | `rebase/CLAUDE.md`, potem README najnowszego `mN` |
+| **Mod**: a nicer original game on a Radeon (FSR, NR, AO/GI/SSR, menu) | `mod/` | `mod/CLAUDE.md`, then `mod/STATUS.md` |
+| **Rebase** (formerly remaster): a new engine that reads the game's files | `rebase/` | `rebase/CLAUDE.md`, then `rebase/engine/README.md` |
 
-Wspólne: `Driver San Francisco/` (gra), `START-GRA.bat` (start gry z wyborem mocy NR), `.mcp.json` (`dsf-fizyka` z `rebase/m5`).
-Repo: https://github.com/Refilewski/redsf (prywatne), gałąź `main`. Gra, `opennr-test`, kopie, nagrania i wyniki budowania są tylko na dysku (`.gitignore`).
-Ukryte `opennr-test` to dowiązanie do `mod/opennr-test`: potrzebują go starsze skrypty `undo.ps1` w `_backup`. Nie usuwać.
+**First command of a session: `python tools/dev.py`** (half a second: git, what is running, mods on or off, stale builds, last tests, next step).
 
-## Zasady wspólne
+| Command | When |
+|---|---|
+| `python tools/dev.py check` | after renaming something or changing documents, and before a commit: links, names of files, syntax, Polish leftovers, game data in git |
+| `python tools/dev.py space` | what takes room and what of it can be made again |
+| `python rebase/test.py --changed` | after a change in rebase: only the groups whose files changed |
+| `python rebase/compare/shots.py` | after a change in the engine's picture: 12 pictures against the saved ones |
+| `mod/tools/build-mod.ps1` | after a change in the mod: builds and runs its 13 tests |
 
-1. Projekty są rozdzielone: nie dodawaj zależności między nimi. Rebase ma własne kopie parserów w `rebase/lib`.
-2. W folderze gry niczego nie usuwaj. Rebase tylko go czyta. Mod zmienia pliki po kopii do `_backup/<etykieta>-<data>/` z `undo.ps1`.
-3. Przed każdym startem gry skopiuj zapisy (`Documents\Ubisoft\Driver San Francisco`). Autozapis raz już przepadł.
-4. Gra i klawiatura należą do użytkownika. Claude tylko włącza i zamyka grę oraz czyta logi.
-5. Pobieranie, commit, push i zmiany w rejestrze tylko za zgodą.
-6. Zbędne pliki przenoś do Kosza, nie kasuj na stałe. Pliki tymczasowe trzymaj poza projektem.
-7. Zapisuj na bieżąco wszystko, co potrzebne do wznowienia pracy (stan, ustalenia, decyzje użytkownika, następny krok) w dokumentach projektu i w pamięci. Gdy stan jest zapisany i uznasz to za słuszne, np. po serii zadań albo przed nowym tematem, zaproponuj użytkownikowi `/clear`.
+Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.
+Repository: https://github.com/Refilewski/redsf (private), branch `main`. The game, `opennr-test`, copies, recordings and build results are only on the disk (`.gitignore`).
+The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` scripts in `_backup` need it. Do not delete it.
 
-Przebieg pracy (wznowienie, test w grze, zakończenie): skill `driver-sf`.
+## Rules for both
+
+1. The projects are separate: do not make one depend on the other. Rebase has its own copies of parsers in `rebase/lib`.
+2. Delete nothing in the game's folder. Rebase only reads it. The mod changes files after a copy to `_backup/<label>-<date>/` with an `undo.ps1`.
+3. Before every start of the game copy the saves (`Documents\Ubisoft\Driver San Francisco`). An autosave was lost once.
+4. The game and the keyboard belong to the user. Claude only starts and closes the game and reads logs.
+5. Downloads, commits, pushes and registry changes only with the user's consent.
+6. Move unneeded files to the Recycle Bin, do not delete them for good. Keep temporary files outside the project.
+7. Write down as you go everything needed to resume (state, findings, the user's decisions, the next step) in the project's documents and in memory. When the state is saved and it makes sense, for example after a series of tasks or before a new topic, suggest `/clear`.
+
+How to work (resuming, testing in the game, finishing): the skill `driver-sf`.

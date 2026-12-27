@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Frame generation: the picture halfway between the last one and the new one. Made before the grain, the dark frame and the instruments, so those stay sharp
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { Frame f; uint now, was, to, half_; };
+bool inside(vec2 u){ return all(greaterThan(u,vec2(0.))) && all(lessThan(u,vec2(1.))); }
+ivec2 cell(vec2 u, vec2 j){ return clamp(ivec2((u+vec2(j.x,-j.y)*.5)*f.size),ivec2(0),ivec2(f.size)-1); }
+// How far the thing seen here in the new picture has come since the last one, in parts of the screen
+vec2 way(vec2 u){ ivec2 p=cell(u,f.jitter); vec2 m=moved(f,p,texelFetch(tex2[f.depth],p,0).r); return vec2(m.x,-m.y); }
+// How far the thing seen here in the last picture has gone since, if it stands still in the city; depth: what it should have now
+vec2 wayOn(vec2 u, out float depth){
+  ivec2 p=cell(u,f.jitterOld); float z=texelFetch(tex2[f.depthOld],p,0).r; vec2 a=(vec2(p)+.5)/f.size*2.-1.; a=vec2(a.x,-a.y)-f.jitterOld;
+  vec4 w=f.vp*(z>0.?vec4(placeOld(f,p,z),1.):vec4(a.x*f.rxOld+a.y*f.ryOld+f.rzOld,0.)); depth=z>0.&&w.w>0.?f.near/w.w:0.; vec2 m=w.w>0.?(w.xy/w.w-a)*.5:vec2(0.); return vec2(m.x,-m.y);
+}
+vec3 see(uint t, vec2 u){ return fold(textureLod(TEX(t,SMOOTH),u,0.).rgb); }
+bool car(vec2 u){ return (texelFetch(texu[f.id],cell(u,f.jitter),0).r&0x8000u)!=0; }
+bool carOld(vec2 u){ return (texelFetch(texu[f.idOld],cell(u,f.jitterOld),0).r&0x8000u)!=0; }
+float sunAt(vec3 P){ vec2 u=spot(f.vp,P); return inside(u)?texelFetch(tex2[f.shadow],cell(u,f.jitter),0).r:1.; }
+// Is this place right beside something nearer: its colour is then already mixed with it, because edges are smoothed
+bool rim(uint t, vec2 u, float z){ float n=0.; for(int i=0;i<4;i++){ vec4 g=textureGather(TEX(t,POINT),u+(vec2(i&1,i>>1)*2.-1.)/f.size); n=max(n,max(max(g.x,g.y),max(g.z,g.w))); } return n>z*1.15+2e-5; }
+// The same place, or beside something nearer a little away from it
+vec2 clear_(uint t, vec2 u, float z){ vec2 d=vec2(0.); for(int i=0;i<8;i++){ float a=float(i)*.7854; vec2 e=vec2(cos(a),sin(a)); if(textureLod(TEX(t,POINT),u+e*1.5/f.size,0.).r>z*1.15+2e-5) d-=e; } return dot(d,d)>.01?u+normalize(d)*1.6/f.size:u; }
+float most(vec3 c){ return max(c.r,max(c.g,c.b)); }
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full;
+  // What is here in the middle lies half of its way further in the new picture. Its way is not known yet: tried are the ways of the things around, and of those that fit the nearest one wins
+  const vec2 D[8]=vec2[8](vec2(1.,0.),vec2(-1.,0.),vec2(0.,1.),vec2(0.,-1.),vec2(2.,2.),vec2(-2.,2.),vec2(2.,-2.),vec2(-2.,-2.));
+  vec2 first=way(q), at=q+first*.5, m=way(at), spare=at; float near=-1., miss=1e9; bool hit=false;
+  const ivec2 X[5]=ivec2[5](ivec2(0),ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1)); ivec2 mid=ivec2(q*f.size);
+  for(int i=-1;i<13;i++){
+    vec2 v=first; if(i>=8){ uint k=texelFetch(texu[half_],clamp(mid+X[i-8],ivec2(0),ivec2(f.size)-1),0).r; if(k==0u) continue; v=(vec2(k>>11&2047u,k&2047u)-1024.)/f.size; } else if(i>=0){ v=way(q+D[i]*16./f.full); if(length((v-first)*f.full)<.75) continue; }
+    if(i<8) v=way(q+v*.5); v=way(q+v*.5); vec2 u=q+v*.5, w=way(u); float e=length((w-v)*f.full)*.5, z=texelFetch(tex2[f.depth],cell(u,f.jitter),0).r;
+    if(e<miss){ miss=e; spare=u; } if(e<1.5 && inside(u) && z>near){ near=z; at=u; m=w; hit=true; }
+  }
+  vec3 c;
+  if(hit){
+    vec3 a=fold(crisp(now,at,vec2(textureSize(tex2[now],0)))); vec2 o=at-m; c=fold(textureLod(TEX(now,SMOOTH),clear_(f.depth,at,near),0.).rgb); ivec2 s=cell(at,f.jitter); float z=near;
+    if(z>0. && (texelFetch(texu[f.id],s,0).r&0x8000u)==0){ float w=(f.old*vec4(place(f,s,z)+f.eye-f.eyeOld,1.)).w; z=w>0.?f.near/w:0.; } // its depth in the last picture; the car keeps its own
+    vec4 g=textureGather(TEX(f.depthOld,POINT),o); float hi=max(max(g.x,g.y),max(g.z,g.w));
+    bool mine=car(at); if(inside(o) && mine==carOld(o) && hi<=z*1.1+1e-6 && z<=hi*1.1+1e-6){ // it was already seen then: both pictures count
+      vec3 b=fold(crisp(was,o,f.full)); bool ra=rim(f.depth,at,near), rb=rim(f.depthOld,o,z); c=ra==rb?(a+b)*.5:ra?b:a; vec3 G=place(f,s,near); float s0=1., s1=1.; bool by=false;
+      if(!mine && near>0. && !PLAIN && (f.mode&RAIN)==0 && f.night<.5 && byCar(f,G,.35)){ s0=sunAt(G); s1=sunAt(G+f.carGo.xyz); by=abs(s0-s1)>.08; } // the edge of the car's shadow: it is half of the car's way further
+      if(by) c=mix(b,a,clamp((sunAt(G+f.carGo.xyz*.5)-s1)/(s0-s1),0.,1.)); else if(ra==rb){ float far=0., still=0.; const vec2 E[5]=vec2[5](vec2(0.),vec2(2.5,0.),vec2(-2.5,0.),vec2(0.,2.5),vec2(0.,-2.5));
+      for(int i=0;i<5;i++){ vec2 d=E[i]/f.full; far+=most(abs(see(now,at+d)-see(was,o+d)))*.2; still+=most(abs(see(now,q+d)-see(was,q+d)))*.2; }
+      c=mix(c,(see(now,q)+see(was,q))*.5,smoothstep(.03,.1,far)*(1.-smoothstep(.3,.7,still/max(far,1e-4)))); } // shadows and reflections go with the car, not with the road they are on
+    }
+  } else {
+    float z; vec2 k=wayOn(q,z); for(int i=0;i<9;i++) k=mix(k,wayOn(q-k*.5,z),i<3?1.:.6); vec2 u=q-k*.5, w=wayOn(u,z), n=u+w; // hidden or off the screen now: it is only in the last picture
+    bool good=length((w-k)*f.full)<3.+.12*length(k*f.full) && inside(u) && !carOld(u); // the car was at about the same place then, and it does not stand still in the city
+    c=good && (!inside(n) || texelFetch(tex2[f.depth],cell(n,f.jitter),0).r>z*1.05) ? fold(textureLod(TEX(was,SMOOTH),clear_(f.depthOld,u+vec2(f.jitterOld.x,-f.jitterOld.y)*.5,texelFetch(tex2[f.depthOld],cell(u,f.jitterOld),0).r)-vec2(f.jitterOld.x,-f.jitterOld.y)*.5,0.).rgb) : inside(spare) ? see(now,spare) : (see(now,q)+see(was,q))*.5;
+    vec3 a=see(now,q), b=see(was,q); if(!good&&!inside(spare)) c=(a+b)*.5;
+  }
+  float smoke=1.-textureLod(TEX(f.colour,SMOOTH),q,0.).a; if(smoke>.05) c=mix(c,(see(now,q)+see(was,q))*.5,smoothstep(.10,.55,smoke)); // smoke has no depth and no way of its own
+  imageStore(img2[to],p,vec4(unfold(max(c,0.)),1.));
+}
