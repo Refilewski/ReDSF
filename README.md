@@ -10,6 +10,7 @@
 ![Cars](https://img.shields.io/badge/cars-150_of_150_drive-2e7d32)
 ![Picture](https://img.shields.io/badge/picture-1_%25_from_the_game-2e7d32)
 ![State](https://img.shields.io/badge/state-you_can_drive,_no_missions-e0a030)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support_the_project-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/refilewski)
 
 [What the rewrite gives](#what-the-rewrite-gives) · [At its best](#at-its-best-modern-on-max) · [Styles and quality](#three-styles-six-levels) · [Compared with the game](#original-compared-with-the-game) · [Driving](#driving-compared-with-the-game) · [Start](#start) · [What is missing](#what-is-missing) · [The mod](#the-mod) · [For developers](#for-developers)
 
@@ -356,6 +357,10 @@ They are set up in [`.mcp.json`](.mcp.json) and work only on this computer.
 | [dsf-enhanced](https://github.com/xob0t/dsf-enhanced) by xob0t | the base of the mod, the parser of the city | MIT |
 | [driversf-forza](https://github.com/xob0t/driversf-forza) by xob0t | parsers and documentation of the cars | MIT |
 | [Lua 5.1.2](https://www.lua.org) | running the game's scripts | MIT |
+
+## Support
+
+ReDSF is free. If you like it, you can [buy me a coffee on Ko-fi](https://ko-fi.com/refilewski).
 
 ## Legal
 

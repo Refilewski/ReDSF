@@ -179,6 +179,8 @@ Without driving: `dsf.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --h
 
 ## Next
 
+**Start here (the user's plan for 2026-12-28): the graphics from point 6**, in its order. First the shadows from street lamps: `lamps()` in `src/shaders/common.glsl`, called from `light.comp`, `bounce.comp`, `trace.glsl` and `shaft.comp`. Measure the card's time before and after (Modern, Max, 1440p, street: 11.5 ms by day; measure the night first), look at the scenes `all-night`, `all-rain` and `night-*` of `../compare/gallery.txt`, then run `../compare/shots.py`. Original and Console must stay as they are.
+
 1. **The user's verdict on Modern** (its new look of 2026-12-27 "like a game from 2027": rooms, paint, road, colours; rain, storm, night, the sea after its third rewrite, clouds) and on Original and Console (F2), and on the menu, the levels of quality and the free camera. Which style a new person should start with: now it is Modern.
 2. Driving: `../compare/README.md`, "Next".
 3. **A wheel after damage** (reported by the user on 2026-12-26: it sticks out of the wheel arch after a hard front hit; again on 2026-12-27: "the wheel needs repairing, after damage it runs away in a strange way"). `Whole::points` in `carmodel.rs` moves only the body to the dented shape; wheels have no `bend`. First check in `Driver.exe` whether the game moves the wheel and whether it dents so much: at a sum of 0.51 the whole left front already has 1.00 here. Suspects: the factor of 4, the reach, the unknown factors.
@@ -204,7 +206,7 @@ Without driving: `dsf.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --h
    17. badges (the user's word: "znaczki"; ask what they mean: collectible tokens or signs on the map)
    18. the whole story
 
-6. **What the graphics still lacks** (the user asked on 2026-12-27; checked in the code, order suggested by Claude, not decided by the user):
+6. **What the graphics still lacks** (the user asked on 2026-12-27; checked in the code, order suggested by Claude; on 2026-12-27 the user put it in the plan for the next day):
    1. shadows from street lamps: `lamps()` in `common.glsl` adds up the lamps without a shadow ray, so at night nothing stands in their way. Rays to a few chosen lamps in each pixel (the idea of ReSTIR) and the denoiser that is already there
    2. real material maps: roughness, normals and height are worked out from the game's pictures; better ones would show most on roads and walls close to the car
    3. life: traffic, pedestrians, a driver (roadmap, point 4)
