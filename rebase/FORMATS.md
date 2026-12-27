@@ -79,7 +79,7 @@ Guess, not checked in the game: a new `configEntry` is enough to make the game l
 
 ## Newer findings by others
 
-From xob0t/driversf-forza (MIT, v1.0.2 of 2026-12-25; our copy in `lib/` is from 6 December). Read on GitHub on 2026-12-26, nothing was downloaded. Counts were made on our files (150 cars).
+From xob0t/driversf-forza (MIT, v1.0.2 of 2026-12-25; our copy in `lib/` is from 6 December, cut down to the parsers and the notes about the game on 2026-12-27). Read on GitHub on 2026-12-26, nothing was downloaded. Counts were made on our files (150 cars).
 - `research/handling.md`: the missing parts of the physics are already in `engine`. A correction: engine torque (p512) works in all cars, not in 23; the parameter only says which way the shaft turns.
 - `research/damage.md`, `pdl.md`, `panel-playback.md`: damage, hinges, collision bodies of parts.
 - `research/traffic.md` and `game/traffic_ai.py`: which cars drive on which road (`san_franciscoAI.fchunk`, section AIEX). They do not describe the course of the roads.

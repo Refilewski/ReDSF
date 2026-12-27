@@ -28,7 +28,6 @@ opennr-test/
 /rebase/compare/bin/
 /rebase/compare/out/
 /mod/src/
-/rebase/lib/driversf-forza/research/img/
 *.log
 
 # A Lua mod menu by someone else, put here by the user

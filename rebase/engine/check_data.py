@@ -107,7 +107,9 @@ def trees(x, e, blob, every, inst, lib):
     f = np.float32; rec, tab = struct.unpack_from("<I", blob, 4)[0], struct.unpack_from("<I", blob, 0x28)[0]; bright, plain, n, out = {}, {}, 0, {}
     for i, q in enumerate(every):  # 32 bytes for every object with bit 23
         plain[id(q)] = bool(struct.unpack_from("<I", blob, rec + 20 * i + 4)[0] >> 25 & 1)  # without the light map of the street
-        if struct.unpack_from("<I", blob, rec + 20 * i + 4)[0] >> 23 & 1: bright[id(q)] = struct.unpack_from("<2f", blob, tab + 32 * n + 16); n += 1
+        if struct.unpack_from("<I", blob, rec + 20 * i + 4)[0] >> 23 & 1:
+            if tab and tab + 32 * n + 32 <= len(blob): bright[id(q)] = struct.unpack_from("<2f", blob, tab + 32 * n + 16)  # some lists are shorter than the number of objects
+            n += 1
     def fraction(v): v = np.fmod(v, f(1)); return np.where(v < 0, v + f(1), v)
     def total(v): return v[0] + v[1] + v[2]
     for q in inst:

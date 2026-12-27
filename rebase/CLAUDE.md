@@ -12,7 +12,7 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 | `release.py` | the zip for a release on GitHub | 0.1.0 of 2026-12-27; Discord waits for the number of an application |
 | `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
 | `FORMATS.md` | everything known about the game's files | |
-| `lib/` | copies of other people's code (driversf-forza, worldlod from dsf-enhanced, Lua 5.1.2; all MIT) | |
+| `lib/` | copies of other people's code (driversf-forza, only the part that is used; worldlod from dsf-enhanced; Lua 5.1.2; all MIT) | |
 
 **The user's order:** picture 1:1 (finished), driving 1:1, Modern "that looks as it should in 2026" (written 2026-12-26 and 27), then traffic. The user has not judged the finished Original and the whole of the new Modern yet.
 
