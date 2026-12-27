@@ -1,5 +1,5 @@
 //! Small pictures of all cars for the menu. The game has none, so the engine takes them itself: each car in the open air above the city, in the sun.
-//! Made once by `dsf.exe --icons`, which the menu starts on its own, and kept in one file next to the program. Made from the game's files, so never in the repository.
+//! Made once by `ReDSF.exe --icons`, which the menu starts on its own, and kept in one file next to the program. Made from the game's files, so never in the repository.
 use crate::Game; use dsf::{data::Name, gpu::*, math::*, pack::Res, png, render::Style};
 use std::path::{Path, PathBuf};
 

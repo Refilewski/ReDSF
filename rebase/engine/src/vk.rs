@@ -26,6 +26,8 @@ pub const VK_BUFFER_USAGE_STORAGE_BUFFER_BIT: i32 = 32;
 pub const VK_BUFFER_USAGE_TRANSFER_DST_BIT: i32 = 2;
 pub const VK_BUFFER_USAGE_TRANSFER_SRC_BIT: i32 = 1;
 pub const VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR: i32 = 4;
+pub const VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT: i32 = 1000104002;
+pub const VK_COLOR_SPACE_SRGB_NONLINEAR_KHR: i32 = 0;
 pub const VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT: i32 = 1;
 pub const VK_COMPARE_OP_GREATER_OR_EQUAL: i32 = 6;
 pub const VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR: i32 = 1;
@@ -47,8 +49,10 @@ pub const VK_ERROR_OUT_OF_DATE_KHR: i32 = -1000001004;
 pub const VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT: i32 = 64;
 pub const VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT: i32 = 8;
 pub const VK_EXT_DEBUG_UTILS_EXTENSION_NAME: &CStr = c"VK_EXT_debug_utils";
+pub const VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME: &CStr = c"VK_EXT_swapchain_colorspace";
 pub const VK_FILTER_LINEAR: i32 = 1;
 pub const VK_FILTER_NEAREST: i32 = 0;
+pub const VK_FORMAT_A2B10G10R10_UNORM_PACK32: i32 = 64;
 pub const VK_FORMAT_B8G8R8A8_UNORM: i32 = 44;
 pub const VK_FORMAT_BC1_RGBA_SRGB_BLOCK: i32 = 134;
 pub const VK_FORMAT_BC1_RGBA_UNORM_BLOCK: i32 = 133;
@@ -58,9 +62,11 @@ pub const VK_FORMAT_D32_SFLOAT: i32 = 126;
 pub const VK_FORMAT_R16G16B16A16_SFLOAT: i32 = 97;
 pub const VK_FORMAT_R16G16B16A16_SNORM: i32 = 92;
 pub const VK_FORMAT_R16G16_SFLOAT: i32 = 83;
-pub const VK_FORMAT_R16_UINT: i32 = 74; pub const VK_FORMAT_R32_UINT: i32 = 98;
+pub const VK_FORMAT_R16_UINT: i32 = 74;
+pub const VK_FORMAT_R32G32B32A32_SFLOAT: i32 = 109;
 pub const VK_FORMAT_R32G32B32_SFLOAT: i32 = 106;
 pub const VK_FORMAT_R32_SFLOAT: i32 = 100;
+pub const VK_FORMAT_R32_UINT: i32 = 98;
 pub const VK_FORMAT_R8G8B8A8_SRGB: i32 = 43;
 pub const VK_FORMAT_R8G8B8A8_UNORM: i32 = 37;
 pub const VK_FORMAT_R8_UNORM: i32 = 9;
@@ -178,6 +184,7 @@ pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: i32 = 49;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES: i32 = 50;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: i32 = 51;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES: i32 = 53;
+pub const VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO: i32 = 17;
 pub const VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO: i32 = 26;
 pub const VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO: i32 = 25;
 pub const VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO: i32 = 27;
@@ -289,6 +296,7 @@ pub type VkPhysicalDeviceType = i32;
 pub type VkPipeline = u64;
 pub type VkPipelineBindPoint = i32;
 pub type VkPipelineCache = u64;
+pub type VkPipelineCacheCreateFlags = u32;
 pub type VkPipelineColorBlendStateCreateFlags = u32;
 pub type VkPipelineCreateFlags = u32;
 pub type VkPipelineDepthStencilStateCreateFlags = u32;
@@ -509,6 +517,8 @@ impl Default for VkPhysicalDeviceVulkan11Properties { fn default() -> Self { VkP
 impl Default for VkPhysicalDeviceVulkan12Features { fn default() -> Self { VkPhysicalDeviceVulkan12Features { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan13Features { pub sType: VkStructureType, pub pNext: *mut c_void, pub robustImageAccess: u32, pub inlineUniformBlock: u32, pub descriptorBindingInlineUniformBlockUpdateAfterBind: u32, pub pipelineCreationCacheControl: u32, pub privateData: u32, pub shaderDemoteToHelperInvocation: u32, pub shaderTerminateInvocation: u32, pub subgroupSizeControl: u32, pub computeFullSubgroups: u32, pub synchronization2: u32, pub textureCompressionASTC_HDR: u32, pub shaderZeroInitializeWorkgroupMemory: u32, pub dynamicRendering: u32, pub shaderIntegerDotProduct: u32, pub maintenance4: u32 }
 impl Default for VkPhysicalDeviceVulkan13Features { fn default() -> Self { VkPhysicalDeviceVulkan13Features { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkPipelineCacheCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkPipelineCacheCreateFlags, pub initialDataSize: usize, pub pInitialData: *const c_void }
+impl Default for VkPipelineCacheCreateInfo { fn default() -> Self { VkPipelineCacheCreateInfo { sType: VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPipelineColorBlendAttachmentState { pub blendEnable: u32, pub srcColorBlendFactor: VkBlendFactor, pub dstColorBlendFactor: VkBlendFactor, pub colorBlendOp: VkBlendOp, pub srcAlphaBlendFactor: VkBlendFactor, pub dstAlphaBlendFactor: VkBlendFactor, pub alphaBlendOp: VkBlendOp, pub colorWriteMask: VkColorComponentFlags }
 impl Default for VkPipelineColorBlendAttachmentState { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPipelineColorBlendStateCreateInfo { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkPipelineColorBlendStateCreateFlags, pub logicOpEnable: u32, pub logicOp: VkLogicOp, pub attachmentCount: u32, pub pAttachments: *const VkPipelineColorBlendAttachmentState, pub blendConstants: [f32; 4] }
@@ -661,6 +671,7 @@ table! { Device:
     vkCreateGraphicsPipelines(device: VkDevice, pipelineCache: VkPipelineCache, createInfoCount: u32, pCreateInfos: *const VkGraphicsPipelineCreateInfo, pAllocator: *const VkAllocationCallbacks, pPipelines: *mut VkPipeline) -> VkResult;
     vkCreateImage(device: VkDevice, pCreateInfo: *const VkImageCreateInfo, pAllocator: *const VkAllocationCallbacks, pImage: *mut VkImage) -> VkResult;
     vkCreateImageView(device: VkDevice, pCreateInfo: *const VkImageViewCreateInfo, pAllocator: *const VkAllocationCallbacks, pView: *mut VkImageView) -> VkResult;
+    vkCreatePipelineCache(device: VkDevice, pCreateInfo: *const VkPipelineCacheCreateInfo, pAllocator: *const VkAllocationCallbacks, pPipelineCache: *mut VkPipelineCache) -> VkResult;
     vkCreatePipelineLayout(device: VkDevice, pCreateInfo: *const VkPipelineLayoutCreateInfo, pAllocator: *const VkAllocationCallbacks, pPipelineLayout: *mut VkPipelineLayout) -> VkResult;
     vkCreateQueryPool(device: VkDevice, pCreateInfo: *const VkQueryPoolCreateInfo, pAllocator: *const VkAllocationCallbacks, pQueryPool: *mut VkQueryPool) -> VkResult;
     vkCreateSampler(device: VkDevice, pCreateInfo: *const VkSamplerCreateInfo, pAllocator: *const VkAllocationCallbacks, pSampler: *mut VkSampler) -> VkResult;
@@ -684,6 +695,7 @@ table! { Device:
     vkGetDeviceQueue(device: VkDevice, queueFamilyIndex: u32, queueIndex: u32, pQueue: *mut VkQueue);
     vkGetImageMemoryRequirements(device: VkDevice, image: VkImage, pMemoryRequirements: *mut VkMemoryRequirements);
     vkGetMemoryWin32HandlePropertiesKHR(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, handle: *mut c_void, pMemoryWin32HandleProperties: *mut VkMemoryWin32HandlePropertiesKHR) -> VkResult;
+    vkGetPipelineCacheData(device: VkDevice, pipelineCache: VkPipelineCache, pDataSize: *mut usize, pData: *mut c_void) -> VkResult;
     vkGetQueryPoolResults(device: VkDevice, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32, dataSize: usize, pData: *mut c_void, stride: u64, flags: VkQueryResultFlags) -> VkResult;
     vkGetSwapchainImagesKHR(device: VkDevice, swapchain: VkSwapchainKHR, pSwapchainImageCount: *mut u32, pSwapchainImages: *mut VkImage) -> VkResult;
     vkImportSemaphoreWin32HandleKHR(device: VkDevice, pImportSemaphoreWin32HandleInfo: *const VkImportSemaphoreWin32HandleInfoKHR) -> VkResult;

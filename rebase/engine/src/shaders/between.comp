@@ -40,7 +40,7 @@ void main(){
     vec4 g=textureGather(TEX(f.depthOld,POINT),o); float hi=max(max(g.x,g.y),max(g.z,g.w));
     bool mine=car(at); if(inside(o) && mine==carOld(o) && hi<=z*1.1+1e-6 && z<=hi*1.1+1e-6){ // it was already seen then: both pictures count
       vec3 b=fold(crisp(was,o,f.full)); bool ra=rim(f.depth,at,near), rb=rim(f.depthOld,o,z); c=ra==rb?(a+b)*.5:ra?b:a; vec3 G=place(f,s,near); float s0=1., s1=1.; bool by=false;
-      if(!mine && near>0. && !PLAIN && (f.mode&RAIN)==0 && f.night<.5 && byCar(f,G,.35)){ s0=sunAt(G); s1=sunAt(G+f.carGo.xyz); by=abs(s0-s1)>.08; } // the edge of the car's shadow: it is half of the car's way further
+      if(!mine && near>0. && !PLAIN && !CLOSED && f.night<.5 && byCar(f,G,.35)){ s0=sunAt(G); s1=sunAt(G+f.carGo.xyz); by=abs(s0-s1)>.08; } // the edge of the car's shadow: it is half of the car's way further
       if(by) c=mix(b,a,clamp((sunAt(G+f.carGo.xyz*.5)-s1)/(s0-s1),0.,1.)); else if(ra==rb){ float far=0., still=0.; const vec2 E[5]=vec2[5](vec2(0.),vec2(2.5,0.),vec2(-2.5,0.),vec2(0.,2.5),vec2(0.,-2.5));
       for(int i=0;i<5;i++){ vec2 d=E[i]/f.full; far+=most(abs(see(now,at+d)-see(was,o+d)))*.2; still+=most(abs(see(now,q+d)-see(was,q+d)))*.2; }
       c=mix(c,(see(now,q)+see(was,q))*.5,smoothstep(.03,.1,far)*(1.-smoothstep(.3,.7,still/max(far,1e-4)))); } // shadows and reflections go with the car, not with the road they are on

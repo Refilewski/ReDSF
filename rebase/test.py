@@ -1,6 +1,6 @@
 """All tests of rebase with one command, without starting the game.
 
-    python rebase/test.py                     every group: rust, lua, compare, logger
+    python rebase/test.py                     every group: rust, film, lua, compare, logger
     python rebase/test.py rust lua            chosen groups; x32dbg only when named (60 s, opens a window)
     python rebase/test.py --changed           groups whose files changed since they last passed
     python rebase/test.py --save              remembers the numbers in test.json; later runs are compared with them
@@ -29,7 +29,7 @@ PASSED = RESULTS / "passed.json"  # {group: when it last passed}
 LIMIT = 180  # seconds for a test
 LESS, MORE, INFO = "less", "more", "info"  # what is better; INFO: a change matters, but it is not known whether it is good
 SLACK = {"cost of a step [us]": 0.3}  # a measured time varies; all other numbers repeat to the last digit
-FILES = {"rust": ("engine", "common", "lib"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "x32dbg": ("physics/x32dbg", "common")}
+FILES = {"rust": ("engine", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "x32dbg": ("physics/x32dbg", "common")}
 MADE = {"target", "bin", "out", "logs", "hd", "nr", "__pycache__", "images"}  # folders with results, not with sources
 
 
@@ -100,16 +100,20 @@ class Test:
 def tests():
     logs = [HERE / f"physics/logs/{n}.dsflog" for n in re.findall(r"\d{8}-\d{6}", (HERE / "engine/src/bin/check.rs").read_text("utf-8"))]
     maps, scripts = [GAME / "Install/san_francisco.dngc", ARCHIVE], [GAME / "media/ScriptsLuaScripts.fchunk", ARCHIVE]
-    py, check, dsf = sys.executable, *(str(HERE / f"engine/target/release/{n}.exe") for n in ("check", "dsf"))
+    py, check, dsf = sys.executable, *(str(HERE / f"engine/target/release/{n}.exe") for n in ("check", "ReDSF"))
     def rust(name, *args, **k): return Test("rust", name, "engine", [check, name, *args], data=k.pop("data", maps), **k)
     def picture(name, *style): return Test("rust", f"picture {name}", "engine", [dsf, "--shot", str(RESULTS / f"{name}.png"), "--frames", "120", "--gas", "1", *style], r"Vulkan errors: 0;", data=maps)
     return [
         Test("rust", "build", "engine", [shutil.which("pwsh") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"], r"^\s*Finished"),
         rust("game", data=maps + logs, good=r"^Agrees with the recordings of the game", numbers=recordings), rust("track", "62", numbers=track), rust("city", "62", "1", numbers=city), rust("turn", "62", "171", numbers=turns),
         rust("kerb", "62", good=r"^made up .*rocking: 0$", numbers=kerbs), rust("cars", good=r"^cars: 150 of 150 drive"), rust("looks", good=r"^looks: written and read back the same"),
+        rust("roads", good=r"^roads: cars and people get along"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
+        Test("rust", "parts", "engine", ["cargo", "test", "--release", "--lib"], r"^test result: ok\. [1-9]"),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),
         picture("modern"), picture("original", "--style", "look=original"), picture("no-rays", "--style", "rays=0 film=2 mood=Fog"),
+        Test("film", "MCP and recording", "film", [py, "check_mcp.py"], r"^OK\s*\Z", data=maps),
+        Test("film", "DaVinci Resolve", "film", [py, "check_resolve.py"], r"^OK\s*\Z", data=[Path("C:/Program Files/Blackmagic Design/DaVinci Resolve/fuscript.exe")]),
         # "drives" last, so that out/used.tsv stays from the finished mission
         Test("lua", "mission 1: stands", "missions", [py, "run.py", "150", "stands"], r"^MISSION 1 NOT FINISHED", data=scripts), Test("lua", "mission 1: drives", "missions", [py, "run.py", "150", "drives"], r"^MISSION 1 FINISHED", mission, scripts),
         Test("compare", "bridge and MCP", "compare", [py, "build.py"], r"^OK\s*\Z", data=[EXE, *maps]),
@@ -164,8 +168,10 @@ def run_all(groups):
         built = pool.submit(chain, rust[:1])
         def engine():
             built.result(); ok = rust and rust[0].result == "passed"; pictures = [t for t in rust[1:] if t.name.startswith(("picture", "window"))]
-            if ok: return [pool.submit(chain, pictures, True), *(pool.submit(run, t) for t in rust[1:] if t not in pictures)]
+            if ok: return [pool.submit(chain, pictures + groups["film"], True), *(pool.submit(run, t) for t in rust[1:] if t not in pictures)]
             for t in rust[1:]: t.result, t.why = "left out", "the engine was not built"
+            if not rust: return [pool.submit(chain, groups["film"], True)]
+            for t in groups["film"]: t.result, t.why = "left out", "the engine was not built"
             return []
         def drivers():
             if logger and logger[0].result != "passed":
@@ -237,6 +243,8 @@ def main():
     chosen = a.groups or (changed() if a.changed else [g for g in FILES if g != "x32dbg"])
     if not chosen: print("Nothing has changed since the tests last passed."); return 0
     found = [t for t in tests() if t.group in chosen]; RESULTS.mkdir(exist_ok=True); run_all({g: [t for t in found if t.group == g] for g in FILES})
+    for t in found:
+        if not t.result: t.result, t.why = "FAILED", "was not run"  # never silently
 
     wide = max(len(t.name) for t in found) + 2; table = [f"{'group':<9}{'test':<{wide}}{'result':<10}{'time':>7}"]
     table += [f"{t.group:<9}{t.name:<{wide}}{t.result:<10}{f'{t.time:.1f} s' if t.time else '-':>7}  {t.why}".rstrip() for t in found]

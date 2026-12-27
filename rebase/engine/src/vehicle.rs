@@ -588,6 +588,12 @@ impl Vehicle {
     /// Pushes the car out of an obstacle; returns how hard it hit
     pub fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); let vn = -dot(self.vel_at(add(at, self.pos, -1.)), n); self.impulse(at, n, 0., RUB * clamp((vn - 0.5) / 2., 0., 1.)) }
 
+    /// A blow against something that can be moved: its outline from above, lowest and highest point, speed, mass. Both get their share. Returns the place, the push on the other (N·s) and how fast they met
+    pub fn bump(&mut self, other: &[crate::collision::P2], lo: f64, hi: f64, vel: V3, mass: f64) -> Option<(V3, V3, f64)> {
+        let y = self.pos[1]; if y + self.lo[1] > hi || y + self.hi[1] < lo { return None; } let (l, h) = self.shell; let own = hull([[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| { let p = self.world([a, 0., b]); [p[0], p[2]] }).to_vec());
+        let o = overlap(&own, other)?; let n = [o.n[0], 0., o.n[1]]; let at = [o.at[0], y, o.at[1]]; let k = mass / (mass + self.mass); self.pos = add(self.pos, n, (o.depth * k).min(0.3)); let (v, w, many) = (self.vel, self.ang, self.blows.len()); self.vel = sub(self.vel, vel); let from = self.vel;
+        let fast = self.impulse(at, n, 0.1, RUB); let gain = sub(self.vel, from); self.vel = add(v, gain, k); self.ang = add(w, sub(self.ang, w), k); for b in &mut self.blows[many..] { b.2 *= k; } if fast > 0.3 { self.bump = self.time; self.hit = self.hit.max(fast * k); } Some((at, mulk(gain, -k * self.mass), fast))
+    }
     fn collide(&mut self, land: &dyn Land) {
         let (lo, hi, pos) = (self.lo, self.hi, self.pos); let y = pos[1]; let (floor, roof) = (y + lo[1] + 0.35, y + hi[1]);
         let (l, h) = self.shell; let corners = [[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| self.world([a, 0., b]));

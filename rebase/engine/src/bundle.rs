@@ -1,5 +1,5 @@
-//! One program with everything inside: the files of the game and the larger textures glued to the end of dsf.exe and read from there, never unpacked.
-//! `dsf.exe --pack file.exe` makes it. It holds the data of the user's own copy of the game, so it is for the user only, not for sending.
+//! One program with everything inside: the files of the game and the larger textures glued to the end of ReDSF.exe and read from there, never unpacked.
+//! `ReDSF.exe --pack file.exe` makes it. It holds the data of the user's own copy of the game, so it is for the user only, not for sending.
 //!   the program; the files, each from a multiple of 4096; the list, "path \t position \t size \n"; u64 position and u64 size of the list, MARK
 use crate::pack::{u64_, Res};
 use std::{collections::HashMap, env, fs::{self, File}, io::{self, BufWriter, Write}, os::windows::fs::FileExt, path::{Path, PathBuf}, sync::OnceLock};
@@ -29,7 +29,7 @@ pub fn open(path: &Path) -> io::Result<(File, u64, u64)> { match place(path) { S
 
 /// files: the path inside and where it is now
 pub fn pack(to: &Path, files: &[(String, PathBuf)]) -> Res<u64> {
-    if inside().is_some() { return Err("this program already has everything inside, use the plain dsf.exe".into()); }
+    if inside().is_some() { return Err("this program already has everything inside, use the plain ReDSF.exe".into()); }
     let bad = |p: &Path, e: io::Error| format!("{}: {e}", p.display()); let exe = env::current_exe().map_err(|e| e.to_string())?; let size = |p: &Path| fs::metadata(p).map(|m| m.len()).map_err(|e| bad(p, e));
     let round = |n: u64| n.next_multiple_of(4096); let mut at = round(size(&exe)?); let mut list = vec![]; for (_, p) in files { let n = size(p)?; list.push((at, n)); at = round(at + n); }
     let text: String = files.iter().zip(&list).map(|(f, l)| format!("{}\t{}\t{}\n", f.0, l.0, l.1)).collect(); let total = at + text.len() as u64 + 32; if total >= MOST { return Err(format!("{total} bytes together, Windows starts programs below {MOST}")); }

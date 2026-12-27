@@ -53,21 +53,40 @@ fn gather(sun: &Table, more: Option<&Table>, h: f64, d: V3, s: V3, c: Option<f64
     }
     if ground { let e = add([0., r, 0.], d, far); let mu = dot(e, s) / len(e); l = add(l, each(left, sun.at(0., mu)), 0.2 / std::f64::consts::PI * mu.max(0.)); } (l, even)
 }
+/// How bright the street lamps are at such a moment: they come on while the sun is setting
+fn lamps(x: f64) -> f64 { let k = clamp((x - 3.15) / 0.3, 0., 1.); k * k * (3. - 2. * k) }
+/// The hour of HOURS that has everything such a moment needs
+pub fn nearest(x: f64) -> usize { if lamps(x) > 0. { NIGHT } else { (x.round().max(0.) as usize).min(NIGHT - 1) } }
 impl Air {
-    pub fn new(hour: usize) -> Air {
-        let up = HOURS[hour].2.to_radians(); let k = up.cos() / SIDE[0].hypot(SIDE[1]); let dir = [SIDE[0] * k, up.sin(), SIDE[1] * k]; let pi = std::f64::consts::PI;
+    pub fn new(hour: usize) -> Air { let day = Air::sun(HOURS[hour].2); if hour == NIGHT { day.moon() } else { day } }
+    /// Any moment from the day (0) through the sunset (3) and dusk to the night (4), for films in which time runs. night: that light, worked out before. The second result: how bright the lamps of the city are
+    pub fn between(hour: f64, night: &Air) -> (Air, f64) {
+        let x = clamp(hour, 0., NIGHT as f64); let lamps = lamps(x); if x <= 3. { let i = (x as usize).min(2); return (Air::sun(mix(HOURS[i].2, HOURS[i + 1].2, x - i as f64)), lamps); }
+        let low = -5.; if x < 3.5 { return (Air::sun(mix(HOURS[3].2, low, (x - 3.) * 2.)), lamps); } let k = (x - 3.5) * 2.; let dusk = Air::sun(low); // first the sun goes down, then the moon comes out
+        (Air { dir: night.dir, sun: mulk(night.sun, k), around: ease(dusk.around, night.around, k), px: dusk.px.iter().zip(&night.px).map(|(a, b)| ease(*a, *b, k)).collect() }, lamps)
+    }
+    /// up: how high the sun stands, in degrees; also a little below the horizon
+    fn sun(up: f64) -> Air {
+        let up = up.to_radians(); let k = up.cos() / SIDE[0].hypot(SIDE[1]); let dir = [SIDE[0] * k, up.sin(), SIDE[1] * k]; let pi = std::f64::consts::PI;
         let sun = Table::new(128, 32, -0.2, through);
         // light scattered again and again: two times worked out, the rest as a row of ever smaller parts
         let more = Table::new(24, 12, -0.2, |h, mu| { let s = [(1. - mu * mu).max(0.).sqrt(), mu, 0.]; let (mut l, mut e) = ([0.; 3], [0.; 3]); const N: usize = 64; for i in 0..N { let y = 1. - (i as f64 + 0.5) * 2. / N as f64; let (r, a) = ((1. - y * y).sqrt(), i as f64 * 2.399963); let q = gather(&sun, None, h.max(1.), [r * a.cos(), y, r * a.sin()], s, None, 16); l = add(l, q.0, 1. / N as f64); e = add(e, q.1, 4. * pi / N as f64); } [0, 1, 2].map(|k| l[k] / (1. - e[k]).max(0.1)) });
         let s = [up.cos(), up.sin(), 0.]; let half: Vec<V3> = std::thread::scope(|t| { let (sun, more) = (&sun, &more); (0..H).map(|y| t.spawn(move || (0..=W / 2).map(|x| { let (e, a) = (((y as f64 + 0.5) / H as f64).powi(2) * pi / 2., (x as f64 + 0.5) / W as f64 * 2. * pi); let d = [e.cos() * a.cos(), e.sin(), e.cos() * a.sin()]; mulk(gather(sun, Some(more), 60., d, s, Some(dot(d, s)), 32).0, POWER * pi) }).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect() }); // times pi: the engine leaves out the 1/pi of matt surfaces
         let px: Vec<V3> = (0..H * W).map(|i| half[i / W * (W / 2 + 1) + (i % W).min(W - 1 - i % W)]).collect();
         let (mut around, mut all) = ([0.; 3], 0.); for (i, c) in px.iter().enumerate() { let v = ((i / W) as f64 + 0.5) / H as f64; let e = v * v * pi / 2.; let w = e.sin() * e.cos() * v; around = add(around, *c, w); all += w; }
-        let day = Air { dir, sun: mulk(sun.at(60., up.sin()), POWER), around: mulk(around, 1. / all), px }; if hour != NIGHT { return day; }
+        Air { dir, sun: mulk(sun.at(60., up.sin()), POWER), around: mulk(around, 1. / all), px }
+    }
+    fn moon(self) -> Air { let (dir, day) = (self.dir, self);
         // the moon: the same light, only very weak and blue (weak for the eye, in truth 400 000 times); low in the sky the lamps of the city light up the haze
         let moon = |c: V3, k: f64| [c[0] * k * 0.80, c[1] * k * 0.95, c[2] * k * 1.05]; let px = day.px.iter().enumerate().map(|(i, c)| { let v = ((i / W) as f64 + 0.5) / H as f64; add(moon(*c, 0.007), [0.020, 0.013, 0.007], (-v * v * 9.).exp()) }).collect(); Air { dir, sun: moon(day.sun, 0.014), around: add(moon(day.around, 0.024), [0.005, 0.004, 0.003], 1.), px }
     }
 }
 #[cfg(test)] mod tests { use super::*;
+    /// Time that runs: no jump on the way, and at the whole hours the same as in the menu
+    #[test] fn time_runs() {
+        let night = Air::new(NIGHT); let y = |c: V3| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; let of = |x: f64| { let a = Air::between(x, &night).0; (y(a.around), y(a.sun)) }; for h in 0..=NIGHT { let (a, b) = (Air::new(h), of(h as f64)); assert!((y(a.around) - b.0).abs() < 1e-6 && (y(a.sun) - b.1).abs() < 1e-6, "{h}"); }
+        let mut was = of(2.6); for i in 1..=56 { let now = of(2.6 + i as f64 * 0.025); assert!((now.0 - was.0).abs() < 0.05 && (now.1 - was.1).abs() < 0.35, "{i}: {was:?} {now:?}"); was = now; } assert_eq!((nearest(0.4), nearest(3.), nearest(3.4), nearest(4.)), (0, 3, NIGHT, NIGHT));
+    }
     #[test] fn hours() {
         let night = Air::new(NIGHT); assert!(night.sun.iter().chain(&night.around).all(|x| *x > 0. && *x < 0.2)); let all: Vec<Air> = (0..NIGHT).map(Air::new).collect(); let y = |c: V3| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         for a in &all { assert!(a.px.iter().flatten().chain(&a.sun).chain(&a.around).all(|x| x.is_finite() && *x > 0.)); assert!((len(a.dir) - 1.).abs() < 1e-9); println!("sun {:.2?} around {:.2?}", a.sun, a.around); }

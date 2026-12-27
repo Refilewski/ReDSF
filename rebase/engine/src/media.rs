@@ -31,6 +31,8 @@ fn fonts(game: &Path) -> Res<HashMap<String, Font>> {
 }
 /// Only the letters of the menu: for the picture that is shown while everything else is read
 pub fn letters(game: &Path) -> Res<Font> { let mut f = fonts(game)?; let k = f.keys().find(|k| k.starts_with("Agency")).cloned().ok_or("no font Agency")?; f.remove(&k).ok_or("no font Agency".into()) }
+/// A small "DRV SF" sleeve for the music panel. The game has no pictures of its songs; this one is probably its SocialUpdate_icon: the one of 128 x 128 in GUI_Permanent.fchunk. None: the file is not there, the panel does without
+pub fn sleeve(game: &Path) -> Option<Image> { let b = Pack::open(&game.join("media/GUI_Permanent.fchunk")).ok()?.whole().ok()?; let mut o = 0; loop { let q = find(&b, b"DDS \x7c\0\0\0", o)?; if b.len() > q + 88 && (u32_(&b, q + 12), u32_(&b, q + 16), &b[q + 84..q + 88]) == (128, 128, b"DXT5") { return Dds::after(&b, q).ok()?.rgba().ok(); } o = q + 4; } }
 /// Texts of the game in English, by number
 fn strings(game: &Path) -> Res<HashMap<u32, String>> {
     let s = Pack::open(&game.join("Locale/English/global.fchunk"))?; let r = root(&s)?[0].down(&s, &["NONR", "SLRR"])?; let (list, all) = (r.down(&s, &["SLRC"])?, r.down(&s, &["SLRS"])?); let (list, all) = (list.read(&s)?, all.read(&s)?);

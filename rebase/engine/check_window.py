@@ -1,5 +1,6 @@
-"""Tries the real window: menu, styles, quality, cars and the free camera, with keys and mouse sent only to it: python check_window.py [dsf.exe]
+"""Tries the real window: menu, styles, quality, cars and the free camera, with keys and mouse sent only to it: python check_window.py [ReDSF.exe]
 
+Then twice more: with the best settings (DLSS 5, FSR 4 and generated pictures together, when the folder nr is there), and with a mistake made on purpose, which has to end the program and be in its log.
 A copy of the program runs beside the screen (DSF_ASIDE) from a folder of its own, so the user's keyboard, settings and open window stay alone.
 """
 import _winapi, ctypes, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
@@ -48,7 +49,7 @@ def discord(name, got):
 
 
 with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=True) as tmp:
-    exe = Path(tmp) / "dsf.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/dsf.exe", exe); (Path(tmp) / "car-icons-150.png").write_bytes(b"")  # no small pictures here: they take half a minute
+    exe = Path(tmp) / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (Path(tmp) / "car-icons-150.png").write_bytes(b"")  # no small pictures here: they take half a minute
     env = {**os.environ, "DSF_ASIDE": "1", "DSF_GAME_DIR": str(GAME), "DSF_DISCORD": f"123,dsf-test-{os.getpid()}-"}; told = []; threading.Thread(target=discord, args=(f"dsf-test-{os.getpid()}-", told), daemon=True).start(); p = subprocess.Popen([exe], env=env, cwd=tmp); saved = Path(tmp) / "graphics.txt"
     try:
         end = time.time() + 30; h = None
@@ -67,4 +68,22 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         except subprocess.TimeoutExpired: check("Exit in the menu ends the program", False)
     finally:
         if p.poll() is None: p.kill(); p.wait()
+    def log(q): return "".join(f.read_text(encoding="utf-8", errors="replace") for f in (Path(tmp) / "logs").glob(f"*_window_{q.pid}.log"))
+    first = log(p); odd = [w for w in ("graphics card: ", "loaded; ", "driving", "Exit in the menu", "ended") if w not in first] + [l for l in first.splitlines() if re.search("PANIC|HANG|CRASH", l)]; check("the log of a good drive", not odd, f"{odd}\n{first[:3000]}")
+    nr = HERE / "nr"; saved.write_text("look=modern2\n[modern2]\nquality=best\n[console]\n"); env.pop("DSF_DISCORD")
+    if nr.is_dir(): env["DSF_NR_DIR"] = str(nr)
+    p = subprocess.Popen([exe], env=env, cwd=tmp)
+    try:
+        end = time.time() + 30; h = None; want = r"DLSS 5 [\d.]+ ms" if nr.is_dir() else "fps"
+        while time.time() < end and p.poll() is None and not (h and re.search(want, title(h))): time.sleep(.2); h = window(p.pid)
+        check("the best settings draw", h and re.search(want, title(h)), h and title(h)); seen = set()
+        press(h, ENTER); end = time.time() + 6
+        while time.time() < end and p.poll() is None: seen.add(title(h)); time.sleep(.25)
+        text = log(p); check("and go on drawing", p.poll() is None and len(seen) > 5 and "PANIC" not in text and "HANG" not in text, f"{len(seen)} titles; {text[-900:]}"); print("      " + title(h))
+    finally:
+        if p.poll() is None: p.kill(); p.wait()
+    p = subprocess.Popen([exe], env={**env, "DSF_BREAK": "1"}, cwd=tmp, stderr=subprocess.DEVNULL)
+    try: code = p.wait(30)
+    except subprocess.TimeoutExpired: code = "it hangs"; p.kill(); p.wait()
+    text = log(p); check("a mistake ends the program and is in the log", code == 101 and "PANIC: " in text and "asked for by DSF_BREAK" in text, f"{code}; {text[-600:]}")
 print("OK" if not bad else f"{len(bad)} wrong"); sys.exit(bool(bad))

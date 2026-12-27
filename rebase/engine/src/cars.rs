@@ -2,7 +2,7 @@
 //! Rewritten from driversf-forza (MIT, Copyright (c) 2026 xob0t): formats/{vehicles,vehicle_mesh,upvh,vo3d}.py, convert/paint.py, convert/forza2dsf/wheels.py (rest height)
 //! and the "physical" scene of game/car_render.py, plus our former exporter. `check_data.py` compares every car with those programs.
 //! A car is three entries of the archive: 0 the full one (textures, paints, wheels, handling; its shape is for damage), 1 the interior, 2 the clean exterior drawn here.
-use crate::{data::Drive, math::{dot, V3}, pack::*};
+use crate::{data::Drive, math::{add, clamp, cross, dot, len, matrix, mulk, norm, sub, M4, V3}, pack::*};
 use std::{collections::{BTreeMap, HashMap, HashSet}, path::Path};
 
 const fn id(b: [u8; 8]) -> Uid { u64::from_le_bytes(b) }
@@ -52,7 +52,68 @@ pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub h
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
 /// shade: triangles (points only) of the simpler body that throws the shadow in the game
-pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive }
+pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* where the driver and the one beside him sit, and the hub of the steering wheel (markers 10, 11, 47) */ pub seats: [Option<V3>; 3] }
+
+/// The rim of a steering wheel in the car: its middle, the way it looks (to the driver), its radius and how thick it is (half)
+#[derive(Clone, Copy, Debug)] pub struct Rim { pub mid: V3, pub axis: V3, pub r: f64, pub thick: f64 }
+impl Rim { pub fn usual(hub: V3) -> Rim { let (s, c) = 24f64.to_radians().sin_cos(); Rim { mid: hub, axis: [0., s, -c], r: 0.176, thick: 0.014 } }
+    /// Where the wheel is when it is turned by w, -1 to 1, against the car
+    pub fn turned(&self, w: f64) -> M4 { let a = clamp(w, -1., 1.) * TURN; let axis = mulk(self.axis, -1.); let (s, c) = a.sin_cos(); let t = |v: V3| add(add(mulk(v, c), cross(axis, v), s), axis, dot(axis, v) * (1. - c)); matrix(t([1., 0., 0.]), t([0., 1., 0.]), t([0., 0., 1.]), sub(self.mid, t(self.mid))) }
+    /// Which triangles are the wheel. verts: 9 numbers a point. What hangs together goes together: all of it must lie in the flat round space of the wheel
+    pub fn own(&self, verts: &[f32]) -> Vec<bool> {
+        let key = |v: &[f32]| [v[0], v[1], v[2]].map(|x| (x * 1e4).round() as i32); let mut at: HashMap<[i32; 3], usize> = HashMap::new(); let mut up: Vec<usize> = vec![]; let mut good: Vec<bool> = vec![]; fn top(up: &mut [usize], mut i: usize) -> usize { while up[i] != i { up[i] = up[up[i]]; i = up[i]; } i }
+        let ids: Vec<usize> = verts.chunks_exact(9).map(|v| *at.entry(key(v)).or_insert_with(|| { let d = sub([v[0], v[1], v[2]].map(|x| x as f64), self.mid); let a = dot(d, self.axis); up.push(up.len()); let o = len(sub(d, mulk(self.axis, a))); good.push((-0.09..0.05).contains(&a) && o < self.r + self.thick + 0.012 || (-0.3..0.05).contains(&a) && o < 0.09); /* the column behind it hangs on it */ up.len() - 1 })).collect();
+        for t in ids.chunks_exact(3) { for k in 1..3 { let (a, b) = (top(&mut up, t[0]), top(&mut up, t[k])); up[a] = b; } } for i in 0..up.len() { if !good[i] { let t = top(&mut up, i); good[t] = false; } } ids.chunks_exact(3).map(|t| good[top(&mut up, t[0])]).collect()
+    } }
+/// How far the wheel turns with the hands on it, in radians
+pub const TURN: f64 = 0.6;
+/// Where the driver sits. floor: the height the shoes stand on, front: how far ahead the room for the feet ends, roof: the lining over the head (none in an open car: infinite), side: how far from the middle of the car the door begins, all in the car
+#[derive(Clone, Copy, Debug)] pub struct Seat { pub at: V3, pub rim: Rim, pub floor: f64, pub front: f64, pub roof: f64, pub side: f64 }
+impl Car {
+    /// The seat of the driver, with the room for the legs as it is in the mesh. The floor is the highest sheet that goes on level ahead of the cushion, under the steering wheel; where it ends or climbs is the wall behind the engine.
+    /// In a few cars (126) the marker of the seat lies at the very bottom: then he sits a little higher
+    pub fn seat(&self) -> Option<Seat> {
+        let mut at = self.seats[0]?; let rim = self.rim().unwrap_or_else(|| Rim::usual(self.hub().unwrap_or(add(at, [0., 0.47, 0.43], 1.))));
+        let rows = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75].map(|z| self.layers(at[0], at[2] + z)); let has = |l: &[f64], y: f64| l.iter().any(|q| (q - y).abs() < 0.025);
+        let floor = rows.iter().flatten().copied().filter(|y| *y < at[1] + 0.2 && rows.iter().filter(|l| has(l, *y)).count() >= 5).fold(f64::MIN, f64::max); let floor = if floor > f64::MIN { floor } else { at[1] - 0.15 };
+        let mut front = 0.7; while front < 1. && [-0.15, 0., 0.15].into_iter().all(|x| has(&self.layers(at[0] + x, at[2] + front + 0.05), floor)) { front += 0.05; } // both feet need it: the wheel arch takes a part
+        let front = at[2] + front;
+        // a roof is there when it also covers the place between the seats. Of its sheets the lowest counts
+        let top = |x: f64, z: f64| { let l = self.layers(x, at[2] + z); let t = *l.first()?; (t > at[1] + 0.5).then(|| (t, l.iter().copied().filter(|y| t - y < 0.08).fold(t, f64::min))) };
+        let mid = [-0.3, 0.].map(|z| top(0., z)); let roof = if let [Some(a), Some(b)] = mid { let high = a.0.max(b.0) - 0.12; /* lower: a headrest under an open hatch */ [-0.4, -0.3, -0.2, -0.1, 0.].into_iter().flat_map(|z| [-0.08, 0.08].map(|x| top(at[0] + x, z))).flatten().filter(|t| t.0 > high).map(|t| t.1).fold(f64::INFINITY, f64::min) } else { f64::INFINITY };
+        let far = at[0].abs(); let side = [0.2, 0.35, 0.5, 0.65].into_iter().flat_map(|z| [0.1, 0.2, 0.3].map(|y| self.across(floor + y, at[2] + z))).flatten().map(|x| x * if at[0] < 0. { -1. } else { 1. }).filter(|x| *x > far + 0.16).fold(f64::INFINITY, f64::min);
+        let belly = [-0.1, 0., 0.1].into_iter().filter_map(|z| self.layers(at[0], at[2] + z).last().copied()).filter(|y| *y < at[1] + 0.2).fold(f64::MIN, f64::max); at[1] = at[1].max(belly + 0.06); Some(Seat { at, rim, floor, front, roof, side })
+    }
+    /// The heights of everything of the body that lies above or below one place of the car, from the top
+    pub fn layers(&self, x: f64, z: f64) -> Vec<f64> { self.pierce(1, [x, 0., z]) }
+    /// The same from side to side, at one height
+    pub fn across(&self, y: f64, z: f64) -> Vec<f64> { self.pierce(0, [0., y, z]) }
+    /// Where a line along the axis k through a point goes through the body, from the highest number
+    fn pierce(&self, k: usize, p: V3) -> Vec<f64> { let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+        let mut all = vec![]; for m in &self.materials { let Some(g) = m.groups.first().filter(|g| g.0 < 0) else { continue }; for t in m.verts[..g.2 as usize * 9].chunks_exact(27) {
+            let [a, b, c] = [0, 9, 18].map(|k| [t[k] as f64, t[k + 1] as f64, t[k + 2] as f64]); let (e, f, d) = (sub(b, a), sub(c, a), sub(p, a)); let q = e[i] * f[j] - f[i] * e[j]; if q.abs() < 1e-9 { continue; }
+            let (u, v) = ((d[i] * f[j] - f[i] * d[j]) / q, (e[i] * d[j] - d[i] * e[j]) / q); if u >= 0. && v >= 0. && u + v <= 1. { all.push(a[k] + u * e[k] + v * f[k]); }
+        } } all.sort_by(|a, b| b.total_cmp(a)); all
+    }
+    /// The hub of the steering wheel. In car 243 the game's file has it 3 m over the roof: then the usual height over the seat
+    fn hub(&self) -> Option<V3> { let h = self.seats[2]?; Some(match self.seats[0] { Some(s) if (h[1] - s[1]).abs() > 1. => [h[0], s[1] + 0.47, h[2]], _ => h }) }
+    /// Looks for the ring of points around the hub: the tilt, place and radius with points all the way round
+    pub fn rim(&self) -> Option<Rim> {
+        let hub = self.hub()?; let mut p: Vec<V3> = vec![]; for m in &self.materials { for v in m.verts.chunks_exact(9) { let d = sub([v[0] as f64, v[1] as f64, v[2] as f64], hub); if len(d) < 0.27 { p.push(d); } } }
+        let mut best = (0., Rim::usual(hub)); for tilt in 4..=20 { let (s, c) = (tilt as f64 * 3.).to_radians().sin_cos(); let (axis, up) = ([0., s, -c], [0., c, s]); let q: Vec<_> = p.iter().map(|d| (dot(*d, axis), d[0].hypot(dot(*d, up)), dot(*d, up).atan2(d[0]))).collect();
+            for o in -8..=8 { let o = o as f64 * 0.01; let near: Vec<_> = q.iter().filter(|a| (a.0 - o).abs() < 0.016).collect(); for r in 0..=24 { let r = 0.14 + r as f64 * 0.004; let mut has = [0u32; 24]; for a in near.iter().filter(|a| (a.1 - r).abs() < 0.013) { has[((a.2 / std::f64::consts::TAU + 0.5) * 24.) as usize % 24] += 1; } let full = has.iter().filter(|n| **n > 0).count() as f64; let much = full + has.iter().map(|n| (*n).min(12)).sum::<u32>() as f64 * 0.01 - (tilt as f64 * 3. - 24.).abs() * 0.01; if much > best.0 { best = (much, Rim { mid: add(hub, axis, o), axis, r, thick: 0.014 }); } } } }
+        if best.0 < 20. { return None; } let mut b = best.1; let mut ring = vec![];
+        for _ in 0..12 { // then exactly: the tilt and the middle that leave no slope between the top and the bottom
+            let up = norm(cross([1., 0., 0.], b.axis)); let up = if up[1] < 0. { mulk(up, -1.) } else { up }; ring = p.iter().map(|d| sub(add(*d, hub, 1.), b.mid)).map(|d| { let (x, y) = (d[0], dot(d, up)); (dot(d, b.axis), x.hypot(y), y) }).filter(|q| q.0.abs() < 0.024 && (q.1 - b.r).abs() < 0.024).collect::<Vec<(f64, f64, f64)>>(); if ring.len() < 12 { return None; }
+            let n = ring.len() as f64; let mean = |f: &dyn Fn(&(f64, f64, f64)) -> f64| ring.iter().map(f).sum::<f64>() / n; let (a, r, y) = (mean(&|q| q.0), mean(&|q| q.1), mean(&|q| q.2)); let all = mean(&|q| (q.2 - y).powi(2)).max(1e-9); let (lean, off) = (mean(&|q| (q.0 - a) * (q.2 - y)) / all, mean(&|q| (q.1 - r) * (q.2 - y)) / all * r);
+            b.axis = norm(add(b.axis, up, -lean * 0.8)); b.mid = add(add(b.mid, b.axis, (a - lean * y) * 0.8), up, off * 0.8); b.r += ((r - off * y / r) - b.r) * 0.8;
+        }
+        // how thick it is, and exactly where: only from the upper arc, where the hands are and no spokes
+        let up = norm(cross([1., 0., 0.], b.axis)); let up = if up[1] < 0. { mulk(up, -1.) } else { up }; let arc: Vec<(f64, f64)> = p.iter().map(|d| sub(add(*d, hub, 1.), b.mid)).map(|d| (d, dot(d, up))).filter(|(d, y)| *y > 0.45 * d[0].hypot(*y)).map(|(d, y)| (dot(d, b.axis), d[0].hypot(y))).collect(); let (mut a, mut r) = ((-0.02, 0.02), (b.r - 0.02, b.r + 0.02));
+        for _ in 0..6 { let (ca, cr) = ((a.0 + a.1) / 2., (r.0 + r.1) / 2.); let near: Vec<_> = arc.iter().filter(|q| (q.0 - ca).hypot(q.1 - cr) < 0.027).collect(); if near.len() < 12 { break; } let ends = |f: &dyn Fn(&(f64, f64)) -> f64| { let mut v: Vec<f64> = near.iter().map(|q| f(q)).collect(); v.sort_by(f64::total_cmp); (v[v.len() / 25], v[v.len() - 1 - v.len() / 25]) }; (a, r) = (ends(&|q| q.0), ends(&|q| q.1)); }
+        Some(Rim { mid: add(b.mid, b.axis, (a.0 + a.1) / 2.), r: (r.0 + r.1) / 2., thick: clamp(((a.1 - a.0) + (r.1 - r.0)) / 4., 0.008, 0.02), ..b })
+    }
+}
 
 /// One car of the list. class: the game's own label, like "Cop Car 04"
 pub struct Info { pub id: u32, pub model: String, pub class: String }
@@ -150,6 +211,12 @@ impl Garage {
         Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, list })
     }
 
+    /// The sounds of a car: its table of events, its bank and, for 19 cars, the grains of the engine
+    pub fn voice(&self, car: u32) -> Res<crate::sound::Voice> {
+        guarded(&format!("Sounds of car {car}"), || { let e = self.slots.get(&car).and_then(|&i| self.root.get(i)).ok_or("not in the game")?; let s = &self.pack; let v = e.down(s, &["NONR", "VSRT"])?; let g = match v.kid(s, "GRBK")? { Some(g) => Some(g.read(s)?), None => None }; crate::sound::Voice::read(&v.down(s, &["VSVH"])?.read(s)?, &v.down(s, &["SBAK"])?.read(s)?, g.as_deref()) })
+    }
+    /// The bank of tyres, wind and knocks that all cars share
+    pub fn common_voice(path: &Path) -> Res<Vec<u8>> { let s = Pack::open(path)?; let e = *root(&s)?.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; Ok(e.down(&s, &["NONR", "VSRT", "SBAK"])?.read(&s)?.into_owned()) }
     /// body: which version of the body; ALL: all of them at once, for the tests
     pub fn load(&self, car: u32, body: usize) -> Res<Car> { guarded(&format!("Car {car}"), || self.read(car, body)) }
     fn read(&self, car: u32, body: usize) -> Res<Car> {
@@ -175,7 +242,8 @@ impl Garage {
         let (records, wheels) = (u32_(&h, 16) as usize, u16_(&h, 0x52) as usize); let mut at = 0x60 + records * 0x50;
         let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
         let (hinges, shapes) = (table(byte(0x2A), 0x30), table(byte(0x2B), 0xB0));
-        for (n, size) in [(word(0x28), 0x20), (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
+        let marks = table(word(0x28), 0x20); let seats = [10u16, 11, 47].map(|role| (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == role).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64)));
+        for (n, size) in [ (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
         // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
         let first = table(word(0x32), 0x40); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, h[o + 0x2F] & 31 | match h[o + 0x2E] { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 } << 5)).collect();
         let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
@@ -284,6 +352,6 @@ impl Garage {
             let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shadow without vertices")?, m.ibs.get(&q.ib).ok_or("a shadow without indices")?); let pos = vb.has(0).ok_or("a shadow without positions")?;
             for t in ib[q.first..q.first + q.count].chunks_exact(3) { let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().all(|&i| i < vb.count) { for i in t { shade.extend(vb.get(pos, i)[..3].iter().map(|x| x / 4096.)); } } }
         } }
-        Ok(Car { shade, panels, scratches, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+        Ok(Car { seats, shade, panels, scratches, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
     }
 }

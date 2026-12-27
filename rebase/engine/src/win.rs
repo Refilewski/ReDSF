@@ -32,8 +32,8 @@ pub fn now() -> SYSTEMTIME { let mut t = SYSTEMTIME::default(); unsafe { GetLoca
 
 /// Keys by their place on the keyboard (scan code, +256: extended), so other layouts work the same
 pub mod key {
-    pub const W: u16 = 0x11; pub const A: u16 = 0x1E; pub const S: u16 = 0x1F; pub const D: u16 = 0x20; pub const C: u16 = 0x2E; pub const R: u16 = 0x13; pub const T: u16 = 0x14; pub const N: u16 = 0x31; pub const P: u16 = 0x19; pub const B: u16 = 0x30; pub const F2: u16 = 0x3C; pub const F3: u16 = 0x3D; pub const F4: u16 = 0x3E; pub const F5: u16 = 0x3F; pub const F6: u16 = 0x40; pub const F7: u16 = 0x41; pub const F8: u16 = 0x42; pub const F9: u16 = 0x43; pub const H: u16 = 0x23; pub const L: u16 = 0x26; pub const K: u16 = 0x25;
-    pub const SPACE: u16 = 0x39; pub const TAB: u16 = 0x0F; pub const TILDE: u16 = 0x29; pub const F11: u16 = 0x57; pub const F12: u16 = 0x58; pub const ESC: u16 = 0x01; pub const ENTER: u16 = 0x1C; pub const ENTER2: u16 = 0x11C; pub const BACK: u16 = 0x0E; pub const SHIFT: u16 = 0x2A; pub const CTRL: u16 = 0x1D; pub const E: u16 = 0x12; pub const Q: u16 = 0x10; pub const F: u16 = 0x21; pub const V: u16 = 0x2F; pub const UP: u16 = 0x148; pub const DOWN: u16 = 0x150; pub const LEFT: u16 = 0x14B; pub const RIGHT: u16 = 0x14D;
+    pub const W: u16 = 0x11; pub const A: u16 = 0x1E; pub const S: u16 = 0x1F; pub const D: u16 = 0x20; pub const C: u16 = 0x2E; pub const R: u16 = 0x13; pub const T: u16 = 0x14; pub const N: u16 = 0x31; pub const P: u16 = 0x19; pub const B: u16 = 0x30; pub const F2: u16 = 0x3C; pub const F3: u16 = 0x3D; pub const F4: u16 = 0x3E; pub const F5: u16 = 0x3F; pub const F6: u16 = 0x40; pub const F7: u16 = 0x41; pub const F8: u16 = 0x42; pub const F9: u16 = 0x43; pub const H: u16 = 0x23; pub const L: u16 = 0x26; pub const K: u16 = 0x25; pub const M: u16 = 0x32; pub const COMMA: u16 = 0x33; pub const DOT: u16 = 0x34;
+    pub const SPACE: u16 = 0x39; pub const TAB: u16 = 0x0F; pub const TILDE: u16 = 0x29; pub const F11: u16 = 0x57; pub const F12: u16 = 0x58; pub const ESC: u16 = 0x01; pub const ENTER: u16 = 0x1C; pub const ENTER2: u16 = 0x11C; pub const BACK: u16 = 0x0E; pub const SHIFT: u16 = 0x2A; pub const CTRL: u16 = 0x1D; pub const E: u16 = 0x12; pub const Q: u16 = 0x10; pub const F: u16 = 0x21; pub const V: u16 = 0x2F; pub const G: u16 = 0x22; pub const J: u16 = 0x24; pub const X: u16 = 0x2D; pub const Z: u16 = 0x2C; pub const I: u16 = 0x17; pub const O: u16 = 0x18; pub const DEL: u16 = 0x153; pub const ONE: u16 = 0x02; pub const ZERO: u16 = 0x0B; pub const LESS: u16 = 0x1A; pub const MORE: u16 = 0x1B; pub const UP: u16 = 0x148; pub const DOWN: u16 = 0x150; pub const LEFT: u16 = 0x14B; pub const RIGHT: u16 = 0x14D;
 }
 /// Again: a key held down repeats itself; Grab: the button of the mouse, Move: how far it went while held, Point: where it is when it is not held, Wheel: notches, up is positive
 pub enum Event { Down(u16), Again(u16), Up(u16), Lost, Grab(bool, i32, i32), Move(i32, i32), Point(i32, i32), Wheel(i32), Close }
@@ -81,7 +81,7 @@ impl Window {
     pub fn show(&self) { unsafe { if std::env::var_os("DSF_ASIDE").is_some() { SetWindowPos(self.h, 1 as H, 20000, 100, 1296, 759, 0x50); } else { ShowWindow(self.h, 3); } } }
     pub fn size(&self) -> (i32, i32) { let mut r = RECT::default(); unsafe { GetClientRect(self.h, &mut r) }; (r.r, r.b) }
     pub fn title(&self, t: &str) { unsafe { SetWindowTextW(self.h, wide(t).as_ptr()); } }
-    pub fn say(&self, title: &str, text: &str) { unsafe { MessageBoxW(self.h, wide(text).as_ptr(), wide(title).as_ptr(), 0x40); } }
+    pub fn say(&self, title: &str, text: &str) { crate::log::asking(text, || unsafe { MessageBoxW(self.h, wide(text).as_ptr(), wide(title).as_ptr(), 0x40); }) }
     pub fn events(&self) -> Vec<Event> {
         unsafe { let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, null_mut(), 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
         EVENTS.with_borrow_mut(|q| std::mem::take(&mut q.0))
@@ -108,8 +108,8 @@ unsafe fn modest() {
     if open(-1isize as H, 0x88, &mut token) != 0 { set(token, 25, (&raw const label).cast(), 28); }
 }
 /// A question with Yes and No
-pub fn ask(text: &str) -> bool { unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("ReDSF").as_ptr(), 0x24) == 6 } }
-pub fn complain(text: &str) { unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("ReDSF").as_ptr(), 0x10); } }
+pub fn ask(text: &str) -> bool { crate::log::asking(text, || unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("ReDSF").as_ptr(), 0x24) == 6 }) }
+pub fn complain(text: &str) { crate::log::asking(text, || unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("ReDSF").as_ptr(), 0x10); }) }
 
 /// Asks for a folder in the window of the Explorer, where a path can also be pasted. None: cancelled
 pub fn folder(question: &str) -> Option<std::path::PathBuf> {

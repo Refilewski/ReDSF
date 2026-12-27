@@ -31,7 +31,7 @@ def processes():
 
 def stale():
     """Programs older than their sources"""
-    pairs = [("engine", "engine/build.ps1", REBASE / "engine/target/release/dsf.exe", [REBASE / "engine/src"]), ("bridge", "compare/build.py", REBASE / "compare/bin/dsf_bridge.dll", [REBASE / "compare/src", REBASE / "common/inject.h"]),
+    pairs = [("engine", "engine/build.ps1", REBASE / "engine/target/release/ReDSF.exe", [REBASE / "engine/src"]), ("bridge", "compare/build.py", REBASE / "compare/bin/dsf_bridge.dll", [REBASE / "compare/src", REBASE / "common/inject.h"]),
              ("logger", "physics/build.py", REBASE / "physics/bin/dsf_logger.dll", [REBASE / "physics/src", REBASE / "common/inject.h"]), ("mod", "mod/tools/build-mod.ps1", ROOT / "mod/build/dsf_enhanced.asi", [ROOT / "mod/dsf-enhanced/src"])]
     for name, how, made, sources in pairs:
         if not made.exists(): yield f"{name}: not built ({how})"; continue
@@ -42,7 +42,7 @@ def stale():
 def state():
     changed = git("status", "--porcelain", "-unormal").splitlines(); ahead = git("rev-list", "--count", "@{u}..HEAD").strip()
     print(f"git       {git('branch', '--show-current').strip()}, last commit {git('log', '-1', '--format=%h %s (%cr)').strip()}\n          {len(changed)} files not committed, {ahead or '?'} commits not pushed")
-    on = processes(); print("running   " + (", ".join(n for n, p in (("game", "driver.exe"), ("our engine", "dsf.exe"), ("x32dbg", "x32dbg.exe"), ("mod's helper", "dsf-dlss5-helper.exe")) if p in on) or "nothing of ours"))
+    on = processes(); print("running   " + (", ".join(n for n, p in (("game", "driver.exe"), ("our engine", "redsf.exe"), ("x32dbg", "x32dbg.exe"), ("mod's helper", "dsf-dlss5-helper.exe")) if p in on) or "nothing of ours"))
     print("mods      " + ("no game in " + str(GAME) if not GAME.is_dir() else "on in the game" if (GAME / "winmm.dll").exists() else "off: the clean game (how to switch: mod/STATUS.md)"))
     old = list(stale()); print("builds    " + ("\n          ".join(old) if old else "all newer than their sources"))
     logs = sorted((Path(tempfile.gettempdir()) / "redsf-test").glob("*.log"))
@@ -123,7 +123,7 @@ def check():
 
 # --- space
 
-PLACES = [("rebase/engine/DriverSF.exe", "dsf.exe --pack"), ("rebase/engine/target", "engine/build.ps1"), ("rebase/engine/hd", "engine/hd.py, hours of the card"), ("rebase/engine/nr", "downloaded OpenNR"), ("rebase/physics/logs", "recorded drives: cannot be made again"), ("rebase/physics/bin", "physics/build.py"),
+PLACES = [("rebase/engine/DriverSF.exe", "ReDSF.exe --pack"), ("rebase/engine/target", "engine/build.ps1"), ("rebase/engine/hd", "engine/hd.py, hours of the card"), ("rebase/engine/nr", "downloaded OpenNR"), ("rebase/engine/nr-0.7.1", "the OpenNR before 0.8.2"), ("rebase/engine/films", "drives and films of the user: cannot be made again"), ("rebase/physics/logs", "recorded drives: cannot be made again"), ("rebase/physics/bin", "physics/build.py"),
           ("rebase/missions/out", "missions/run.py"), ("rebase/compare/out", "working pictures"), ("mod/build", "mod/tools/build-mod.ps1"), ("mod/backups", "reports and old documents"), ("mod/opennr-test", "OpenNR, used by the game"), ("mod/dsf-enhanced/build", "do not delete"), ("mod/dsf-enhanced/dlss5", "do not delete"),
           ("Driver San Francisco/_backup", "copies of saves and files: do not delete"), ("Driver San Francisco/dsf_enhanced", "HD textures of the mod"), (".git", "")]
 

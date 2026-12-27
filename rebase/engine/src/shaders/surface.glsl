@@ -57,7 +57,7 @@ Surface city(Frame f, Material m, Cell c, vec3 P, vec4 T, vec2 T3, vec4 L, float
   if(m.alphaRef>=0. && t.a<m.alphaRef) s.cut=true;
   if(m.diffuse2!=NONE) t=mix(t,TAPS(m.diffuse2,two,T3,0.),L.z);
   float gloss=(m.flags&SHAPED)!=0?t.r:t.a, key=gloss;
-  if(atlas&&!PLAIN&&f.night>0.&&(f.rooms==NONE||texelFetch(tex2[nonuniformEXT(f.rooms)],ivec2(L.zw*255.+.5)&31,0).r<.5)) gloss=min(gloss,.4); // no light behind it, see room()
+  if(atlas&&f.night>0.&&(f.rooms==NONE||texelFetch(tex2[nonuniformEXT(f.rooms)],ivec2(L.zw*255.+.5)&31,0).r<.5)) gloss=min(gloss,.4); // no light behind it, see room()
   if(m.marks!=NONE) t.rgb*=TAPS(m.marks,one,T.zw,0.).rgb*4.;
   if(m.lines!=NONE){ vec3 l=TAPS(PLAIN?m.lines2:m.lines,one,T3,0.).rgb; t.rgb=mix(t.rgb,l.r*m.tint,l.b); gloss=mix(gloss,l.g,l.b); }
   s.n=normalize(N+vec3(0.,1e-4,0.)); if((m.flags&TWO)!=0 && !front && !PLAIN) s.n=-s.n; // the game does not turn anything over
@@ -123,19 +123,19 @@ vec3 haze(Frame f, vec3 c, float far, vec3 d){ if(PLAIN) return mix(c,f.air.haze
 struct Skin { vec3 albedo; float gloss, back, alpha; }; // gloss: strength of the highlight, back: of the reflection (paint: how much of it is paint)
 Skin car(Frame f, CarMaterial m, vec4 t, float ne){
   Skin s; s.gloss=t.g; s.back=t.b; s.alpha=1.;
-  if(m.prog==0){ float k=f.paint.y+(1.-f.paint.y)*pow(max(1e-4,1.-ne),f.paint.x); s.albedo=t.r*(1.+t.b*(mix(f.c2,f.c3,k)-1.)); }
+  if(m.prog==0){ float k=m.paint.y+(1.-m.paint.y)*pow(max(1e-4,1.-ne),m.paint.x); s.albedo=t.r*(1.+t.b*(mix(m.c2,m.c3,k)-1.)); }
   else if(m.prog==1){ s.albedo=vec3(PLAIN?t.r:t.r*t.b); s.back=t.g; s.alpha=t.b; }
   else { s.albedo=m.packed_!=0?t.rrr:t.rgb; float k=PLAIN?m.sharp.z:m.spec.z; s.gloss=k<.5?1.:(k<1.5?t.g:t.a); s.back=t.g; s.alpha=m.prog==3?t.a:1.; }
   return s;
 }
 // Paint rubbed off a dented panel. H: place on the game's sheet of scratches, damage of the panel. The sheet is the game's; how the damage brings it out and the colour of the metal are mine
 void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
-  uint tex=floatBitsToUint(f.coat.w); if(m.prog!=0 || H.z<=.004 || tex==NONE) return; vec4 t=TAP(tex,REPEAT,H.xy); float bare=max(1.-t.a,clamp(1.-2.*t.b,0.,1.)*.7)*min(H.z*2.5,1.); // alpha 1: whole paint, blue 0: fine scratches
+  uint tex=m.marks; if(m.prog!=0 || H.z<=.004 || tex==NONE) return; vec4 t=TAP(tex,REPEAT,H.xy); float bare=max(1.-t.a,clamp(1.-2.*t.b,0.,1.)*.7)*min(H.z*2.5,1.); // alpha 1: whole paint, blue 0: fine scratches
   s.albedo=mix(s.albedo,vec3(.2,.2,.205),bare); s.gloss*=1.-.75*bare; s.back*=1.-bare;
 }
 // How bright a lamp of the original game is by day: its running lights are always on. The numbers are from Driver.exe (driversf-forza, research/lights.md), times the mood's vehColourBoost
-float lamp(Frame f, uint kind){
-  float brake=clamp(f.set1.x/3.,0.,1.); kind&=31u; return f.air.boost*(kind==2u?brake:kind==3u?2.:kind==6u||kind==7u?.5*brake:kind==8u?f.set1.z:kind==18u?3.:kind==19u?10.:kind>=20u&&kind<=23u?1.:kind>=24u&&kind<=28u?max(.2,brake):kind==29u?1.:0.);
+float lamp(Frame f, CarMaterial m, uint kind){
+  float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; return f.air.boost*(kind==2u?brake:kind==3u?2.:kind==6u||kind==7u?.5*brake:kind==8u?m.coat.w:kind==18u?3.:kind==19u?10.:kind>=20u&&kind<=23u?1.:kind>=24u&&kind<=28u?max(.2,brake):kind==29u?1.:0.);
 }
 const vec3 LAMPS[5]=vec3[5](vec3(.588,0.,0.),vec3(1.,.229,.001),vec3(1.,.361,0.),vec3(1.,.958,.76),vec3(.876,.892,1.));
 // What the player's car reflects in the original game: the picture of the scene, laid on half a ball turned to the camera (paint-re.md)
@@ -150,11 +150,11 @@ vec3 carLight(Frame f, CarMaterial m, Skin s, vec3 n, vec3 E, float ao, float di
     if(m.prog==1) return light*s.albedo+(env*min(F*1.35+.03,1.)+sun)*s.back;
     // The colour: half of it fine metal flakes, which mirror the light softly in the colour of the paint, half pigment. Seen flat the flakes get darker, so the shape of the body shows
     float flakes=.55*s.back; vec3 deep=s.albedo*mix(vec3(1.),s.albedo/max(max(s.albedo.r,max(s.albedo.g,s.albedo.b)),1e-3),.85); F=.05+.95*pow(1.-ne,5.);
-    vec3 metal=deep*flakes*(dir*SUN*(.55*pow(RL,14.)+.5*pow(RL,60.))+.55*about+.45*env)*mix(.55,1.25,ne); return min(light*deep*(1.-F)*(1.-.45*flakes)+metal+(env*F+sun)*s.gloss,24.);
+    vec3 metal=deep*flakes*(dir*SUN*(.55*pow(RL,14.)+.5*pow(RL,60.))+.55*about+.45*env)*mix(.55,1.25,ne); return min(light*deep*(1.-F*smoothstep(0.,.3,s.gloss))*(1.-.45*flakes)+metal+(env*F+sun)*s.gloss,24.);
   }
   if(m.prog==0){
-    vec3 h=dir*CARSPEC*s.gloss*(pow(RL,1500.)+f.coat.x*pow(RL,f.coat.y)*s.back*s.albedo); float fr=max(.025,pow(1.-ne,f.paint.w)-.5);
-    return min(light*s.albedo+h+clamp(s.gloss*fr*f.paint.z*MIRROR*env,0.,1.),6.);
+    vec3 h=dir*CARSPEC*s.gloss*(pow(RL,1500.)+m.coat.x*pow(RL,m.coat.y)*s.back*s.albedo); float fr=max(.025,pow(1.-ne,m.paint.w)-.5);
+    return min(light*s.albedo+h+clamp(s.gloss*fr*m.paint.z*MIRROR*env,0.,1.),6.);
   }
   if(PLAIN&&m.prog==2) return min(light*s.albedo+dir*CARSPEC*m.sharp.x*s.gloss*pow(RL,m.sharp.y)+clamp(s.back*max(m.shine.y,m.shine.z+pow(1.-ne,m.shine.w))*m.shine.x*MIRROR*env,0.,1.),6.); // one formula of the game for bumpers, lamps and wheels, only the numbers differ
   if(PLAIN&&m.prog==1) return light*s.albedo+dir*CARSPEC*s.back*pow(RL,1500.)+clamp(s.back*max(.2,.9-ne)*.25*MIRROR*env,0.,1.); // the game's glass

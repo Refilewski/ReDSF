@@ -85,6 +85,38 @@ From xob0t/driversf-forza (MIT, v1.0.2 of 2026-12-25; our copy in `lib/` is from
 - `research/traffic.md` and `game/traffic_ai.py`: which cars drive on which road (`san_franciscoAI.fchunk`, section AIEX). They do not describe the course of the roads.
 - Forks by Somemustangidunno: `driversf-forza-custom` (MIT) has `research/panel-state.md` (a part of the car: touched from 0.19 damage, hangs from 0.50, falls off from 0.54-0.80; one measurement by its author). `driversf-felony-scanner` (MIT) plays police radio; its recordings are from NFS, do not use them.
 
+## Sounds (2026-12-27)
+
+Confirmed on files, unless marked. The layout of the banks is from driversf-forza (MIT), its parser of Wwise banks is in our git history before `c05edf3`; notes in `lib/driversf-forza/research/engine-sound.md`. Names are hashed with FNV-1 of the small letters.
+- **Cars:** `Install/dngvehicles.sp`, NONR/VSRT: `VSVH` (table of events), `SBAK` (Wwise bank, version 48), `GRBK` (grains of 19 cars: 4-bit differences, the first sample is given, each grain is two turns of the shaft; the low half of the last number is its rpm).
+- **Shared by all cars:** SSIC/NONR/VSRT, bank `8ecb2282`; `VSCH` has its events: rolling, skidding (start, stop), two empty, knock, wind (start, stop).
+- **`media/WWiseDefault.pck`** (AKPK): header, languages, list of banks, list of streams; an entry is 24 bytes: number, alignment, size, 0, block, language. Banks: `HUD` (menu, ambience), `Collision`, `Pedestrian`, `Music_01` to `Music_08`, and one with the buses and what every parameter is at the start.
+- **Hits:** `media/WWiseCollisions.fchunk`: CPAR (two masks of materials, event, least and largest push, 1 = scraping), SFAD (mask of surfaces, switch for the tyres). Roads are 1 and 5, grass 4 and 7, gravel 2 and 3.
+- **Parameters** (read from `Driver.exe`): 0x8B2370 (engine speed, slip), 0x552920 (load), 0x553AF0 (tyres), 0x54FD50 (knocks), 0x48E930 (which hit).
+- **Kinds of samples:** 2 = IMA in blocks of 36 bytes, 0xFFFE = plain, 0xFFFF = Vorbis without headers. Its 598 codebooks lie in `Driver.exe`, table of pointers at 0xFE35F8 (version 1.04).
+- **Music:** events `Play_Music_Light_00`-`39` and `Play_Music_Dark_00`-`39` (0x542590), 76 exist. Each stream has a mark (chunk LIST, labl) "Mus_artist_title".
+
+## Roads for traffic (2026-12-27)
+
+`media/san_franciscoAI.fchunk`, AIRT/NONR/AIEX: from +0x50 a list of pairs (count, offset); below, the place in that list. Read from `Driver.exe` (0x906DC0-0x907490, 0x910AE0), confirmed on the file: curves end where the next one begins (median 0.1 mm), all lanes for cars lie on asphalt.
+- **0x50 roads**, 0x34 bytes: length, +4 and +8 first connection at each end (u16; +4: roads that go on, list 0xC0; +8: roads behind a crossing, list 0xC8), +0x18 first segment, +0x1C name (in 0x178), +0x1E and +0x20 how many connections, +0x26 how many segments, +0x2A flags (bit 1 missing: a tunnel, a guess).
+- **Connection**: u16, the low 15 bits are the road, the highest bit says which end of it (0 beginning).
+- **0x58 segments**, 0x50 bytes: +0x34 set of lanes, +0x38 first curve, +0x3A first point, +0x3C first distance (u16), +0x40 how many curves.
+- **0x60 curves**: three vectors; place = point + s*a + s²*b + s³*c, s in metres. **0x68** points, **0x70** distances.
+- **0x108 sets of lanes** (first, count), **0x110 lanes**, 16 bytes: left and right edge in metres to the right of the middle line, +8 kind: 1 cars along the road, 2 against it, 3 people, 0 the rest.
+- Which cars drive where: `lib/driversf-forza/research/traffic.md`.
+
+## People (2026-12-27)
+
+`Install/character_global.fchunk`, PCKG with MDXN and NONR, confirmed on the file.
+- **PDMD**: 73 descriptions of 72 bytes from +0x50: name, +24 shape, +32 skeleton, +40 thing in the hand, +48 palette, +56 row of the palette (times 2048).
+- **MODL**: as in cars; level of detail 4 has about 1900 triangles. Points of 20 bytes in half precision: place and u, normal and v, two bones and their shares.
+- **Colours**: the picture has 16 people in 4 x 4 fields; its alpha, divided by 16, says which of the 16 colours of the row goes over it.
+- **UPCB**: skeletons. `skel_if` and `skel_im` have 16 bones of 0x70 bytes: name, +0x24 parent, +0x30 turn, +0x40 place, then the same the other way round.
+- **AGRA**: animations, 3.5 MB, not read.
+- **People of the story** (Tanner, Jones, Jericho) hang on `skel_gm`, 60 bones with fingers and face. Tanner's shape is not in this file: it is the first `CHAR` piece of `Install/Challenges.sp` (MDXN: one picture 1024 x 512, points of 24 bytes with four bones and four shares; NONR/MODL: the number of the shape at +0x50, the same as at +24 of `DriTanner` in PDMD). Confirmed on the files.
+- **Where people sit in a car**: UPVH records of type 3 (markers), role 10 the driver, 11 the passenger, 47 the hub of the steering wheel. Read from 15 cars.
+
 ## Water (2026-12-27)
 
 Confirmed on files and in the running game. Material program `water/sea_01`: `g_texDiffuseMap` is one picture of the bottom of the whole bay (uv = world xz * 9.3006e-5 + 0.5), `g_texNormalMap` and `g_texNormalMap2` are two maps of waves (uv = xz * 0.1 and xz * 0.006, direction in the channels G and A) that drift by (-0.02, 0.004) and (-0.0016, 0.0016) a second, `g_texCubeMap` holds the clouds it mirrors.

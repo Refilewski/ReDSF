@@ -25,7 +25,14 @@ impl Place {
 /// low, high: damage at the right side of the car (-x) and at the left one (+x), 0 to 1. crack: 0 to 3, for the glass
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Part { pub low: f64, pub high: f64, pub crack: u8, pub state: u8, angle: f64, spin: f64, free: Option<Free> }
-impl Part { pub fn at(&self, x: f64) -> f64 { clamp((self.low + self.high) / 2. + (self.high - self.low) / 2. * x, 0., 1.) } } // x: -1 to 1 across the car
+impl Part {
+    /// For the takes (take.rs)
+    pub fn whole(&self) -> bool { self.low == 0. && self.high == 0. && self.state == 0 && self.crack == 0 && self.angle == 0. && self.free.is_none() }
+    pub fn write(&self, o: &mut crate::take::Put) { for x in [self.low, self.high, self.crack as f64, self.state as f64, self.angle] { o.n(x); } o.b(self.free.is_some()); if let Some(f) = &self.free { o.p(f.pos); for a in f.axes { o.v(a); } } }
+    pub fn read(r: &mut crate::take::Get) -> Part { let mut p = Part { low: r.n(), high: r.n(), crack: r.n() as u8, state: r.n() as u8, angle: r.n(), spin: 0., free: None }; if r.b() { p.free = Some(Free { pos: r.p(), axes: [r.v(), r.v(), r.v()], vel: [0.; 3], ang: [0.; 3], still: 9. }); } p }
+    pub fn place(&self) -> Place { match self.free { Some(f) => Place::Away(f.pos, f.axes), None if self.angle != 0. => Place::Turned(self.angle), None => Place::Shut } }
+    pub fn at(&self, x: f64) -> f64 { clamp((self.low + self.high) / 2. + (self.high - self.low) / 2. * x, 0., 1.) } // x: -1 to 1 across the car
+}
 
 /// total: 0 new, 1 a wreck
 #[derive(Clone)]
@@ -40,7 +47,7 @@ impl Damage {
     pub fn panels(&self) -> &[Panel] { &self.panels }
     /// How wide half the car is
     pub fn wide(&self) -> f64 { self.half[0] }
-    pub fn places(&self) -> Vec<Place> { self.parts.iter().map(|p| match p.free { Some(f) => Place::Away(f.pos, f.axes), None if p.angle != 0. => Place::Turned(p.angle), None => Place::Shut }).collect() }
+    pub fn places(&self) -> Vec<Place> { self.parts.iter().map(|p| p.place()).collect() }
 
     /// After every step of the physics
     pub fn step(&mut self, car: &Vehicle, land: &dyn Land) {

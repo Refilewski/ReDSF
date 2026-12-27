@@ -1,4 +1,4 @@
-"""Talking to the running game (through dsf_bridge.dll) and to our engine (dsf.exe --remote)."""
+"""Talking to the running game (through dsf_bridge.dll) and to our engine (ReDSF.exe --remote)."""
 import os, struct, subprocess, sys, time
 from pathlib import Path
 
@@ -46,10 +46,10 @@ def attach(wait=60, folder=HERE / "bin"):
 
 class Engine:
     """Our engine without a window. Its commands: rebase/engine/src/remote.rs"""
-    EXE = REBASE / "engine/target/release/dsf.exe"
+    EXE = REBASE / "engine/target/release/ReDSF.exe"
 
     def __init__(self):
-        if not self.EXE.exists(): raise Problem("No dsf.exe: run rebase/engine/build.ps1.")
+        if not self.EXE.exists(): raise Problem("No ReDSF.exe: run rebase/engine/build.ps1.")
         self.born = os.path.getmtime(self.EXE); self.last = ""
         self.p = subprocess.Popen([self.EXE, "--remote"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW)
         self.state = self.answer()

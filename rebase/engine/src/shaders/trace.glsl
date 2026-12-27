@@ -18,7 +18,7 @@ float blocked(vec3 P, vec3 d, float from, float to, uint mask){
 // The same, faster and rougher: leaves count as whole
 bool shut(vec3 P, vec3 d, float to){ rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,CITY,P,0.,d,to); rayQueryProceedEXT(q); return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT; }
 // The sun on a thing that a ray has met. The light baked by the game is only right for the hour of the game
-float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if((f.mode&RAIN)!=0&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
+float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if(CLOSED&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
 struct Hit { float t; vec3 P, n, albedo, light, glow; }; // t: -1 when there is only the sky
 // cone: how much wider the ray gets with each metre
 Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
@@ -27,16 +27,16 @@ Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
   h.t=rayQueryGetIntersectionTEXT(q,true); h.P=P+d*h.t; Piece p=Pieces(f.pieces).p[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)]; Draw r=p.draws.d[rayQueryGetIntersectionGeometryIndexEXT(q,true)];
   uvec3 c=corners(p,r,rayQueryGetIntersectionPrimitiveIndexEXT(q,true)); vec2 b=rayQueryGetIntersectionBarycentricsEXT(q,true); vec3 w=vec3(1.-b.x-b.y,b); bool front=rayQueryGetIntersectionFrontFaceEXT(q,true);
   if(p.car!=0){
-    CarMaterial m=CarMaterials(f.carMaterials).m[r.material]; Words v=p.verts; vec3 n=vec3(0.); vec2 T=vec2(0.); float ao=0.; vec3 H=vec3(0.);
+    CarMaterial m=CarMaterials(f.carMaterials).m[r.material+p.car-1u]; Words v=p.verts; vec3 n=vec3(0.); vec2 T=vec2(0.); float ao=0.; vec3 H=vec3(0.);
     for(int k=0;k<3;k++){ uint i=c[k]*9; n+=w[k]*vec3(uintBitsToFloat(v.w[i+3]),uintBitsToFloat(v.w[i+4]),uintBitsToFloat(v.w[i+5])); T+=w[k]*unpackHalf2x16(v.w[i+6]); uint q=v.w[i+8]; ao+=w[k]*float(q&255u)/255.; H+=w[k]*vec3(unpackHalf2x16(v.w[i+7]),float(q>>16)/65535.); }
     h.n=normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true))*n); if(dot(h.n,d)>0.) h.n=-h.n; lod_=log2(max(h.t*cone,1e-4)*.3); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,max(dot(h.n,-d),0.)); scratch(f,m,H,s);
-    Cell e=Cells(f.cells).c[f.carCell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+(PLAIN?max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.):sunny(h.P,h.n))*SUN*shade(f,h.P); vec3 no; h.light+=lamps(f,h.P,h.n,-d,1.,no); return h;
+    Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+(PLAIN?max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.):sunny(h.P,h.n))*SUN*shade(f,h.P); vec3 no; h.light+=lamps(f,h.P,h.n,-d,1.,no); return h;
   }
   Material m=Materials(f.materials).m[r.material]; bool leaf=(m.flags&LEAF)!=0; Vertex A=point(p.verts,c.x,leaf), B=point(p.verts,c.y,leaf), C=point(p.verts,c.z,leaf);
   if((m.flags&LEAF)!=0){ lod_=-7.; crown(m,A); crown(m,B); crown(m,C); } else { vec2 u=B.uv.xy-A.uv.xy, v=C.uv.xy-A.uv.xy; lod_=.5*log2(max(abs(u.x*v.y-u.y*v.x),1e-9)/max(length(cross(B.pos-A.pos,C.pos-A.pos)),1e-9)); }
   lod_+=log2(max(h.t*cone,1e-4)/max(.2,abs(dot(d,normalize(A.nrm+vec3(0.,1e-4,0.))))));
   Surface s=city(f,m,Cells(f.cells).c[p.cell],h.P,A.uv*w.x+B.uv*w.y+C.uv*w.z,A.uv3*w.x+B.uv3*w.y+C.uv3*w.z,A.light*w.x+B.light*w.y+C.light*w.z,A.h*w.x+B.h*w.y+C.h*w.z,A.nrm*w.x+B.nrm*w.y+C.nrm*w.z,front);
-  h.n=dot(s.n,d)>0.?-s.n:s.n; h.albedo=s.albedo; h.light=m.light==4?vec3(1.):s.amb*ambient(s.n)+(PLAIN?baked(m,s):leaf?clamp(dot(s.n,SUNDIR)*.5+.4,0.,1.)*s.extra*step(.01,sunny(h.P,SUNDIR)):sunny(h.P,h.n))*SUN*shade(f,h.P);
+  h.n=dot(s.n,d)>0.?-s.n:s.n; if((f.mode&SNOW)!=0&&m.light!=4&&(m.flags&WATER)==0) s.albedo=mix(s.albedo,vec3(.80,.84,.90),(leaf?.35:ASPHALT?.45:.9)*smoothstep(.35,.75,s.n.y)*smoothstep(.15,.45,s.amb)); h.albedo=s.albedo; h.light=m.light==4?vec3(1.):s.amb*ambient(s.n)+(PLAIN?baked(m,s):leaf?clamp(dot(s.n,SUNDIR)*.5+.4,0.,1.)*s.extra*step(.01,sunny(h.P,SUNDIR)):sunny(h.P,h.n))*SUN*shade(f,h.P);
   if(!PLAIN){
     if((m.flags&WATER)!=0){ h.albedo=vec3(.05,.09,.10); h.n=vec3(0.,1.,0.); }
     if(f.night>0.){ vec3 no; if(m.light==4) h.light*=.45; else h.light+=lamps(f,h.P,h.n,-d,1.,no); if(abs(h.n.y)<.5){ if((m.flags&ATLAS)!=0&&s.gloss>.42) h.glow=room(f,h.P,h.n,.42,d,h.t+60.)*smoothstep(.42,.8,s.gloss)*(.35+2.2*luma(s.albedo)); else if((m.flags&WINDOW)!=0) h.glow=room(f,h.P,h.n,.7,d,h.t+60.)*s.extra; } }

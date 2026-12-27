@@ -17,6 +17,7 @@ Facts and paths are in the `CLAUDE.md` and `STATUS.md` files. Here is only the o
 |---|---|
 | how the game looks, FPS, NR, effects, textures | `mod/CLAUDE.md`, `mod/STATUS.md` |
 | the new engine, driving, collisions, Lua, the logger | `rebase/CLAUDE.md`, then the README of the folder it names |
+| a film, editing, DaVinci Resolve | the skill `davinci-resolve` |
 
 Only "kontynuuj" without a project: take the one from the last conversation or memory. If that is not clear, ask.
 Do not read the archive `mod/backups/md-*` without need.
@@ -38,11 +39,11 @@ Do not read the archive `mod/backups/md-*` without need.
 
 ### The engine's picture
 
-1. **Look first**: the same views before and after, side by side: street, car from the front, hills, night in rain, bridge. A picture without a window: `dsf.exe --shot p.png --size 2560x1440 --place 1 --style "look=modern quality=max hour=night rain=1"`.
+1. **Look first**: the same views before and after, side by side: street, car from the front, hills, night in rain, bridge. A picture without a window: `ReDSF.exe --shot p.png --size 2560x1440 --place 1 --style "look=modern quality=max hour=night rain=1"`.
 2. **Measure**: the same command with `--frames 60` writes the card's time and its parts. Compare old and new in one session, at High, Ultra and Max.
 3. Original and Console are measured against the game: in `shots.py` their 6 pictures must stay at 0.0000. When the change of Modern is right, `shots.py --save`.
 4. Rays: an effect that is not seen from the chase camera is not worth its time.
-5. Pictures for README.md only through `python rebase/compare/gallery.py`: it signs them (style and settings upper left, ReDSF lower right) and makes the sliders.
+5. Pictures for README.md only through `python rebase/compare/gallery.py`: it signs them (style and settings upper left, ReDSF lower right; nothing on pictures of the real game) and makes `slider.html`. Look at every picture before it goes public.
 
 ### A release
 

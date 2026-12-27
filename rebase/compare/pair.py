@@ -91,7 +91,7 @@ class Pair:
 
     # ---- our engine ----
     def ours(self, line):
-        """A command for our engine. When dsf.exe has been built again the new version is started, with the same car and place"""
+        """A command for our engine. When ReDSF.exe has been built again the new version is started, with the same car and place"""
         was = self.engine.state if self.engine else None
         if self.engine and self.engine.old(): self.close()
         if not self.engine:

@@ -5,8 +5,9 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 
 | Folder | What is there | State |
 |---|---|---|
-| `engine/` | **the engine**: Rust and Vulkan, an ordinary program (`play.bat`) | the whole city, 150 cars, three styles (F2), six levels of quality, a menu (Esc), a free camera, night, rain, storm, sea, damage. Resume from `engine/README.md` |
+| `engine/` | **the engine**: Rust and Vulkan, an ordinary program (`play.bat`) | the whole city, 150 cars, three styles (F2), six levels of quality, a menu (Esc), a free camera, night, rain and snow in every style, storm, sea, damage, the game's sounds and music, traffic and people. Resume from `engine/README.md` |
 | `compare/` | the real game and our engine side by side, MCP `dsf-pair`; `shots.py` guards the engine's picture without the game | picture finished, driving next: `compare/README.md` |
+| `film/` | replays, a film editor in the engine (keys G and J), recording for YouTube and TikTok, Original beside Modern; MCP `dsf-film`; editing in the free DaVinci Resolve through its Console, own MCP `dsf-resolve`, how to: the skill `davinci-resolve` | written 2026-12-27, not judged: `film/README.md` |
 | `physics/` | a logger of the game's physics, MCP `dsf-physics`, how the game drives | works; `record.bat` not yet tried with the game |
 | `missions/` | the original Lua scripts on stand-ins | mission 1 runs to its end |
 | `release.py` | the zip for a release on GitHub | 0.1.0 of 2026-12-27; Discord waits for the number of an application |
@@ -16,7 +17,7 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 
 **The user's order:** picture 1:1 (finished), driving 1:1, Modern "that looks as it should in 2026" (written 2026-12-26 and 27), then traffic. The user has not judged the finished Original and the whole of the new Modern yet.
 
-**Tests:** `python rebase/test.py [rust|lua|compare|logger|x32dbg] [--changed] [--save]`, all but x32dbg in about 50 s. The numbers to compare with are in `test.json`.
+**Tests:** `python rebase/test.py [rust|film|lua|compare|logger|x32dbg] [--changed] [--save]`, all but x32dbg in about 50 s. The numbers to compare with are in `test.json`.
 A new script uses `common/`: no own paths, no own process or pipe code, no own MCP protocol. Python packages: `requirements.txt`.
 
 ## Rules

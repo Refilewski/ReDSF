@@ -15,7 +15,7 @@ The user has a limited quota: read only the files of the project the request is 
 | `python tools/dev.py check` | after renaming something or changing documents, and before a commit: links, names of files, syntax, Polish leftovers, game data in git |
 | `python tools/dev.py space` | what takes room and what of it can be made again |
 | `python rebase/test.py --changed` | after a change in rebase: only the groups whose files changed |
-| `python rebase/compare/shots.py` | after a change in the engine's picture: 12 pictures against the saved ones |
+| `python rebase/compare/shots.py` | after a change in the engine's picture: 17 pictures against the saved ones |
 | `mod/tools/build-mod.ps1` | after a change in the mod: builds and runs its 13 tests |
 
 Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.

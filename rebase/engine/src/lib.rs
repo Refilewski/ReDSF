@@ -1,10 +1,11 @@
 //! Driving in the city, rewritten from the former web version. `sim` parts do not touch the window or the graphics card.
+pub mod log;
 pub mod math;
 pub mod json;
 pub mod png;
 pub mod jobs;
 pub mod bundle; pub mod pack;
-pub mod map;
+pub mod map; pub mod maps;
 pub mod cars;
 pub mod media;
 pub mod data;
@@ -17,8 +18,9 @@ pub mod gpu;
 pub mod win;
 pub mod relief;
 pub mod render; pub mod sky;
-pub mod clouds; pub mod hd; pub mod nr;
+pub mod clouds; pub mod hd; pub mod nr; pub mod d3d; pub mod regen; pub mod fsr;
 pub mod city;
 pub mod carmodel;
-pub mod smoke; pub mod rain; pub mod water; pub mod sound;
+pub mod smoke; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod pilot; pub mod people; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;
 pub mod hud; pub mod discord;
+pub mod take; pub mod film;

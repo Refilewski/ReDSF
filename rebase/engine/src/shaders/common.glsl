@@ -22,10 +22,10 @@ struct Piece { Words verts, index; Draws draws; uint cell, car; }; // car: its p
 layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Pieces { Piece p[]; };
 struct Cell { uint top, walls; vec2 corner; }; // light maps
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Cells { Cell c[]; };
-const uint LEAF=1, ATLAS=2, TWO=4, BLEND=8, GROUND=16, SHADOWED=32, WINDOW=64, STAINED=128, TINTED=256, WORLD=512, ABOVE=1024, EVEN=2048, DULL=4096, MASKED=8192, SHAPED=16384, FACING=32768, WATER=65536; // SHADOWED: the game puts its shadow map on it, WINDOW: glass that reflects a picture, STAINED: large spots on the ground, TINTED: its points have a colour, ABOVE: the plain ground far away, in the original look with the picture of the whole city from above in lines2 and its light in filters, EVEN: leaves (grass) that the game lights without asking where they are turned
-struct Material { uint diffuse, diffuse2, lines, marks, detail, flags; int light; float alphaRef; vec4 detailUv; vec3 tint; float push; vec3 spec; float shine; vec2 fade; uint height, lines2, filters; float sharper; }; // lines2: the lines read as the game does it, as sRGB. Leaves have in detailUv: height of the middle of the crown, how much higher it is than the lowest leaves, wind: pace and metres
+const uint LEAF=1, ATLAS=2, TWO=4, BLEND=8, GROUND=16, SHADOWED=32, WINDOW=64, STAINED=128, TINTED=256, WORLD=512, ABOVE=1024, EVEN=2048, DULL=4096, MASKED=8192, SHAPED=16384, FACING=32768, WATER=65536, SIGNAL=131072; // SHADOWED: the game puts its shadow map on it, WINDOW: glass that reflects a picture, STAINED: large spots on the ground, TINTED: its points have a colour, ABOVE: the plain ground far away, in the original look with the picture of the whole city from above in lines2 and its light in filters, EVEN: leaves (grass) that the game lights without asking where they are turned
+struct Material { uint diffuse, diffuse2, lines, marks, detail, flags; int light; float alphaRef; vec4 detailUv; vec3 tint; float push; vec3 spec; float shine; vec2 fade; uint height, lines2, filters; float sharper; uint map, kinds; float often; }; // lines2: the lines read as the game does it, as sRGB. Leaves have in detailUv: height of the middle of the crown, how much higher it is than the lowest leaves, wind: pace and metres
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Materials { Material m[]; };
-struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; vec4 shine, sharp; uint filters; float sharper; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal
+struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; vec4 shine, sharp; uint filters; float sharper; vec3 c2; uint cell; vec3 c3; uint marks; vec4 paint; vec4 coat; vec2 soil; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal, 4 people. From c2 on it belongs to one car on the road: its paint, the light map it stands in (cell), the sheet of scratches; coat: sheen, its power, brake lights (3: on), reverse; soil: how dusty (0-1), height of its lowest point
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer CarMaterials { CarMaterial m[]; };
 struct Move { mat4 now, old; }; // places of the car's body and wheels, seen from the camera now and a frame ago
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Moves { Move m[]; };
@@ -46,11 +46,12 @@ layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   Air air; Veil veil[2]; float veilMix;                            // clouds a moment ago and now
   uint scene;                                                      // the last picture before the picture effects, small; NONE: there is none
   uint cube, panes, stains; float reach; vec3 sunDir;
-  vec4 flash, sea, carAt, carFwd, carGo; float night; uint wet, seaId, lampsAt; Words lamps; uint rooms, idOld; // the modern look. rooms: which facade tiles have windows; flash: where a lightning is, how bright; sea: time, how rough, speed of a floating car; carAt: middle of the car, a number of the storm; carFwd: its heading (x, z), half of its length and width; carGo: its way since the last frame; night: 0-1; wet: map of the sea; lamps: the street lamps in squares of 32 m
+  vec4 flash, sea, carAt, carFwd, carGo; float night; uint wet, seaId, lampsAt; Words lamps; uint rooms, idOld, lit; Words others, signs; uint othersN, signsN; /* others: cars near the camera with their lamps on, 8 numbers each: middle, half its length, direction, brake. signs: crossings with lights, 6 each: x, z, the first direction (x, z), what it shows, what the other one shows (0 red, 1 green, 2 yellow) */ // the modern look. rooms: which facade tiles have windows; flash: where a lightning is, how bright; sea: time, how rough, speed of a floating car; carAt: middle of the car, a number of the storm; carFwd: its heading (x, z), half of its length and width; carGo: its way since the last frame; night: 0-1; wet: map of the sea; lamps: the street lamps in squares of 32 m
   // sunDir: where the sun is; the rest only for the original look: what the windows reflect (six sides of a cube in a row), how much each pane differs, spots on the ground, how far shadows are thrown from [m]
 };
-const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256, RAIN=512, STORM=1024; // mode, the same in render.rs
+const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256, RAIN=512, STORM=1024, SNOW=2048, MAPS=4096; // mode, the same in render.rs
 
+#define CLOSED ((f.mode&(RAIN|SNOW))!=0) // clouds from one end of the sky to the other
 #define PLAIN ((f.mode&RAYS)==0) // the light of the original game
 #define SUN f.air.sun
 #define SPEC f.air.spec
@@ -79,7 +80,7 @@ vec3 dome(Frame f, vec3 d, float cone){
 }
 // The same sky without the clouds that are painted on it
 vec3 clearDome(Frame f, vec3 d){
-  if((f.mode&RAIN)!=0) return vec3(.94,1.,1.08)*luma(f.air.around)*(.50+.75*clamp(d.y,0.,1.)); // a closed sky is brightest straight up
+  if(!PLAIN&&CLOSED) return vec3(.94,1.,1.08)*luma(f.air.around)*(.50+.75*clamp(d.y,0.,1.)); // a closed sky is brightest straight up
   if(!PLAIN) return textureLod(TEX(f.air.clear,TILES),vec2(turn(d)+f.air.skyTurn,clamp(sqrt(asin(clamp(d.y,0.,1.))/1.570796),.5/64.,1.-.5/64.)),0.).rgb*f.air.skyTo; // worked out from the air, sky.rs; skyTo: what the mood makes of it
   vec3 c=textureLod(TEX(f.air.clear,TILES),vec2(turn(d)+f.air.skyTurn,clamp(asin(clamp(d.y,0.,1.))/1.570796,.5/64.,1.-.5/64.)),0.).rgb;
   c=mix(c,f.air.skyTo,f.air.skyMix)*f.air.skyUp; return min(mix(c,vec3(luma(c)),f.air.skyGrey),6.);
@@ -109,6 +110,25 @@ vec3 lamps(Frame f, vec3 P, vec3 n, vec3 E, float rough, out vec3 shine){
     vec3 e=lampColour(i)*(f.night*62.*q*q/(d2+6.)*(.12+.88*smoothstep(-.05,.65,L.y))); float nl=max(dot(n,L),0.); sum+=e*(rough>1.5?1.:nl); if(rough<1.&&nl>0.){ vec3 h=normalize(L+E); float nh=max(dot(n,h),0.), t=nh*nh*(a2-1.)+1.; shine+=e*nl*min(a2/(12.566*t*t*max(dot(n,E),.15)*max(nl,.15)),40.); }
   } return sum;
 }
+// One of the lamps that light a place, the brighter ones more often. u: a random number; air: a place in the air, without a direction. to: the way to it; the result: its light divided by how often it is chosen, 0: none
+vec3 oneLamp(Frame f, vec3 P, vec3 n, bool air, float u, out vec3 to){
+  to=vec3(0.); vec3 best=vec3(0.); float sum=0., own=0.; ivec2 c=ivec2(floor(P.xz/32.))+160; if(f.night<=0.||any(lessThan(c,ivec2(0)))||any(greaterThanEqual(c,ivec2(320)))) return best; uint k=uint(c.y*320+c.x), end=f.lamps.w[k+1];
+  for(uint j=f.lamps.w[k];j<end;j++){
+    uint i=f.lamps.w[j], w=f.lampsAt+i*3u; vec3 L=vec3(uintBitsToFloat(f.lamps.w[w]),uintBitsToFloat(f.lamps.w[w+1]),uintBitsToFloat(f.lamps.w[w+2]))-P; float d2=dot(L,L); if(d2>1024.) continue; float q=1.-d2/1024., y=L.y/max(sqrt(d2),1e-3), nl=air?1.:max(dot(n,L),0.)/max(sqrt(d2),1e-3);
+    vec3 e=lampColour(i)*(f.night*62.*q*q/(d2+6.)*(.12+.88*smoothstep(-.05,.65,y))*nl); float much=luma(e); if(much<=0.) continue; sum+=much; float p=much/sum; if(u<p){ best=e; own=much; to=L; u/=p; } else u=(u-p)/max(1.-p,1e-6);
+  } return own>0.?best*(sum/own):vec3(0.);
+}
+#define word(b,i) uintBitsToFloat((b).w[i])
+// The headlights and tail lights of the other cars at night, one beam for both lamps of a pair. to: the way to the strongest one, best: its part
+vec3 beams(Frame f, vec3 P, vec3 n, out vec3 to, out vec3 best){
+  vec3 sum=vec3(0.); best=vec3(0.); to=vec3(0.); float top=0.;
+  for(uint i=0u;i<f.othersN;i++){
+    uint k=i*8u; vec3 at=vec3(word(f.others,k),word(f.others,k+1u),word(f.others,k+2u)), L=P-at; float l2=dot(L,L); if(l2>4200.) continue; float half_=word(f.others,k+3u), brake=word(f.others,k+7u); vec3 z=vec3(word(f.others,k+4u),word(f.others,k+5u),word(f.others,k+6u)); float fwd=dot(L,z); vec3 c=vec3(0.), from;
+    if(fwd>half_*.85){ from=at+z*(half_+.05); vec3 d=P-from; float e2=dot(d,d), e=sqrt(e2); d/=max(e,1e-3); vec3 x=normalize(vec3(z.z,0.,-z.x)), y=cross(z,x); float a=max(dot(d,z),.05), h=dot(d,x)/a, v=dot(d,y)/a; c=vec3(1.,.95,.86)*(max(dot(n,-d),0.)*(exp(-h*h*6.)*.7+exp(-h*h*40.)*.6)*exp(-max(-v-.03,0.)*7.)*mix(.05,1.,smoothstep(.015,-.015,v))*560./(e2+12.)*smoothstep(62.,35.,e)); }
+    else if(fwd<0.&&l2<64.){ from=at-z*(half_+.05); vec3 d=from-P; float e2=dot(d,d); c=vec3(1.,.035,.02)*((.35+1.4*brake)*max(dot(n,d)/sqrt(e2),0.)*.8/(e2+1.1)*smoothstep(.55,1.25,-fwd/half_)); } else continue;
+    sum+=c; float m=luma(c); if(m>top){ top=m; best=c; to=from-P; }
+  } return sum*f.night;
+}
 // Is there light behind this glass. Rooms are squares of the wall, each with its own number; g: which way the wall is turned
 // The direction goes in steps of 5 degrees. Measured in each pixel it differs a little, and thousands of metres from the middle of the map that was enough to put neighbouring pixels in different rooms: the windows flickered
 vec3 room(Frame f, vec3 P, vec3 g, float much, vec3 V, float far){ // V: the way one looks, far: from how far [m]
@@ -135,8 +155,8 @@ vec3 bolt(Frame f, vec3 d){
 }
 // All that is above the city
 vec3 heaven(Frame f, vec3 d, float cone){
-  if(PLAIN) return dome(f,d,cone); vec4 v=(f.mode&CLOUDS)!=0?veil(f,d,(f.mode&RAIN)!=0?max(cone,.05):cone):vec4(0.,0.,0.,1.); float s=max(dot(d,SUNDIR),0.);
-  return (clearDome(f,d)+SUN*(.10*pow(s,220.)+12.*(f.night>0.?2.5*smoothstep(.99984,.99988,s):smoothstep(.99994,.99998,s))*v.a*step(cone,.004))+(f.night>0.&&(f.mode&RAIN)==0&&cone<.02?stars(f,d):vec3(0.)))*v.a+v.rgb*(1.+f.flash.w*(1.2+9.*pow(max(dot(d,f.flash.xyz),0.),14.)))+(f.flash.w>.04?bolt(f,d):vec3(0.));
+  if(PLAIN) return dome(f,d,cone)+(f.night>0.&&!CLOSED?(cone<.02?stars(f,d)*2.2:vec3(0.))+vec3(.085,.056,.036)*exp(-max(d.y,0.)*7.):vec3(0.))+(f.flash.w>.04?bolt(f,d)*.35:vec3(0.)); /* the lights of the city in the air over the horizon */ vec4 v=(f.mode&CLOUDS)!=0?veil(f,d,CLOSED?max(cone,.018):cone):vec4(0.,0.,0.,1.); if(CLOSED) v.rgb*=clamp(pow(luma(v.rgb)/max(luma(f.air.around)*.62*(1.-v.a),1e-4),.6),.55,1.2)*((f.mode&STORM)!=0&&f.night<=0.?vec3(.56,.60,.66):vec3(1.)); /* rain clouds have dark bellies */ float s=max(dot(d,SUNDIR),0.);
+  return (clearDome(f,d)+SUN*(.10*pow(s,220.)+12.*(f.night>0.?2.5*smoothstep(.99984,.99988,s):smoothstep(.99994,.99998,s))*v.a*step(cone,.004))+(f.night>0.&&!CLOSED&&cone<.02?stars(f,d):vec3(0.)))*v.a+v.rgb*(1.+f.flash.w*(1.2+9.*pow(max(dot(d,f.flash.xyz),0.),14.)))+(f.flash.w>.04?bolt(f,d):vec3(0.));
 }
 #define sky(d) dome(f,vec3((d).x,max((d).y,0.),(d).z),.01)
 vec2 oct(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z); return n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.); }

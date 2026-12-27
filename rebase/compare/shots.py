@@ -1,6 +1,6 @@
 """Has a change in the engine changed the picture somewhere it should not? Without the game, about 7 s.
 
-    python shots.py --save     remembers 12 pictures of our engine in out/shots/ (before a change)
+    python shots.py --save     remembers 13 pictures of our engine in out/shots/ (before a change)
     python shots.py            makes them again and prints the difference; the sheet of the changed ones: out/shots/changed.jpg
 
 Exit code: 0 nothing changed, 1 something changed (that may be what you wanted: look at the sheet), 2 nothing saved to compare with.
@@ -20,11 +20,14 @@ LIMIT = 0.0005  # mean difference per pixel on a scale 0-1; the same program twi
 CLOCK = 40  # s; the engine's own time stands still, or drops, leaves and waves would be elsewhere each time
 STREET, HILLS, MOTORWAY, CENTRE, BRIDGE = (-320.2, 1947.9), (-4264.6, 1248.4), (-1706.5, -4090.5), (839.3, 2151.6), (-3045, -978.7)
 BAY = "eye -3010 60 -978.7 0.8 -0.18 0.55 60"  # from beside the bridge, over the water
-SHOTS = {  # name: (place, style, car, a camera of its own)
+SHOTS = {  # name: (place, style, car, a camera of its own). edges=2: TAA, so that the pictures do not depend on AMD's libraries
     "original street": (STREET, "look=original", 62), "original hills": (HILLS, "look=original", 280), "original motorway": (MOTORWAY, "look=original", 62),
     "original bridge fog": (BRIDGE, "look=original mood=Fog", 62), "original centre console": (CENTRE, "look=original film=1", 184), "original street no rays": (STREET, "look=original rays=0", 62),
-    "modern street": (STREET, "look=modern", 62), "modern hills golden": (HILLS, "look=modern hour=golden", 280), "modern centre night": (CENTRE, "look=modern hour=night", 62),
-    "modern street rain": (STREET, "look=modern rain=1", 62), "modern bridge storm": (BRIDGE, "look=modern storm=1", 62), "modern sea sunset": (BRIDGE, "look=modern hour=sunset", 62, BAY),
+    "modern street": (STREET, "look=modern edges=2", 62), "modern hills golden": (HILLS, "look=modern edges=2 hour=golden", 280), "modern centre night": (CENTRE, "look=modern edges=2 hour=night", 62),
+    "modern street rain": (STREET, "look=modern edges=2 rain=1", 62), "modern bridge storm": (BRIDGE, "look=modern edges=2 storm=1", 62), "modern sea sunset": (BRIDGE, "look=modern edges=2 hour=sunset", 62, BAY),
+    "modern street night": (STREET, "look=modern edges=2 hour=night", 62),  # under street lamps; at "centre night" there are none
+    # last, because leaves and dust stay from one picture to the next
+    "modern street snow": (STREET, "look=modern edges=2 snow=1", 62), "original street night": (STREET, "look=original hour=night", 62), "original street rain": (STREET, "look=original rain=1", 62), "original hills snow": (HILLS, "look=original snow=1", 62),
 }
 
 

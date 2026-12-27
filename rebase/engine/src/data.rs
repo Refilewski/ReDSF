@@ -16,6 +16,14 @@ pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, ga
 /// Settings of the picture, next to the program
 pub fn style() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("graphics.txt")) }
 
+/// The settings the user has kept as the best ones
+pub fn best() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("best.txt")) }
+/// Films and the drives they are cut from: engine/films of the project, the folder that DSF_FILMS names, or a folder next to the program
+pub fn films() -> PathBuf { if let Some(d) = env::var_os("DSF_FILMS") { return d.into(); } let exe = env::current_exe().unwrap_or_default(); for d in exe.ancestors() { let f = d.join("rebase/engine/films"); if d.join("rebase/engine/src").is_dir() { return f; } } exe.with_file_name("films") }
+/// How loud everything is, how loud the music is, how many cars and how many people there are, 0-1, next to the program
+pub fn loudness() -> [f64; 4] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("sound.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0.7, 0.5, 0.6, 0.6].map(|d| v.next().unwrap_or(d)) }
+pub fn keep_loudness(v: [f64; 4]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("sound.txt"), v.map(|x| x.to_string()).join(" ")); } }
+
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
 pub fn find_game() -> Option<PathBuf> {
     let mut list: Vec<PathBuf> = env::var_os("DSF_GAME_DIR").map(PathBuf::from).into_iter().chain(bundle::folder("")).collect(); list.extend(note().and_then(|n| fs::read_to_string(n).ok()).map(|s| PathBuf::from(s.trim())));
@@ -46,6 +54,7 @@ fn map_file(game: &Path) -> PathBuf {
 /// Everything the program reads, for bundle.rs: the path inside and the file
 pub fn everything(game: &Path) -> Res<Vec<(String, PathBuf)>> {
     let mut all: Vec<_> = NEEDED.iter().map(|f| (f.to_string(), if f.ends_with(".dngc") { map_file(game) } else { game.join(f) })).collect(); let dir = crate::hd::folder().ok_or("no larger textures: folder hd")?;
+    for f in ["media/san_franciscoAI.fchunk", "Install/character_global.fchunk", "media/WWiseCollisions.fchunk"] { if game.join(f).is_file() { all.push((f.into(), game.join(f))); } } // traffic, people, hits: the game also runs without them
     let mut big: Vec<_> = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|f| f.ok()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "dds")).collect(); big.sort();
     all.extend(big.into_iter().filter_map(|p| Some((format!("hd/{}", p.file_name()?.to_str()?), p)))); Ok(all)
 }

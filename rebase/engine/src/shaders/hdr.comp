@@ -1,0 +1,10 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// For a screen in HDR: the finished picture as light, 1 is 80 cd/m2 (scRGB). Its alpha says how much brighter than white a place is, see modern() in post.comp; the instruments drawn over it take that away
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant,scalar) uniform Push { uint src, to; float paper, most; }; // paper: how bright white is, most: the brightest light, both in cd/m2
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,imageSize(img2[to])))) return; vec4 c=texelFetch(tex2[src],p,0); vec3 l=mix(c.rgb/12.92,pow((c.rgb+.055)/1.055,vec3(2.4)),step(.04045,c.rgb));
+  imageStore(img2[to],p,vec4(l*(paper/80.)*(1.+c.a*(max(most/paper,1.)-1.)),1.));
+}

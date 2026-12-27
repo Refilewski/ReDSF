@@ -52,7 +52,7 @@ def point(pid, folder):
 
 
 with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True) as tmp:
-    tmp = Path(tmp); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/dsf.exe", exe); (tmp / "car-icons-150.png").write_bytes(b""); (tmp / "wrong").mkdir()
+    tmp = Path(tmp); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (tmp / "car-icons-150.png").write_bytes(b""); (tmp / "wrong").mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_ASIDE": "1", "ProgramFiles(x86)": str(tmp)}; p = subprocess.Popen([exe], env=env, cwd=tmp)  # no shops here, so it has to ask
     try:
         point(p.pid, tmp / "wrong"); h = dialog(p.pid, "is not there"); check("a wrong folder: says which file is missing", h); h and answer(h, 6)

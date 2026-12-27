@@ -1,0 +1,69 @@
+# Films: replays, a film editor, recording, MCP
+
+Written 2026-12-27 at the user's wish: cinematics, highlights, edits and showcases for YouTube and TikTok, with the Original on the left and Modern on the right of a slanted, moving line, and with weather, hour and effects that change during the film. **Not judged by the user yet.**
+
+| Piece | Where |
+|---|---|
+| Take: a drive that was kept, 60 beats a second (car, damage, traffic, people, hits) | `engine/src/take.rs` |
+| Film: a text file with shots, cameras, paces, changes, the line between two styles | `engine/src/film.rs` (the whole format is described at its top) |
+| Editor in the program, drawing, sound, `--film` and the other commands | `engine/src/studio.rs`, its pages in `menu.rs` |
+| MCP `dsf-film` and its test | `mcp_server.py`, `check_mcp.py` (also in `test.py film`) |
+| Films that show the engine: the tool, a plan for each film (shots, cuts on the beat, effects), the pictures over it (logo, icon, gold signs and words), a song of the game | `showcase.py`, `plans/`, `captions.py`, `song.py` |
+| Editing in DaVinci Resolve through its Console: MCP `dsf-resolve` | `resolve_server.py`, `resolve_console.ps1`, `resolve_cut.lua`. Test: `check_resolve.py` with `fake_resolve.lua` |
+
+Everything made lies in `engine/films` (only on the disk): `takes/*.take`, `*.film`, `*.mp4`. `ffmpeg` has to be on the PATH.
+
+## In the program
+
+**G** keeps the last minute of driving, **J** opens the editor (also in the menu). The first film is cut by itself from the best moments: crash, jump, drift, near miss, speed.
+
+| Key | In the editor |
+|---|---|
+| Space; left, right; , and . | play; time; one picture |
+| up, down; 1-9, 0; X; Del | shot; its camera; cut in two; take out |
+| I, O; [, ] | later beginning, earlier end; slow in the middle, as it was |
+| V, then K | own camera: fly, and put points that it goes through |
+| L, K, F2-F9 | hour, weather, style and effects **from this second on**; at second 0 for the whole film |
+| Enter; Z; Esc; J | record; undo; all settings; back to driving |
+
+In the menu besides: how a change comes (at once, slowly, along a slanted line) and how long it takes; compare with Original or Console and seven kinds of the line; formats 16:9 up to 4K, 9:16, 1:1, 21:9; 24, 30 or 60 pictures; automatic films of 10 to 60 s. Every change is saved at once. Leaving gives back the car, the place and the user's own settings.
+
+## Good to know
+
+- Recording runs as a second process and is not real time: every picture is drawn whole, with DLSS 5. Measured 2026-12-27: 19.7 s of 1080p60 in 75 s, 12 s of 1080x1920 with two styles in 76 s.
+- A slow change of only the hour in Modern moves the sun. Everything else is drawn as two films laid over each other. The left style follows only hour, weather and mood.
+- **The engine never records the game's songs** (a copyright claim on YouTube and TikTok). A film may have the user's own: `music C:/song.mp3 0.8`. `apart 1` also writes left and right separately, for an editing program. The user wanted a song of the game in the second showcase (2026-12-27): `song.py` takes it out of the user's copy, only on the disk; before it is put on YouTube or TikTok, expect a claim.
+- An upright film sets its cameras farther away, so that the car fits.
+- **The driver of `--drive`** (`engine/src/pilot.rs`): ten times a second it drives the next 2.9 s in its head in about 150 ways, with a copy of the car, the game's own physics, the real ground and the traffic as it will be by then (`Traffic::foretell`), and takes the best: metres made and time sideways in bends count, walls, cars, pavements and spins cost. `--wild 0` calm to `1` sideways round the corners. The last 21 drives from 12 places (14 to 16 s each, 60 cars in the streets) touched nothing. It uses all cores for about half as long as the drive. Weak: it turns seldom, 4 corners in 9 drives, 2 of them sideways.
+- Without the window: `ReDSF.exe --film a.film --out a.mp4 [--from 2 --to 5] [--draft]`, `--still 1,2.5`, `--check a.film`, `--takes [name]`, `--drive name --seconds 40 --wild 0.5`, `--direct take --out a.film`.
+
+## DaVinci Resolve
+
+**How to make a film, step by step, the tools, the taste of the user, what to do when it breaks: the skill `davinci-resolve`** (`.claude/skills/davinci-resolve/SKILL.md`). Here is only what was made and found out.
+
+Films made this way, all in `engine/films` and 2560 x 1080 at 60 (`-upload` is a lighter copy, `-small` one for a phone):
+- `ReDSF-showcase.mp4` (2026-12-27, 90 s, 21 calm shots, our own music). The user: "zajebiste", but wanted music from Driver, features and more pace. Its plan was replaced by the next one; the timeline is still in Resolve.
+- `ReDSF-fast.mp4` (2026-12-27, 67 s, 74 cuts): DJ Shadow, "100 Metre Dash", from 97.5 s to its end; what the engine can do in gold words; Original beside Modern five times. Plan: `plans/fast.py`; what to run is at the top of `showcase.py`.
+- `ReDSF-weather-3.mp4` (2026-12-27, 61 s, 51 cuts): night, rain, storm and snow in Original too, to Big Joe Louis, "Go-Go Train". The user: one shot "drives in a wall" (`snow2`: after a crash the car stands pressed against a shop front), and asked for some insane editing.
+- `ReDSF-showcase-4.mp4`, `plans/calm.py`: calm, as the user asked (not judged yet): 13 cuts in 73 s, each weather first in Original, then one line that goes slowly over the picture to Modern; Sugarman 3, "Funky So And So". Its successor `ReDSF-showcase-5` is begun: blended frames (recorded at 120 a second) and one look for all recordings, `showcase.py calm --finish`, works on the first recording; the others wait to be recorded (about 12 min of the card).
+- `ReDSF-showcase-2.mp4`, `plans/weather.py` (the user: too fast, the pieces played backwards are horrible): the same song and theme, 147 cuts, a wild edit in which the car hits nothing: time stopped in two drifts, one drift that goes on while weather and style change every half beat, stutters, pieces played backwards. `ReDSF-wild.mp4` was the same with crashes; the user does not want those. The user's songs for later films: Sugarman 3, "Funky So And So"; Hound Dog Taylor, "Sitting At Home Alone".
+
+- "100 Metre Dash" was cut at 139.525 beats a minute. Measured again with `song.py --beats` on 2026-12-27, 104.63 fits better (strength 1.71 against 1.44): the cuts of `ReDSF-fast.mp4` fall on sixteenths, but mostly beside the beat. A new version would need the other tempo.
+
+The free version (21.2.2) lets no program in from outside: that is only in Studio. What it does allow:
+
+- **By hand:** `python rebase/film/showcase.py <plan> --paste "name of a new timeline"` puts the whole edit on the clipboard as one line of Lua. In Resolve: any project open, Workspace > Console, Ctrl+V, Enter. After 20 to 50 s the timeline is there, in the project "ReDSF showcase". Do not play or click in Resolve meanwhile.
+- **MCP `dsf-resolve`, ours, works with the free version** (2026-12-27): `resolve_server.py` types Lua into the window of the Console and reads the answer there, the way a screen reader for the blind would (Windows UI Automation, `resolve_console.ps1`). It does not touch the keyboard, the clipboard or the window in front, and puts nothing into Resolve's process. The Console has to be open: Workspace > Console.
+  **Long edits go in parts** (2026-12-27): Resolve ended with a crash dump in the same second in which it got 147 cuts at once, 51 had been fine. `cut` now lays 40 clips at a time, then effects and captions by 20; on the stand-in the timeline is the same as in one piece.
+  Tools: `state`, `cut`, `render`, `rendering`, `look`, `run`, `start`. An answer takes 0.07 s. Tests: `check_resolve.py` (without Resolve), `check_resolve.py live` (asks the running one, changes nothing).
+  **Not into the process** (the user's question): an injected library would go around Blackmagic's lock on scripts and could take Resolve down with an open project. It would give nothing that the Console does not.
+- **MCP by others**, looked through on GitHub on 2026-12-27 at the user's request, nothing installed, all MIT: hiteshK03/davinci-resolve-mcp and apvlv/davinci-resolve-mcp need Python scripts, which the free version has not run since 21.1. flamexnreal/davinci-resolve-ai-bridge-mcp works through files with a Lua script, tried by its author only on macOS. emircbngl/davinci-resolve-mcp-free types into the Console too, only on macOS: the same idea as ours, no code taken.
+  Before that: [davinci-resolve-lua-mcp](https://github.com/saadk408/davinci-resolve-lua-mcp) 0.2.0 was downloaded and read, not run; it does not work with the free 21.2.x (`fusion:SavePrefs` and `loadfile` are gone). [davinci-resolve-mcp](https://github.com/samuelgursky/davinci-resolve-mcp) is for Studio.
+
+The user's own projects are never changed: `cut` saves the open one and goes over to its own. The interface was renamed in 21 (`GetSettings`, `SetProperties`): its description is in `Support/Developer/Scripting` in Resolve's folder in ProgramData.
+
+## Checked and not
+
+Checked: `check_mcp.py`; the editor through `--remote` (`key`, `film`, `menu film`): keep, open, change hour and weather, cut, own point, undo, record, leave; the two sample films by eye and for jumps between pictures (only at cuts). **Not checked: the editor by hand in the real window.**
+
+Next: the user's verdict.

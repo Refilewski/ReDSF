@@ -10,6 +10,7 @@ dsf-data.bin
 opennr-test
 opennr-test/
 /rebase/engine/nr/
+/rebase/engine/nr-*/
 *.onnx
 
 # Binaries and build results (except third_party, needed to build the mod)
@@ -40,3 +41,6 @@ __pycache__/
 
 # mod/tools/build-mod.ps1
 /mod/build/
+
+# Films and takes made with the engine (studio.rs)
+/rebase/engine/films/

@@ -1,4 +1,4 @@
-# Builds the engine: target\release\dsf.exe (the game) and check.exe (tests). Nothing is downloaded.
+# Builds the engine: target\release\ReDSF.exe (the game) and check.exe (tests). Nothing is downloaded.
 # Needs Rust, the C++ tools of Visual Studio with the Windows SDK (the linker and libraries; Rust finds them itself) and the Vulkan SDK (shaders).
 $ErrorActionPreference = "Stop"
 # Shaders: src\shaders -> target\spv, with the compiler from the Vulkan SDK (vulkan.lunarg.com). Some files are built in a few versions (FORWARD, TRACE, NEAR, MAP).
@@ -7,7 +7,7 @@ if (-not $sdk) { throw "No Vulkan SDK (glslc.exe) in $env:USERPROFILE\VulkanSDK"
 $from = Join-Path $PSScriptRoot "src\shaders"; $to = Join-Path $PSScriptRoot "target\spv"; New-Item -ItemType Directory -Force $to | Out-Null
 $shared = (Get-ChildItem "$from\*.glsl" | Measure-Object LastWriteTime -Maximum).Maximum
 $jobs = foreach ($f in Get-ChildItem "$from\*.vert", "$from\*.frag", "$from\*.comp") {
-    $kinds = @(@($f.Name)); if ($f.Name -in "city.frag", "car.frag") { $kinds += , @("$($f.Name).forward", "-DFORWARD"); if ($f.Name -eq "car.frag") { $kinds += , @("$($f.Name).rays", "-DFORWARD", "-DTRACE") } } elseif ($f.Name -eq "light.comp") { $kinds += , @("$($f.Name).trace", "-DTRACE"); $kinds += , @("$($f.Name).near", "-DNEAR") } elseif ($f.Name -eq "sprite.frag") { $kinds += , @("$($f.Name).map", "-DMAP") }
+    $kinds = @(@($f.Name)); if ($f.Name -in "city.frag", "car.frag") { $kinds += , @("$($f.Name).forward", "-DFORWARD"); if ($f.Name -eq "car.frag") { $kinds += , @("$($f.Name).rays", "-DFORWARD", "-DTRACE") } } elseif ($f.Name -eq "light.comp") { $kinds += , @("$($f.Name).trace", "-DTRACE"); $kinds += , @("$($f.Name).near", "-DNEAR") } elseif ($f.Name -eq "rain.vert") { $kinds += , @("$($f.Name).flat", "-DFLAT") } elseif ($f.Name -eq "sprite.frag") { $kinds += , @("$($f.Name).map", "-DMAP") }
     foreach ($k in $kinds) {
         $k = @($k); $out = "$to\$($k[0]).spv"; if ((Test-Path $out) -and (Get-Item $out).LastWriteTime -gt $f.LastWriteTime -and (Get-Item $out).LastWriteTime -gt $shared) { continue }
         Start-Process $sdk.FullName -ArgumentList (@("--target-env=vulkan1.3", "-O") + @($k | Select-Object -Skip 1) + @("`"$($f.FullName)`"", "-o", "`"$out`"")) -NoNewWindow -PassThru | ForEach-Object { $null = $_.Handle; $_ }
@@ -15,12 +15,12 @@ $jobs = foreach ($f in Get-ChildItem "$from\*.vert", "$from\*.frag", "$from\*.co
 }
 foreach ($j in $jobs) { $j.WaitForExit(); if ($j.ExitCode) { $bad = $true } }
 if ($bad) { throw "A mistake in the shaders" }
-# A running program cannot be overwritten, but it can be renamed. An open window notices the new dsf.exe by itself and starts it at the same place.
-$out = Join-Path $PSScriptRoot "target\release"; $exe = "$out\dsf.exe"
+# A running program cannot be overwritten, but it can be renamed. An open window notices the new ReDSF.exe by itself and starts it at the same place.
+$out = Join-Path $PSScriptRoot "target\release"; $exe = "$out\ReDSF.exe"
 if (Test-Path $exe) {
-    Get-ChildItem $out -Recurse -Filter "dsf-old-*.exe" | Remove-Item -ErrorAction SilentlyContinue
+    Get-ChildItem $out -Recurse -Filter "ReDSF-old-*.exe" | Remove-Item -ErrorAction SilentlyContinue
     $new = (Get-ChildItem "$PSScriptRoot\src", $to, "$PSScriptRoot\Cargo.toml" -Recurse -File | Measure-Object LastWriteTime -Maximum).Maximum
-    if ($new -gt (Get-Item $exe).LastWriteTime) { foreach ($f in Get-ChildItem $out -Recurse -Filter dsf.exe) { try { [IO.File]::Open($f.FullName, "Open", "ReadWrite", "None").Close() } catch { Rename-Item $f.FullName "dsf-old-$((Get-Date).Ticks).exe" } } }
+    if ($new -gt (Get-Item $exe).LastWriteTime) { foreach ($f in Get-ChildItem $out -Recurse -Filter ReDSF.exe) { try { [IO.File]::Open($f.FullName, "Open", "ReadWrite", "None").Close() } catch { Rename-Item $f.FullName "ReDSF-old-$((Get-Date).Ticks).exe" } } }
 }
 # The icon and the version of the program, for build.rs
 $ico = Join-Path $PSScriptRoot "..\..\docs\icon.ico"; $res = Join-Path $PSScriptRoot "target\dsf.res"; $toml = Join-Path $PSScriptRoot "Cargo.toml"

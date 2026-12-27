@@ -4,15 +4,17 @@ use crate::{collision::cell_key, gpu::*, jobs::{self, Jobs}, hd::{self, Slow}, m
 use std::{collections::HashMap, sync::{mpsc::{channel, sync_channel, Receiver, Sender}, Arc}};
 
 const REACH: f64 = 900.; const KEEP: f64 = 1200.; // full detail: read closer than this, thrown away farther than that
-const CARS: usize = 24; // room for the car and its parts in the list of pieces, three times
+pub const PIECES: usize = 32; /// How many cars and people there can be besides the player's car
+pub const CROWD: usize = 192;
+const CARS: usize = (CROWD + 1) * PIECES / 3 + 1; // room for the cars and their parts in the list of pieces, three times
 const LARGE: usize = 8 << 20; const PER_FRAME: usize = 3 << 20; // bytes sent to the graphics card in one frame, so that reading does not stop the picture
 pub const SLOTS: [&str; 5] = ["g_texDiffuseMap", "g_texDiffuseMap2", "g_texLines", "g_texRoadMarkings", "g_texClosedupDetailedMap"];
 const SLOT: [usize; 5] = [0, 1, 2, 3, 4];
 
 /// The same as Material in common.glsl
 #[repr(C)] #[derive(Clone, Copy, Default)]
-struct Material { tex: [u32; 5], flags: u32, light: i32, alpha_ref: f32, detail_uv: [f32; 4], tint: [f32; 3], push: f32, spec: [f32; 3], shine: f32, fade: [f32; 2], height: u32, lines2: u32, filters: u32, sharper: f32 }
-const WATER: u32 = 65536; const LEAF: u32 = 1; const ATLAS: u32 = 2; const TWO: u32 = 4; const BLEND: u32 = 8; const GROUND: u32 = 16; const SHADOWED: u32 = 32; const WINDOW: u32 = 64; const STAINED: u32 = 128; const TINTED: u32 = 256; const WORLD: u32 = 512; const ABOVE_: u32 = 1024; const EVEN: u32 = 2048; const DULL: u32 = 4096; const MASKED: u32 = 8192; const SHAPED: u32 = 16384; const FACING: u32 = 32768; // GROUND: the fine detail lies on the ground and not on the texture
+struct Material { tex: [u32; 5], flags: u32, light: i32, alpha_ref: f32, detail_uv: [f32; 4], tint: [f32; 3], push: f32, spec: [f32; 3], shine: f32, fade: [f32; 2], height: u32, lines2: u32, filters: u32, sharper: f32, map: u32, kinds: u32, often: f32 }
+const WATER: u32 = 65536; const SIGNAL: u32 = 131072; const LEAF: u32 = 1; const ATLAS: u32 = 2; const TWO: u32 = 4; const BLEND: u32 = 8; const GROUND: u32 = 16; const SHADOWED: u32 = 32; const WINDOW: u32 = 64; const STAINED: u32 = 128; const TINTED: u32 = 256; const WORLD: u32 = 512; const ABOVE_: u32 = 1024; const EVEN: u32 = 2048; const DULL: u32 = 4096; const MASKED: u32 = 8192; const SHAPED: u32 = 16384; const FACING: u32 = 32768; // GROUND: the fine detail lies on the ground and not on the texture
 /// Number of the sampler in common.glsl with this much anisotropy
 pub fn sampler(aniso: u32) -> u32 { match aniso { 0 | 1 => 4, 2..=4 => 6, _ => 7 } }
 /// The same as Draw, Piece and Cell there. first and count are in numbers of points
@@ -97,10 +99,11 @@ impl City {
             for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 12 + 1) == 0 { tell(0.6 * done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
         });
         if let Some(e) = bad { return Err(e); }
+        let maps = crate::maps::Maps::new()?;
         let materials: Vec<Material> = map.materials.iter().map(|m| {
             let v = |k: &str, or| m.four(k, or).map(|x| x as f32); let n = |k: &str, or| m.number(k, or) as f32; let t = v("g_vec3LinesTint", [1.; 4]); let alpha_ref = n("g_hAlphaTestRefValue", -1.);
-            Material { tex: SLOT.map(|i| tex.get(&m.slot(i)).copied().unwrap_or(!0)), light: m.light, flags: m.leaf as u32 * LEAF | m.atlas() as u32 * ATLAS | m.blend() as u32 * BLEND | (m.leaf || alpha_ref >= 0. || m.blend()) as u32 * TWO | (m.light == light::TOP || m.path.contains("overpass") || m.path.contains("underbridge")) as u32 * GROUND | m.shadowed as u32 * SHADOWED | m.window as u32 * WINDOW | m.stained as u32 * STAINED | m.tinted() as u32 * TINTED | m.detail_from_above() as u32 * WORLD | m.plain_ground() as u32 * ABOVE_ | (m.leaf && m.even) as u32 * EVEN | m.path.contains("gen_sign_billboard_0") as u32 * DULL | m.masked as u32 * MASKED | m.shaped as u32 * SHAPED | (m.shadowed && m.even && !m.leaf) as u32 * FACING | m.wet() as u32 * WATER, alpha_ref, detail_uv: if m.leaf { let (centre, low) = (n("g_fTreeCenterAltitude", 0.), n("g_fLeavesAltitude", 0.)); [centre, if (centre - low).abs() < 1e-3 { 1e-3 } else { centre - low }, n("g_hMoveFreq", 0.), n("g_hMoveScale", 0.)] } else { v("g_vecClosedupDetailedMapParams", [1., 1., 1., 0.]) }, tint: [t[0], t[1], t[2]],
-                spec: ["g_hSpecularPower", "g_hSecondSpecularIntensity", "g_hSecondSpecularPower"].map(|k| n(k, 0.)), shine: n("g_hSpecularIntensity", 1.), fade: ["g_fadeDistanceMin", "g_fadeDistanceMax"].map(|k| n(k, 0.)), push: if m.path.contains("zbias") { 1e-5 } else { 0. }, height: !0, lines2: Some(m.texture(SLOTS[2])).filter(|u| *u != 0).and_then(|u| tex.get(&!u).or_else(|| tex.get(&u))).copied().unwrap_or(!0), filters: sampler(m.filter(0).0) | sampler(m.filter(1).0) << 8, sharper: m.filter(0).1, ..Material::default() }
+            Material { tex: SLOT.map(|i| tex.get(&m.slot(i)).copied().unwrap_or(!0)), light: m.light, flags: m.leaf as u32 * LEAF | m.atlas() as u32 * ATLAS | m.blend() as u32 * BLEND | (m.leaf || alpha_ref >= 0. || m.blend()) as u32 * TWO | (m.light == light::TOP || m.path.contains("overpass") || m.path.contains("underbridge")) as u32 * GROUND | m.shadowed as u32 * SHADOWED | m.window as u32 * WINDOW | m.stained as u32 * STAINED | m.tinted() as u32 * TINTED | m.detail_from_above() as u32 * WORLD | m.plain_ground() as u32 * ABOVE_ | (m.leaf && m.even) as u32 * EVEN | m.path.contains("gen_sign_billboard_0") as u32 * DULL | m.masked as u32 * MASKED | m.shaped as u32 * SHAPED | (m.shadowed && m.even && !m.leaf) as u32 * FACING | m.wet() as u32 * WATER | m.path.contains("trafficlight") as u32 * SIGNAL, alpha_ref, detail_uv: if m.leaf { let (centre, low) = (n("g_fTreeCenterAltitude", 0.), n("g_fLeavesAltitude", 0.)); [centre, if (centre - low).abs() < 1e-3 { 1e-3 } else { centre - low }, n("g_hMoveFreq", 0.), n("g_hMoveScale", 0.)] } else { v("g_vecClosedupDetailedMapParams", [1., 1., 1., 0.]) }, tint: [t[0], t[1], t[2]],
+                spec: ["g_hSpecularPower", "g_hSecondSpecularIntensity", "g_hSecondSpecularPower"].map(|k| n(k, 0.)), shine: n("g_hSpecularIntensity", 1.), fade: ["g_fadeDistanceMin", "g_fadeDistanceMax"].map(|k| n(k, 0.)), push: if m.path.contains("zbias") { 1e-5 } else { 0. }, height: !0, lines2: Some(m.texture(SLOTS[2])).filter(|u| *u != 0).and_then(|u| tex.get(&!u).or_else(|| tex.get(&u))).copied().unwrap_or(!0), filters: sampler(m.filter(0).0) | sampler(m.filter(1).0) << 8, sharper: m.filter(0).1, map: maps.of(m).0, kinds: maps.of(m).1, often: maps.of(m).2, ..Material::default() }
         }).collect();
         let above = ABOVE.map(|u| tex.get(&u).copied().unwrap_or(!0)); let materials: Vec<Material> = materials.into_iter().map(|m| if m.flags & ABOVE_ > 0 { Material { lines2: above[0], filters: above[1], ..m } } else { m }).collect();
         let mirrored = |own: &dyn Fn(&crate::map::Material) -> bool| map.materials.iter().find(|m| own(m)).and_then(|m| map.textures.get(&m.texture("g_texCubeMap")).copied()).map(|e| -> Res<Image> { let (w, h, px) = sides(&map.texture(e)?)?; Ok(Image::picture(w, h, &px, SRGB8, false)?) }).transpose();
@@ -110,7 +113,7 @@ impl City {
         let own = map.materials.iter().map(|m| SLOT.map(|i| { let u = m.slot(i); (u, if let (4, true, Some(c)) = (i, m.wet(), &clouds) { c.tex } else { tex.get(&u).copied().unwrap_or(!0) }) })).collect();
 
         tell(0.6);
-        pictures.extend(clouds);
+        pictures.extend(clouds); pictures.extend(maps.pictures);
         // the plain shapes of the whole city, in one buffer. Places in the list of pieces: n for the full detail, 2n for these, the car
         let baked = jobs::all(n * 2, |i| map.plain(i / 2, if i % 2 == 0 { Shells::Always } else { Shells::Far }).map(|m| bake(m, &kinds))).into_iter().collect::<Res<Vec<_>>>()?; let all = Buffer::new(baked.iter().map(|b| b.data.len() as u64).sum())?;
         let (pieces, lit_buf, mats) = (Buffer::new(((n + CARS) * 3 + 1) as u64 * size_of::<Entry>() as u64)?, Buffer::new(size_of_val(&lit[..]) as u64)?, Buffer::new(size_of_val(&materials[..]) as u64)?); g.write(&lit_buf, 0, bytes(&lit)); g.write(&mats, 0, bytes(&materials));
@@ -139,6 +142,9 @@ impl City {
     /// The lamps themselves, at night
     pub fn glow(&self, f: u64) { let g = gpu(); g.bind(&self.glow); g.push(&[f, self.lamps.at + self.lamps_at as u64 * 4]); g.d.vkCmdDraw(g.cmd(), 4, self.lamps_n, 0, 0); }
     pub fn set_car(&self, e: &[Entry]) { gpu().wait(); gpu().write(&self.pieces, self.car() as u64 * size_of::<Entry>() as u64, bytes(e)); gpu().wait(); }
+    /// The same for another car or somebody on foot, number k from 0. Its materials begin at 64 (k + 1) in the frame's list
+    pub fn set_other(&self, k: usize, e: &[Entry]) { let e: Vec<Entry> = e.iter().take(PIECES).map(|e| Entry { car: 1 + 64 * (k as u32 + 1), ..*e }).collect(); gpu().wait(); gpu().write(&self.pieces, self.other(k) as u64 * size_of::<Entry>() as u64, bytes(&e)); gpu().wait(); }
+    pub fn other(&self, k: usize) -> u32 { self.car() + ((k + 1) * PIECES) as u32 }
     pub fn fill(&self, f: &mut crate::render::Frame) { f.pieces = self.pieces.at; f.cells = self.lit.at; f.materials = self.materials.at; f.rooms = self.rooms; (f.lamps, f.lamps_at, f.sea_id) = (self.lamps.at, self.lamps_at, self.sea_id); f.cube = self.cube.as_ref().map_or(!0, |c| c.tex); }
 
     /// Distance to a cell, 0 inside
@@ -154,7 +160,7 @@ impl City {
         for i in 0..self.cells.len() { if matches!(self.cells[i].near, Near::Ready(..)) && self.far(i, eye) > KEEP { self.cells[i].near = Near::None; } }
         while self.asked < 6 {
             let next = (0..self.cells.len()).filter(|&i| matches!(self.cells[i].near, Near::None)).map(|i| (self.far(i, eye), i)).filter(|q| q.0 < REACH).min_by(|a, b| a.0.total_cmp(&b.0)); let Some((_, i)) = next else { return }; self.cells[i].near = Near::Asked; self.asked += 1;
-            let (map, send, kinds) = (self.map.clone(), self.send.clone(), self.kinds.clone()); self.jobs.add(move || { let m = map.detail(i).unwrap_or_else(|e| { eprintln!("{e}"); Mesh::default() }); let _ = send.send((i, bake(m, &kinds))); });
+            let (map, send, kinds) = (self.map.clone(), self.send.clone(), self.kinds.clone()); self.jobs.add(move || { let m = map.detail(i).unwrap_or_else(|e| { crate::log!("{e}"); Mesh::default() }); let _ = send.send((i, bake(m, &kinds))); });
         }
     }
     fn take(&mut self, i: usize, b: Baked) -> Res<()> { self.asked -= 1; let to = Buffer::new(b.data.len() as u64)?; self.cells[i].near = Near::Sending(b, to, 0); Ok(()) }
@@ -176,7 +182,7 @@ impl City {
             if let Some(dir) = hd::folder() { let mut want: Vec<Uid> = self.srgb.keys().copied().collect(); want.sort(); std::thread::spawn(move || for u in want { if let Some(d) = hd::read(&dir, u) { if send.send((u, d)).is_err() { return; } } }); }
         }
         if let Some(f) = self.fine.as_mut().filter(|_| on) { let mut room = LARGE; loop {
-            if f.now.is_none() { let next = if all { f.back.recv().ok() } else { f.back.try_recv().ok() }; let Some((u, d)) = next else { break }; f.now = Slow::new(d, self.srgb[&u]).unwrap_or_else(|e| { eprintln!("{e}"); None }).map(|s| (u, s)); }
+            if f.now.is_none() { let next = if all { f.back.recv().ok() } else { f.back.try_recv().ok() }; let Some((u, d)) = next else { break }; f.now = Slow::new(d, self.srgb[&u]).unwrap_or_else(|e| { crate::log!("{e}"); None }).map(|s| (u, s)); }
             if let Some((_, s)) = &mut f.now { if all { g.breathe()?; room = LARGE; } if s.go(&mut room) { let (u, s) = f.now.take().unwrap(); f.tex.insert(u, s.image.tex); self._pictures.push(s.image); dress = true; } else if !all { break; } }
         } }
         if dress { let f = self.fine.as_ref().filter(|_| on); for (m, own) in self.list.iter_mut().zip(&self.own) { m.tex = own.map(|(u, t)| f.and_then(|f| f.tex.get(&u)).copied().unwrap_or(t)); } g.wait(); g.write(&self.materials, 0, bytes(&self.list)); g.wait(); }

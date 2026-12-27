@@ -18,7 +18,7 @@ fn upload(w: usize, h: usize, px: &[u8]) -> Res<Image> { Image::picture(w, h, px
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct Push { pub tex: u32, pub k: f32, pub screen: [f32; 2], pub at: [f32; 2], pub turn: [f32; 4], pub part: [f32; 4], pub place: [f32; 2], pub front: [f32; 2], pub zoom: f32, pub wide: u32, pub tint: [f32; 4] }
 pub fn put(p: &Push) { gpu().push(p); gpu().d.vkCmdDraw(gpu().cmd(), 4, 1, 0, 0); }
 /// Draws pictures onto a finished picture, one at a time. map: the round map
-pub fn flat(map: bool) -> Res<Pipe> { gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: if map { spv!("sprite.frag.map") } else { spv!("sprite.frag") }, colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, ..Look::default() }) }
+pub fn flat(map: bool) -> Res<Pipe> { gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: if map { spv!("sprite.frag.map") } else { spv!("sprite.frag") }, colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, cover: true, ..Look::default() }) }
 /// The same picture with its colours multiplied by how much of it is there
 pub fn premultiplied(px: &[u8]) -> Vec<u8> { let mut px = px.to_vec(); for p in px.chunks_exact_mut(4) { for k in 0..3 { p[k] = (p[k] as u32 * p[3] as u32 / 255) as u8; } } px }
 fn f<const N: usize>(v: [f64; N]) -> [f32; N] { v.map(|x| x as f32) }

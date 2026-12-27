@@ -12,6 +12,18 @@
         "rebase/compare/mcp_server.py"
       ]
     },
+    "dsf-film": {
+      "command": "python",
+      "args": [
+        "rebase/film/mcp_server.py"
+      ]
+    },
+    "dsf-resolve": {
+      "command": "python",
+      "args": [
+        "rebase/film/resolve_server.py"
+      ]
+    },
     "rea": {
       "command": "node",
       "args": [

@@ -11,8 +11,8 @@ void main(){
   ivec2 h=ivec2(gl_GlobalInvocationID.xy), p=min(h*2+quarter(f.frame),ivec2(f.size)-1); if(any(greaterThanEqual(h*2,ivec2(f.size)))) return;
   vec3 R=place(f,p,max(texelFetch(tex2[f.depth],p,0).r,f.near/1500.)); float far=length(R), end=min(far,260.); vec3 d=R/far; float lit=0., e=dots(f,h,2u).z; const float THICK=.006;
   if(f.night>0.){ // the street lamps in the damp air: one place on the way for each frame
-    float most=min(far,140.), wet=(f.mode&RAIN)!=0?1.7:1., t=most*e*e, k=2.*most*e; vec3 no, c=lamps(f,f.eye+d*t,vec3(0.),-d,2.,no); imageStore(img2[to],h,vec4(min(c*(k*.0008*wet*exp(-t*.012)),4.),1.)); return; }
+    float most=min(far,140.), wet=CLOSED?1.7:1., t=most*e*e, k=2.*most*e; vec3 no, c, L; if(f.detail>1u){ c=oneLamp(f,f.eye+d*t,vec3(0.),true,dots(f,h,15u).z,L); float far_=length(L); if(luma(c)>0.&&far_>.7&&shut(f.eye+d*t,L/far_,far_-.6)) c=vec3(0.); } else c=lamps(f,f.eye+d*t,vec3(0.),-d,2.,no); imageStore(img2[to],h,vec4(min(c*(k*.0008*wet*exp(-t*.012)),4.),1.)); return; }
   { float u=e, t=-log(1.-u*(1.-exp(-THICK*end)))/THICK; lit+=shut(f.eye+d*t,SUNDIR,500.)?0.:shade(f,f.eye+d*t); } // more points where there is more to see
-  float c=dot(d,SUNDIR), g=.55, way=(1.-g*g)/pow(1.+g*g-2.*g*c,1.5); lit*=(1.-exp(-THICK*end))*mix(1.,way,.7);
+  float c=dot(d,SUNDIR), g=.68, way=(1.-g*g)/pow(1.+g*g-2.*g*c,1.5); lit*=(1.-exp(-THICK*end))*mix(1.,way,.85);
   imageStore(img2[to],h,vec4(vec3(lit),1.));
 }

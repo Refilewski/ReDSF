@@ -16,7 +16,7 @@ pub fn find(b: &[u8], what: &[u8], from: usize) -> Option<usize> { b.get(from..)
 
 /// Runs a reader of the game's files; a damaged file (an index outside the data) becomes an error, not a crash
 pub fn guarded<T>(what: &str, f: impl FnOnce() -> Res<T>) -> Res<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("the data does not look as expected, the file may be damaged or changed by a mod".into())).map_err(|e| format!("{what}: {e}"))
+    crate::log::tried(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))).unwrap_or_else(|_| Err("the data does not look as expected, the file may be damaged or changed by a mod".into())).map_err(|e| format!("{what}: {e}"))
 }
 
 /// Where the bytes come from: the file itself, or a part of it read into memory. Positions are always positions in the file.

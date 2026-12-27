@@ -1,0 +1,30 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Frame generation from the pictures alone, without depth or movement: what moves with them is not asked, so shadows, reflections and smoke count too.
+// WHAT 0: brightness of a picture, half as large; 1: optical flow, from the coarsest level to the finest; 2: the picture in the middle along that flow; 3: frame blend, both pictures laid over each other
+layout(local_size_x=8,local_size_y=8) in;
+layout(constant_id=0) const int WHAT=0;
+layout(push_constant,scalar) uniform Push { uint now, was, to, from; float level, first; };
+vec3 see(uint t, vec2 u){ return fold(max(textureLod(TEX(t,SMOOTH),u,0.).rgb,0.)); }
+vec2 px; // one pixel of the level that is searched, in parts of the screen
+float miss(vec2 q, vec2 v){ float s=0.; for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ vec2 d=vec2(x,y)*px; vec2 a=textureLod(TEX(now,SMOOTH),q+d+v*.5,level).rg, b=textureLod(TEX(was,SMOOTH),q+d-v*.5,level).rg; s+=abs(a.r-b.r)+.5*abs(a.g-b.g); } return s*.04; }
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy), s=imageSize(img2[to]); if(any(greaterThanEqual(p,s))) return; vec2 q=(vec2(p)+.5)/vec2(s);
+  if(WHAT==0){ vec3 c=see(now,q); imageStore(img2[to],p,vec4(sqrt(luma(c)),c.r-c.b,0.,0.)); return; }
+  if(WHAT==3){ imageStore(img2[to],p,vec4(unfold((see(now,q)+see(was,q))*.5),1.)); return; }
+  if(WHAT==1){ // v: how far the thing in the middle has gone from the last picture to the new one
+    px=1./vec2(textureSize(tex2[now],int(level))); vec2 best=vec2(0.), up=vec2(0.); float low=miss(q,best); const ivec2 N[5]=ivec2[5](ivec2(0),ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
+    if(first<.5){ ivec2 z=textureSize(tex2[from],0), c=ivec2(q*vec2(z)); up=textureLod(TEX(from,SMOOTH),q,0.).rg; for(int i=0;i<5;i++){ vec2 v=texelFetch(tex2[from],clamp(c+N[i],ivec2(0),z-1),0).rg; float e=miss(q,v); if(e<low-.0005){ low=e; best=v; } } }
+    float cost=low+.0015*length((best-up)/px); int far=first>.5?3:1; vec2 mid=best; // a small price for leaving the way of the surroundings: flat places do not wander
+    for(int y=-far;y<=far;y++) for(int x=-far;x<=far;x++) if(x!=0||y!=0){ vec2 v=mid+vec2(x,y)*px; float e=miss(q,v)+.0015*length((v-up)/px); if(e<cost){ cost=e; best=v; } }
+    mid=best; for(int i=1;i<5;i++){ vec2 v=mid+vec2(N[i])*px*.5; float e=miss(q,v)+.0015*length((v-up)/px); if(e<cost){ cost=e; best=v; } }
+    if(first<.5){ mid=vec2(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 v=mid+vec2(x,y)*px; float e=miss(q,v)+.0015*length((v-up)/px)-.002; if(e<cost){ cost=e; best=v; } } } // almost still: the car before the camera, over a road that runs away
+    imageStore(img2[to],p,vec4(best,0.,0.)); return;
+  }
+  ivec2 z=textureSize(tex2[from],0), c=ivec2(q*vec2(z)); vec2 one=1./vec2(s), best=vec2(0.); float low=1e9;
+  for(int i=0;i<11;i++){ vec2 v=i==0?vec2(0.):i==10?textureLod(TEX(from,SMOOTH),q,0.).rg:texelFetch(tex2[from],clamp(c+ivec2((i-1)%3,(i-1)/3)-1,ivec2(0),z-1),0).rg; float e=0.; // of the ways around the one that fits this very pixel; standing still comes first, or the road drags the car's number plate along
+    for(int k=0;k<9;k++){ vec2 d=(vec2(k%3,k/3)-1.)*2.5*one; vec3 a=abs(see(now,q+d+v*.5)-see(was,q+d-v*.5)); e+=(a.r+a.g+a.b)*(k==4?2.:1.); } if(i==0) e=e*.6-.02; if(e<low){ low=e; best=v; } }
+  vec2 a=q+best*.5, b=q-best*.5; bool ia=all(equal(clamp(a,0.,1.),a)), ib=all(equal(clamp(b,0.,1.),b)); vec3 A=fold(crisp(now,a,vec2(s))), B=fold(crisp(was,b,vec2(s)));
+  imageStore(img2[to],p,vec4(unfold(max(ia==ib?(A+B)*.5:ia?A:B,0.)),1.));
+}

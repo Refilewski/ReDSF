@@ -4,8 +4,8 @@ Goal: picture and driving 1:1 with the game. The reference is the clean game wit
 
 - **For Claude:** MCP `dsf-pair` (`mcp_server.py`): `start_game`, `state`, `cars`, `car`, `teleport`, `photos`, `drive`, `traffic`, `engine` (an order for our engine), `lua` (Lua in the game), `stop_game`.
 - **For the user:** F12 in the engine's window takes the real game to the same place and car. If the game is not running, it is started (about 1 min).
-- **After a change in the engine, without the game:** `python shots.py --save` before and `python shots.py` after it: 12 pictures of both looks, day, night, rain, storm and the bay, about 7 s. The same program gives the same pictures to the pixel, so any difference comes from the change.
-- **Pictures for the main `README.md`:** `python gallery.py` takes the scenes of `gallery.txt` again, signs them (style, quality and weather in the upper left corner, ReDSF in the lower right; the user's wish) and makes `images/`, the moving sliders `slide-*.webp` and `slider.html`, 50 s. Every new picture goes through it; a finished one: `--stamp FILE`. The game's side: `out/gallery/game-*.png`, taken with `photos`.
+- **After a change in the engine, without the game:** `python shots.py --save` before and `python shots.py` after it: 17 pictures of both looks, day, night, rain, snow, storm and the bay, about 7 s. The same program gives the same pictures to the pixel, so any difference comes from the change.
+- **Pictures for the main `README.md`:** `python gallery.py` takes the scenes of `gallery.txt` again, signs them (style, quality and weather in the upper left corner, ReDSF in the lower right; the user's wish) and makes `images/` and `slider.html`, 45 s. Since 2026-12-27 fewer of them: no arrows, no DLSS 5, the game beside Original and Modern (`looks.jpg`), one picture taken apart (`layers.jpg`), `weather.jpg`, `modern.jpg`. Pictures of the real game are not signed ReDSF. Every new picture goes through it; a finished one: `--stamp FILE`. The game's side: `out/gallery/game-*.png`, taken with `photos`.
 - Without MCP: `python pair.py picture shadows ao`. Pictures go to `out/` (not in the repository, they are from the game). Finished comparisons for the main `README.md` are in `images/`, at the user's request.
 
 ## State
@@ -69,7 +69,7 @@ Mood in the game: `lua` with `moodSystem.applyMood('Fog',0)`, back with `moodSys
 
 - `src/bridge.cpp` (`dsf_bridge.dll`) sits in the memory of the game: it runs Lua, saves any drawing pass, puts in the controls and skips the menu. It talks through the pipe `\\.\pipe\dsf-bridge` and writes nothing to the game's folder.
   `attach.exe` loads a copy of it from `%TEMP%\dsf-bridge`. An older version gives the original code back to the game and stays idle.
-- `game.lua`: commands on the game's side. `pair.py`: both programs together. `engine/src/remote.rs`: our engine without a window (`dsf.exe --remote`).
+- `game.lua`: commands on the game's side. `pair.py`: both programs together. `engine/src/remote.rs`: our engine without a window (`ReDSF.exe --remote`).
 - Tests without the game: `build.py`. With the game in the city: `python check_mcp.py game` (about 1 min). **Run with the game on 2026-12-27 after the tidying: pictures, teleports, moods of the camera and drives work.** One name left in Polish in `game.lua` broke every command; the test without the game now looks for such names. F12 was not tried.
 - The same day new places were compared, with the free camera of both programs (`Pair.shoot(eye=…)`): the bay from 12 and 70 m 0.011-0.012, the city from the air 0.012, postcard view 0.006, two garages 0.004-0.006. The view from the postcard place towards the bay has 0.030: leaves of a tree close by.
 

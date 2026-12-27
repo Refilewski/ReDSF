@@ -1,7 +1,7 @@
 //! DLSS 5. On a GeForce RTX 50 with nvngx_dlssnr.dll it is NVIDIA's own. That one does not start on a Radeon, so there it is OpenNR, a neural network that redraws the picture, followed by FSR 4.
 //! It works in a program of its own, dsf-dlss5-helper.exe from dsf-enhanced (MIT, xob0t, protocol 2): pictures and fences are shared on the graphics card, short messages go through a pipe.
 //! None of it belongs to the engine or its repository: the user's own copy lies in the folder "nr". Without it, or when something in it fails, the picture stays as it is.
-use crate::{gpu::*, pack::Res, vk::*};
+use crate::{gpu::*, log::note, pack::Res, vk::*};
 use std::{env, ffi::c_void, fs::{File, OpenOptions}, io::{Read, Write}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null_mut, sync::{mpsc::*, Arc, Mutex, MutexGuard, OnceLock}, thread, time::{Duration, Instant}};
 
 const PROGRAM: &str = "dsf-dlss5-helper.exe"; const MAGIC: u32 = 0x3546_5344; const NVIDIA: u32 = 0; const FSR: u32 = 2; // what the program can do: NVIDIA's DLSS 5; FSR, the feature OpenNR hooks into
@@ -10,7 +10,7 @@ const FORMATS: [(u32, VkFormat); 4] = [(10, VK_FORMAT_R16G16B16A16_SFLOAT), (10,
 const PATIENCE: Duration = Duration::from_secs(20); // the network is built in the first frames
 
 /// DSF_NR_DIR or a folder "nr" next to the program or above it
-fn folder() -> Option<PathBuf> { env::var_os("DSF_NR_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("nr")).find(|d| d.is_dir())).filter(|d| d.join(PROGRAM).is_file()) }
+pub fn folder() -> Option<PathBuf> { env::var_os("DSF_NR_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("nr")).find(|d| d.is_dir())).filter(|d| d.join(PROGRAM).is_file()) }
 
 pub fn there() -> bool { static T: OnceLock<bool> = OnceLock::new(); *T.get_or_init(|| folder().is_some()) }
 
@@ -27,13 +27,13 @@ impl Nr {
         let over = if !g.share { Some("this graphics card cannot share pictures".into()) } else { match folder() { None => Some(format!("no folder \"nr\" with {PROGRAM}")), Some(dir) => { thread::spawn(move || { if let Err(e) = talk(&dir, luid, &asks, &tell, &p) { let _ = tell.send(Told::Over(e)); } }); None } } };
         Nr { ask, told, program, size: (0, 0), live: None, over, ms: 0. }
     }
-    /// For the title of the window
+    /// For the title of the window and the log
     pub fn text(&self) -> String { match (&self.over, &self.live) { (Some(e), _) => format!("DLSS 5 off: {e}"), (_, None) => "DLSS 5 starts".into(), _ => format!("DLSS 5 {:.1} ms", self.ms) } }
     pub fn waits(&self) -> bool { self.over.is_none() && self.live.is_none() }
-    fn stop(&mut self, why: String) { eprintln!("DLSS 5: {why}"); if let Some(c) = open(&self.program).as_mut() { let _ = c.kill(); } self.live = None; self.over = Some(why); }
+    fn stop(&mut self, why: String) { crate::log!("DLSS 5: {why}"); if let Some(c) = open(&self.program).as_mut() { let _ = c.kill(); } self.live = None; self.over = Some(why); }
     /// kind: what the program does. NVIDIA's DLSS 5 gets the picture as on a screen (tone.comp); DSF_NR_TONE=1 does the same without it, to check the way there and back
     fn start(&mut self, h: [usize; 6], kind: u32) -> Res<()> {
-        let (w, t) = self.size; let shared: Vec<_> = (0..4).map(|i| Shared::new(h[i], w, t, FORMATS[i].1)).collect(); let fences = [Gate::new(h[4]), Gate::new(h[5])]; let [a, b] = fences; let new = |f| Image::target(w, t, 1, f); // every handle is closed by these, also after a mistake
+        let (w, t) = self.size; note(&format!("DLSS 5: pictures of {w}x{t} are shared, {}", if kind == NVIDIA { "NVIDIA's own" } else { "OpenNR" })); let shared: Vec<_> = (0..4).map(|i| Shared::new(h[i], w, t, FORMATS[i].1)).collect(); let fences = [Gate::new(h[4]), Gate::new(h[5])]; let [a, b] = fences; let new = |f| Image::target(w, t, 1, f); // every handle is closed by these, also after a mistake
         self.live = Some(Live { shared: shared.into_iter().collect::<Res<_>>()?, fences: [a?, b?], depth: new(FORMATS[2].1)?, motion: new(FORMATS[3].1)?, out: new(FORMATS[0].1)?, coded: if kind == NVIDIA || env::var_os("DSF_NR_TONE").is_some() { Some(new(FORMATS[0].1)?) } else { None }, n: 0 }); Ok(())
     }
     /// The size of the window. True: ready for a frame
@@ -48,9 +48,9 @@ impl Nr {
         let g = gpu(); let why = { let l = self.live.as_mut()?; #[repr(C)] #[derive(Clone, Copy)] struct Send { f: u64, depth: u32, motion: u32 } let code = |way: usize, a: &Image, b: &Image| g.run(&tone[way], &[a.tex, b.store[0], mean], b.w, b.h);
             let first = from; let from = match &l.coded { Some(c) => { code(0, from, c); c } None => from };
             g.run(send, &Send { f, depth: l.depth.store[0], motion: l.motion.store[0] }, l.depth.w, l.depth.h); for (i, p) in [(0, from), (2, &l.depth), (3, &l.motion)] { l.shared[i].fill(p); }
-            l.n += 1; let n = l.n; g.hand(&l.fences[0], n); let _ = self.ask.send(Ask::Frame(n, fresh || n == 1, (l.out.w, l.out.h))); let begun = Instant::now();
+            l.n += 1; let n = l.n; if n == 1 { note("DLSS 5: the first frame goes there"); } g.hand(&l.fences[0], n); let _ = self.ask.send(Ask::Frame(n, fresh || n == 1, (l.out.w, l.out.h))); let begun = Instant::now();
             loop { let due = g.due(); match self.told.recv_timeout(due.map_or(PATIENCE, |_| Duration::ZERO)) { // the graphics card is told to wait only for what is known to be done, so it cannot hang
-                Ok(Told::Frame(ms)) => { if let Some(ms) = ms { self.ms += (ms - self.ms) * if n < 3 { 1. } else { 0.05 }; g.after(&l.fences[1], n); l.shared[1].read(&l.out); if let Some(c) = &l.coded { code(1, &l.out, c); } if power != 1. { let to = l.coded.as_ref().unwrap_or(&l.out); g.run(&tone[2], &[first.tex, to.store[0], power.to_bits()], to.w, to.h); } } break None; }
+                Ok(Told::Frame(ms)) => { if n == 1 { note(&format!("DLSS 5: the first frame is back, {ms:?} ms")); } if let Some(ms) = ms { self.ms += (ms - self.ms) * if n < 3 { 1. } else { 0.05 }; g.after(&l.fences[1], n); l.shared[1].read(&l.out); if let Some(c) = &l.coded { code(1, &l.out, c); } if power != 1. { let to = l.coded.as_ref().unwrap_or(&l.out); g.run(&tone[2], &[first.tex, to.store[0], power.to_bits()], to.w, to.h); } } break None; }
                 Ok(Told::Over(e)) => break Some(e), Ok(_) => {} Err(RecvTimeoutError::Disconnected) => break Some("it ended".into()), Err(_) if begun.elapsed() >= PATIENCE => break Some("no answer".into()), Err(_) => match due { Some(Duration::ZERO) => g.second(), Some(d) => thread::sleep(d.min(Duration::from_micros(300))), None => {} }, // sleeping is exact, waiting for a message is not
             } } };
         match why { Some(e) => { self.stop(e); None } None => self.live.as_ref().map(|l| l.coded.as_ref().unwrap_or(&l.out)) }
@@ -72,7 +72,7 @@ fn own() -> usize { static H: OnceLock<usize> = OnceLock::new(); *H.get_or_init(
 fn talk(dir: &Path, luid: [u8; 8], asks: &Receiver<Ask>, tell: &Sender<Told>, program: &Program) -> Res<()> {
     static ONE: Mutex<()> = Mutex::new(()); let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); let id = std::process::id(); // the pipe has one name, so the program before this one must be gone
     *open(program) = Some(Command::new(dir.join(PROGRAM)).arg("--game-pid").arg(id.to_string()).arg("--game-process").arg(own().to_string()).arg("--runtime").arg(if dir.join(OWN).is_file() { dir.to_path_buf() } else { dir.join("OptiScaler") }).arg("--log").arg(dir.join("helper.log")).current_dir(env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("{PROGRAM}: {e}"))?);
-    let r = speak(id, luid, asks, tell, program); let t = Instant::now();
+    note("DLSS 5: its program is started"); let r = speak(id, luid, asks, tell, program); let t = Instant::now(); note(&format!("DLSS 5: its program is let go: {r:?}"));
     loop { let mut c = open(program); let Some(p) = c.as_mut() else { break }; if !matches!(p.try_wait(), Ok(None)) { break; } if r.is_err() || t.elapsed() > Duration::from_secs(3) { let _ = p.kill(); let _ = p.wait(); break; } drop(c); thread::sleep(Duration::from_millis(20)); }
     r
 }

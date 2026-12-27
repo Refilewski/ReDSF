@@ -5,7 +5,7 @@ One exe with a note and the licences. The version is in engine/Cargo.toml. It st
 import re, subprocess, sys, zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/release/dsf.exe"
+HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/release/ReDSF.exe"
 NOTE = """ReDSF {v} (ReDriver San Francisco)
 A fan-made engine for the PC version of Driver: San Francisco (1.04). Not connected with Ubisoft.
 
@@ -17,7 +17,7 @@ Another folder later: Esc, About, "Choose the folder of the game".
 
 Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver. The Modern style also needs ray tracing.
 Windows may warn that it does not know the program: it is not signed.
-There are no missions, traffic or pedestrians yet.
+There are no missions yet.
 """
 
 
