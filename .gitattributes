@@ -1,3 +1,9 @@
 *.sh text eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# The language bar on GitHub: other people's code does not count (dsf-enhanced: the base of the mod), shaders are GLSL
+rebase/lib/** linguist-vendored
+mod/dsf-enhanced/** linguist-vendored
+rebase/compare/slider.html linguist-generated
+*.comp linguist-language=GLSL
