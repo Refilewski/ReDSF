@@ -109,6 +109,9 @@ def record(only=None):
         t = time.time(); bad, told = engine("--film", f, "--out", to); print(f"{f.stem}: {'FAILED ' + told[-400:] if bad else told.strip().splitlines()[-1]} ({time.time() - t:.0f} s)", flush=True); time.sleep(8)  # a rest for the graphics card
 
 
+def fine(): return f"-fine-{zlib.crc32(FINISH.encode()) & 0xffff:04x}.mp4"  # another look, another name: Resolve remembers what a file held
+
+
 def finish(only=None):
     """What the plan asks for with FPS and FINISH, on every recording and on the end card: frames blended (recorded at 120 a second, each of the 60 made of three with weights 1 2 1, never over a cut of the edit), then the look: a filter of ffmpeg, the same for Original and Modern, so a comparison stays fair. Two at a time, on the processor"""
     from concurrent.futures import ThreadPoolExecutor
@@ -116,7 +119,7 @@ def finish(only=None):
         a, b, blend = job
         if only and only not in b.stem or b.exists() and a.exists() and b.stat().st_mtime > a.stat().st_mtime: return
         t = time.time(); r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(a), "-filter_complex", "[0:v]" + ("tmix=frames=3:weights='1 2 1',framestep=2," if blend else "") + FINISH, "-r", "60", "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-c:a", "copy", str(b)], capture_output=True, text=True); print(f"{b.name}: {'FAILED ' + r.stderr[-300:] if r.returncode else 'ready'} ({time.time() - t:.0f} s)", flush=True)
-    jobs = [(FILMS / f"{n}.mp4", FILMS / f"{n}-fine.mp4", FPS > 60) for n in films()] + [(FILMS / END[0], FILMS / f"{NAME}-end-fine.mp4", False)]
+    jobs = [(FILMS / f"{n}.mp4", FILMS / f"{n}{fine()}", FPS > 60) for n in films()] + [(FILMS / END[0], FILMS / f"{NAME}-end{fine()}", False)]
     with ThreadPoolExecutor(2) as pool: list(pool.map(one, jobs))
 
 
@@ -141,7 +144,7 @@ def music():
 
 
 def clips():
-    where = {n: (f"{film}{'-fine' if FINISH else ''}.mp4", b) for film, (_, begin) in films().items() for n, b in begin.items()}; where["end"] = (f"{NAME}-end-fine.mp4" if FINISH else END[0], END[1]); out, at = [], 0; was = after = None; frame = lambda b: round(when(b) * 60)  # a shot that goes on over a cut goes on with its next frame
+    where = {n: (f"{film}{fine() if FINISH else '.mp4'}", b) for film, (_, begin) in films().items() for n, b in begin.items()}; where["end"] = (f"{NAME}-end{fine()}" if FINISH else END[0], END[1]); out, at = [], 0; was = after = None; frame = lambda b: round(when(b) * 60)  # a shot that goes on over a cut goes on with its next frame
     for name, beats, skip, more in CUTS:
         file, begin = where[name]; more = dict(more); picture = more.pop("caption", None); back = more.pop("back", False); look = SHOTS[name]["look"] if name in SHOTS else END[2]; a = round((begin + skip * BEAT) * 60); long = frame(at + beats) - frame(at); a = after if name == was and abs(after - a) < 5 else a; was, after = name, a + long; c = {"file": file, "from": a / 60, "to": (a + long) / 60, "volume": CLIPS_AT, **look, **{k: v for k, v in more.items() if v}}
         if "pump" in c: c["pump"] = [when(at + b) - when(at) for b in c["pump"]]

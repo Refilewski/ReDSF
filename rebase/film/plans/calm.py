@@ -6,9 +6,9 @@ CITY = ("-1000 150 1250 0.62 -0.2 50", "-930 128 1340 0.7 -0.17 50")
 CLEAR = grade([1.14] * 3, [.93] * 3, 1.06)  # Original is dark in rain and at night; never on a comparison
 
 FPS = 120  # two pictures for each one of the film, for the blended frames
-# sharper, a glow around what is bright, more contrast and colour, darker corners: little of each, and as bright on the whole as before (measured on six pictures)
+# sharper, a glow around what is bright, more contrast and colour, darker corners: little of each, and as bright on the whole as before (measured on six pictures). Not `eq` for the colour: it cuts fractions off and greys turn green
 FINISH = ("unsharp=5:5:.45:3:3:0,format=gbrp,split[a][b];[b]scale=iw/4:ih/4,curves=all='0/0 .62/0 .85/.55 1/1',gblur=sigma=14,scale=2560:1080:flags=bilinear[g];[a][g]blend=all_mode=screen:all_opacity=.4,"
-          "curves=all='0/0 .1/.108 .3/.32 .6/.645 .85/.89 1/1',format=yuv444p,eq=saturation=1.1,vignette=PI/12")
+          "curves=all='0/0 .1/.108 .3/.32 .6/.645 .85/.89 1/1',colorchannelmixer=1.0787:-.0715:-.0072:0:-.0213:1.0285:-.0072:0:-.0213:-.0715:1.0928,vignette=PI/12")
 
 
 def flash(beat): return 2 - beat * BEAT  # the first lightning on this beat of the shot

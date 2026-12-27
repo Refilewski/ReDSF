@@ -7,7 +7,7 @@ from stdio_mcp import Client
 
 # every command of the game's side that Python uses must exist there: a mistake here shows up only in the running game
 made = set(re.findall(r"^function D\.(\w+)", (HERE / "game.lua").read_text("utf-8"), re.M)) | {"arrived", "moods", "version"}
-used = {n for file in ("pair.py", "console.py", "mcp_server.py") for n in re.findall(r"DSF\.(\w+)", (HERE / file).read_text("utf-8"))}
+used = {n for file in ("pair.py", "console.py", "mcp_server.py") for n in re.findall(r"\bDSF\.(\w+)", (HERE / file).read_text("utf-8"))}
 assert used <= made, f"game.lua does not have {used - made}"
 lua = (HERE / "game.lua").read_text("utf-8"); called = set(re.findall(r"\bD\.(\w+)\(", lua)); assert called <= made, f"game.lua calls {called - made}, which it does not have"
 
