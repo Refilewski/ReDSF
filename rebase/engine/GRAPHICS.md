@@ -44,11 +44,20 @@ Life in the city (traffic, pedestrians, a driver, things that break, moving sign
 
 ## AMD
 
-- **FSR SDK 2.4** (28 October 2026) works with Vulkan: upscaling 4.1.2 and frame generation 4.0.2. It needs the driver Adrenalin 26.10.1 or newer, and frame generation a Radeon RX 9000.
-- **Ray Regeneration** 1.2.1, AMD's counterpart of Ray Reconstruction, is for DirectX 12 only. Ways: wait for Vulkan, or run it in a separate program as `nr.rs` does with DLSS 5 (that costs a transfer, about 3 ms there).
+**FSR SDK 2.4** (28 October 2026). From AMD's own pages, read on 2026-12-27 through a search, not opened directly; nothing was downloaded or tried:
+
+| Part | Vulkan | Needs |
+|---|---|---|
+| Upscaling 4.1.2 | **yes**, 1.2 or later, the same as in DirectX 12 | Radeon RX 6000 or newer, some Ryzen with Radeon graphics |
+| Frame generation 4.0.2 | **yes**, the same | RX 9000, Windows 11. Frames paced by the driver: Adrenalin 26.10.1, with the scheduling of the graphics card by hardware turned on |
+| Ray Regeneration 1.2.1, the counterpart of Ray Reconstruction | **no**, DirectX 12 only | RX 9000, Windows 11. New: it can clean ambient occlusion and occlusion of reflections by themselves |
+
+- **What it means for step 4:** the upscaler first, straight in the engine. Then frame generation beside our own, compared with true frames as in `README.md`. The denoiser stays ours; Ray Regeneration only in a separate DirectX 12 program, as `nr.rs` does with DLSS 5 (that costs a transfer, about 3 ms there), or when AMD brings it to Vulkan.
+- **Files:** only AMD's ready, signed DLLs may be used: `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll`, and one for frame generation.
+- **Not known:** whether the upscaler needs Adrenalin 26.10.1 (AMD's pages say both yes and no); the licence and whether the DLLs may go into our zip; which extensions of Vulkan it wants; whether it makes more than one extra frame.
 - NVIDIA's Ray Reconstruction does not work on a Radeon.
-- Source: news about the release ([GamingOnLinux](https://www.gamingonlinux.com/2026/10/amd-fsr-sdk-2-4-is-out-with-fsr-upscaling-4-1-2-for-older-hardware-and-vulkan-support/), [theclick.gg](https://www.theclick.gg/amd-fsr-sdk-2-4/)), read on 2026-12-27 through a search. AMD's own notes were not read; check them and the licence before starting.
-- **To decide by the user:** the SDK is somebody else's library (DLL), and the engine was to be without them (decision of 2026-12-26). It could be an extra like the folder `nr`: used when it is there. The download needs consent too.
+- Sources: [the announcement](https://gpuopen.com/learn/amd-fsr-sdk-2-4-rx-6000-ryzen-apus/) (sent by the user), [the SDK](https://gpuopen.com/amd-fsr-sdk/), [its manual](https://gpuopen.com/manuals/fsr_sdk/), [frame generation](https://gpuopen.com/amd-fsr-framegeneration/).
+- **To decide by the user:** the SDK is somebody else's library, and the engine was to be without them (decision of 2026-12-26). It could be an extra like the folder `nr`: used when it is there. The download needs consent too.
 
 ## Preset "Cinematic Ultra"
 
