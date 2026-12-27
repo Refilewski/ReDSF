@@ -180,6 +180,7 @@ Without driving: `dsf.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --h
 ## Next
 
 **Start here (the user's plan for 2026-12-28): the graphics from point 6**, in its order. First the shadows from street lamps: `lamps()` in `src/shaders/common.glsl`, called from `light.comp`, `bounce.comp`, `trace.glsl` and `shaft.comp`. Measure the card's time before and after (Modern, Max, 1440p, street: 11.5 ms by day; measure the night first), look at the scenes `all-night`, `all-rain` and `night-*` of `../compare/gallery.txt`, then run `../compare/shots.py`. Original and Console must stay as they are.
+**After the lamps: sound, point 8** (the user, 2026-12-27), and only then the rest of the graphics.
 
 1. **The user's verdict on Modern** (its new look of 2026-12-27 "like a game from 2027": rooms, paint, road, colours; rain, storm, night, the sea after its third rewrite, clouds) and on Original and Console (F2), and on the menu, the levels of quality and the free camera. Which style a new person should start with: now it is Modern.
 2. Driving: `../compare/README.md`, "Next".
@@ -215,5 +216,20 @@ Without driving: `dsf.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --h
    6. a denoiser and an upscaler with a neural network in place of our own, for quieter reflections and light
 
 7. **The longer plan for the graphics: [`GRAPHICS.md`](GRAPHICS.md)** (added at the user's wish on 2026-12-27): ten subjects compared with the code, the order of steps, small gaps, the preset "Cinematic Ultra". It starts with the same step as point 6 (lamps) and goes on from there.
+
+8. **Sound** (the user, 2026-12-27: after the shadows from street lamps). Now there is only rain and thunder in Modern, made from noise (`sound.rs`: mono, 22 kHz, `winmm.dll`); a dry day is silent.
+   What is known comes from someone else's notes, `../lib/driversf-forza/research/engine-sound.md` (MIT); **not checked on our files**:
+   - Each car has its own sounds in its spool, `NONR/VSRT`: `VSVH` (numbers of the car's sound events and the range of revolutions) and `SBAK` (a Wwise bank, version 48). The loops are IMA ADPCM, mono, 32 kHz. Set A is the engine, set B the exhaust, in most cars 8 loops each, for example at 921 to 6051 rpm; they are mixed and their pitch moved by `vehicle_rpm`, their tone by `vehicle_engineload`. The notes also have the formula from the physics' revolutions to those of the sound.
+   - 19 cars have the game's own "granular" sound instead (`GRBK`).
+   - Tyres, wind and other shared sounds are in other banks, probably those of `WWiseDefault.pck` (also version 48; to be checked).
+   - Its author has a parser and a decoder for these banks, but they are not in our cut-down copy. Fetching it needs the user's consent; the notes are enough to write our own.
+
+   Steps:
+   1. a player for many sounds at once: stereo, 48 kHz, direction and distance, volumes in the menu, silence when the window is not in front. Rain and thunder go through it
+   2. the engine and exhaust of one car (Challenger) from the user's files, driven by `rpm` and `Input::gas`; then the other cars, the 19 granular ones last
+   3. tyres: squeal and rolling from `Wheel::slip`, `slide`, `touch` and the kind of ground; wind from the speed
+   4. gears, backfire, handbrake, hits, scraping, glass (`damage.rs`), horn
+   5. the city, the sea, sounds of the menu. Music and speech belong to the missions
+   Original and Console get the game's sounds as they are; compare by ear with the running game, same car and same revolutions. No sound of the game goes into the repository.
 
 **Opinions from Discord** (2026-12-26, pasted by the user, about one forwarded picture): "devoid of any life or style", "I don't like how it looks now", "what's the point". One person does not want a remaster without a team of artists, or work with AI. Suggested by Claude, not decided by the user: start with the original look; say "a new engine for your own copy of the game" instead of "remaster"; ask for the same place in both and what looks worse.

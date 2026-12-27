@@ -5,7 +5,7 @@ The user's wish of 2026-12-27: a list of ten subjects and a preset "Cinematic Ul
 
 ## Order
 
-Step 1 is the user's plan for 2026-12-28 (`README.md`, "Next"). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
+Step 1 is the user's plan for 2026-12-28 (`README.md`, "Next"). **Between steps 1 and 2 comes sound** (the user, 2026-12-27; point 8 there). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
 
 | | Step | First thing to do | Size |
 |---|---|---|---|
