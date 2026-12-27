@@ -9,9 +9,13 @@ You can drive all 150 cars around the whole city, with traffic, pedestrians, dam
 
 Most of the code and of this page was written by an AI (Claude) that I direct. Where this page says that something matches the game, it was measured against the running game; the numbers, the method and [what was not checked](#what-does-not-work) are below.
 
+[![A film on YouTube: one drive, Original on the left of the line, Modern on the right](rebase/compare/images/film.jpg)](https://youtu.be/LpmWz4ZcPQc)
+
+Film (91 s, YouTube): day, night, rain, storm and snow, first in Original, then the same drive with a line that goes over to Modern. The program drives. The film was edited: blended frames, more contrast, colour and glow, the shots in Original alone brightened a little, and DLSS 5 and FSR 4 on in Modern.
+
 ![Four places: the game from 2011, the look Original and the look Modern](rebase/compare/images/looks.jpg)
 
-Left: the real game. Middle: the engine set to **Original**, which is meant to be the same picture. Right: **Modern**, which is meant to be different: ray-traced light, another sky, another time of day. If you like the art of 2011, use Original (F2 switches). No picture here is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
+Left: the real game. Middle: the engine set to **Original**, which is meant to be the same picture. Right: **Modern**, which is meant to be different: ray-traced light, another sky, another time of day. If you like the art of 2011, use Original (F2 switches). Apart from the film, no picture here is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
 
 ## How the game works inside
 
