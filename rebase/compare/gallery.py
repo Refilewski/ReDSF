@@ -42,7 +42,7 @@ def signed(img, text="", right=""):
 def title(style):
     """"look=modern quality=max dlss5=0 twice=0 hour=night rain=1" -> "Modern · Max · night, rain" """
     v = dict(x.split("=") for x in style.split()); more = [v["hour"]] if v["look"] == "modern" and "hour" in v else []; more += [k for k in ("rain", "storm") if v.get(k) == "1"]
-    return " · ".join([v["look"].title(), v.get("quality", "").title()] + ([", ".join(more).replace("golden", "golden hour")] if more else []))
+    return " · ".join([v["look"].title(), v.get("quality", "").title()] + ["DLSS 5"] * (v.get("dlss5") == "1") + ([", ".join(more).replace("golden", "golden hour")] if more else []))
 
 
 ALONE = {  # what only the program's own options can show: name: (what to write on it, options)
@@ -60,7 +60,7 @@ def photos():
             for name, style, place, eye, *orders in SCENES.values():
                 e.do("style " + style); e.do(place)
                 for o in orders: e.do(o)
-                e.do("eye off" if eye == "-" else "eye " + eye); e.do(f"shot 1920x1080 {tmp}/s"); views.save(views.load(f"{tmp}/s-frame.raw")[..., :3], SHOTS / f"{name}.png")
+                e.do("eye off" if eye == "-" else "eye " + eye); e.do(f"shot {'2560x1440' if name.startswith('all-') else '1920x1080'} {tmp}/s"); views.save(views.load(f"{tmp}/s-frame.raw")[..., :3], SHOTS / f"{name}.png")
     finally: e.close()
 
 
@@ -74,6 +74,22 @@ def sheet(file, cells, cols, size=(800, 450), gap=6):
     for i, (name, text, *crop) in enumerate(cells):
         t = GAME if name.startswith("game-") else ALONE[name][0] if name in ALONE else title(SCENES[name][1]); s.paste(signed(shot(name, size, *crop), " · ".join(x for x in (t, text) if x)), (i % cols * (w + gap), i // cols * (h + gap)))
     s.save(IMAGES / file, quality=87, optimize=True, progressive=True)
+
+
+NOTES = [  # what is where in all-night: the words, where they stand and what they point at, as parts of the picture
+    ("Volumetric street lamps", (.27, .10), (.417, .19)), ("Rooms behind the windows", (.05, .30), (.161, .15)), ("Lamplight bounces off the walls", (.155, .585), (.265, .33)), ("Ray-traced reflections in the wet road", (.10, .93), (.235, .64)),
+    ("Falling rain, puddles", (.06, .80), (.17, .70)), ("Paint with flakes and clear coat", (.42, .485), (.52, .60)), ("Tail lamps light the road", (.42, .955), (.62, .87)), ("Shops with an inside", (.80, .40), (.90, .505)), ("Depth in the walls (parallax)", (.70, .22), (.715, .37)),
+]
+
+
+def notes(name, file, size=(1920, 1080)):
+    """The picture with the names of what makes it"""
+    im = signed(shot(name, size), title(SCENES[name][1])).convert("RGBA"); over = Image.new("RGBA", size); d = ImageDraw.Draw(over); f = font(26)
+    for text, a, b in NOTES:
+        (x, y), (u, v) = ((p[0] * size[0], p[1] * size[1]) for p in (a, b)); w = d.textlength(text, font=f); from_x = min(max(u, x), x + w); from_y = y + 21 if v > y else y - 21
+        for t, c in ((6, (0, 0, 0, 120)), (3, (246, 186, 60, 255))): d.line((from_x, from_y, u, v), fill=c, width=t); d.ellipse((u - 4 - t, v - 4 - t, u + 4 + t, v + 4 + t), fill=c)
+        d.rounded_rectangle((x - 14, y - 21, x + w + 14, y + 21), 10, fill=(18, 16, 20, 205), outline=(246, 186, 60, 230), width=2); d.text((x, y), text, font=f, fill="white", anchor="lm")
+    Image.alpha_composite(im, over).convert("RGB").save(IMAGES / file, quality=88, optimize=True, progressive=True)
 
 
 def slide(place, size=(960, 540), frames=54):
@@ -105,7 +121,7 @@ def main():
     if a.stamp: stamp(a.stamp); return 0
     start = time.time(); SHOTS.mkdir(parents=True, exist_ok=True)
     if not a.no_photos: photos()
-    sheet("max.jpg", [("nr-a", "")], 1, (1600, 900)); real = [p for p in PLACES if (SHOTS / f"game-{p}.png").exists()]
+    sheet("max.jpg", [("all-night", "")], 1, (1920, 1080)); sheet("all.jpg", [(f"all-{n}", "") for n in ("storm", "sea", "sunset", "rain", "hill", "bridge")], 2, (1280, 720)); notes("all-night", "effects.jpg"); real = [p for p in PLACES if (SHOTS / f"game-{p}.png").exists()]
     if real: sheet("rewrite.jpg", [c for p in list(real)[:5] for c in ((f"game-{p}", ""), (p, ""))], 2)
     sheet("night.jpg", [("night-a", ""), ("night-b", ""), ("night-dry", ""), ("nr-b", "")], 2); sheet("rain.jpg", [("rain-a", ""), ("rain-b", "")], 2); sheet("storm.jpg", [("storm-a", ""), ("storm-b", "")], 2)
     sheet("hours.jpg", [(f"t-{h}", "") for h in ("day", "golden", "sunset", "night")], 2); sheet("rt.jpg", [("rt-off", "rays off"), ("rt-on", "rays on")], 2); c, w = (0, 95, 1040, 680), (620, 60, 1360, 476)

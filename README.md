@@ -13,7 +13,7 @@
 
 [What the rewrite gives](#what-the-rewrite-gives) · [At its best](#at-its-best-modern-on-max) · [Styles and quality](#three-styles-six-levels) · [Compared with the game](#original-compared-with-the-game) · [Driving](#driving-compared-with-the-game) · [Start](#start) · [What is missing](#what-is-missing) · [The mod](#the-mod) · [For developers](#for-developers)
 
-![Night and rain in the new engine: lit windows, wet asphalt, reflections](rebase/compare/images/max.jpg)
+![Everything on at once: night, rain, path tracing, wet asphalt, reflections, DLSS 5](rebase/compare/images/max.jpg)
 
 **The city of the 2011 game in the new engine. Every picture of ReDSF on this page comes from the engine itself, without retouching.**
 
@@ -59,7 +59,15 @@ Left: the game from 2011. Right: the new engine.
 
 All pictures below are at the highest level, **Max**: it draws at 1.25 times the size of the window with every ray. On an RX 9070 at 2560 × 1440 a frame takes 11.5 ms on a downtown street and 6 ms at the bay. One level lower, **Ultra** takes 8 ms.
 
-In the program Max also turns on frame generation, and DLSS 5 when you have its files (then 20 ms, with every second picture generated). The pictures here are without DLSS 5, so they show what the engine draws by itself. Each one is signed with its style and level.
+In the program Max also turns on frame generation, and DLSS 5 when you have its files (then 20 ms, with every second picture generated). Each picture is signed with its style and level. Those with **DLSS 5** in the signature went through the neural network as well (OpenNR on a Radeon, strength 2x); all the others show what the engine draws by itself.
+
+### 🔥 Everything at once
+
+![Six pictures with every effect at the maximum: storm, sea, sunset, rain, hills, bridge](rebase/compare/images/all.jpg)
+
+What makes such a picture, all of it worked out while you drive:
+
+![The night street with the names of the effects](rebase/compare/images/effects.jpg)
 
 ### 🌙 Night
 
@@ -117,7 +125,7 @@ All 150 cars drive. They get dents, scratched paint and cracked glass, and parts
 - **Clouds** are volumetric and throw shadows on the city.
 - **Textures**: 474 of them can be four times larger. You make them yourself with [`hd.py`](rebase/engine/hd.py).
 - **Frame generation (F4)** is the engine's own and works on any card. It draws one extra picture between two real ones. Against real pictures of the same moment, 0.5 to 2.9 % of the pixels are clearly different. Fast, thin things such as bridge railings are the weakest spot.
-- **DLSS 5 (F3)** redraws the picture with a neural network. On a GeForce RTX 50 it is NVIDIA's own (not tried yet); on a Radeon it is OpenNR. Neither is included in this repository, and no picture on this page uses it. The strength goes from 0.25x to 10x. Only one program at a time can use it.
+- **DLSS 5 (F3)** redraws the picture with a neural network. On a GeForce RTX 50 it is NVIDIA's own (not tried yet); on a Radeon it is OpenNR. Neither is included in this repository. On this page only the pictures signed with it use it. Its change is small: at 2x about 1 to 2 of 255 on average. The strength goes from 0.25x to 10x. Only one program at a time can use it.
 
 ## Three styles, six levels
 

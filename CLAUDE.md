@@ -19,7 +19,7 @@ The user has a limited quota: read only the files of the project the request is 
 | `mod/tools/build-mod.ps1` | after a change in the mod: builds and runs its 13 tests |
 
 Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.
-Repository: https://github.com/Refilewski/redsf (private), branch `main`. The game, `opennr-test`, copies, recordings and build results are only on the disk (`.gitignore`).
+Repository: https://github.com/Refilewski/ReDSF (public since 2026-12-27: whatever is pushed, everybody sees), branch `main`. The game, `opennr-test`, copies, recordings and build results are only on the disk (`.gitignore`).
 The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` scripts in `_backup` need it. Do not delete it.
 
 ## Rules for both

@@ -204,4 +204,12 @@ Without driving: `dsf.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --h
    17. badges (the user's word: "znaczki"; ask what they mean: collectible tokens or signs on the map)
    18. the whole story
 
+6. **What the graphics still lacks** (the user asked on 2026-12-27; checked in the code, order suggested by Claude, not decided by the user):
+   1. shadows from street lamps: `lamps()` in `common.glsl` adds up the lamps without a shadow ray, so at night nothing stands in their way. Rays to a few chosen lamps in each pixel (the idea of ReSTIR) and the denoiser that is already there
+   2. real material maps: roughness, normals and height are worked out from the game's pictures; better ones would show most on roads and walls close to the car
+   3. life: traffic, pedestrians, a driver (roadmap, point 4)
+   4. traces: tyre marks that stay, dirt and drops on the car, leaves and litter in the wind
+   5. HDR: the picture for the screen is 8-bit (`gpu.rs`), although the engine calculates in a wider range
+   6. a denoiser and an upscaler with a neural network in place of our own, for quieter reflections and light
+
 **Opinions from Discord** (2026-12-26, pasted by the user, about one forwarded picture): "devoid of any life or style", "I don't like how it looks now", "what's the point". One person does not want a remaster without a team of artists, or work with AI. Suggested by Claude, not decided by the user: start with the original look; say "a new engine for your own copy of the game" instead of "remaster"; ask for the same place in both and what looks worse.
