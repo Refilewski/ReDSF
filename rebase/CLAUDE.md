@@ -11,7 +11,7 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 | `code/` | **how the game's program does it**: `Driver.exe` as a searchable database with names, the running game under the same names, Ghidra; MCP `dsf-code`, `ghidra` | works since 2026-12-27; `lua_map` read the whole Lua of the running game (72 710 values, 1895 functions with the makers' names), `live` and `first_calls` work with it too. To do: `code/README.md`, "Next". Naming with Haiku agents was tried on 2026-12-27: one guess in five is wrong. Since 2026-12-28 `others.py` searches what other people wrote (documents, mods, the forum) under the same addresses |
 | `physics/` | a logger of the game's physics, MCP `dsf-physics`, how the game drives | works; `record.bat` not yet tried with the game |
 | `missions/` | the original Lua scripts on stand-ins; `luaread.py` writes them as readable text; `save.py` reads the user's save | mission 1 runs to its end |
-| `release.py` | the packages for a release on GitHub; the other systems are built there (`.github/workflows/build.yml`) | 0.1.2-alpha.1 of 2026-12-28; Discord waits for the number of an application |
+| `release.py` | the packages for a release on GitHub; the other systems are built there (`.github/workflows/build.yml`) | 0.1.2-alpha.2 of 2026-12-28; Discord waits for the number of an application |
 | `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
 | `FORMATS.md` | everything known about the game's files | |
 | `lib/` | copies of other people's code (driversf-forza, only the part that is used; worldlod from dsf-enhanced; Lua 5.1.2; all MIT) | |

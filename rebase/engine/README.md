@@ -142,7 +142,7 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 
 ## Next
 
-**Released on 2026-12-28 as 0.1.2-alpha.1**: everything below is committed and public. The window on winit, Linux, ARM64, macOS, NVIDIA and Intel: `SYSTEMS.md`, "State". **Next:** the user drives and judges what waits below; testers with a GeForce, an Intel card, a real Linux and ARM64; then point 3 of the to-do list. VR is put aside at the user's word (`SYSTEMS.md`, "VR": works with a pretended headset, the cabin is too dark).
+**Released on 2026-12-28 as 0.1.2-alpha.1, and the same engine with DLSS and the licence as 0.1.2-alpha.2**: everything below is committed and public. The window on winit, Linux, ARM64, macOS, NVIDIA and Intel: `SYSTEMS.md`, "State". **Next:** the user drives and judges what waits below; testers with a GeForce, an Intel card, a real Linux and ARM64; then point 3 of the to-do list. VR is put aside at the user's word (`SYSTEMS.md`, "VR": works with a pretended headset, the cabin is too dark).
 
 **Waiting for the user's verdict** (written on 2026-12-27 and 28; details in `WORLD.md` and `PICTURE.md`):
 

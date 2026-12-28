@@ -119,7 +119,7 @@ You need Windows (Linux: see below), your own PC copy of the game and a card wit
 
 Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11: an RX 9070, and the small one inside the processor, which draws Original on Potato at 1280 × 720 in 9.6 ms (about 100 fps) and Modern in 37 ms (27 fps). Everything else in the table is an estimate.
 
-**Ready program:** from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.2-alpha.1, a test version:
+**Ready program:** from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.2-alpha.2, a test version:
 
 | File | Tried? |
 |---|---|
@@ -127,7 +127,7 @@ Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Wi
 | linux-x64 | only in Debian under WSL, without a real graphics card |
 | windows-arm64, linux-arm64 | only the tests without the game, on GitHub's machines |
 
-AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. DLSS needs NVIDIA's `nvngx_dlss.dll` beside the program: in 0.1.2-alpha.1 you have to put it there yourself, later packages for Windows x64 have it. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
+AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64; nobody has seen it work yet. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
 
 **From the source on Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
 **On Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
