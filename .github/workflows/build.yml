@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install shaderc && glslc --version
-      - run: cargo check --release --locked
+      - run: cargo check --release --locked --features vulkan # without it a Mac makes only its own shaders, for Metal, and none for the others
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: rebase/engine/target/spv, retention-days: 14 }
   same: # shaders of an earlier run: only from a run of ours that went well, and only when nothing that makes them changed since

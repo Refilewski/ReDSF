@@ -83,7 +83,7 @@ impl Smoke {
     pub fn draw(&self, eye: V3, f: u64, rich: bool) {
         if rich && !self.sparks.is_empty() {
             let d: Vec<f32> = self.sparks.iter().flat_map(|q| { let v = mulk(q.v, 0.024); [q.p[0], q.p[1], q.p[2], v[0], v[1], v[2], 1. - q.t / q.life].map(|v| v as f32) }).collect();
-            #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, at: u64 } let g = gpu(); g.bind(&self.line); g.push(&Push { f, at: g.put(bytes(&d)).2 }); g.d.vkCmdDraw(g.cmd(), 4, self.sparks.len() as u32, 0, 0);
+            #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, at: u64 } let g = gpu(); g.bind(&self.line); g.push(&Push { f, at: g.put(bytes(&d)).2 }); g.draw(4, self.sparks.len() as u32);
         }
         if self.list.is_empty() { return; }
         let mut all: Vec<(f64, &Puff)> = self.list.iter().map(|q| (len(sub(q.p, eye)), q)).collect(); all.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -91,6 +91,6 @@ impl Smoke {
             let x = q.t / q.life; let near = clamp((far - 0.6) / 2., 0., 1.); // no big sheet of smoke right in front of the lens
             [q.p[0], q.p[1], q.p[2], q.r + q.grow * x.sqrt(), q.turn, q.kind, q.a * (x * 8.).min(1.) * (1. - x).powf(1.4) * near].map(|v| v as f32)
         }).collect();
-        #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, puffs: u64, tex: u32, pad: u32 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, puffs: g.put(bytes(&d)).2, tex: self.tex.tex, pad: 0 }); g.d.vkCmdDraw(g.cmd(), 4, all.len() as u32, 0, 0);
+        #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, puffs: u64, tex: u32, pad: u32 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, puffs: g.put(bytes(&d)).2, tex: self.tex.tex, pad: 0 }); g.draw(4, all.len() as u32);
     }
 }

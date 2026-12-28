@@ -1,7 +1,7 @@
 //! Draws the car and its shadow. Shaders: car.vert, car.frag, surface.glsl; blob for the shadow of the original look. Lighting and material formulas: the game's shaders as described in
 //! driversf-forza (MIT), research/paint-re.md, "ClearDay" constants. The sky in the reflections and the shadow under the car are mine.
 use std::sync::Arc;
-use crate::{cull::{Body, Cmd, Cull, CMD}, cars::{Rim, Bend, Car, Kind, Mask, Paint, Panel, NONE}, damage::{around, Part, Place}, city::{Draw, Entry}, collision::Land, gpu::*, math::*, pack::{to_half, Res}, render::*, spv, vehicle::Vehicle, vk::*};
+use crate::{cull::{Body, Cmd, Cull, CMD}, cars::{Rim, Bend, Car, Kind, Mask, Paint, Panel, NONE}, damage::{around, Part, Place}, city::{Draw, Entry}, collision::Land, gpu::*, math::*, pack::{to_half, Res}, render::*, spv, vehicle::Vehicle};
 
 /// How the car stands at the drawn moment, between two steps of the physics
 #[derive(Clone)] pub struct Pose { pub part: f64, pub pos: V3, pub x: V3, pub y: V3, pub z: V3, pub steer: f64, pub wheels: Vec<[f64; 3]>, pub panels: Vec<Place> } // wheels: height, turn, how far the tyre is bent sideways
@@ -104,7 +104,7 @@ impl Model {
     }
     /// The same undamaged car once more, to be dented on its own: only the points are copied, the pictures are shared
     pub fn twin(&self) -> Res<Model> {
-        let g = gpu(); g.breathe()?; let data = Buffer::new(self.data.size)?; g.wait(); let c = VkBufferCopy { srcOffset: 0, dstOffset: 0, size: self.data.size }; g.d.vkCmdCopyBuffer(g.cmd(), self.data.buf, data.buf, 1, &c); g.wait();
+        let g = gpu(); g.breathe()?; let data = Buffer::new(self.data.size)?; g.wait(); g.copy(&self.data, &data); g.wait();
         let parts = self.parts.iter().map(|p| (p.0, p.1 - self.data.at + data.at, p.2.clone())).collect();
         Ok(Model { next: None, index: self.index, lods: self.lods.clone(), rim: self.rim, data, split: self.split, materials: self.materials.clone(), draws: self.draws.clone(), solid: self.solid, cabin: self.cabin.clone(), shade: self.shade.clone(), parts, _textures: self._textures.clone(), paints: self.paints.clone(), paint: self.paint, bodies: self.bodies, max: self.max, dust: self.dust, snow: self.snow, drops: self.drops, low: self.low, hub_y: self.hub_y, hubs: self.hubs.clone(), away: self.away.clone(), panels: self.panels.clone(), whole: self.whole.clone(), shown: self.shown.clone(), scratches: self.scratches.clone(), grime: self.grime.clone() })
     }
@@ -216,16 +216,16 @@ impl CarPainter {
     pub fn sift(&self, cull: &Cull, f: u64, hiz: u32) { let g = gpu(); g.wait(); g.write(&self.cmds, 0, bytes(&self.list)); g.wait(); if !self.boxes.is_empty() { cull.bodies(g.put(bytes(&self.boxes)).2, self.cmds.at, self.boxes.len(), f, hiz); } }
     /// Draws the others. model: by the number in the list. sifted: after `sift`, with its commands
     pub fn draw_others<'a>(&self, model: &dyn Fn(usize) -> Option<&'a Model>, f: u64, piece: &dyn Fn(usize) -> u32, clear: bool, rich: bool, sifted: bool) {
-        let g = gpu(); g.bind(if clear { &self.clear[rich as usize] } else { &self.solid }); for o in self.others.iter().filter(|o| o.seen) { let Some(m) = model(o.k) else { continue }; g.push(&Go { f, piece: piece(o.k), pad: o.first | (o.card as u32) << 31 }); let [start, solid, glass] = o.own; let (from, n) = if clear { (start + solid, glass) } else { (start, solid) }; if n == 0 { continue; } g.d.vkCmdBindIndexBuffer(g.cmd(), m.data.buf, m.index, VK_INDEX_TYPE_UINT32);
-            if sifted { g.d.vkCmdDrawIndexedIndirect(g.cmd(), self.cmds.buf, from as u64 * CMD, n as u32, CMD as u32); } else { for c in &self.list[from..from + n] { g.d.vkCmdDrawIndexed(g.cmd(), c.count, 1, c.first, 0, c.base); } } }
+        let g = gpu(); g.bind(if clear { &self.clear[rich as usize] } else { &self.solid }); for o in self.others.iter().filter(|o| o.seen) { let Some(m) = model(o.k) else { continue }; g.push(&Go { f, piece: piece(o.k), pad: o.first | (o.card as u32) << 31 }); let [start, solid, glass] = o.own; let (from, n) = if clear { (start + solid, glass) } else { (start, solid) }; if n == 0 { continue; } g.index(m.data.buf, m.index);
+            if sifted { g.draw_list(self.cmds.buf, from as u64 * CMD, n as u32, CMD as u32); } else { for c in &self.list[from..from + n] { g.draw_indexed(c.count, c.first, c.base); } } }
     }
     pub fn stand_others<'a>(&self, model: &dyn Fn(usize) -> Option<&'a Model>, piece: &dyn Fn(usize) -> u32, rich: bool, close: Option<V3>, all: &mut Vec<Stand>) { /* close: only what is near this place. Shadows alone are seen up to 60 m in front of the camera */ for o in self.others.iter().filter(|o| !o.card) { if close.is_some_and(|eye| len(sub([o.places[0][12], o.places[0][13], o.places[0][14]], eye)) > 150.) { continue; } let Some(m) = model(o.k) else { continue }; let first = piece(o.k); let mut put = |at: u64, id: u32, m: &M4| all.push(Stand { m: std::array::from_fn(|j| m[j % 4 * 4 + j / 4] as f32), id, mask: 2, at }); if let (false, Some(a)) = (rich, &m.shade) { put(a.at, first, &o.places[0]); continue; } for (i, (k, _, a)) in m.parts.iter().enumerate().take(crate::city::PIECES - 1) { put(a.at, first + 1 + i as u32, &o.places[*k as usize]); } } }
     /// The car for the rays, after `fill`. first: place of the car in the list, rich: as it is, else the simpler body that throws the game's shadow
     pub fn stand(&self, model: &Model, first: u32, rich: bool, all: &mut Vec<Stand>) { if let (false, Some(a)) = (rich, &model.shade) { let m = &self.places[0]; all.push(Stand { m: std::array::from_fn(|j| m[j % 4 * 4 + j / 4] as f32), id: first, mask: 2, at: a.at }); return; } for (i, (k, _, a)) in model.parts.iter().enumerate() { let m = &self.places[*k as usize]; all.push(Stand { m: std::array::from_fn(|j| m[j % 4 * 4 + j / 4] as f32), id: first + 1 + i as u32, mask: 2, at: a.at }); } }
     /// clear: only what can be seen through, else only the rest. piece: place of the car in the list, rich: glass shows what rays find, else no cabin: seen from outside the game draws only the outer shape, which has simple seats of its own
     pub fn draw(&self, model: &Model, f: u64, piece: u32, clear: bool, rich: bool) {
-        let g = gpu(); g.bind(if clear { &self.clear[rich as usize] } else { &self.solid }); g.push(&Go { f, piece, pad: 0 }); let cmd = g.cmd(); g.d.vkCmdBindIndexBuffer(cmd, model.data.buf, model.index, VK_INDEX_TYPE_UINT32);
-        for i in if clear { model.solid..model.draws.len() } else { 0..model.solid } { let d = &model.draws[i]; let k = d.material as usize; if !rich && !self.within && model.cabin[k] || clear && self.within && model.materials[k].prog == 1 { continue; } /* the game's glass is so dark that nobody could drive looking out through it */ let (at, count) = model.lods[i][0]; g.d.vkCmdDrawIndexed(cmd, count, 1, at, 0, i as u32); }
+        let g = gpu(); g.bind(if clear { &self.clear[rich as usize] } else { &self.solid }); g.push(&Go { f, piece, pad: 0 }); g.index(model.data.buf, model.index);
+        for i in if clear { model.solid..model.draws.len() } else { 0..model.solid } { let d = &model.draws[i]; let k = d.material as usize; if !rich && !self.within && model.cabin[k] || clear && self.within && model.materials[k].prog == 1 { continue; } /* the game's glass is so dark that nobody could drive looking out through it */ let (at, count) = model.lods[i][0]; g.draw_indexed(count, at, i as u32); }
     }
     /// The shadow of the original look: the game's picture of it (BlobShadowsHigh) laid on the ground, without rays also a simple shadow from the sun.
     /// Four darker spots of the picture lie under the wheels. The places of the spots measured in the game on cars 62, 184 and 280, the size from the wheels is mine: up to 8 cm off
@@ -239,6 +239,6 @@ impl CarPainter {
         } }
         #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, sheet: u64, push: f32, half: [f32; 2], sweep: [f32; 2], soft: u32, wide: f32, from: f32, to: f32, sunny: u32, pad: u32 } let two = |a: [f64; 2]| a.map(|x| x as f32);
         let g = gpu(); g.bind(&self.blob); g.push(&Push { f, sheet: g.put(bytes(&out)).2, push: (self.d * 0.12) as f32, half: two([hx, hz]), sweep: two([dot(sun, l), dot(sun, q)]), soft: self.soft.tex, wide: ((half * 2. - 0.128) / 0.4965) as f32, from: from as f32, to: (from + long) as f32, sunny: sunny as u32, pad: 0 }); // 12 cm closer: the shadow mesh cuts through kerbs
-        g.d.vkCmdBindIndexBuffer(g.cmd(), self.sheet.buf, 0, VK_INDEX_TYPE_UINT32); g.d.vkCmdDrawIndexed(g.cmd(), ((NX - 1) * (NZ - 1) * 6) as u32, 1, 0, 0, 0);
+        g.index(self.sheet.buf, 0); g.draw_indexed(((NX - 1) * (NZ - 1) * 6) as u32, 0, 0);
     }
 }

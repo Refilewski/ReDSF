@@ -30,7 +30,7 @@ pub fn path() -> Option<&'static Path> { LOG.get().map(|l| l.path.as_path()) }
 
 /// kind: what the program was started for, part of the file's name
 pub fn start(kind: &str) {
-    born(); let dir = match std::env::var_os("DSF_LOGS") { Some(d) if d == "0" => return, Some(d) => d.into(), None => match std::env::current_exe() { Ok(e) => e.with_file_name("logs"), Err(_) => return } };
+    born(); let dir = match std::env::var_os("DSF_LOGS") { Some(d) if d == "0" => return, Some(d) => d.into(), None => match crate::data::own("logs") { Some(d) => d, None => return } };
     if fs::create_dir_all(&dir).is_err() { return; } tidy(&dir, kind); let t = crate::system::now(); let id = std::process::id();
     let path = dir.join(format!("{}-{:02}-{:02}_{:02}-{:02}-{:02}_{kind}_{id}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)); let Ok(file) = File::create(&path) else { return };
     if LOG.set(Log { file: Mutex::new(file), path }).is_err() { return; }

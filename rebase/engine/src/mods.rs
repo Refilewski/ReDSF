@@ -32,10 +32,10 @@ impl Mod {
 }
 
 /// DSF_MODS_DIR, or "mods" next to the program or above it
-pub fn folder() -> Option<PathBuf> { env::var_os("DSF_MODS_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("mods")).find(|d| d.is_dir())) }
+pub fn folder() -> Option<PathBuf> { env::var_os("DSF_MODS_DIR").map(PathBuf::from).or_else(|| crate::data::own("mods").filter(|d| d.is_dir())).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("mods")).find(|d| d.is_dir())) }
 /// Where a new folder for mods belongs
-pub fn home() -> Option<PathBuf> { folder().or_else(|| Some(env::current_exe().ok()?.with_file_name("mods"))) }
-fn note() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("mods.txt")) }
+pub fn home() -> Option<PathBuf> { folder().or_else(|| crate::data::own("mods")) }
+fn note() -> Option<PathBuf> { crate::data::own("mods.txt") }
 /// Every mod that is there, in the order of their folders
 pub fn all() -> Vec<Mod> { let Some(d) = folder().and_then(|d| fs::read_dir(d).ok()) else { return vec![] }; let mut l: Vec<Mod> = d.flatten().filter_map(|d| Mod::read(&d.path())).collect(); l.sort_by_key(|m| m.key.to_lowercase()); l }
 /// The folders of the mods that are switched on

@@ -16,6 +16,10 @@ rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] 
 name = "ReDSF"
 path = "src/main.rs"
 
+# vulkan: on a Mac draw with Vulkan through MoltenVK instead of Metal, to compare the two
+[features]
+vulkan = []
+
 [profile.release]
 debug = 1
 panic = "unwind"

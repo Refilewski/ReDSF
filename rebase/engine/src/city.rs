@@ -154,7 +154,7 @@ impl City {
     /// Place of the car in the list of pieces
     pub fn car(&self) -> u32 { self.cells.len() as u32 * 3 }
     /// The lamps themselves, at night
-    pub fn glow(&self, f: u64) { let g = gpu(); g.bind(&self.glow); g.push(&[f, self.lamps.at + self.lamps_at as u64 * 4]); g.d.vkCmdDraw(g.cmd(), 4, self.lamps_n, 0, 0); }
+    pub fn glow(&self, f: u64) { let g = gpu(); g.bind(&self.glow); g.push(&[f, self.lamps.at + self.lamps_at as u64 * 4]); g.draw(4, self.lamps_n); }
     pub fn set_car(&self, e: &[Entry]) { gpu().wait(); gpu().write(&self.pieces, self.car() as u64 * size_of::<Entry>() as u64, bytes(e)); gpu().wait(); }
     /// The same for another car or somebody on foot, number k from 0. Its materials begin at 64 (k + 1) in the frame's list
     pub fn set_other(&self, k: usize, e: &[Entry]) { let e: Vec<Entry> = e.iter().take(PIECES).map(|e| Entry { car: 1 + 64 * (k as u32 + 1), ..*e }).collect(); gpu().wait(); gpu().write(&self.pieces, self.other(k) as u64 * size_of::<Entry>() as u64, bytes(&e)); gpu().wait(); }
@@ -250,20 +250,20 @@ impl City {
     pub fn sift(&self, cull: &Cull, v: &View, f: u64, hiz: u32) { cull.chunks(v.0.iter().filter(|q| q.1.cuts != [0; 2]).map(|(_, p)| (p.base + p.split[2], p.base + p.commands(hiz != !0), p.cuts[0] + p.cuts[1])), f, hiz); }
     /// Everything solid that `sift` has left
     pub fn sifted(&self, v: &View, f: u64, second: bool) {
-        let g = gpu(); let cmd = g.cmd();
+        let g = gpu();
         for (kind, pipe) in [&self.solid, &self.holes].into_iter().enumerate() { g.bind(pipe); for (k, p) in v.0.iter().filter(|q| q.1.cuts[kind] > 0) {
-            g.push(&Go { f, piece: *k, pad: 0 }); g.d.vkCmdBindIndexBuffer(cmd, p.buf, p.split[0], VK_INDEX_TYPE_UINT32); g.d.vkCmdDrawIndexedIndirect(cmd, p.buf, p.commands(second) + (kind * p.cuts[0]) as u64 * CMD, p.cuts[kind] as u32, CMD as u32);
+            g.push(&Go { f, piece: *k, pad: 0 }); g.index(p.buf, p.split[0]); g.draw_list(p.buf, p.commands(second) + (kind * p.cuts[0]) as u64 * CMD, p.cuts[kind] as u32, CMD as u32);
         } }
     }
     /// blend: false: everything solid; true: what is transparent, like marks on the walls. f: address of the frame's numbers
     /// around: also the hills and the sea around the city, only for the look of the original game
     pub fn draw(&self, c: &Cam, f: u64, blend: bool, around: bool) {
-        let g = gpu(); let cmd = g.cmd(); let planes = Planes::new(c); let seen = self.seen(&planes, c.eye, around);
+        let g = gpu(); let planes = Planes::new(c); let seen = self.seen(&planes, c.eye, around);
         for (kind, pipe) in [(0, &self.solid), (1, &self.holes), (2, &self.clear)] {
             if (kind == 2) != blend { continue; } g.bind(pipe);
             for j in 0..seen.len() {
                 let (k, p) = &seen[if blend { seen.len() - 1 - j } else { j }]; let range = match kind { 0 => 0..p.solid, 1 => p.solid..p.solid + p.holes, _ => p.solid + p.holes..p.draws.len() }; if range.is_empty() { continue; }
-                g.push(&Go { f, piece: *k, pad: 0 }); g.d.vkCmdBindIndexBuffer(cmd, p.buf, p.split[0], VK_INDEX_TYPE_UINT32); for i in range { if planes.see(&p.boxes[i].0, &p.boxes[i].1) { let d = &p.draws[i]; g.d.vkCmdDrawIndexed(cmd, d.count, 1, d.first, 0, i as u32); } }
+                g.push(&Go { f, piece: *k, pad: 0 }); g.index(p.buf, p.split[0]); for i in range { if planes.see(&p.boxes[i].0, &p.boxes[i].1) { let d = &p.draws[i]; g.draw_indexed(d.count, d.first, i as u32); } }
             }
         }
     }

@@ -95,11 +95,15 @@ pub struct Controls { keys: Vec<Vec<u16>>, pads: Vec<Vec<u16>>, pub pad: Option<
 impl Default for Controls { fn default() -> Controls { Controls { keys: TABLE.iter().map(|l| l.3.to_vec()).collect(), pads: PADS.iter().map(|l| l.1.to_vec()).collect(), pad: None } } }
 impl Controls {
     /// The user's own files, read where the game keeps them. Without them: the original's defaults
-    pub fn load(game: &Path) -> Controls { let text = |n: &str| std::fs::read(crate::system::real(&game.join(n))).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")) }
+    pub fn load(game: &Path) -> Controls { let text = |n: &str| std::fs::read(crate::system::real(&game.join(n))).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); let mut c = Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")); if let Some(t) = crate::data::keys() { c.own(&t); } c }
     /// ACTION name, BUTTON or AXIS, one or two controls, END. An action the file leaves out, or gives a key we do not know, keeps its defaults; NULL takes the key away
     pub fn read(keys: &str, pads: &str) -> Controls {
         let mut c = Controls::default(); fill(keys, c.keys.iter_mut().zip(TABLE.iter().map(|l| l.2)), &|k| k < PAD); fill(pads, c.pads.iter_mut().zip(PADS.iter().map(|l| l.0)), &|k| k >= PAD);
         for (now, was) in [(&mut c.keys, 0x01), (&mut c.pads, PAD + 6)] { if now[Pause as usize].is_empty() { now[Pause as usize] = vec![was]; } } c // without the menu nobody could leave
+    }
+    /// keys.txt next to the program stands above everything: a line for each action, its name in `Action` and one or more keys, "Gas UP" or "Map TAB M". A line that is not understood changes nothing
+    pub fn own(&mut self, text: &str) {
+        for l in text.lines() { let mut w = l.split('#').next().unwrap_or("").split_whitespace(); let Some(a) = w.next().and_then(|n| TABLE.iter().position(|t| format!("{:?}", t.0).eq_ignore_ascii_case(n))) else { continue }; let k: Vec<Option<u16>> = w.map(|n| code(&n.to_uppercase())).collect(); if !k.is_empty() && k.iter().all(|k| k.is_some()) { self.keys[a] = k.into_iter().flatten().collect(); } }
     }
     /// The first button of an action, for the buttons of a wheel, which count as those of a pad
     pub fn button(&self, a: Action) -> u16 { self.pads[a as usize].first().copied().unwrap_or(0) }
@@ -119,6 +123,7 @@ impl Controls {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn own_keys_stand_above() { let mut c = Controls::default(); c.own("# mine\nGas UP\nlookup w # camera\nHand SPACE X\nBrake NOKEY\nNothing UP\nLeft"); assert!(c.is(Gas, 0x148) && !c.is(Gas, 0x11) && c.is(LookUp, 0x11) && c.is(Hand, 0x39) && c.is(Hand, 0x2D) && c.is(Brake, 0x1F) && c.is(Left, 0x1E)); }
     #[test] fn the_table_follows_the_enum() { for (i, l) in TABLE.iter().enumerate() { assert_eq!(l.0 as usize, i, "{:?}", l.0); assert_eq!(l.0 == Pause, i == TABLE.len() - 1); } }
     #[test] fn the_users_file_wins() {
         let c = Controls::read("# BUTTON_X\nACTION Vehicle_Accelerate\n BUTTON\n BUTTON_UP\nEND ACTION Vehicle_HandBrake\n BUTTON\n BUTTON_N\nEND\nACTION Zap_Move_LeftRight\nAXIS BUTTON_J BUTTON_L END\nACTION Activate_Ram BUTTON NULL END\nACTION Vehicle_Horn BUTTON BUTTON_H END ACTION Activate_Boost BUTTON BUTTON_WHAT END ACTION PauseButton BUTTON NULL END ACTION Zap_Down BUTTON BUTTON_F5", "");

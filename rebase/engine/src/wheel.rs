@@ -72,7 +72,7 @@ struct One { id: u32, key: u32, stick: P, name: String }
 /// A push to find out which way the force goes: when it began, where the wheel stood
 struct Trial { began: Instant, at: f64 }
 pub struct Wheels { open: Vec<One>, pub all: Vec<Dev>, pub set: Set, pub learn: Option<Learn>, trial: Option<Trial>, looked: Option<Instant>, force: Option<(P, c_int, u32)>, tried: Option<u32>, last: (f64, Instant), pub codes: [u16; CODES] }
-fn file() -> Option<PathBuf> { std::env::current_exe().ok().map(|e| e.with_file_name("wheel.txt")) }
+fn file() -> Option<PathBuf> { crate::data::own("wheel.txt") }
 impl Default for Wheels { fn default() -> Wheels { Wheels { open: vec![], all: vec![], set: file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(Set::default(), |t| Set::read(&t)), learn: None, trial: None, looked: None, force: None, tried: None, last: (0., Instant::now()), codes: [0; CODES] } } }
 impl Wheels {
     /// Reads every joystick that is not a pad
