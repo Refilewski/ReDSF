@@ -1,7 +1,8 @@
 # Builds the engine on Windows: target\release\ReDSF.exe (the game) and check.exe (tests). -Arm: the same for Windows on ARM64, in target\aarch64-pc-windows-msvc\release.
+# -Public: the program to give away, in target\public\release: without the paths of this computer, which messages of other people's libraries carry.
 # Needs Rust, the C++ tools of Visual Studio with the Windows SDK (the linker and libraries; Rust finds them itself) and the Vulkan SDK (shaders, compiled by build.rs). The first build downloads winit and what it needs from crates.io, exactly the versions of Cargo.lock.
 # On Linux and macOS this script is not needed: cargo build --release --locked
-param([switch]$Arm, [Parameter(ValueFromRemainingArguments)]$rest)
+param([switch]$Arm, [switch]$Public, [Parameter(ValueFromRemainingArguments)]$rest)
 $ErrorActionPreference = "Stop"
 # A running program cannot be overwritten, but it can be renamed. An open window notices the new ReDSF.exe by itself and starts it at the same place.
 $out = Join-Path $PSScriptRoot "target\release"; $exe = "$out\ReDSF.exe"
@@ -32,5 +33,9 @@ if ($Arm) {
         $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS = "-Ctarget-feature=+crt-static -Lnative=$made"
     }
     $rest = @("--target", "aarch64-pc-windows-msvc") + @($rest | Where-Object { $_ })
+}
+if ($Public) {
+    $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+    $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-Ctarget-feature=+crt-static --remap-path-prefix=$cargo=cargo --remap-path-prefix=$env:USERPROFILE=home"; $rest = @("--target-dir", "target\public") + @($rest | Where-Object { $_ })
 }
 try { cargo build --release --locked @rest; if ($LASTEXITCODE) { throw "cargo: code $LASTEXITCODE" } } finally { Pop-Location }

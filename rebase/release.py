@@ -7,7 +7,7 @@ It stops when anything of the game or of this computer would get inside.
 import argparse, io, json, re, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/release/ReDSF.exe"; SDL = ENGINE / "third_party/SDL3"; NRD = ENGINE / "nr/NRD.dll"; NVIDIA = [ENGINE / f"nr/sdk/{n} licence.txt" for n in ("DLSS", "NRD")]
+HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/public/release/ReDSF.exe"; SDL = ENGINE / "third_party/SDL3"; NRD = ENGINE / "nr/NRD.dll"; NVIDIA = [ENGINE / f"nr/sdk/{n} licence.txt" for n in ("DLSS", "NRD")]
 NOTE = """ReDSF {v} (ReDriver San Francisco), {system}
 A fan-made engine for the PC version of Driver: San Francisco (1.04). Not connected with Ubisoft.
 
@@ -81,7 +81,7 @@ def pack(key, files):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--others", type=Path); a = a.parse_args()
-    subprocess.run(["pwsh", "-NoProfile", "-File", str(ENGINE / "build.ps1")], check=True)
+    subprocess.run(["pwsh", "-NoProfile", "-File", str(ENGINE / "build.ps1"), "-Public"], check=True)
     pack("windows-x64", [("ReDSF.exe", checked(EXE)), ("SDL3.dll", (SDL / "SDL3.dll").read_bytes()), ("NRD.dll", checked(NRD)), ("NVIDIA-LICENCE.txt", b"\n\n\n".join(f.stem.encode() + b"\n\n" + f.read_bytes() for f in NVIDIA))])
     for key in SYSTEMS:
         if a.others and key != "windows-x64" and (d := a.others / key).is_dir(): f = d / ("ReDSF.exe" if key.startswith("windows") else "ReDSF"); pack(key, [(f.name, checked(f))])

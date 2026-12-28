@@ -12,11 +12,11 @@ defaults:
     shell: bash
     working-directory: rebase/engine
 jobs:
-  shaders: # once for all: the same files everywhere
-    runs-on: ubuntu-24.04
+  shaders: # once for all: the same files everywhere. On a Mac, because Homebrew has the newest glslc: the one of Ubuntu 24.04 fails with "OpSampledImage ... different basic block"
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y glslc
+      - run: brew install shaderc && glslc --version
       - run: cargo check --release --locked
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: rebase/engine/target/spv, retention-days: 3 }

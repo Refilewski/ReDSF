@@ -130,7 +130,7 @@ Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Wi
 AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. For DLSS you have to put NVIDIA's `nvngx_dlss.dll` beside the program yourself. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
 
 **From the source on Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
-**On Linux:** Rust, a C compiler, `glslc` and SDL3, then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
+**On Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
 
 Keys: W S A D drive, Space handbrake, Left Ctrl boost, Left Alt ram (hold, let go), Left Shift leaves the car to fly over the city and take another one, B camera, the mouse and the arrows look round, **Esc menu** (everything else is there, and it lists all keys). Pads work with the game's own buttons, tried so far only with a PlayStation 4 pad being recognised. Gears by hand, steering wheels, a photo mode and a film editor are in the menu too.
 
