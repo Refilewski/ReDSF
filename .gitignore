@@ -28,6 +28,7 @@ opennr-test/
 /rebase/screenshots/
 /rebase/compare/bin/
 /rebase/compare/out/
+/rebase/ui/out/
 /mod/src/
 *.log
 

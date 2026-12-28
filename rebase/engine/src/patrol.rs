@@ -30,8 +30,10 @@ impl Game {
             // the faster the player's car, the faster theirs: Crown Victoria, Charger, Corvette
             let top = self.car.p(42); let k = traffic::MODELS.len() + if top > 280. { 2 } else if top > 210. { 1 } else { 0 }; let size = traffic::size(&self.makes[k].0); let id = self.traffic.adopt(r, &*self.world, (k, 0, size), at, z, mulk(z, police::FRESH), vec![], false); self.join(id);
         } } }
-        let cars: Vec<(u64, V3, V3)> = self.police.cops.iter().map(|c| (c.id, c.car.pos, c.car.vel)).collect(); let flash = self.traffic.time() * 3.; self.hud.cops = cars.iter().map(|c| (c.1, flash.fract() < 0.5)).collect(); if let Some(s) = &self.sound { s.sirens(cars); }
+        let known = traffic::MODELS.len()..traffic::FIXED; self.hud.patrols = self.traffic.cars.iter().filter(|c| known.contains(&c.model) && !c.led && !c.dead).map(|c| c.pos).collect(); let cars: Vec<(u64, V3, V3)> = self.police.cops.iter().map(|c| (c.id, c.car.pos, c.car.vel)).collect(); self.hud.cops = cars.iter().map(|c| c.1).collect(); if let Some(s) = &self.sound { s.sirens(cars); }
     }
+    /// What stands under the map during a chase; far enough from everybody it counts down
+    pub fn pressing(&self) -> Option<String> { if !self.police.chase { return None; } let away = self.police.state()[1]; Some(if away > 0. { format!("LEAVING THE CHASE IN {}", (10. * (1. - away)).ceil().max(1.)) } else { "LOSE THE COPS".into() }) }
     /// For pictures: so many police cars at once, close behind
     pub fn call_police(&mut self, n: usize) {
         self.loud[5] = 1.; self.police.begin(); for i in 0..n { let k = traffic::MODELS.len() + i % traffic::COPS.len(); let Some(r) = &self.roads else { return }; let c = &self.car; let at = add(add(c.pos, c.z, -9. - 7. * (i / 2) as f64), c.x, if i % 2 == 0 { 2.2 } else { -2.2 }); let (z, vel) = (c.z, c.vel); let id = self.traffic.adopt(r, &*self.world, (k, 0, traffic::size(&self.makes[k].0)), at, z, vel, vec![], false); self.join(id); }

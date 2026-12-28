@@ -13,7 +13,7 @@ DLSS_SUM = "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"
 NOTE = """ReDSF {v} (ReDriver San Francisco), {system}
 A fan-made engine for the PC version of Driver: San Francisco (1.04). Not connected with Ubisoft.
 
-This is a test version (alpha). {state}
+This is an early version: much is missing, and most of what is new in it has only been tested by programs. {state}
 
 You need your own copy of the game: none of it is in this file.
 {steps}

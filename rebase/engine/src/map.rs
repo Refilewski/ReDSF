@@ -137,7 +137,7 @@ impl Spot {
 type Shape = ([f64; 3], [f64; 3], [f64; 4]);
 
 /// top: light seen from above, walls: light baked onto the walls
-pub struct Cell { pub name: String, pub min: [f64; 2], entry: Entry, pub top: Option<Entry>, pub walls: Option<Entry>, detail: bool, shells: Vec<usize> }
+pub struct Cell { pub name: String, pub min: [f64; 2], entry: Entry, pub top: Option<Entry>, pub walls: Option<Entry>, detail: bool, shells: Vec<usize>, /* only plain shapes: the file has no cell here (open sea east of the city) */ pub lone: bool }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shells { All, Always, Far } // Far: only where the full detail is not loaded (low quality terrain and the like)
 
@@ -171,8 +171,10 @@ impl Map {
             let nonr = r.down(&s, &["NONR"])?; let Some(place) = nonr.kid(&s, "SCND")? else { continue }; let place = place.read(&s)?; let min = [f32_(&place, 0x18) as f64, f32_(&place, 0x1C) as f64]; let (mut top, mut walls) = (None, None); // the ones without SCND are empty
             r.walk(&s, "TEXC", &mut |t| { let t = t.down(&s, &["DXTC"])?; match u32_(&s.get(t.at + 16, 4)?, 0) { 528 => top = Some(t), 512 => walls = Some(t), _ => {} } Ok(()) })?;
             let here = (0..shells.len()).filter(|&i| (0..2).all(|k| (shells[i].m[3][k * 2] - min[k] - CELL / 2.).abs() < 1.)).collect();
-            cells.push(Cell { name: r.name(&s)?, min, entry: *r, top, walls, detail: nonr.kid(&s, "GEBI")?.is_some(), shells: here });
+            cells.push(Cell { name: r.name(&s)?, min, entry: *r, top, walls, detail: nonr.kid(&s, "GEBI")?.is_some(), shells: here, lone: false });
         }
+        let mut left: Vec<bool> = vec![true; shells.len()]; for &i in cells.iter().flat_map(|c| &c.shells) { left[i] = false; } // without these eight there was a hole in the sea, seen from high above
+        for (i, q) in shells.iter().enumerate().filter(|q| left[q.0]) { cells.push(Cell { name: format!("lone-{i}"), min: [q.m[3][0] - CELL / 2., q.m[3][2] - CELL / 2.], entry: all, top: None, walls: None, detail: false, shells: vec![i], lone: true }); }
         let mut m = Map { pack: s, cells, materials, by, textures, lib, shells, around: (far, own), falls: HashMap::new() }; m.falls = m.falling(); for i in 0..m.materials.len() { m.materials[i].leaf = m.leaves(&m.lib, m.materials[i].uid); } Ok(m)
     }
     /// Is this the material of flat leaves: the buffers say so
@@ -209,10 +211,10 @@ impl Map {
         let c = &self.cells[cell]; if !c.detail { return Ok(Mesh::default()); }
         guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let list = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?); self.bake(c.min, &mut list.iter(), &own) })
     }
-    /// The plain shapes of a cell, for the distance
+    /// The plain shapes of a cell, for the distance. A lone one has nothing better for close by: there they always stay
     pub fn plain(&self, cell: usize, which: Shells) -> Res<Mesh> {
         let c = &self.cells[cell]; let own = Library::default();
-        guarded(&c.name, || self.bake(c.min, &mut c.shells.iter().map(|&i| &self.shells[i]).filter(|i| which == Shells::All || (which == Shells::Always) == self.lib.parts.get(&i.model).is_some_and(|p| p.trailer == 9)), &own))
+        guarded(&c.name, || self.bake(c.min, &mut c.shells.iter().map(|&i| &self.shells[i]).filter(|i| which == Shells::All || (which == Shells::Always) == (c.lone ||  self.lib.parts.get(&i.model).is_some_and(|p| p.trailer == 9))), &own))
     }
     /// Heads of the street lamps, for the night. The file does not say what a lamp is; taken are the models that look like one: a slim post of 6.5-14 m made of the material of small metal things, with an arm to one side or to both.
     /// The light hangs at the end of the arm (seen in the pictures: right for the common ones)
@@ -304,7 +306,7 @@ impl Map {
 
     /// Ground (GRTD) and solid boxes (GEPM) of the cells
     pub fn collision(&self, want: impl Fn(&Cell) -> bool) -> Res<Vec<CellData>> {
-        self.cells.iter().filter(|c| want(c)).map(|c| guarded(&c.name, || {
+        self.cells.iter().filter(|c| !c.lone && want(c)).map(|c| guarded(&c.name, || {
             let n = c.entry.down(&self.pack, &["NONR"])?; let mut terrain = n.down(&self.pack, &["GRTD"])?.read(&self.pack)?.into_owned(); terrain.resize(terrain.len().next_multiple_of(4), 0); let mut boxes = vec![];
             if let Some(b) = n.kid(&self.pack, "GEPM")? {
                 let b = b.read(&self.pack)?; let mut at = 0x10 + u32_(&b, 0x1C) as usize;
@@ -317,6 +319,24 @@ impl Map {
             Ok(CellData { min: c.min, terrain, boxes })
         })).collect()
     }
+}
+/// The streets of the game's round map. verts: place and colour (white streets, grey alleys, brown tracks, black edges a little lower); order: three corners a triangle; cells: middle, first corner, how many
+pub struct Streets { pub verts: Vec<[f32; 4]>, pub order: Vec<u32>, pub cells: Vec<([f64; 2], u32, u32)> }
+/// They lie in media/NonCityGadgets.fchunk, one model for every 512 m of the city, drawn with the material MinimapRoad (0x7689C0 asks for them by number)
+pub fn streets(game: &Path) -> Res<Streets> {
+    let p = Pack::open(&game.join("media/NonCityGadgets.fchunk"))?; guarded("the streets of the map", || {
+        let mut out = Streets { verts: vec![], order: vec![], cells: vec![] };
+        for e in crate::pack::root(&p)? {
+            if e.kid(&p, "NONR")?.is_none() { continue; } let mut own = vec![]; e.walk(&p, "MACO", &mut |m| { let (_, uid, path, _) = material(&p, m)?; if path.contains("minimaproad") { own.push(uid); } Ok(()) })?; if own.is_empty() { continue; }
+            let l = Library::read(&p, e)?; let mut known: HashMap<(Uid, usize), u32> = HashMap::new(); let mut subs: Vec<&Sub> = l.parts.values().flat_map(|q| &q.subs).filter_map(|u| l.subs.get(u)).filter(|s| own.contains(&s.material)).collect(); subs.sort_by_key(|s| s.first);
+            for s in subs {
+                let (v, ix) = (l.vbs.get(&s.vb).ok_or("no corners")?, l.ibs.get(&s.ib).ok_or("no triangles")?); let (at, tint) = (v.attr(POSITION).ok_or("no places")?, v.attr(19).ok_or("no colours")?); let first = out.order.len(); let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+                for i in &ix[s.first..s.first + s.count] { let n = s.base + *i as usize; let k = *known.entry((s.vb, n)).or_insert_with(|| { let (p, c) = (at.get(n), tint.get(n).map(|x| x as u8)); out.verts.push([p[0], p[1], p[2], f32::from_bits(u32::from_le_bytes([c[0], c[1], c[2], 255]))]); out.verts.len() as u32 - 1 }); let p = out.verts[k as usize]; for (a, x) in [p[0], p[2]].into_iter().enumerate() { lo[a] = lo[a].min(x as f64); hi[a] = hi[a].max(x as f64); } out.order.push(k); }
+                out.cells.push(([(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.], first as u32, s.count as u32));
+            }
+        }
+        if out.cells.is_empty() { return Err("no streets for the map".into()); } Ok(out)
+    })
 }
 /// What is common to all materials: the list of its values, number, name, values
 type Values = HashMap<String, (u32, [u8; 16])>;

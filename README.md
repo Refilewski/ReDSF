@@ -5,7 +5,7 @@ Two separate fan projects around the PC version of Driver: San Francisco (2011, 
 - **[rebase/](rebase/)**: a new engine in Rust and Vulkan that reads the files of your own copy of the game. This page is mostly about it.
 - **[mod/](mod/)**: a graphics mod for the original game on AMD cards.
 
-You can drive all 150 cars around the whole city, with traffic, pedestrians, damage, the game's sounds and its music. **There are no missions, no story and no garages.** It is an experiment, not a replacement for the game. The engine is free for your own use, but it is not open source ([licence](#licence)).
+You can drive all 150 cars around the whole city, with traffic, pedestrians, police, damage, the game's sounds and its music, buy its garages and collect its film tokens. **There are no missions and no story.** It is an experiment, not a replacement for the game. The engine is free for your own use, but it is not open source ([licence](#licence)).
 
 Most of the code and of this page was written by an AI (Claude) that I direct. Where this page says that something matches the game, it was measured against the running game; the numbers, the method and [what was not checked](#what-does-not-work) are below.
 
@@ -85,20 +85,26 @@ Driving with the same controls in both, from the same spot, Dodge Challenger:
 ![Night, rain, storm and snow in Original and in Modern](rebase/compare/images/weather.jpg)
 
 - **Traffic**: the roads, lanes, car models and people are the game's. How they drive and walk is ours.
-- **Shift** from above the city into any car, seen from 6 m to 6 km up. In the game this is a part of the story; here it only looks and works alike.
+- **Police**: patrol cars in the traffic, and a chase after you hit one. When it begins and ends follows the game's scripts; how the cars find their way, steer and ram is ours.
+- **Shift** from above the city into another car, from 6 m to 3.5 km up. The heights and angles were measured in the running game, and how the camera moves was read from its program. Flying up and down and the light on the chosen car are ours.
+- **Speed, badges, state of the car, boost bar and the signs in Shift** are played from the game's own interface files, with their animations. The hints and the look of the menus are ours.
+- **Mods**: folders with textures, driving and places, switched in the menu ([MODS.md](rebase/engine/MODS.md)).
 - **Optional**: FSR 4 and frame generation with AMD's libraries, DLSS 5 through OpenNR, NVIDIA's denoiser NRD, DLSS. None of these files are in the repository, and the engine works without them. NRD was measured against a reference and is worse than the engine's own denoiser (mean error 2.2 against 1.35 of 255 while driving), so it is off unless you choose it.
 
 ## What does not work
 
 - No missions. The original script of the first mission runs to its end, but separately and without graphics ([missions/](rebase/missions/)).
 - Sliding along a wall costs less speed than in the game.
-- No police, sirens or horns.
+- Police: no barricades, no helicopter, no voices; speeding is not noticed, and being caught costs nothing. In our test 42 of 48 chases reached the player. Nobody uses the horn.
 - Tyre smoke ends in a hard line on the road in Original and Console.
-- The map and the interface are only partly like the game's.
-- Nothing online, no saves, no garage.
+- The map has no challenges and activities on it, and the pause menu and the hints are not the game's.
+- Garages have no upgrades. The film tokens only pay money; the challenges behind them are missing.
+- In Shift, the sea in Original shows squares of different brightness from high up.
+- Nothing online. Money, garages and tokens are kept, but there is only one save.
 
 Not checked:
 
+- **What is new in 0.1.2**: police, the map, garages, tokens, dents, mods, the new Shift and the interface pass their automatic tests and were looked at in pictures, but nobody has played with them for long.
 - **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but it has only run on Radeons and on the software driver of Linux. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
 - **Linux on a real graphics card.** It runs in Debian under WSL, where the processor draws: the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64 and macOS.** The programs are built on GitHub's machines and pass the tests that need no game there, but nobody has driven with one. The one for macOS is not among the downloads, and it would have no ray tracing.
@@ -109,10 +115,10 @@ Not checked:
 
 Nothing of this is there yet, and there are no dates. The whole list: [TODO.md](TODO.md).
 
-- Changing keys in the menu, the driver's eyes and a mirror, very wide screens, music and textures of your own from a folder.
+- Changing keys in the menu, the driver's eyes and a mirror, very wide screens, music of your own from a folder.
 - Cars from Forza Horizon 2 (Xbox One), added in the menu from the unpacked files of your own copy. No files of Forza will be in the repository or in a release.
 - Better surfaces for Modern, made in Blender. Original and Console stay as they are.
-- A garage, then missions; driving together over the network last.
+- Upgrades in the garages, then missions; driving together over the network last.
 
 ## Start
 
@@ -128,7 +134,7 @@ You need Windows (Linux: see below), your own PC copy of the game and a card wit
 
 Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11: an RX 9070, and the small one inside the processor, which draws Original on Potato at 1280 × 720 in 9.6 ms (about 100 fps) and Modern in 37 ms (27 fps). Everything else in the table is an estimate.
 
-**Ready program:** from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.2-alpha.2, a test version:
+**Ready program:** from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.2:
 
 | File | Tried? |
 |---|---|
@@ -141,7 +147,7 @@ AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its 
 **From the source on Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
 **On Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
 
-Keys: W S A D drive, Space handbrake, Left Ctrl boost, Left Alt ram (hold, let go), Left Shift leaves the car to fly over the city and take another one, B camera, the mouse and the arrows look round, **Esc menu** (everything else is there, and it lists all keys). Pads work with the game's own buttons, tried so far only with a PlayStation 4 pad being recognised. Gears by hand, steering wheels, a photo mode and a film editor are in the menu too.
+Keys: W S A D drive, Space handbrake, Left Ctrl boost, Left Alt ram (hold, let go), Left Shift leaves the car to fly over the city and take another one, Tab (held) the map, the key above Tab a hint, B camera, the mouse and the arrows look round, **Esc menu** (everything else is there, and it lists all keys). Pads work with the game's own buttons, tried so far only with a PlayStation 4 pad being recognised. Gears by hand, steering wheels, a photo mode and a film editor are in the menu too.
 
 On an RX 9070 at 2560 × 1440 a frame takes the card 1.3 to 9.9 ms in Original and 3.3 to 11.5 ms in Modern, depending on the quality.
 

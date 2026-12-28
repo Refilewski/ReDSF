@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::Path};
 pub struct Glyph { pub from: [f64; 4], pub at: [f64; 2], pub step: f64 }
 pub struct Font { pub sheet: Image, pub glyphs: HashMap<u32, Glyph> }
 #[derive(Clone, Default, Debug)]
-pub struct Label { pub make: String, pub model: String, pub year: String, pub badge: Option<Glyph>, pub plate: Option<Glyph> }
+pub struct Label { pub make: String, pub model: String, pub year: String, pub badge: Option<Glyph>, pub plate: Option<Glyph>, /* the same two as letters of the font of badges */ pub signs: [String; 2], /* speed, strength, drift: 0-1, shown in Shift */ pub rates: [f64; 3] }
 /// Moods of the game: name in its scripts; for the menu, when the game uses it (chaptermoods.lua, missionmoods.lua); its sky (moodgroups.lua)
 pub const MOODS: [(&str, &str, &str); 19] = [("Coma", "Story: most of the game", "Dreamy"), ("ClearDay", "Before the crash: clear day", "ClearDay2"), ("JericohLite", "Chapter 8: Jericho", "Dreamy"), ("JericohFull", "Jericho takes over", "Dreamy"), ("Frozen", "Something weird: frozen city", "Chapter62"), ("LastChapter", "Epilogue", "ClearDay2"), ("Fog", "Fog", "ClearDay2"),
     ("Challenge_Escape", "Challenge: escape", "Desert2"), ("Challenge_WhiteStripe", "Challenge: white stripe", "Chapter6"), ("Challenge_Bullitt", "Challenge: Bullitt", "Chapter6"), ("Challenge_LAConnexion", "Challenge: LA connection", "Chapter6"), ("Challenge_Blues", "Challenge: Blues", "Dreamy"), ("Challenge_Cannonball", "Challenge: Cannonball", "Chapter6"),
@@ -31,10 +31,8 @@ fn fonts(game: &Path) -> Res<HashMap<String, Font>> {
 }
 /// Only the letters of the menu: for the picture that is shown while everything else is read
 pub fn letters(game: &Path) -> Res<Font> { let mut f = fonts(game)?; let k = f.keys().find(|k| k.starts_with("Agency")).cloned().ok_or("no font Agency")?; f.remove(&k).ok_or("no font Agency".into()) }
-/// A small "DRV SF" sleeve for the music panel. The game has no pictures of its songs; this one is probably its SocialUpdate_icon: the one of 128 x 128 in GUI_Permanent.fchunk. None: the file is not there, the panel does without
-pub fn sleeve(game: &Path) -> Option<Image> { let b = Pack::open(&game.join("media/GUI_Permanent.fchunk")).ok()?.whole().ok()?; let mut o = 0; loop { let q = find(&b, b"DDS \x7c\0\0\0", o)?; if b.len() > q + 88 && (u32_(&b, q + 12), u32_(&b, q + 16), &b[q + 84..q + 88]) == (128, 128, b"DXT5") { return Dds::after(&b, q).ok()?.rgba().ok(); } o = q + 4; } }
 /// Texts of the game in English, by number
-fn strings(game: &Path) -> Res<HashMap<u32, String>> {
+pub fn strings(game: &Path) -> Res<HashMap<u32, String>> {
     let s = Pack::open(&game.join("Locale/English/global.fchunk"))?; let r = root(&s)?[0].down(&s, &["NONR", "SLRR"])?; let (list, all) = (r.down(&s, &["SLRC"])?, r.down(&s, &["SLRS"])?); let (list, all) = (list.read(&s)?, all.read(&s)?);
     Ok(list.chunks_exact(8).map(|q| (u32_(q, 4), char::decode_utf16(all[u32_(q, 0) as usize..].chunks_exact(2).map(|c| u16_(c, 0)).take_while(|c| *c != 0)).map(|c| c.unwrap_or('?')).collect())).collect())
 }
@@ -167,7 +165,7 @@ impl Media {
         let mut offers: Vec<Offer> = stats.iter().filter_map(|(id, s)| { let n = |k: &str| s.get(k)?.parse::<f64>().ok(); (s.get("Selectable").is_some_and(|v| v == "true")).then_some(())?; Some(Offer { car: *id, price: n("Price").filter(|p| *p > 0.)? as u32, garage: n("UnlockedInGarage").unwrap_or(0.) as u32 }) }).collect(); offers.sort_by_key(|o| (o.price, o.car)); let token = clapper(&gui)?;
         let labels = stats.into_iter().map(|(id, s)| {
             let said = |k: &str| s.get(k).and_then(|v| v.strip_prefix("ID:")).and_then(|n| n.parse().ok()).and_then(|n: u32| texts.get(&n)).cloned().unwrap_or_default(); let plate = |k: &str| s.get(k).and_then(|v| v.parse().ok()).and_then(|n: u32| plates.glyphs.get(&n)).copied().filter(|g| g.from[2] > 0. && g.from[3] > 0.);
-            (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model") })
+            (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model"), signs: ["Manufacturer", "Model"].map(|k| s.get(k).and_then(|v| v.parse().ok()).and_then(char::from_u32).map(String::from).unwrap_or_default()), rates: ["Speed", "Strength", "Drift"].map(|k| s.get(k).and_then(|v| v.parse().ok()).unwrap_or(0.)) })
         }).collect();
         let heights = ["Zap", "TopZap2", "TopZap3", "TopZap4"].iter().map(|m| { let (air, i) = mood(&made, m)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>().unwrap_or_else(|e| { or("moods of Shift", e); vec![] });
         Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: font("Agency")?, plates: plates.sheet, arrows, smoke, garages: garages(&scripts)?, tokens, depots, offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })

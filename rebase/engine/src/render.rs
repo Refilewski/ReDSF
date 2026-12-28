@@ -30,7 +30,7 @@ pub struct Frame {
     pub pieces: u64, pub cells: u64, pub materials: u64, pub moves: u64, pub car_materials: u64, pub world: u64,
     pub c2: [f32; 3], pub car_cell: u32, pub c3: [f32; 3], pub relief: f32, pub paint: [f32; 4], pub coat: [f32; 4],
     pub albedo: u32, pub normal: u32, pub baked: u32, pub motion: u32, pub id: u32, pub depth: u32, pub noise: u32, pub colour: u32,
-    pub rx_old: [f32; 3], pub depth_old: u32, pub ry_old: [f32; 3], pub normal_old: u32, pub rz_old: [f32; 3], pub blue: u32, pub shadow: u32, pub bounce: u32, pub shaft: u32, pub detail: u32, pub set: [[f32; 4]; 4], pub air: Air, pub veil: [Veil; 2], pub veil_mix: f32, pub scene: u32, pub cube: u32, pub panes: u32, pub stains: u32, pub reach: f32, pub sun_dir: [f32; 3], pub flash: [f32; 4], pub sea: [f32; 4], pub car_at: [f32; 4], pub car_fwd: [f32; 4], pub car_go: [f32; 4], pub night: f32, pub wet: u32, pub sea_id: u32, pub lamps_at: u32, pub lamps: u64, pub rooms: u32, pub id_old: u32, pub lit: u32, pub others: u64, pub signs: u64, pub others_n: u32, pub signs_n: u32, pub pick: [f32; 4], pub home: [f32; 4], pub ring: [f32; 2],
+    pub rx_old: [f32; 3], pub depth_old: u32, pub ry_old: [f32; 3], pub normal_old: u32, pub rz_old: [f32; 3], pub blue: u32, pub shadow: u32, pub bounce: u32, pub shaft: u32, pub detail: u32, pub set: [[f32; 4]; 4], pub air: Air, pub veil: [Veil; 2], pub veil_mix: f32, pub scene: u32, pub cube: u32, pub panes: u32, pub stains: u32, pub reach: f32, pub sun_dir: [f32; 3], pub flash: [f32; 4], pub sea: [f32; 4], pub car_at: [f32; 4], pub car_fwd: [f32; 4], pub car_go: [f32; 4], pub night: f32, pub wet: u32, pub sea_id: u32, pub lamps_at: u32, pub lamps: u64, pub rooms: u32, pub id_old: u32, pub lit: u32, pub others: u64, pub signs: u64, pub others_n: u32, pub signs_n: u32, pub pick: [f32; 4], pub ring: f32,
 }
 /// What a drawing shader is told: the frame's numbers and which piece it draws
 #[repr(C)] #[derive(Clone, Copy)] pub struct Go { pub f: u64, pub piece: u32, pub pad: u32 }
@@ -384,7 +384,7 @@ impl Screen {
                 for i in 0..4 { row(&b[i][0], &b[i][1], false); if i < 3 { row(&b[i][1], &b[i + 1][0], true); } } post(7, &b[3][1], &b[0][0], Post { film: b[2][1].tex, glow: b[1][1].tex, k: b[3][0].tex as f32, grain: b[2][0].tex as f32, full: b[1][0].tex, ..none });
             }
         }
-        let last = Post { glow: if self.rich { self.glow[0][0].tex } else { self.bloom[0][0].tex }, film: if !effects { 0 } else if self.look.film < 2 { 1 } else if self.look.film == 3 && !self.rich { 2 } else { self.look.film as u32 }, full: effects as u32, k: self.look.grade as f32, grain: if self.look.film == 1 { 0.1 } else { 1. }, shift: shift.map(|x| x as f32), ..none }; post(4, done, &t.out, last); g.mark("picture effects"); self.twin = t.twin.is_some() && !self.jump;
+        let last = Post { glow: if self.rich { self.glow[0][0].tex } else { self.bloom[0][0].tex }, film: if !effects { 0 } else if self.look.film < 2 { 1 } else if self.look.film == 3 && !self.rich { 2 } else { self.look.film as u32 }, full: effects as u32, k: if self.rich { self.look.grade as f32 } else { 0. }, grain: if self.look.film == 1 { 0.1 } else { 1. }, shift: shift.map(|x| x as f32), ..none }; post(4, done, &t.out, last); g.mark("picture effects"); self.twin = t.twin.is_some() && !self.jump;
         if let Some(w) = &t.twin {
             self.middle(f, done, w); if self.twin { let mut half = self.f; for (a, b) in half.vp.iter_mut().zip(half.old) { *a = (*a + b) / 2.; } post(4, &w.mid, &w.out, Post { f: g.put(bytes(&[half])).2, shift: shift.map(|x| (x + 0.5).fract() as f32), ..last }); }
             done.copy(&w.was); g.mark("frame between");
@@ -393,6 +393,8 @@ impl Screen {
     }
     /// Something on the finished picture before the instruments
     pub fn front(&self, draw: impl Fn()) { for i in [Some(self.out()), self.between()].into_iter().flatten() { gpu().pass(&[(i, false)], None, &draw); } gpu().mark("rain"); }
+    /// The rings of the eye in Shift, over the finished picture
+    pub fn eye(&self, iris: &mut crate::iris::Iris) -> Result<(), String> { for i in [Some(self.out()), self.between()].into_iter().flatten() { iris.draw(i, if self.rich { None } else { self.t.as_ref().map(|t| &t.colour) })?; } gpu().mark("eye of Shift"); Ok(()) }
     /// On top of the finished picture
     pub fn flat(&self, draw: impl Fn()) { if let Some(s) = &self.sheets { if !self.second { for i in s { gpu().pass(&[(i, false)], None, &draw); } gpu().mark("instruments"); } return; } for i in [Some(self.out()), self.between()].into_iter().flatten() { gpu().pass(&[(i, false)], None, &draw); } gpu().mark("instruments"); }
     pub fn out(&self) -> &Image { &self.t.as_ref().expect("resize first").out }

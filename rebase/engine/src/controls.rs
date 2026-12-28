@@ -29,7 +29,7 @@ const TABLE: [Line; 32] = [
     (Shift, "Up, and into another car", &[("Zap_In", 0), ("Zap_In_Ext", 0)], &[0x2A, MOUSE + 1]),
     (View, "Next camera", &[("Camera_Change", 0)], &[0x30]), (LookLeft, "Look left", &[], &[0x14B]), (LookRight, "Look right", &[], &[0x14D]), (LookBack, "Look back", &[], &[0x150]), (LookOff, "Mouse does not turn the camera", &[("Camera_DisableControl", 0)], &[MOUSE + 2]), (LookUp, "Look, camera up", &[], &[0x148]), (LookDown, "Look, camera down", &[], &[]),
     (Ahead, "Ahead", &[("Zap_Move_BackForward", 1)], &[0x11]), (Back, "Back", &[("Zap_Move_BackForward", 0)], &[0x1F]), (AsideLeft, "To the left", &[("Zap_Move_LeftRight", 0)], &[0x1E]), (AsideRight, "To the right", &[("Zap_Move_LeftRight", 1)], &[0x20]),
-    (TurnLeft, "Turn left", &[("Zap_Look_LeftRight", 0)], &[0x14B]), (TurnRight, "Turn right", &[("Zap_Look_LeftRight", 1)], &[0x14D]), (Higher, "Higher", &[("Zap_Up", 0)], &[0x148]), (Lower, "Lower", &[("Zap_Down", 0)], &[0x150]), (Home, "Back to your car", &[("Zap_Return", 0)], &[0x2C]),
+    (TurnLeft, "Turn left", &[("Zap_Look_LeftRight", 0)], &[0x14B]), (TurnRight, "Turn right", &[("Zap_Look_LeftRight", 1)], &[0x14D]), /* the game's Zap_Up goes nearer, Zap_Down away: its own hints show it so */ (Higher, "Higher", &[("Zap_Down", 0)], &[0x150]), (Lower, "Lower", &[("Zap_Up", 0)], &[0x148]), (Home, "Back to your car", &[("Zap_Return", 0)], &[0x2C]),
     (Next, "Next song", &[("Jukebox_NextTrack", 0)], &[0x12]), (Previous, "Song before", &[("Jukebox_PrevTrack", 0)], &[0x10]), (Song, "Music on or off", &[], &[0x32]), (GearUp, "Gear up, by hand", &[], &[0x13]), (GearDown, "Gear down, by hand", &[], &[0x21]), (Hint, "Hint", &[], &[0x29]), (Pause, "This menu", &[("PauseButton", 0)], &[0x01]),
 ];
 
@@ -39,7 +39,7 @@ const PADS: [PadLine; 32] = [
     (&[("Vehicle_Accelerate", 0)], &[RTRIGGER]), (&[("Vehicle_Reverse", 0)], &[LTRIGGER]), (&[("Vehicle_Steer", 0)], &[half(0)]), (&[("Vehicle_Steer", 1)], &[half(1)]), (&[("Vehicle_HandBrake", 0)], &[PAD + 1]), (&[("Activate_Boost", 0)], &[half(2)]), (&[("Activate_Ram", 0)], &[PAD + 9]), (&[("Zoom_Minimap", 0)], &[PAD + 3]),
     (&[("Zap_In", 0)], &[PAD]), (&[("Camera_Change", 0)], &[PAD + 4]), (&[("Camera_LookLeft", 0)], &[half(4)]), (&[("Camera_LookRight", 0)], &[half(5)]), (&[("Camera_LookBack", 0)], &[PAD + 8]), (&[("Camera_DisableControl", 0)], &[PAD + 10]), (&[("Camera_LookUp", 0)], &[half(7)]), (&[("Camera_LookDown", 0)], &[half(6)]),
     (&[("Zap_Move_BackForward", 1)], &[half(2)]), (&[("Zap_Move_BackForward", 0)], &[half(3)]), (&[("Zap_Move_LeftRight", 0)], &[half(0)]), (&[("Zap_Move_LeftRight", 1)], &[half(1)]), (&[("Zap_Look_LeftRight", 0)], &[half(4)]), (&[("Zap_Look_LeftRight", 1)], &[half(5)]),
-    (&[("Zap_Up", 0), ("Zap_Up", 1)], &[half(6), RTRIGGER]), (&[("Zap_Down", 0), ("Zap_Down", 1)], &[half(7), LTRIGGER]), (&[("Zap_Return", 0)], &[PAD + 10]), (&[("Jukebox_NextTrack", 0)], &[PAD + 14]), (&[("Jukebox_PrevTrack", 0)], &[PAD + 13]), (&[("Jukebox_Pause", 0)], &[PAD + 12]), (&[], &[PAD + 10]), (&[], &[PAD + 2]), (&[], &[]), (&[("PauseButton", 0)], &[PAD + 6]),
+    (&[("Zap_Down", 0), ("Zap_Down", 1)], &[half(7), LTRIGGER]), (&[("Zap_Up", 0), ("Zap_Up", 1)], &[half(6), RTRIGGER]), (&[("Zap_Return", 0)], &[PAD + 10]), (&[("Jukebox_NextTrack", 0)], &[PAD + 14]), (&[("Jukebox_PrevTrack", 0)], &[PAD + 13]), (&[("Jukebox_Pause", 0)], &[PAD + 12]), (&[], &[PAD + 10]), (&[], &[PAD + 2]), (&[], &[]), (&[("PauseButton", 0)], &[PAD + 6]),
 ];
 /// The game's names of the buttons, without BUTTON_XI_, in SDL's order (GUIDE is SDL's), then the names on an Xbox pad, on Sony's
 const BUTTONS: [(&str, &str, &str); 15] = [("A", "A", "Cross"), ("B", "B", "Circle"), ("X", "X", "Square"), ("Y", "Y", "Triangle"), ("BACK", "Back", "Share"), ("GUIDE", "Guide", "PS"), ("START", "Start", "Options"), ("LEFT_THUMB", "Left stick pressed", "L3"), ("RIGHT_THUMB", "Right stick pressed", "R3"), ("LEFT_SHOULDER", "LB", "L1"), ("RIGHT_SHOULDER", "RB", "R1"),
@@ -121,9 +121,9 @@ impl Controls {
     use super::*;
     #[test] fn the_table_follows_the_enum() { for (i, l) in TABLE.iter().enumerate() { assert_eq!(l.0 as usize, i, "{:?}", l.0); assert_eq!(l.0 == Pause, i == TABLE.len() - 1); } }
     #[test] fn the_users_file_wins() {
-        let c = Controls::read("# BUTTON_X\nACTION Vehicle_Accelerate\n BUTTON\n BUTTON_UP\nEND ACTION Vehicle_HandBrake\n BUTTON\n BUTTON_N\nEND\nACTION Zap_Move_LeftRight\nAXIS BUTTON_J BUTTON_L END\nACTION Activate_Ram BUTTON NULL END\nACTION Vehicle_Horn BUTTON BUTTON_H END ACTION Activate_Boost BUTTON BUTTON_WHAT END ACTION PauseButton BUTTON NULL END ACTION Zap_Up BUTTON BUTTON_F5", "");
+        let c = Controls::read("# BUTTON_X\nACTION Vehicle_Accelerate\n BUTTON\n BUTTON_UP\nEND ACTION Vehicle_HandBrake\n BUTTON\n BUTTON_N\nEND\nACTION Zap_Move_LeftRight\nAXIS BUTTON_J BUTTON_L END\nACTION Activate_Ram BUTTON NULL END\nACTION Vehicle_Horn BUTTON BUTTON_H END ACTION Activate_Boost BUTTON BUTTON_WHAT END ACTION PauseButton BUTTON NULL END ACTION Zap_Down BUTTON BUTTON_F5", "");
         assert!(c.is(Hand, 0x31) && !c.is(Hand, 0x39)); assert!(c.is(Gas, 0x11) && !c.is(Gas, 0x148)); /* the user's own wish stands above the file */ assert!(c.is(AsideLeft, 0x24) && c.is(AsideRight, 0x26)); assert_eq!(c.name(Ram), "no key"); // taken away
-        assert!(c.is(Boost, 0x1D) && c.is(Map, 0x0F) && c.is(Pause, 0x01) && c.is(Higher, 0x148)); // unknown, left out, needed, cut off
+        assert!(c.is(Boost, 0x1D) && c.is(Map, 0x0F) && c.is(Pause, 0x01) && c.is(Higher, 0x150)); // unknown, left out, needed, cut off
         let down = Held { keys: HashSet::from([0x26]), ..Held::default() }; assert_eq!(c.axis(AsideLeft, AsideRight, &down), 1.); assert_eq!(c.axis(TurnLeft, TurnRight, &down), 0.);
     }
     #[test] fn every_key_has_one_name() {
@@ -133,7 +133,7 @@ impl Controls {
     }
     #[test] fn a_key_with_depth() { let c = Controls::default(); let mut d = Held { keys: HashSet::from([0x11, 0x1E]), depth: HashMap::from([(0x11, 0.3), (0x20, 0.5)]), ..Held::default() }; assert_eq!((c.much(Gas, &d), c.axis(Left, Right, &d)), (0.3, -0.5)); d.depth.insert(0x11, 0.); assert_eq!(c.much(Gas, &d), 0.); d.pad[RT] = 0.7; assert_eq!(c.much(Gas, &d), 0.7); }
     #[test] fn a_pad_is_read_by_its_depth() {
-        let c = Controls::read("", "ACTION Vehicle_Accelerate BUTTON BUTTON_XI_RIGHT_SHOULDER END ACTION Zap_Up AXIS -STICK_XI_RIGHT_VERT BUTTON_XI_X END ACTION Vehicle_HandBrake BUTTON BUTTON_H END ACTION PauseButton BUTTON NULL END");
+        let c = Controls::read("", "ACTION Vehicle_Accelerate BUTTON BUTTON_XI_RIGHT_SHOULDER END ACTION Zap_Down AXIS -STICK_XI_RIGHT_VERT BUTTON_XI_X END ACTION Vehicle_HandBrake BUTTON BUTTON_H END ACTION PauseButton BUTTON NULL END");
         assert!(c.is(Gas, PAD + 10) && c.is(Gas, 0x11) && !c.is(Gas, RTRIGGER)); assert!(c.is(Higher, half(7)) && c.is(Higher, PAD + 2)); assert!(c.is(Hand, PAD + 1) && !c.is(Hand, 0x23) && c.is(Pause, PAD + 6)); // a key is not a button
         let mut down = Held::default(); down.pad[STICKS] = 0.4; assert_eq!(c.axis(Left, Right, &down), -0.4); down.insert(0x20); assert_eq!(c.axis(Left, Right, &down), 0.6); assert_eq!(c.name(Shift), "Left Shift");
         assert_eq!([Kind::Xbox, Kind::Sony3, Kind::Sony4, Kind::Sony5].map(|k| Controls { pad: Some(k), ..Controls::default() }.name(View)), ["Back", "Select", "Share", "Create"]);

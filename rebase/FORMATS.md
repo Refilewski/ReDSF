@@ -108,7 +108,7 @@ The layout is from the user's own tool for this file; checked on all ten languag
 - Moods (`moods.lua`): each gives the light, sky, haze, exposure and the number of a colour table. The story is "Coma" (warm sepia), the time before the crash is "ClearDay", film challenges have their own. The list of 32 colour tables is in `Driver.exe` (0x9E42F0 in the file).
 - `Install/MegaMesh.sp`: hills and sea around the city, scale ×100, middle (0,0,0), and two 2048² pictures of the whole city (colour and light of the distant ground), uv = xz * 9.3005954e-5 + 0.5.
 - `common/shadows.lua`: 20 × 20 fields over the city (`lightOffsetsTable`). Shadows reach the value of the field + 75 m.
-- `Media/SfxMisc.fchunk`: shaders and pictures of the effects. `SfxParticles.fchunk`: smoke. `Fonts.fchunk`: Agency FB.
+- `Media/SfxMisc.fchunk`: shaders and pictures of the effects, and the rings of Shift's overlay with their hole for the card (models and pictures: `engine/src/iris.rs`). `SfxParticles.fchunk`: smoke. `Fonts.fchunk`: Agency FB.
 
 ## Another city next to the original
 
@@ -165,10 +165,43 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 - **MODL**: as in cars; level of detail 4 has about 1900 triangles. Points of 20 bytes in half precision: place and u, normal and v, two bones and their shares.
 - **Colours**: the picture has 16 people in 4 x 4 fields; its alpha, divided by 16, says which of the 16 colours of the row goes over it.
 - **UPCB**: skeletons. `skel_if` and `skel_im` have 16 bones of 0x70 bytes: name, +0x24 parent, +0x30 turn, +0x40 place, then the same the other way round.
-- **AGRA**: animations, 3.5 MB, not read.
+- **AGRA**: animations, the next chapter.
 - **People of the story** (Tanner, Jones, Jericho) hang on `skel_gm`, 60 bones with fingers and face. Tanner's shape is not in this file: it is the first `CHAR` piece of `Install/Challenges.sp` (MDXN: one picture 1024 x 512, points of 24 bytes with four bones and four shares; NONR/MODL: the number of the shape at +0x50, the same as at +24 of `DriTanner` in PDMD). Confirmed on the files.
 - **How the game lights them** (pixel shaders in the same file at 0x1700C, with a map of bumps, and 0x35A18, without; read 2026-12-28): sun on the surface, ambient light between two colours by direction, and a highlight = (reflected light · view) to the power `g_hSpecularPower` of the material × the alpha of the picture. The mod Skin And Cloth Fix only squares that highlight, because on the PC skin and clothes shine too much. Our engine has one made-up highlight for everybody (`BARE` in `carmodel.rs`).
 - **Where people sit in a car**: UPVH records of type 3 (markers), role 10 the driver, 11 the passenger, 47 the hub of the steering wheel. Read from 15 cars.
+
+## Animations (2026-12-28)
+
+`Install/character_global.fchunk`, PCKG/NONR/AGRA, 3.5 MB. Read from `Driver.exe` (addresses in `code/names.txt`, "animation") and confirmed on the file: 550 clips are found, their sizes agree to the byte, none lies over another, together 95 % of the block. The rest (transitions, events, values that steer them) is not read. Reader: `engine/src/moves.rs`.
+- **State**: begins with four distances from itself to clips (0: none), its name is at +0x40, the first clip mostly right behind. 435 states point at 426 clips; the other 124 clips hang on something not read yet.
+- **Clip**: +0x24 length [s], +0x28 and +0x2C fading in and out, +0x34 size in bytes, +0x38 how it fades (bits), +0x3A number of tracks, +0x3E how many words of 8 bytes come before the tracks, +0x40 one bit for each track, tracks from +0x50.
+- **Track**, one for each bone in the order of the skeleton, and mostly one more: the way of the whole figure over the ground. u16 number of turns, u16 number of places, u16 1 = not packed, 16 bytes a key (read in the program only: no clip of this file has it), then from +8 distances from the track: times of places, turns, times of turns, places. The whole: 24 bytes, turns, places, times, each rounded up to 4.
+- **Time**: one byte, 1/30 s, begins again after 255. **Place**: three i16 / 4096, metres, seen from the bone above. **Turn**: three i16 with 15 bits each and one low bit: the bits of the first two say which of x, y, z, w is left out, the third its sign; it counts 16383, then the whole is made one long.
+- **Which skeleton** (by the length of the bones): 171 clips skel_im, 148 skel_if, 73 skel_gm, 55 skel_gf, 83 the arms in the cockpit (skel_ica), 16 birds with 60 tracks, 4 others.
+- **Graphs**: PedsMale, PedsFemale (walks, sprint, eight ways to jump aside, turning round, stopping, frights at a horn), PedestrianChaos, DriverSport, DriverSaloon, DriverTruck, DriverSport_t (steering, hand over hand, reversing, blows from four sides), the passengers of the same cars, birds (sitting, flying, gliding, landing), OutdoorTest.
+- **In the running game**: 0x8609C0 works out a pose and leaves it for the arms in the cockpit at 0x1214400, 64 times turn and place. So a pose can be copied from there too and laid beside ours. Not tried.
+
+## Interface: `media/GUI_*.fchunk` (2026-12-28)
+
+Everything on the screen is made with "Menus Master": pages of objects and scenes that move them. The layout was described by the makers of MenusMaster (no licence: facts only, no code), then confirmed on the files with our own reader: `ui/check.py` goes through 278 pages, 19 214 objects, 3331 scenes and 59 730 tracks without a mistake. `GUI_SplitScreen` has another version (171) and is not read.
+
+- **Packages:** `SinglePlayer` (block `Master`, page `Master`: all instruments, 2149 objects, 481 scenes; block `Pause`), `FrontEnd` (`Main`), `Permanent` (messages, loading), `FilmDirector`, `Online`. Beside the blocks: pictures (`TEXC`, DXT1, DXT5 and a few not compressed), flat meshes (`MODL`, `SBBH`, `VXCK`, `IXCK`). Fonts: `Fonts.fchunk`; a font is found by the CRC-32 of its name that begins with 0. Texts `ID:n`: `Locale/<language>/global.fchunk`.
+- **Block `SDF4`:** version 173, size at 16, body from 20. Pointers count from the body. Behind the body: +4 how many pointers, +8 records with a class, +12 classes; from +20 the places of the pointers, the places of the records (each holds the number of its class), names of 64 characters, the place of the menu. Menu: +0x1b0 pages, +0x1b4 their list.
+- **Page:** +0 name, +0x40 the page behind it, +0x48 the one before it, +0xac the order of drawing (the group "D"), +0xc4 scenes.
+- **Object:** +4 name, +0x10 page, +0x3c parent, +0x40 what it takes from the parent (1 x, 2 y, 0x40 turn, 0x100 and 0x200 scale), +0x54 colour, +0x58 how it is mixed (0 as it is, 1 added, 2 taken away, 3 multiplied, 4 middle, 5 instead), +0x6c 0: light is added, 2: ordinary, +0x7c place, +0x80 anchor, +0x94 scale, +0x98 turn, +0xb0 size in parts of the screen, +0xbc what it shows. Places are parts of the screen, sizes are pixels at 1280x720.
+  A point is **first scaled, then turned** (the slanted ends of the bars show it; the other way round they are upright).
+- **Masks:** a zone with mode 3-10 writes mask 0-7 with its pictures; an object with that bit in +0x23 is seen only there. So a bar is a mesh pushed under a mask.
+- **Scene:** +0x4c and +0x50 first and last frame, +0x40 its objects, each with tracks. **60 frames a second** (written at the start of every scene). A track: +12 what it moves (`CHANNELS` in `ui/scenes.py`), a fixed value or keys: frame, value, shape (tension, Hermite, straight, step, Bezier: as in LightWave) and four numbers.
+- **What the game does with them:** starts scenes, gives texts to objects, and sets a scene to a frame: `car_damage_bar` 0-100, `sp_resourcebar_animation` 0-160 (the longest of four bars). When which scene starts is **a guess** made after the names and the user's pictures.
+
+## Streets of the minimap: `media/NonCityGadgets.fchunk` (2026-12-28)
+
+Confirmed on the file and in the running game; read by `streets` in `engine/src/map.rs`.
+
+- 29 x 29 cells of 512 m from -7424 on, each a model named "1" to "841": 1 + column + 29 * row, the column counted from x, **the row from (7424 - z)**. The file holds the CRC-32 of the name. Not every cell has one.
+- Material `minimaproad.matxml`: 210 meshes, 77 054 triangles. A corner has 20 bytes: place in the world as four floats, colour as four bytes.
+- The colour says what it is: white streets, black edges 2 mm lower, grey (106) alleys, brown (171, 127, 79) tracks.
+- How the game looks at them: `minimapsupport.lua`; `engine/WORLD.md`, "The map".
 
 ## Water (2026-12-27)
 

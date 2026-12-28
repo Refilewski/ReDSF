@@ -23,7 +23,7 @@ Form: `ACTION name`, then `BUTTON` or `AXIS`, one or two controls, `END`; `#` st
 | driving | arrows: steer, throttle, brake and reverse; Space handbrake; H horn; **Left Alt ram; Left Ctrl boost**; Tab the map further out while held; ` focus; Enter opens the boot; X swaps cars (only in the game with others) |
 | Shift | **Left Shift** or the left mouse button; the car is taken when the key is let go |
 | camera | B next view; A, D look left, right; S back; mouse: look round; right mouse button: switches that off |
-| in Shift | W S A D or the mouse: move; arrows left, right: turn; **arrows up, down: height**; Z back to the own car |
+| in Shift | W S A D or the mouse: move; sideways also turns the camera; arrows left, right: turn; **arrow down: higher (ZOOM OUT), up: lower (ZOOM IN)**; Z back to the own car |
 | music | E next, Q previous, W pause |
 | menu | arrows, Enter, Esc; X and Z extra; Q, E to the sides; I K J L scroll. Esc is also the pause |
 | replay | Space pause; Tab back, R on; Q slow, E fast; A, D and arrows left, right cut the ends; its free camera: W S A D move, arrows look, C up |
@@ -34,7 +34,7 @@ Form: `ACTION name`, then `BUTTON` or `AXIS`, one or two controls, `END`; `#` st
 |---|---|
 | driving | left stick steers, RT throttle, LT brake and reverse, B handbrake, left stick pressed: horn, LB ram, **left stick pushed up: boost**, A Shift, X focus (and swaps cars), Y map, A opens the boot |
 | camera | Back next view, right stick looks, right stick pressed: back, RB switches the look off |
-| in Shift | left stick moves, right stick turns; higher: right stick up or RT; lower: right stick down or LT; A takes the car, Y out, B cancels, RB back to the own car, LB slows down |
+| in Shift | left stick moves, right stick turns; higher: right stick down or LT; lower: right stick up or RT (the game's `Zap_Up` goes nearer: `WORLD.md`, "Shift"); A takes the car, Y out, B cancels, RB back to the own car, LB slows down |
 | menu, music, replay | cross or left stick, A, B, X, Y, LB, RB, LT, RT, Start. Music: cross right, left, down. Replay: Start pause, LB, RB jump, LT slow, RT fast, cross up, down: angle of view |
 
 The second set differs: boost RB, cars LB and RB, focus cross up, in Shift RB swaps, X goes back, height on the stick the other way round.

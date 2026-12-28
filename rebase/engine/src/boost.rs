@@ -33,6 +33,8 @@ pub const HARDER: f64 = 1.2;
 #[derive(Default)] pub struct Ram { pub now: Now, pub charge: f64, t: f64, held: bool, from: f64, at: V3, aim: f64, much: f64 }
 impl Ram {
     pub fn busy(&self) -> bool { matches!(self.now, Now::Charge | Now::Throw) }
+    /// For the camera (0x7A9E30): the charge, then how far the throw is
+    pub fn shown(&self) -> crate::camera::Push { use crate::camera::Push; match self.now { Now::Idle => Push::No, Now::Charge => Push::Charge(self.charge), Now::Throw => Push::Throw(((self.t / THROW + 1. - self.charge) * self.charge).min(1.)), Now::Brake => Push::Throw(self.charge) } }
     /// Before each step of the car. can: nothing is in the way, the boost included; hop: metres in the air
     pub fn step(&mut self, held: bool, can: bool, bar: &mut Boost, car: &mut Vehicle, dt: f64) {
         let new = held && !self.held; self.held = held; self.t += dt; let fast = len(car.vel);

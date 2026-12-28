@@ -76,6 +76,43 @@ shift game+0x678
 shift +0xaf4 slowMotion ; 0.05..1, player 0
 shift +0x3b0 level ; 0 in a car, 1-5
 shift +0x3b4 wantedLevel
+shift +0xedc camera ; its eye goes round the place in the middle: +0x4bc distance, +0x4c0 heading, +0x4c4 height, +0x4d8 lean
+0x7BF900 shift.fly ; the place in the middle: gathers speed with MomentumMultiplier, keeps 0.95 of it in each step (1/120 s) without input
+0x7C0E00 shift.place ; +0x440 (state): 0 flown, 1 follows a car until the player moves, 3 on its way to a point
+0x7CA480 shift.follow ; (car, let go when the player moves). Called when the player goes up out of a car
+0x7B6970 shift.turn ; heading: by hand OrientationSpeed, by a flight to the side RotationSpeed squared; the stronger one counts
+0x7B6D20 shift.lean ; only at the street: -RollMultiplier * speed to the side / most, 0.05 of the way in each step
+0x5B9BF0 shift.camera ; the eye follows with 0.05, the place it looks at with 0.1 in each step
+0x7C3670 shift.choose ; the car hit by the line from the eye to the middle (box * 1.15), else the nearest to the middle, else the last one until it is too far. Nothing pulls the camera to a car
+0x660030 shift.settings ; ZapSettings of the scripts, names of the fields of a height: +0x8 RollMultiplier, +0x24 Height, +0x28 DistanceFromTarget, +0x2c MovementSpeed, +0x34 RotationSpeed, +0x38 OrientationSpeed, +0x44 MomentumMultiplier
+shift +0xb58 heights ; 0x54 bytes each: +0x1c angle of view across, +0x24 Height, +0x28 DistanceFromTarget. Read in the running game: 6/25 m/90 degrees, 75/30/75, 380/100/65, 2000/835/75, 3500/3100/70
+0x6D0540 shift.cursor ; places, sizes and turns the red drop on the net of all streets (`google_map_icon`)
+0x6D6850 shift.card ; the car that is meant on its card: scale 0.4 / its width (+0x48dc of its physics), at most 1 / its length (+0x48e4); its place comes from the scene zap_stats_panel_enter (Dummy_Vehicle)
+0x71C790 shift.drawCard? ; draws an object of the interface: a flat mesh, or the model of a car
+
+# The overlay of Shift, "corona" in the scripts: six rings over the picture. Confirmed in the running game (2026-12-28). Numbers in engine/src/iris.rs
+0x122ACB0 coronaTable ; +0x00 and +0x08 two models, the second one is the hole; from +0x10 six rings of 0x140 bytes, 0x20 for each state: scale, brightness, turn, run across, run along, then +0x16 gives way when a car is meant, +0x17 the hole is cut into it. The fourth ring is never lit
+0x5E21A0 corona.table ; fills it
+0x5E33F0 corona.make
+0x5E33E0 corona.show ; on or off
+0x5E3380 corona.setType ; (type, seconds, at once)
+0x5E35A0 corona.step ; +0x198 where the light of the rings goes, +0x19c where it is: in 3.5 s from 0 to 1, so 0.35 s from 1 to 0.9
+0x5E3340 corona.carMeant ; +0x198 = 0.9
+0x5E3360 corona.noCar ; +0x198 = 1
+0x5E3D30 corona.draw ; first the hole, into the alpha of the picture, then the rings
+0x49DC90 corona.noise ; the clock of the bumps and the sparks
+0x7B90A0 shift.lightCar? ; the light on the car that is meant, tells the corona whether there is one
+0x7B9410 shift.steerCorona? ; the rings give way to the stick
+
+# The minimap: a pass of its own, 432 x 304. Confirmed in the running game (2026-12-28)
+minimap game+0x760
+0x7689C0 minimap.cells ; asks for the cells of streets by their number (FORMATS.md, "Streets of the minimap")
+0x7686F0 minimap.drawCells ; those around the player
+0x75D300 minimap.draw
+0x75AB20 minimap.camera ; height, lean and angle of view, between two sets of numbers
+0x75A4A0 minimap.setLaneWidth
+0x75A510 minimap.setRoadColour
+0xBAA250 nameHash ; CRC-32 of a name
 
 # Parts that come loose. Found and described by driversf-forza (MIT), damage.md; the numbers were read in the program too (2026-12-28): engine/WORLD.md, "Damage"
 0x89A8E0 hinge.spring ; (role, spring, damping, wind, tolerance): fixed for each kind of part, the car's file replaces the spring
@@ -235,6 +272,13 @@ car +0x133c slipBody
 0x5B0AD0 camera.step
 0x5B0400 camera.start
 0x5AF940 camera.fieldOfView
+# What boost and ram do to it, read for `Kick` in engine/src/camera.rs (2026-12-28): a list of effects at camera +0x208, 2 the ram, 3 the boost
+0x7A9E30 abilities.toCamera ; every step: charge and throw of the ram (ram +0x18, +0x1c), or starts the effect of the boost
+0x5D0FA0 camera.ramEffect ; stage 0 charging: -4 m * charge and trembling, 2 thrown, 1 settling, 3 home, 4 done; on the car it changes the angle
+0x5D0DD0 camera.ramEffectStart
+0x5D0EF0 camera.ramEffectSet
+0x5D0970 camera.boostEffect
+0x5D0520 camera.boostEffectNumbers ; by the kind of camera: 1 chase, 3 bumper, 9 bonnet
 
 # Lua 5.1.2: the names of its own source (rebase/lib/lua), recognised by what they do
 0x5E91C0 lua_index2adr
@@ -354,3 +398,18 @@ car +0x133c slipBody
 # Lists
 0xF333D0 models ; 178 models, 8 bytes each
 0x82C380 models.read
+
+# Animations, read 2026-12-28 and confirmed on character_global.fchunk (FORMATS.md, "Animations")
+0x8609C0 animation.evaluate ; the pose of a figure now: clips of the state, fading between two states, an extra clip over some bones
+0x861300 animation.poseOfClip ; one clip alone at a time 0-1
+0x85EB50 animation.poseOfState ; up to four clips of a state, mixed by weight
+0xBCAFC0 animation.firstTrack ; +0x50 + 8 * the byte at +0x3E of the clip
+0xBCACF0 animation.nextTrack
+0xBC96B0 animation.trackSize ; packed: 24 bytes, 6 a turn, 6 a place, one byte of time each, all rounded up to 4
+0xBCA740 animation.sampleTrack ; turn and place of one bone
+0xBC9F40 animation.keyAt ; between which two keys, times are bytes of 1/30 s that begin again after 255
+0xBCC0B0 animation.unpackTurn ; three of the four parts, 15 bits each; the low bits say which one is missing and its sign
+0xBCBC10 animation.unpackPlace ; i16 / 4096 m
+0xBCA840 animation.toFigure ; from bones seen from their parents to the figure, then times the way back of the standing one
+0x57F5B0 animation.pedestrian? ; poses people on the street, feet put on the ground (driversf-forza)
+0x1214400 cockpitPose ; 64 times turn and place, 0x20 bytes each: the arms in the cockpit

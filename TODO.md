@@ -21,20 +21,36 @@ The one plan for ReDSF (the user's wish, 2026-12-28). What there is and how it w
 
 ## New wishes
 
-Nothing waits here.
+- [ ] **A small local model as a helper** (the user, 2026-12-28: it may be weak, it must not spoil the work). Put aside: "not now" (the user, 2026-12-28), begin only when the user asks. The proposal: gpt-oss-20b (about 13 GB) in Ollama, on the processor first, because full load on the card once upset the driver. It only reads and answers: no writing to files, no git. First trial: names for functions into a separate file like `rebase/code/guesses.txt`, scored on functions whose names are already checked in `names.txt`; kept only if it is wrong no more often than the Haiku agents (about one in five)
+- [~] **The interface 1:1 with the game, its animations too** (the user, 2026-12-28: "Dokładny obraz to ui 1:1 z animacjami i wszystkim takim samym", the exact picture is the UI 1:1 with animations and everything the same). Read from the game's files, not drawn again by hand; this replaces our own drawings of instruments, maps, Shift and menus
+  How: `rebase/FORMATS.md`, "Interface"; reader and pattern `rebase/ui/`, player `rebase/engine/src/scenes.rs`. In this order:
+  - [x] Reading all six packages; the speed, the state of the car, the badges and the boost with its flash are the game's scenes (2026-12-28, not judged)
+  - [ ] HINT and its key, the frame of the minimap with its flashes (`minimap_show`, `minimap_flash_*`)
+  - [x] Shift: the ring in the middle, the red sign, the panel of a car; the camera turns, leans and swings as in the game, follows the car that was left (2026-12-28, not judged)
+  - [x] Compared with the running game at three places (2026-12-28, not judged): heights, overlay, zoom keys, the minimap's streets from the game's own model, the unfolding map, the car on the card with the hole for it in the overlay
+  - [ ] Still different from the game in Shift: the sign over the own car stands too high; no signs of activities, dares and challenges on the maps (ask the user: only when they can be played?); the sea from high up; the camera at the street behind obstacles. Not looked at yet: the car on the card for cars of the traffic, in Modern and at night
+  - [ ] Shift, the rest: ZOOM IN/OUT with the player's own key (`zap_controls_*`), the map on the way up and down (`minimap_to_zap_*`), the triangle on the ground (`iZapTriangle`)
+  - [ ] Money, tokens, challenges, LOSE THE COPS (`mission_*`, `dare_*`, `prompt_*`)
+  - [ ] The pause menu and the main menu (`Pause`/`PauseMenu`, `Main`/`Main Menu`) **only in Original and Console. Modern keeps our new menu, the user likes it** (2026-12-28: "A Nowy Styl menu pauzy zostaw do modern tbh podoba mi się")
+  - [ ] Left out by the reader: objects with a camera of their own (3D), tracks that change a picture or a text (1785), colours of single corners (channels 140-171), the grain over the menus
 
 ## Wave 0: the user drives and judges
 
 - [ ] Go through the table "Waiting for the verdict" below and write down what the user says
-- [ ] Pictures of the real game, when the user makes them, in `mods-inbox/zrzuty/`: the map with its legend, a token, garage and shop, a hint, Shift at every height, a chase, damaged cars, the speedometer. Then compare
-- [ ] A release with the repaired crash (changing the quality while it draws) and the ten points. Only with the user's consent
+- [x] Pictures of the real game: 54 of 2026-12-28 in `D:\Windows\Pictures\Screenshots\driver-reference` (only on the user's disk, never into the repository). Instruments, Tab map, chase, hint, radio, boost and Shift were redrawn after them (`rebase/engine/WORLD.md`, "The instruments after the game"); **the user judges them**. Still missing there: damaged cars from near
+- [~] A release with the repaired crash (changing the quality while it draws) and the ten points. Only with the user's consent. The user asked for it on 2026-12-28 and then stopped it for lack of quota: ask before going on. Nothing is committed, pushed or published, the version is still 0.1.2-alpha.2.
+  Checked that day on these sources: `test.py` 27 passed, 0 failed; `shots.py` 17 of 17 the same; `dev.py check` good; no name of this computer's user in the changed files. Left: version 0.1.2-alpha.3 (`Cargo.toml`, `Cargo.lock`, `README.md`, `rebase/CLAUDE.md`); `README.md` still says no police, no garages and that the map is only partly the game's; `release.py`, `check_first_start.py`; commit and push; `build.yml` without `shaders_from`, because the shaders changed (needs a free Mac); `release.py --others`, tag, `gh release create --prerelease`. Say in the text that the new things were not judged
 
 ## Wave 1: what is left of the ten points (2026-12-28)
 
 First versions of all ten are written: hints, speedometer, map, garages, mods, tokens, damage, picture, police, Shift and props. Details: `rebase/engine/WORLD.md`, `rebase/engine/MODS.md`.
 
-- [ ] Shift: the grey plate in the upper right corner from 6 km
-- [ ] Shift: the trail of light on the own car, the big map from 6 km; the steep street sutro_8l_north_01 tried again
+- [x] Shift: the grey plate in the upper right corner from 6 km (it was a hole in the sea; the bright shards between the houses are gone too)
+- [ ] Shift: the squares of the sea in Original from the top height (three kinds of water of different brightness meet in straight lines; on the user's picture `shift-farest.png` the game shows none)
+- [x] Shift, after the pictures: the car in the lower right corner, the net of streets with a red drop at the top height; the green pulse was a ring of the overlay (2026-12-28, not judged)
+- [ ] Signs of activities, challenges and dares in Shift and on the map: blue to do, white done. Their 166 places are in the game's scripts (`progression/data/`). Only when they can be played
+- [ ] The full map in the pause menu with legend and filters (`map.png`, `pause-map.png`), dirt roads brown on the maps, the slanted panel with the points of a chase (`boost.png`), the garage's shop with upgrades (`garage-*.png`), statistics, the look of the menus
+- [ ] Shift: the trail of light on the own car; the steep street sutro_8l_north_01 tried again
 - [ ] Damage: dents beside the real game; hanging bonnets, boots, doors and bumpers with the game's own springs and stops (ours are made up); the wheel after damage
 - [ ] Props: a puddle round the hydrant, bits that break off, the real masses, sounds of the missing materials
 - [ ] Police: barricades, helicopter, voices, felony that grows, speeding; what being caught costs
@@ -61,7 +77,8 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 
 ## Wave 4: a city that lives, the interface
 
-- [ ] The game's own animations of people (AGRA in `character_global.fchunk`), sitting and standing people, the driver's hands along the rim
+- [x] The game's own animations read (AGRA, `rebase/FORMATS.md`, "Animations"); people walk, run and stand with them (`rebase/engine/src/moves.rs`)
+- [ ] The rest of the game's animations: people who jump aside, turn round, take fright at a horn; feet on slopes; Tanner steering hand over hand and looking back in reverse, blows from the side, passengers; birds; sitting people
 - [ ] Horns, reverb, tunnels, voices, the game's model of wind; ambience by the game's own zones instead of the guessed ones (`beat` in `sound.rs`)
 - [ ] The rest of the game's interface
 
@@ -104,12 +121,17 @@ Written on 2026-12-27 and 28; more in `rebase/engine/WORLD.md` and `rebase/engin
 
 | What | Try |
 |---|---|
+| Camera of the ram and the boost as in the game (2026-12-28) | hold Left Alt for a second and a half and let go: the camera comes close over the roof, then flies back; Left Ctrl at speed: further back, wider, trembling |
+| Shift: camera and signs as in the game (2026-12-28) | Left Shift, then wait: the camera stays with the car; fly to the side with A, D or the mouse: it turns and leans; does it turn too fast with the mouse? The ring turns, the card slides in, no blue ring any more |
+| The instruments are the game's own, with its movement (2026-12-28) | drive, hit a wall (the bar shakes and flashes), use the boost, go into Shift and back |
 | **the list of 2026-12-28** (new) | speedometer: dark digits, the unlit ones faintly behind; Tab held: the map; the key above Tab: a hint; blue film tokens and garages (menu, Garages); mods (`rebase/engine/MODS.md`); dents; police: hit a patrol car, listen for the siren; Shift: the colours at every height, its sounds; a hydrant under the car; "Time passes" and Mist (weather page), signs at night |
 | **the new order of the menu** (new) | is everything where you look for it; the first screen, Cars, Controls, the film editor; mouse and pad |
 | **the new graphics menu** (new) | Mode, Quality, Advanced with Custom; **Resolution on the real screen**: Fullscreen in another resolution, Alt+Tab out and back, Borderless, Windowed, F11 |
 | **keys, mouse, pad** (new) | the camera with the mouse without a click: speed, how soon it goes back; in Shift the mouse flies; the pad: steering, triggers, right stick, how it shakes |
+| **People walk as in the game** (new) | the walk of men and women from near, how they run aside from the car, whether feet slide or sink on hills |
 | **Tanner** (new) | he and the other drivers now sit in the cars in every style, also after Shift; before only in Modern |
-| **Shift** (new) | Left Shift up, fly with W S A D and the mouse, up and down or the wheel for the height, Left Shift takes the car when let go, Z back to the own one; from 6 m up to 6 km |
+| **Instruments after the pictures of the game** (new) | the map under Tab (a larger half disc), a chase (red on the map, LOSE THE COPS), the hint, the song, the orange bar while boosting, the money after it changed; in Shift: the ring, the card of the car, the light on the car, the burning edges in Original, the green pulse |
+| **Shift** (new) | Left Shift up, fly with W S A D and the mouse, up and down or the wheel for the height, Left Shift takes the car when let go, Z back to the own one; from 6 m up to 3.5 km |
 | **Modern, the user's list** (new) | motion blur at speed, "Colour grade" in Graphics, Custom, Advanced (five of them; is "Warm film" right as the default?), headlights in the air at night and in rain, sparks at a wall, smoke of a drift, people close up; `rebase/engine/PICTURE.md`, "2026-12-28, the user's list" |
 | the square shadow from the film | gone? Drive in rain and storm and look at the road around the car |
 | **speed** (new) | does anything vanish, blink or appear late: houses at corners, far cars and people, cars behind glass; is the jerk at a crash gone |

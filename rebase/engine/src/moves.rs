@@ -1,0 +1,90 @@
+//! The game's own animations: AGRA in Install/character_global.fchunk (../../FORMATS.md, "Animations"). Here for the people on the street; the drivers, passengers and birds lie in the same block.
+//! Read from Driver.exe: a track 0xBC96B0, the time of a key 0xBC9F40, a turn 0xBCC0B0, a place 0xBCBC10, from joints to the figure 0xBCA840.
+use crate::{math::*, pack::{f32_, find, u16_, u32_, Res}};
+use std::f64::consts::TAU;
+
+type Quat = [f64; 4];
+/// What one bone does, seen from the one it hangs on: when [s] and how it is turned, when and where it is
+struct Track { turns: Vec<(f64, Quat)>, places: Vec<(f64, V3)> }
+/// long: seconds, far: how many metres ahead one round of it goes. The last track is the way of the whole figure over the ground
+pub struct Clip { pub long: f64, pub far: f64, tracks: Vec<Track> }
+/// How somebody of one skeleton walks, runs and stands. bones: the one it hangs on, and the way back from the standing figure to the joint
+pub struct Gait { pub walk: Clip, pub run: Clip, stand: Clip, bones: Vec<(i32, M4)> }
+
+/// pace: m/s as the walk was recorded. walk, run: metres of one round, two steps
+#[derive(Clone, Copy)] pub struct Steps { pub pace: f64, pub walk: f64, pub run: f64 }
+impl Steps { pub fn round(&self, fast: f64) -> f64 { mix(self.walk, self.run, running(fast)) } }
+/// 0 walks, 1 runs
+fn running(fast: f64) -> f64 { clamp((fast - 2.) / 1.5, 0., 1.) }
+
+/// 3 numbers of 15 bits; the fourth, the largest, is left out, and the lowest bits say which one it is and its sign
+fn turn(b: &[u8], o: usize) -> Quat {
+    let [x, y, z] = [0, 2, 4].map(|k| u16_(b, o + k) as i16 as i32); let big = if z & 1 == 1 { -16383. } else { 16383. }; let [p, q, r] = [x >> 1, y >> 1, z >> 1].map(|v| v as f64);
+    unit(match (y & 1) * 2 | (x & 1) { 0 => [big, p, q, r], 1 => [p, big, q, r], 2 => [p, q, big, r], _ => [p, q, r, big] })
+}
+fn unit(q: Quat) -> Quat { let l = q.iter().map(|v| v * v).sum::<f64>().sqrt(); q.map(|v| v / l) }
+/// Between two turns, the short way round
+fn blend(a: Quat, b: Quat, k: f64) -> Quat { let s = if (0..4).map(|i| a[i] * b[i]).sum::<f64>() < 0. { -k } else { k }; unit([0, 1, 2, 3].map(|i| a[i] * (1. - k) + b[i] * s)) }
+fn stiff([x, y, z, w]: Quat, at: V3) -> M4 { matrix([1. - 2. * (y * y + z * z), 2. * (x * y + z * w), 2. * (x * z - y * w)], [2. * (x * y - z * w), 1. - 2. * (x * x + z * z), 2. * (y * z + x * w)], [2. * (x * z + y * w), 2. * (y * z - x * w), 1. - 2. * (x * x + y * y)], at) }
+/// The times of keys: one byte each, in 1/30 s; they begin again after 255
+fn times(b: &[u8]) -> Vec<f64> { let (mut round, mut last) = (0, -1); b.iter().map(|t| { let mut t = *t as i32 + round; if t <= last { round += 256; t += 256; } last = t; t as f64 / 30. }).collect() }
+fn at<T: Copy>(keys: &[(f64, T)], t: f64, mix: impl Fn(T, T, f64) -> T) -> Option<T> {
+    let i = keys.partition_point(|k| k.0 <= t); let Some(b) = keys.get(i) else { return keys.last().map(|k| k.1) }; let Some(a) = i.checked_sub(1).map(|i| keys[i]) else { return Some(b.1) }; Some(mix(a.1, b.1, (t - a.0) / (b.0 - a.0)))
+}
+
+impl Clip {
+    /// The clip of a state, by its name, in the graph `graph`. The name stands 0x40 bytes after the beginning of the state, and there how far on its clip is
+    pub fn find(b: &[u8], graph: &str, name: &str) -> Res<Clip> {
+        let mut o = find(b, format!("{graph}\0").as_bytes(), 0).ok_or(format!("no animations {graph}"))?; let what = format!("{name}\0");
+        while let Some(n) = find(b, what.as_bytes(), o + 1) { o = n; if n % 16 == 0 && n >= 0x40 { let s = n - 0x40; if let Ok(c) = Clip::read(b, s + u32_(b, s) as usize) { return Ok(c); } } } Err(format!("no animation {graph}, {name}"))
+    }
+    fn read(b: &[u8], o: usize) -> Res<Clip> {
+        let bad = || "not a clip".to_string(); if o + 0x50 > b.len() { return Err(bad()); } let (long, size, n) = (f32_(b, o + 0x24) as f64, u32_(b, o + 0x34) as usize, u16_(b, o + 0x3A) as usize); let end = o.saturating_add(size); let up = |n: usize| n.next_multiple_of(4); let mut t = o + 0x50 + b[o + 0x3E] as usize * 8; let mut tracks = vec![];
+        if !(1..=64).contains(&n) || !(long > 0. && long < 600.) || end > b.len() { return Err(bad()); }
+        for _ in 0..n {
+            if t + 24 > end { return Err(bad()); } let (q, p) = (u16_(b, t) as usize, u16_(b, t + 2) as usize); let [pt, qs, qt, ps] = [8, 12, 16, 20].map(|k| t + u32_(b, t + k) as usize); let next = t + 24 + up(q * 6) + 2 * up(p) * 3 + up(q + p);
+            // keys that are not packed (+4 is 1) are in the program, but in no clip of this file
+            if u16_(b, t + 4) != 0 || next > end || pt + p > next || qt + q > next || qs + q * 6 > next || ps + p * 6 > next { return Err(bad()); }
+            tracks.push(Track { turns: times(&b[qt..qt + q]).into_iter().enumerate().map(|(i, s)| (s, turn(b, qs + 6 * i))).collect(), places: times(&b[pt..pt + p]).into_iter().enumerate().map(|(i, s)| (s, [0, 2, 4].map(|k| u16_(b, ps + 6 * i + k) as i16 as f64 / 4096.))).collect() }); t = next;
+        }
+        if t != end { return Err(bad()); } let mut c = Clip { long, far: 0., tracks }; c.far = c.joint(n - 1, long).1[2] - c.joint(n - 1, 0.).1[2]; Ok(c)
+    }
+    fn joint(&self, i: usize, t: f64) -> (Quat, V3) { let k = &self.tracks[i]; (at(&k.turns, t, blend).unwrap_or([0., 0., 0., 1.]), at(&k.places, t, ease).unwrap_or_default()) }
+}
+
+impl Gait {
+    /// b: AGRA. bones: parent, turn and place of every bone of the skeleton, seen from the parent. which: another one of the three ways to walk
+    pub fn new(b: &[u8], bones: &[(i32, Quat, V3)], female: bool, which: usize) -> Res<Gait> {
+        let (graph, walks, run) = if female { ("PedsFemale", ["walk_casual_01", "walk_casual_02", "walk_swagger_01"], "PHSprint") } else { ("PedsMale", ["walk_reg", "walk_swag", "walk_fast"], "Sprint") };
+        let [walk, run, stand] = [walks[which % 3], run, "pause"].map(|n| Clip::find(b, graph, n)); let g = Gait { walk: walk?, run: run?, stand: stand?, bones: rest(bones) };
+        // the bones of the clip have to be the bones of the skeleton: just as long
+        for c in [&g.walk, &g.run, &g.stand] { if c.tracks.len() != bones.len() + 1 { return Err(format!("{graph}: an animation of {} bones", c.tracks.len())); } for (i, q) in bones.iter().enumerate().skip(1) { let off = (len(c.joint(i, 0.).1) - len(q.2)).abs(); if off > 0.01 { return Err(format!("{graph}: bone {i} is {off:.3} m too long")); } } }
+        if g.walk.far < 0.5 || g.run.far < 1. { return Err(format!("{graph}: nobody gets ahead")); } Ok(g)
+    }
+    pub fn steps(&self) -> Steps { Steps { pace: self.walk.far / self.walk.long, walk: self.walk.far, run: self.run.far } }
+    /// For every bone a matrix from the standing figure to the moving one, over the point on the ground where it is. phase: 0 to TAU, one round
+    pub fn pose(&self, phase: f64, fast: f64, time: f64) -> Vec<M4> {
+        let k = (phase / TAU).rem_euclid(1.); let (run, go) = (running(fast), clamp(fast / 0.8, 0., 1.)); let mut all: Vec<M4> = Vec::with_capacity(self.bones.len());
+        for (i, (up, _)) in self.bones.iter().enumerate() {
+            let mut j = self.walk.joint(i, k * self.walk.long); let mut with = |c: &Clip, t: f64, much: f64| if much > 0. { let o = c.joint(i, t); j = (blend(j.0, o.0, much), ease(j.1, o.1, much)); };
+            with(&self.run, k * self.run.long, run); with(&self.stand, time.rem_euclid(self.stand.long), 1. - go); let own = stiff(j.0, j.1); all.push(match usize::try_from(*up).ok().and_then(|u| all.get(u)) { Some(m) => mul(m, &own), None => own });
+        }
+        all.iter().zip(&self.bones).map(|(m, b)| mul(m, &b.1)).collect()
+    }
+}
+fn rest(bones: &[(i32, Quat, V3)]) -> Vec<(i32, M4)> {
+    let mut all: Vec<M4> = vec![]; for (up, q, p) in bones { let own = stiff(*q, *p); all.push(match usize::try_from(*up).ok().and_then(|u| all.get(u)) { Some(m) => mul(m, &own), None => own }); }
+    all.iter().zip(bones).map(|(m, b)| { let row = |k: usize| [m[k], m[k + 4], m[k + 8]]; let t = [m[12], m[13], m[14]]; let c = [0, 1, 2].map(|k| [m[k * 4], m[k * 4 + 1], m[k * 4 + 2]]); (b.0, matrix(row(0), row(1), row(2), c.map(|c| -dot(c, t)))) }).collect()
+}
+
+#[cfg(test)] mod tests { use super::*;
+    #[test] fn times_begin_again() { assert_eq!(times(&[0, 200, 10, 250, 5]).iter().map(|t| (t * 30.).round() as i32).collect::<Vec<_>>(), [0, 200, 266, 506, 517]); }
+    #[test] fn the_largest_part_of_a_turn_is_left_out() {
+        for (bits, want) in [([0i16, 0, 0], [1., 0., 0., 0.]), ([1, 0, 0], [0., 1., 0., 0.]), ([0, 1, 0], [0., 0., 1., 0.]), ([1, 1, 0], [0., 0., 0., 1.]), ([1, 1, 1], [0., 0., 0., -1.])] { let b: Vec<u8> = bits.iter().flat_map(|v| v.to_le_bytes()).collect(); assert_eq!(turn(&b, 0), want); }
+    }
+    /// As the skeleton stands, nothing of the figure moves
+    #[test] fn a_standing_figure_stays() {
+        let bones = [(-1, unit([0.1, 0.2, 0.3, 0.9]), [0., 0.9, 0.1]), (0, unit([0.5, -0.1, 0., 0.8]), [0.1, 0.3, 0.]), (1, unit([0., 0.7, 0.1, 0.7]), [0., 0.2, 0.2])]; let back = rest(&bones); let mut all: Vec<M4> = vec![];
+        for (i, (up, q, p)) in bones.iter().enumerate() { let own = stiff(*q, *p); all.push(if *up < 0 { own } else { mul(&all[*up as usize], &own) }); let m = mul(&all[i], &back[i].1); for (k, v) in m.iter().enumerate() { assert!((v - (k % 5 == 0) as u8 as f64).abs() < 1e-9, "{m:?}"); } }
+    }
+}

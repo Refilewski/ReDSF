@@ -5,8 +5,11 @@ use crate::*; use dsf::{data::Drive, shift::{Hands, Shift, Stage, View, OWN}, tr
 pub struct Above { pub shift: Shift, hands: Hands, /* what they do with the own car now */ pub auto: Input, /* how brightly the car that is meant is lit, 0-1 */ glow: f64, was: Option<u64> }
 /// A thing on the screen: where, in parts of its width and height, and does it lie ahead
 pub struct Spot { pub at: [f64; 2], pub ahead: bool }
-/// What the screen shows while the player is above. pick: the car that is meant, its name and how large it is, half, in parts of the screen's height
-pub struct Sheet { pub level: usize, pub much: f64, pub pick: Option<(Spot, String, [f64; 2])>, pub own: Option<(Spot, f64)>, pub help: String }
+/// What the screen shows while the player is above. pick: the model of the car that is meant; own: where the own car is; home: the key back to it; keys: higher, lower, as far as there is one
+pub struct Sheet { pub level: usize, pub much: f64, pub pick: Option<u32>, pub own: Option<Spot>, pub home: String, pub keys: [Option<String>; 2] }
+
+/// How much the camera of the card narrows, against half the height of the picture. This, the place and the turn of the car were measured in the running game (2026-12-28: its matrix, and six points on the picture that all fit within 3 of 2560 pixels). The same as in car.vert
+const SEEN: f64 = 2.;
 
 /// A car that drives calmly is pushed on when the player takes it: at 10 m/s it goes on at 20, at 40 m/s as before (the game's rule)
 fn livelier(v: f64) -> f64 { v * (1. + clamp(1. - (v - 10.) / 30., 0., 1.)) }
@@ -33,14 +36,14 @@ impl Game {
     pub fn hub_at(&mut self, at: Option<V3>) { self.traffic.hub = at; if let Some(w) = &mut self.walkers { w.hub = at; } }
     /// Once a frame, dt in real seconds. go, side: ahead and to the right, -1 to 1. Returns how fast the city's time runs
     pub fn hover(&mut self, dt: f64, go: f64, side: f64) -> Res<f64> {
-        let Some(mut a) = self.above.take() else { return Ok(1.) }; a.shift.step(dt, go, side, &*self.world); if a.shift.over() { return Ok(1.); }
+        let Some(mut a) = self.above.take() else { return Ok(1.) }; a.shift.after(self.me().at); a.shift.step(dt, go, side, &*self.world); if a.shift.over() { self.screen.roll = 0.; return Ok(1.); } self.screen.roll = a.shift.bank();
         if a.shift.stage != Stage::Down {
             let mut cars: Vec<(u64, V3)> = self.traffic.cars.iter().filter(|c| !c.dead && self.hurt.get(&c.id).is_none_or(|d| d.total < 1.)).map(|c| (c.id, add(add(c.pos, c.z, (c.size.lo[2] + c.size.hi[2]) / 2.), [0., 0.7, 0.], 1.))).collect(); cars.push((OWN, add(self.me().at, [0., 0.2, 0.], 1.)));
             let eye = a.shift.eye; a.shift.choose(&cars, &|p| { let d = sub(p, eye); let l = len(d); l < 4. || self.free(eye, mulk(d, 1. / l), l - 2.5) >= l - 3.3 }); if a.shift.level < 2 { let spot = a.shift.spot; self.hub_at(Some(spot)); }
         }
         if a.shift.pick != a.was { a.was = a.shift.pick; a.glow = 0.; if let (Some(_), Some(s)) = (a.was, &self.sound) { s.ui(sound::MOVE); } } a.glow = (a.glow + dt * 5.).min(1.);
         if let Some(r) = &self.roads { let near = self.car.pos; let things: Vec<Thing> = self.traffic.cars.iter().filter(|c| len(sub(c.pos, near)) < 80.).map(|c| Thing { at: add(c.pos, c.z, (c.size.hi[2] + c.size.lo[2]) / 2.), long: (c.size.hi[2] - c.size.lo[2]) / 2., wide: c.wide(), z: c.z, vel: c.vel() }).chain(self.walkers.iter().flat_map(|w| w.things()).filter(|t| len(sub(t.at, near)) < 40.)).collect(); a.auto = if self.damage.total < 1. { a.hands.drive(r, &self.car, &things, self.traffic.time()) } else { Input { brake: 1., ..Default::default() } }; }
-        for (i, q) in self.screen.aloft.iter_mut().enumerate() { let to = if i == a.shift.level { a.shift.much() as f32 } else { 0. }; *q += (to - *q) * (1. - (-dt as f32 * 6.).exp()); } let pace = a.shift.pace(); self.above = Some(a); Ok(pace)
+        for (i, q) in self.screen.aloft.iter_mut().enumerate() { let to = if i == a.shift.level { a.shift.much() as f32 } else { 0. }; *q += (to - *q) * (1. - (-dt as f32 * 6.).exp()); } if let Some(i) = &mut self.iris { i.motion.card = a.shift.pick.is_some() && a.shift.stage != Stage::Down; i.motion.step((a.shift.stage != Stage::Down).then_some(a.shift.level), a.shift.steer, dt); } let pace = a.shift.pace(); self.above = Some(a); Ok(pace)
     }
     /// The place around which the city is read in full detail: on the way down it is already the car
     pub fn near(&self, eye: V3, car: V3) -> V3 { match &self.above { Some(a) if a.shift.stage == Stage::Down && a.shift.much() < 0.7 => car, _ => eye } }
@@ -52,7 +55,7 @@ impl Game {
         if self.damage.total >= 1. || self.car.y[1] < 0.4 { self.flip(); } let car = self.car.pos; a.shift.down(from, car); let far = self.traffic.hub.is_none_or(|h| len(sub(h, car)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.above = Some(a); self.unhurt = 1.; self.look = [0.; 2]; if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } Ok(())
     }
     /// Ends it at once, without a flight: before something else begins that moves the car or the camera
-    pub fn ashore(&mut self) { if self.above.take().is_some() { let far = self.traffic.hub.is_none_or(|h| len(sub(h, self.car.pos)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.restart(); } }
+    pub fn ashore(&mut self) { if self.above.take().is_some() { self.screen.roll = 0.; let far = self.traffic.hub.is_none_or(|h| len(sub(h, self.car.pos)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.restart(); } }
 
     /// Into a car of the traffic. The one the player leaves drives on by itself
     pub fn take_over(&mut self, id: u64) -> Res<()> {
@@ -61,7 +64,7 @@ impl Game {
         self.traffic.release(id); let damage = self.hurt.remove(&id).unwrap_or(whole); let next = self.seated(&drive, &o);
         // everything of the player's car changes hands
         let old = (std::mem::replace(&mut self.model, model), std::mem::replace(&mut self.car, next), std::mem::replace(&mut self.damage, damage), std::mem::replace(&mut self.drive, drive), std::mem::replace(&mut self.id, car), std::mem::replace(&mut self.body, body), std::mem::replace(&mut self.seat, seat));
-        self.stand_down(); self.hub_at(None); self.leave(old); self.city.set_car(&self.model.entries()); self.begin(); self.was = self.car.pos; self.past.forget(); (self.blink, self.ram, self.rushing, self.look, self.unhurt, self.brake) = ((0, 0., 0.), Ram::default(), 0., [0.; 2], 1., 0.);
+        self.stand_down(); self.hub_at(None); self.leave(old); self.city.set_car(&self.model.entries()); self.begin(); self.was = self.car.pos; self.past.forget(); (self.blink, self.ram, self.look, self.unhurt, self.brake) = ((0, 0., 0.), Ram::default(), [0.; 2], 1., 0.);
         let to = self.car.pos; if let Some(a) = &mut self.above { a.shift.down(from, to); a.hands = Hands::default(); a.auto = Input { gas: 0.3, ..Default::default() }; } if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } self.toast = (self.name(), 2.5); Ok(())
     }
     /// A car of the traffic as one that is really driven: the same place, direction, speed and turn
@@ -82,17 +85,33 @@ impl Game {
         if hurt || damage.total > 0. { self.hurt.insert(new, damage); }
     }
 
-    /// For the picture: the light on the car that is meant and the ring around the own one: where, how bright, and how far both reach
-    pub fn marks(&self) -> ([f32; 4], [f32; 4], [f32; 2]) {
+    /// For the picture: the light on the car that is meant: where, how bright, and how far it reaches
+    pub fn marks(&self) -> ([f32; 4], f32) {
         let Some(a) = &self.above else { return Default::default() }; let much = a.shift.much(); let f = |p: V3, k: f64| [p[0] as f32, p[1] as f32, p[2] as f32, k as f32]; let high = a.shift.high(); let rest = if self.frozen { 0. } else { self.traffic.rest() };
         let pick = a.shift.pick.and_then(|id| if id == OWN { Some(self.me().at) } else { self.traffic.cars.iter().find(|c| c.id == id).map(|c| add(add(c.pos, c.vel(), rest), c.z, (c.size.lo[2] + c.size.hi[2]) / 2.)) }).map_or([0.; 4], |p| f(p, much * a.glow));
-        let own = self.me().at; let far = len(sub(own, a.shift.eye)); let ring = (far * 0.03).max(4.2); (pick, f(own, much * clamp((far - 9.) / 14., 0., 0.8)), [mix(6., 13., clamp(high / 350., 0., 1.)) as f32, ring as f32])
+        (pick, mix(6., 13., clamp(high / 350., 0., 1.)) as f32)
+    }
+    /// For the game's own signs in Shift: is it so low that cars are chosen, and which model is meant. None: not above
+    pub fn aimed(&self) -> Option<(bool, Option<u32>)> {
+        let a = self.above.as_ref().filter(|a| a.shift.stage != Stage::Down && a.shift.much() > 0.5)?; Some((a.shift.level < 2, a.shift.pick.and_then(|id| if id == OWN { Some(self.id) } else { self.traffic.cars.iter().find(|c| c.id == id).map(|c| self.kinds[c.model].0) })))
+    }
+    /// The car that is meant, large on its card in the lower right corner. The game puts the real model before the camera of its interface (0x6D6850, 0x71C790); so do we, stretched so that the city's camera shows what that one would
+    pub fn card(&self, cam: &Cam) -> Option<(u64, Vec<M4>, V3)> {
+        let id = self.above.as_ref().filter(|a| a.shift.stage != Stage::Down)?.shift.pick?; let at = self.hud.card()?;
+        let (model, loose) = if id == OWN { (&self.model, vec![]) } else { let c = self.traffic.cars.iter().find(|c| c.id == id)?; (self.twins.get(&id).unwrap_or(&self.kinds[c.model].1), c.parts.iter().map(|p| p.place()).collect()) };
+        let (w, h) = self.screen.desk(); let tall = 1. / len([cam.vp[1], cam.vp[5], cam.vp[9]]); let r = SEEN * tall; let back = cross(cam.right, cam.up); let (wide, long) = if id == OWN { (self.drive.max[0] - self.drive.min[0], self.drive.max[2] - self.drive.min[2]) } else { let c = self.traffic.cars.iter().find(|c| c.id == id)?; (c.size.hi[0] - c.size.lo[0], c.size.hi[2] - c.size.lo[2]) };
+        let size = (0.4 / (1.11 * wide)).min(1. / long); // all cars nearly as wide; the game takes the box for collisions, which on the Challenger is 1.11 times as wide as what is seen
+        let put = |[x, y, z]: V3| add(add(mulk(cam.right, x * r), cam.up, y * r), back, z); let spot = [0.8 * at[0] - 0.18 + (w as f64 / h as f64 - 16. / 9.) * 0.8 * at[2] / SEEN, 0.8 * at[1] + 0.9, -0.8 * at[2]];
+        let body = matrix(put(mulk([0.4615, 0.06527, 0.88474], size)), put(mulk([0.06527, 0.99209, -0.10724], size)), put(mulk([-0.88473, 0.10724, 0.4536], size)), add(cam.eye, put(spot), 1.));
+        let places = model.plain([0.; 3], [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], 0., 0., model.hub_y, &loose).iter().map(|m| mul(&body, m)).collect(); Some((id, places, add(cam.eye, put(spot), 1.)))
     }
     /// For the letters on the screen: where things are in the picture that is being drawn
     pub fn sheet(&self, (eye, at, fov): View) -> Option<Sheet> {
         let a = self.above.as_ref()?; let d = norm(sub(at, eye)); let x = roads::right(norm([d[0], 0., d[2]])); let y = cross(x, d); let y = if y[1] < 0. { mulk(y, -1.) } else { y }; let tall = (fov * RAD / 2.).tan(); let (w, h) = self.screen.desk(); let wide = tall * w as f64 / h as f64;
-        let on = |p: V3| { let q = sub(p, eye); let z = dot(q, d); let k = z.abs().max(0.1); Spot { at: [0.5 + dot(q, x) / k / wide / 2., 0.5 - dot(q, y) / k / tall / 2.], ahead: z > 0.1 } }; let rest = if self.frozen { 0. } else { self.traffic.rest() };
-        let pick = a.shift.pick.and_then(|id| { let (p, long, name) = if id == OWN { let m = self.me(); (m.at, m.long, "Your car".to_string()) } else { let c = self.traffic.cars.iter().find(|c| c.id == id)?; let car = self.kinds[c.model].0; (add(add(add(c.pos, c.vel(), rest), c.z, (c.size.lo[2] + c.size.hi[2]) / 2.), [0., 0.7, 0.], 1.), (c.size.hi[2] - c.size.lo[2]) / 2., self.cars.iter().find(|n| n.id == car).map_or(String::new(), |n| n.full())) }; let far = len(sub(p, eye)); let r = (long * 0.95 / far / tall / 2.).max(0.022); Some((on(p), name, [r, (r * 0.62).max(0.018)])) });
-        let own = (a.shift.stage != Stage::Down && a.shift.pick != Some(OWN)).then(|| { let p = self.me().at; (on(add(p, [0., 1.4, 0.], 1.)), len(sub(p, a.shift.spot))) }); Some(Sheet { level: a.shift.level, much: a.shift.much(), pick, own, help: { let n = |a| self.controls.name(a); format!("{}: fly    {}, {}: turn    {}{}, {}: height    {}: {}    {}: back to yours", if self.controls.pad.is_some() { "Left stick".into() } else { [Action::Ahead, Action::AsideLeft, Action::Back, Action::AsideRight].map(n).join(" ") + " or mouse" }, n(Action::TurnLeft), n(Action::TurnRight), if self.controls.pad.is_some() { "" } else { "wheel or " }, n(Action::Higher), n(Action::Lower), n(Action::Shift), if a.shift.level > 1 { "down to the street" } else { "take the car" }, n(Action::Home)) } })
+        let on = |p: V3| { let q = sub(p, eye); let z = dot(q, d); let k = z.abs().max(0.1); Spot { at: [0.5 + dot(q, x) / k / wide / 2., 0.5 - dot(q, y) / k / tall / 2.], ahead: z > 0.1 } }; let above = a.shift.stage != Stage::Down; let n = |a| self.controls.name(a); let level = a.shift.level;
+        let pick = a.shift.pick.and_then(|id| if id == OWN { Some(self.id) } else { self.traffic.cars.iter().find(|c| c.id == id).map(|c| self.kinds[c.model].0) });
+        let own = above.then(|| on(add(self.me().at, [0., 1.4, 0.], 1.))); Some(Sheet { level, much: a.shift.much(), pick, own, home: n(Action::Home), keys: [(level + 1 < dsf::shift::LEVELS.len()).then(|| n(Action::Higher)), (level > 0).then(|| n(Action::Lower))] })
     }
+    /// What the keys do up here, for the hint
+    pub fn above_help(&self) -> String { let n = |a| self.controls.name(a); let level = self.above.as_ref().map_or(0, |a| a.shift.level); format!("{} to fly. {} and {} to turn. {} and {} for the height. {} {}. {} goes back to your car.", if self.controls.pad.is_some() { "Left stick".into() } else { [Action::Ahead, Action::AsideLeft, Action::Back, Action::AsideRight].map(n).join(" ") + " or the mouse" }, n(Action::TurnLeft), n(Action::TurnRight), n(Action::Higher), n(Action::Lower), n(Action::Shift), if level > 1 { "goes down to the street" } else { "takes the car" }, n(Action::Home)) }
 }

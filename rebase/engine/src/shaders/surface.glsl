@@ -136,6 +136,7 @@ void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
 // How bright a lamp of the original game is by day: its running lights are always on. The numbers are from Driver.exe (driversf-forza, research/lights.md), times the mood's vehColourBoost
 bool siren(uint kind){ kind&=31u; return kind==9u||(kind>=13u&&kind<=15u); }
 float lamp(Frame f, CarMaterial m, uint kind){
+  if(m.coat.z<0.) return 0.; // the car on the card of Shift
   float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; int w=int(m.coat.w+.5); // reverse 1, indicators: lit on the left 2, right 4, blinking there 8, 16, lamps on the roof of the police 32, their first half 64, the second 128
   if(siren(kind)) return (w&32)==0?0.:(w&(kind==9u||kind==14u?64:128))!=0?f.air.boost*7.:.15;
   int side=kind==4u||kind==6u||kind==20u||kind==25u||kind==27u?1:kind==5u||kind==7u||kind==21u||kind==26u||kind==28u?2:0; if((w>>3&side)!=0) return (w>>1&side)!=0?f.air.boost*4.:0.; // which kinds are indicators: seen from where they sit on the cars; how bright is mine

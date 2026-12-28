@@ -58,9 +58,9 @@ const START: usize = 10; // gaps above the first screen's own rows, for the name
 const FIRST: f64 = 132.; const STEP: f64 = 28.; const TALL: f64 = 504.; const WIDE: f64 = 468.; const LEFT: f64 = 40.; // in units of a screen 720 high
 /// Rows end at END, values at VEND, whatever the leaning edge of the panel does; from VALUE on a click changes a value; BAR: the line of a slider, from where, how long
 const END: f64 = 456.; const VEND: f64 = END - 18.; const VALUE: f64 = 262.; const BAR: (f64, f64) = (VALUE + 16., VEND - VALUE - 16.);
-pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, icons: Option<Image>, asked: bool, last: (Page, usize), sleeve: Option<Image>, /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
+pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, icons: Option<Image>, asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
 impl Menu {
-    pub fn new(m: &Media, sleeve: Option<dsf::png::Image>) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, asked: false, last: (Page::Start, 0), sleeve: sleeve.and_then(|s| sheet(&s).ok()), top: None, mouse: (-1, -1) }) }
+    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
     /// While cars are being chosen, now and then: takes the small pictures from the disk. When there are none yet, another copy of the program makes them, for about half a minute
     pub fn fetch(&mut self, cars: &[data::Name]) {
         if self.icons.is_some() || !self.cars() { return; } let Some(f) = icons::file(cars) else { return };
@@ -259,13 +259,13 @@ impl Menu {
         p.text(&if self.page == Page::Start { format!("{yes}: choose    A fan project: the game's files are your own") } else if rows.iter().all(Row::still) { format!("Up, down: move the list    {no}: back") } else if self.page == Page::Main { format!("{yes}: choose    {no}: back to the car") } else { format!("{yes}: choose    Left, right: change    {no}: back") }, LEFT, 680., 11., 380., white(0.5)); p.text(&g.fps, LEFT, 698., 11., 380., white(0.5));
     }
     /// One line at the bottom of the screen
-    /// The song that plays now: the buttons of a player, who sings and the title. seen: 1 to 0, fading
-    pub fn tune(&self, letters: &Font, size: (i32, i32), s: &dsf::sound::Song, on: bool, seen: f64) {
-        let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let a = seen as f32; let wide = p.wide(&s.title, 17.).max(p.wide(&s.artist, 12.)).clamp(150., 380.); let (x, y) = (40., 40.); let ink = [1., 1., 1., a];
-        p.slab(x - 12., y, wide + if self.sleeve.is_some() { 202. } else { 124. }, 58., 10., [0.02, 0.022, 0.03, 0.78 * a]); p.slab(x - 14., y, 4., 58., 10., [GOLD[0], GOLD[1], GOLD[2], a]);
-        let x = if let Some(q) = &self.sleeve { p.put(q.tex, [x, y - 7.], [72., 0., 0., 72.], [0., 0., 1., 1.], ink); x + 78. } else { x }; let tip = |x: f64, y: f64, w: f64, c: [f32; 4]| for i in 0..14 { let t = (i as f64 + 0.5) / 14.; let h = 1. - (2. * t - 1.).abs(); let (l, from) = (w.abs() * h, if w < 0. { x - w.abs() * h } else { x }); p.slab(from, y - 7. + 14. * i as f64 / 14., l, 1.05, 0., c); }; // a triangle that points right, or left when w is below 0
-        let (m, dim) = (y + 29., [1., 1., 1., 0.55 * a]); tip(x + 17., m, -10., dim); p.slab(x + 5., m - 7., 2., 14., 0., dim); let gold = [GOLD[0], GOLD[1], GOLD[2], a]; if on { tip(x + 33., m, 14., gold); } else { p.slab(x + 33., m - 7., 4.5, 14., 0., gold); p.slab(x + 41., m - 7., 4.5, 14., 0., gold); } tip(x + 62., m, 10., dim); p.slab(x + 72., m - 7., 2., 14., 0., dim);
-        p.text(&s.artist, x + 92., y + 22., 12., wide, [1., 1., 1., 0.7 * a]); p.text(&s.title, x + 92., y + 46., 17., wide, ink);
+    /// The song that plays now, over HINT: the keys with what they do, who sings, the title. keys: before, stop, next. seen: 1 to 0, fading
+    pub fn tune(&self, letters: &Font, size: (i32, i32), s: &dsf::sound::Song, on: bool, keys: [String; 3], seen: f64) {
+        let p = self.pen(letters, size); let a = seen as f32; let ink = [1., 1., 1., a]; let y = 562.;
+        for (i, n) in keys.iter().enumerate() { p.plate(n, 98. + i as f64 * 23.5, 547., 20., a); }
+        let tip = |x: f64, w: f64| for i in 0..10 { let h = 1. - (2. * (i as f64 + 0.5) / 10. - 1.).abs(); let l = w.abs() * h; p.slab(if w < 0. { x - l } else { x }, y - 5. + i as f64, l, 1.05, 0., ink); };
+        tip(98., -8.); tip(106., -8.); if on { p.slab(114., y - 5., 2.6, 10., 0., ink); p.slab(118.4, y - 5., 2.6, 10., 0., ink); } tip(123., 8.); tip(137., 8.); tip(145., 8.);
+        p.text(&s.artist, 168., 551., 13., 320., [GOLD[0], GOLD[1], GOLD[2], a]); p.text(&s.title, 168., 569., 12., 320., ink);
     }
     /// The line of time of the film editor: shots, changes of the picture, good moments, the head; above it what the keys do
     pub fn time(&self, g: &Game, letters: &Font, size: (i32, i32)) {
@@ -284,31 +284,32 @@ impl Menu {
         let tall = size.1 > size.0; let k = size.0.min(size.1) as f64 / 720.; let p = Pen { k, screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let (w, h) = (size.0 as f64 / k, size.1 as f64 / k); let big = 25.; let wide = p.wide(text, big);
         let (x, y) = if left { (44., if tall { 150. } else { 40. }) } else { (w - wide - 44., if tall { h - 330. } else { h - 92. }) }; p.slab(x - 16., y, wide + 32., 50., 10., [0.02, 0.022, 0.03, 0.62]); p.slab(if left { x - 18. } else { x + wide + 13. }, y, 5., 50., 10., GOLD); p.text(text, x, y + 38., big, 1e4, white(1.));
     }
-    /// A hint in the lower left corner, over the word HINT. seen: 1 to 0, fading
+    fn pen<'a>(&self, f: &'a Font, size: (i32, i32)) -> Pen<'a> { Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f } }
+    /// A hint in the place of HINT and the bar: the title in yellow on a dark band, under it black letters on a light one. seen: 1 to 0, fading
     pub fn card(&self, letters: &Font, size: (i32, i32), title: &str, text: &str, seen: f64) {
-        let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let a = seen as f32; let wide = p.wide(text, 14.).max(p.wide(title, 12.)).min(620.);
-        p.slab(118., 508., wide + 34., 58., 10., [0.02, 0.022, 0.03, 0.78 * a]); p.slab(114., 508., 4., 58., 10., [GOLD[0], GOLD[1], GOLD[2], a]); p.text(title, 134., 530., 12., wide, [GOLD[0], GOLD[1], GOLD[2], a]); p.text(text, 131., 553., 14., wide, white(0.95 * a));
+        let p = self.pen(letters, size); let a = seen as f32; let mut lines: Vec<String> = vec![String::new()]; for w in text.to_uppercase().split_whitespace() { let l = lines.last_mut().unwrap(); let next = if l.is_empty() { w.to_string() } else { format!("{l} {w}") }; if p.wide(&next, 17.) > 430. && !l.is_empty() { lines.push(w.into()); } else { *l = next; } }
+        let tall = lines.len() as f64 * 27. + 12.; let y = 665. - tall; p.band(0., y - 38., 640., 38., [0., 0., 0., 0.42 * a]); p.band(0., y, 640., tall, [0.93, 0.93, 0.93, 0.74 * a]);
+        p.text(&title.to_uppercase(), 128., y - 10., 18., 430., [GOLD[0], GOLD[1], GOLD[2], a]); for (i, l) in lines.iter().enumerate() { p.text(l, 128., y + 26. + i as f64 * 27., 17., 440., [0.04, 0.04, 0.04, a]); }
     }
-    /// Names on the unfolded map, and under it what the player has
-    pub fn chart(&self, letters: &Font, size: (i32, i32), names: &[(String, [f64; 2])], line: &str) {
-        let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; if names.is_empty() { return; }
-        for (n, [x, y]) in names { let w = p.wide(n, 10.); p.slab(x - w / 2. - 6., y + 13., w + 12., 17., 3., [0.02, 0.022, 0.03, 0.72]); p.text(n, x - w / 2., y + 26., 10., 300., white(0.95)); }
-        let (w, mid) = (p.wide(line, 12.), size.0 as f64 / p.k / 2.); p.slab(mid - w / 2. - 16., 586., w + 32., 24., 4., [0.02, 0.022, 0.03, 0.8]); p.text(line, mid - w / 2., 603., 12., 1e4, white(0.9));
+    /// What the player has, in the upper right corner: a short while after it changed, as in the game
+    pub fn purse(&self, letters: &Font, size: (i32, i32), n: u32, seen: f64) {
+        let p = self.pen(letters, size); let a = seen as f32; let w = size.0 as f64 / p.k; p.band(w, 70., -310., 28., [0., 0., 0., 0.32 * a]); let t = dsf::progress::commas(n); p.text(&t, w - 147. - p.wide(&t, 18.), 93., 18., 1e4, white(0.92 * a));
+        let d = |r: f64, c: [f32; 4]| p.put(p.white, [w - 126., 84. - r], [r, r, -r, r], [0., 0., 1., 1.], c); d(19., [0.07, 0.62, 0.93, a]); d(14.5, [0.06, 0.07, 0.09, a]); p.text("WP", w - 126. - p.wide("WP", 9.) / 2., 88.5, 9., 40., white(a));
     }
+    /// What has to be done now, under the round map
+    pub fn order(&self, letters: &Font, size: (i32, i32), text: &str) { let p = self.pen(letters, size); let mid = size.0 as f64 / p.k / 2.; let l = p.wide(text, 22.) / 2.; for s in [1., -1.] { p.band(mid, 178., s * (l + 30.), 34., [0., 0., 0., 0.42]); } p.text(text, mid - l, 206., 22., 1e4, white(0.95)); }
     pub fn hint(&self, letters: &Font, size: (i32, i32), text: &str) { let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let (w, mid) = (p.wide(text, 12.), size.0 as f64 / p.k / 2.); p.slab(mid - w / 2. - 16., 684., w + 32., 24., 4., [0.02, 0.022, 0.03, 0.7]); p.text(text, mid - w / 2., 701., 12., 1e4, [1., 1., 1., 0.85]); }
-    /// Shift: the car that is meant between brackets, where the player's own one is, how high he is (above.rs)
-    pub fn above(&self, letters: &Font, size: (i32, i32), s: &crate::above::Sheet, help: bool) {
-        let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let (w, h) = (size.0 as f64 / p.k, size.1 as f64 / p.k); let much = s.much as f32; let c = |c: [f32; 4], k: f32| [c[0], c[1], c[2], c[3] * k * much];
-        let sign = |t: &str, x: f64, y: f64, col: [f32; 4]| { let l = p.wide(t, 12.); let x = (x - l / 2.).clamp(14., (w - l - 14.).max(14.)); p.slab(x - 9., y - 15.5, l + 18., 22., 4., c([0.02, 0.022, 0.03, 0.72], 1.)); p.text(t, x, y, 12., 1e4, col); };
-        if s.level < 2 && s.pick.is_none() { for [x, y, l, t] in [[-10., -0.7, 6., 1.4], [4., -0.7, 6., 1.4], [-0.7, -10., 1.4, 6.], [-0.7, 4., 1.4, 6.]] { p.slab(w / 2. + x, h / 2. + y, l, t, 0., c(white(0.6), 1.)); } }
-        if let Some((spot, (x, y), far)) = s.own.as_ref().map(|o| (&o.0, ((o.0.at[0] - 0.5) * w, (o.0.at[1] - 0.5) * h), o.1)) { // on the screen a mark over it, otherwise an arrow at the edge
-            let blue = [0.42, 0.82, 1., 1.]; let t = if far < 995. { format!("{far:.0} m") } else { format!("{:.1} km", far / 1000.) }; let much = if spot.ahead { (x.abs() / (w / 2. - 50.)).max(y.abs() / (h / 2. - 74.)) } else { f64::MAX }; 
-            if much <= 1. { let (x, y) = (w / 2. + x, h / 2. + y - 12.); p.put(p.white, [x, y - 10.], [5., 5., -5., 5.], [0., 0., 1., 1.], c(blue, 1.)); if far > 25. { sign(&t, x, y - 18., c(blue, 1.)); } }
-            else { let l = x.hypot(y).max(1e-6); let (dx, dy) = (x / l, y / l); let k = ((w / 2. - 50.) / dx.abs().max(1e-6)).min((h / 2. - 74.) / dy.abs().max(1e-6)); let (x, y) = (w / 2. + dx * k, h / 2. + dy * k); for q in [-1., 1.] { let (ex, ey) = (-dx * 0.75 + dy * 0.66 * q, -dy * 0.75 - dx * 0.66 * q); p.put(p.white, [x + dx * 10., y + dy * 10.], [ex * 17., ey * 17., -dx * 3.4, -dy * 3.4], [0., 0., 1., 1.], c(blue, 1.)); } sign(&t, x - dx * 20., y - dy * 22. + 5., c(blue, 1.)); }
+    /// Shift: the keys for the height beside the map, the car that is meant with what it can do, the key back to the own one where that one is (above.rs)
+    pub fn above(&self, m: &Media, size: (i32, i32), s: &crate::above::Sheet, card: bool) {
+        let p = self.pen(&m.letters, size); let (w, h) = (size.0 as f64 / p.k, size.1 as f64 / p.k); let a = s.much as f32; let blue = [0.07, 0.64, 0.95, a];
+        if let Some(spot) = &s.own { // over the car, or at the edge where it lies
+            let (x, y) = ((spot.at[0] - 0.5) * w, (spot.at[1] - 0.5) * h); let much = if spot.ahead { (x.abs() / (w / 2. - 50.)).max(y.abs() / (h / 2. - 74.)) } else { f64::MAX }; let (x, y, dx, dy) = if much <= 1. { (w / 2. + x, h / 2. + y - 8., 0., 1.) } else { let l = x.hypot(y).max(1e-6); let (dx, dy) = (x / l, y / l); let k = ((w / 2. - 50.) / dx.abs().max(1e-6)).min((h / 2. - 74.) / dy.abs().max(1e-6)); (w / 2. + dx * k, h / 2. + dy * k, dx, dy) };
+            for q in [-1., 1.] { let (ex, ey) = (-dx * 0.75 + dy * 0.66 * q, -dy * 0.75 - dx * 0.66 * q); p.put(p.white, [x, y], [ex * 11., ey * 11., -dx * 2.6, -dy * 2.6], [0., 0., 1., 1.], blue); } p.plate(&s.home, x - dx * 28., y - dy * 28., 28., a);
         }
-        if let Some((spot, name, half)) = &s.pick { let (x, y, a, b) = (spot.at[0] * w, spot.at[1] * h, half[0] * h, half[1] * h); let l = (a * 0.45).clamp(5., 18.); for (i, j) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] { let (u, v) = (x + i * a, y + j * b); p.slab(if i < 0. { u } else { u - l }, if j < 0. { v } else { v - 2. }, l, 2., 0., c(GOLD, 1.)); p.slab(if i < 0. { u } else { u - 2. }, if j < 0. { v } else { v - l }, 2., l, 0., c(GOLD, 1.)); } sign(name, x, (y + b + 26.).min(h - 70.), c(white(1.), 1.)); }
-        for i in 0..4 { let (y, on) = (h / 2. + 48. - i as f64 * 32., i == s.level); let l = if on { 30. } else { 16. }; p.slab(w - 28. - l, y, l, if on { 5. } else { 3. }, 2., c(if on { GOLD } else { white(0.45) }, 1.)); if on { let t = ["6 m", "350 m", "1500 m", "6 km"][i]; sign(t, w - 78. - p.wide(t, 12.) / 2., y + 7., c(white(1.), 1.)); } }
-        if help { self.hint(letters, size, &s.help); }
+        let keys: Vec<&String> = s.keys.iter().flatten().collect(); let x = w / 2. + if keys.len() > 1 { 110. } else { 134.5 }; for (i, n) in keys.iter().enumerate() { p.plate(n, x + 49. * i as f64, 53.5, 42., a); } let t = ["", "ZOOM OUT", "ZOOM IN/OUT", "ZOOM IN"][match &s.keys { [Some(_), Some(_)] => 2, [Some(_), None] => 1, [None, Some(_)] => 3, _ => 0 }]; let more = if keys.len() > 1 { 22.5 } else { 0. }; p.band(w / 2. + 157.5 + more, 40., p.wide(t, 18.7) + 33. - more, 27., [0., 0., 0., 0.7 * a]); p.text(t, w / 2. + 180., 61., 18.7, 1e4, white(a));
+        let Some(l) = s.pick.filter(|_| card).and_then(|id| m.labels.get(&id)) else { return }; for (y, tall) in [(343., 66.), (411., 27.), (440., 27.), (469., 27.)] { p.band(w, y, -390., tall, [0., 0., 0., 0.42 * a]); } for y in [409.5, 438.5, 467.5] { p.band(w, y, -390., 1.5, white(0.35 * a)); }
+        let sheet = &m.plates; for (g, low) in [(l.badge, 363.), (l.plate, 404.)] { if let Some(g) = g { let [x, y, i, j] = g.from; p.put(self.badges.tex, [w - 230. + (g.at[0] - 50.) * 0.85, low - j * 0.85], [i * 0.85, 0., 0., j * 0.85], [x / sheet.w as f64, y / sheet.h as f64, i / sheet.w as f64, j / sheet.h as f64], white(a)); } }
+        for (i, (t, much)) in ["SPEED:", "STRENGTH:", "DRIFT:"].into_iter().zip(l.rates).enumerate() { let y = 411. + i as f64 * 29.; p.text(t, w - 246. - p.wide(t, 17.), y + 22., 17., 1e4, white(0.92 * a)); for j in 0..15 { p.slab(w - 236. + j as f64 * 7.2, y + 2.5, 5.4, 22., 0., if (j as f64) < (much * 15.).round() { [GOLD[0], GOLD[1], GOLD[2], a] } else { [0.36, 0.25, 0.02, 0.75 * a] }); } }
     }
 }
 const GOLD: [f32; 4] = [0.98, 0.66, 0.07, 1.]; fn white(a: f32) -> [f32; 4] { [1., 1., 1., a] }
@@ -319,7 +320,7 @@ pub struct Splash<'a> { win: Option<&'a Window>, letters: Font, sheet: Image, wh
 impl<'a> Splash<'a> {
     pub fn new(game: &std::path::Path, win: Option<&'a Window>, size: (i32, i32)) -> Result<Splash<'a>, String> {
         let letters = media::letters(game)?; let s = &letters.sheet; let (w, h) = win.map_or(size, |w| w.size());
-        Ok(Splash { win, sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat(false)?, out: Image::target(w.max(16) as u32, h.max(16) as u32, 1, RGBA8)?, letters })
+        Ok(Splash { win, sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, out: Image::target(w.max(16) as u32, h.max(16) as u32, 1, RGBA8)?, letters })
     }
     /// part: how much is done, 0-1. Closing the window ends the program here too
     pub fn show(&self, text: &str, part: f64) {
@@ -359,6 +360,15 @@ impl Pen<'_> {
     fn put(&self, tex: u32, at: [f64; 2], turn: [f64; 4], part: [f64; 4], c: [f32; 4]) { put(&Push { tex, screen: self.screen, at: at.map(|x| (x * self.k) as f32), turn: turn.map(|x| (x * self.k) as f32), part: part.map(|x| x as f32), tint: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]], ..Push::default() }); }
     /// A box whose upper edge lies `lean` further right than the lower one
     fn slab(&self, x: f64, y: f64, w: f64, h: f64, lean: f64, c: [f32; 4]) { self.put(self.white, [x + lean / 2., y], [w, 0., -lean, h], [0., 0., 1., 1.], c); }
+    /// A box that fades away at its far end; w below 0: to the left
+    fn band(&self, x: f64, y: f64, w: f64, h: f64, c: [f32; 4]) { let at = |a: f64, b: f64, k: f32| self.slab(if w < 0. { x + w * b } else { x + w * a }, y, w.abs() * (b - a), h, 0., [c[0], c[1], c[2], c[3] * k]); at(0., 0.6, 1.); for i in 0..40 { let q = i as f64 / 40.; at(0.6 + 0.4 * q, 0.6 + 0.4 * (q + 0.025), 1. - (q + 0.012) as f32); } }
+    /// A key of the keyboard or a button of the pad around a point
+    fn plate(&self, name: &str, x: f64, y: f64, size: f64, a: f32) {
+        let tall = size * if name.chars().count() > 1 { 0.3 } else { 0.5 }; let arrow = match name { "Up" => Some((0., -1.)), "Down" => Some((0., 1.)), "Left" => Some((-1., 0.)), "Right" => Some((1., 0.)), _ => None }; let w = if arrow.is_some() { size } else { size.max(self.wide(name, tall) + size * 0.35) }; let ink = [0.33, 0.33, 0.34, a];
+        for (o, c) in [(0., 0.46), (size * 0.035, 0.93), (size * 0.11, 0.81)] { self.slab(x - w / 2. + o, y - size / 2. + o, w - 2. * o, size - 2. * o, 0., [c, c, c, a]); }
+        if let Some((dx, dy)) = arrow { let s = size * 0.26; self.put(self.white, [x - dx * s - dy * s * 0.18, y - dy * s - dx * s * 0.18], [dx * s * 1.7, dy * s * 1.7, dy * s * 0.36, dx * s * 0.36], [0., 0., 1., 1.], ink); for q in [-1., 1.] { self.put(self.white, [x + dx * s, y + dy * s], [(-dx + dy * q) * s * 0.75, (-dy + dx * q) * s * 0.75, -dx * s * 0.45, -dy * s * 0.45], [0., 0., 1., 1.], ink); } }
+        else { self.text(name, x - self.wide(name, tall) / 2., y + tall / 2., tall, 1e4, ink); }
+    }
     fn arrow(&self, x: f64, y: f64, s: f64, c: [f32; 4]) { let x = if s < 0. { x } else { x + 7. }; for d in [-1., 1.] { self.put(self.white, [x, y - 0.8], [-s * 6., d * 5., 0., 1.8], [0., 0., 1., 1.], c); } }
     fn wide(&self, t: &str, tall: f64) -> f64 { let Some(m) = self.f.glyphs.get(&('M' as u32)) else { return 0. }; t.chars().map(|c| self.f.glyphs.get(&(c as u32)).map_or(9., |q| q.step)).sum::<f64>() * tall / m.from[3] }
     /// tall: a capital letter; made smaller when it does not fit

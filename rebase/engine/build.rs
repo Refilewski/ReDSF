@@ -6,7 +6,7 @@ use std::{env, fs, path::{Path, PathBuf}, process::{Command, Stdio}, time::Syste
 fn kinds(file: &str) -> &'static [(&'static str, &'static [&'static str])] {
     match file {
         "city.frag" => &[("", &[]), (".forward", &["-DFORWARD"])], "car.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".rays", &["-DFORWARD", "-DTRACE"])],
-        "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.frag" => &[("", &[]), (".map", &["-DMAP"]), (".chart", &["-DCHART"])], _ => &[("", &[])],
+        "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.frag" => &[("", &[]), (".chart", &["-DCHART"])], _ => &[("", &[])],
     }
 }
 fn when(p: &Path) -> SystemTime { fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH) }

@@ -1,10 +1,10 @@
 //! People on the pavements. Their shapes, faces, clothes and simple skeletons of 16 bones come from Install/character_global.fchunk (../../FORMATS.md, "People"); where they walk from the game's roads (lanes of the kind 3).
-//! The movement is ours: the game's animations lie in the same file (AGRA), packed in a way nobody here has read yet. As in the game nobody can be run over: they jump aside.
-use crate::{cars::Seat, collision::Land, damage::around, math::*, pack::{f32_, from_half, root, u16_, u32_, Dds, Pack, Res}, png::Image, roads::{right, Roads}, smoke::Random, traffic::Thing};
-use std::{collections::HashMap, path::Path};
+//! They walk, run and stand with the game's own animations from the same file (moves.rs). As in the game nobody can be run over: they run aside.
+use crate::{cars::Seat, collision::Land, damage::around, math::*, moves::{Gait, Steps}, pack::{f32_, from_half, root, u16_, u32_, Dds, Pack, Res}, png::Image, roads::{right, Roads}, smoke::Random, traffic::Thing};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 /// Somebody as he is in the file. verts: position, normal, uv, two bones and the share of the first one. bones: the one it hangs on and the place of the joint, standing
-pub struct Figure { pub verts: Vec<([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)>, pub tris: Vec<u32>, pub skin: Image, pub bones: Vec<(i32, V3)>, pub leg: f64, /* the hands of the joints 4 and 7 */ pub hands: [Hand; 2], /* how far the sole is under the ankle, the toes ahead of it, and the top of the head over the neck */ pub fit: [f64; 3] }
+pub struct Figure { pub verts: Vec<([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)>, pub tris: Vec<u32>, pub skin: Image, pub bones: Vec<(i32, V3)>, /* how he walks: only the people on the street have it */ pub gait: Option<Arc<Gait>>, /* the hands of the joints 4 and 7 */ pub hands: [Hand; 2], /* how far the sole is under the ankle, the toes ahead of it, and the top of the head over the neck */ pub fit: [f64; 3] }
 fn fit(verts: &[([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)], bones: &[(i32, V3)]) -> [f64; 3] { verts.iter().fold([0.; 3], |a: [f64; 3], v| { let k = v.3[(v.4 < 128) as usize] as usize; let d = sub(v.0.map(|x| x as f64), bones[k.min(15)].1); match k { 12 | 15 => [a[0].max(-d[1]), a[1].max(d[2]), a[2]], HEAD | 9 => [a[0], a[1], a[2].max(v.0[1] as f64 - bones[HEAD].1[1])], _ => a } }) }
 /// A hand of the standing figure: where the fingers point, where the thumb is, which way the palm looks, and how far from the wrist the fingers begin
 #[derive(Clone, Copy)] pub struct Hand { f: V3, a: V3, n: V3, palm: f64 }
@@ -53,8 +53,10 @@ pub fn tanner(game: &Path) -> Res<Figure> { crate::pack::guarded("Tanner", || {
             let a = (0..16).max_by_key(|k| much[*k]).unwrap_or(0); let b = (0..16).filter(|k| *k != a).max_by_key(|k| much[*k]).unwrap_or(0); let share = (much[a] * 255 / (much[a] + much[b]).max(1)) as u8;
             let (p, n) = ([h(0), h(1), h(2)].map(|x| x as f64), [h(4), h(5), h(6)].map(|x| x as f64)); let (mut q, mut t, mut all) = ([0.; 3], [0.; 3], 0.); for b in 0..4 { let w = data[o + 20 + b] as f64; if w == 0. { continue; } let m = held.get(data[o + 16 + b] as usize).copied().flatten(); let (c, d) = m.map_or((p, n), |m| m.at(p, n)); q = add(q, c, w); t = add(t, d, w); all += w; } let (q, t) = if all > 0. { (mulk(q, 1. / all), norm(t)) } else { (p, n) };
             verts.push((q.map(|x| x as f32), t.map(|x| x as f32), [h(3), h(7)], [a as u8, b as u8], share)); verts.len() as u32 - 1 }); tris.push(k); }
-        let leg = bones[10].1[1] - bones[12].1[1]; let fit = fit(&verts, &bones); return Ok(Figure { fit, verts, tris, skin, bones, leg, hands });
+        let fit = fit(&verts, &bones); return Ok(Figure { fit, verts, tris, skin, bones, gait: None, hands });
     } Err("he is not in Challenges.sp".into()) }) }
+/// The bones as the file has them: the parent, then turn and place seen from it
+fn hung(u: &[u8], name: &str, n: usize) -> Res<Vec<(i32, [f64; 4], V3)>> { let a = crate::pack::find(u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; Ok((0..n).map(|i| { let o = a + 0x30 + i * 0x70; (u32_(u, o + 0x24) as i32, [0, 4, 8, 12].map(|k| f32_(u, o + 0x30 + k) as f64), [0, 4, 8].map(|k| f32_(u, o + 0x40 + k) as f64)) }).collect()) }
 /// The joints of a skeleton in UPCB: 0x70 bytes each: name, parent at 0x24, turn at 0x30 and place at 0x40, both seen from the parent. Gives the name, the parent and the place in the standing figure
 fn joints(u: &[u8], name: &str, n: usize) -> Res<Vec<(String, i32, V3)>> {
     let a = crate::pack::find(u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; let mut all: Vec<([V3; 3], i32, V3)> = vec![];
@@ -76,34 +78,27 @@ fn read(file: &Path, most: usize) -> Res<Vec<Figure>> {
     let m = nonr.down(&s, &["MODL"])?.read(&s)?.into_owned(); let mut shapes: HashMap<Id, Vec<Id>> = HashMap::new();
     for p in 0..u32_(&m, 0) as usize { let r = 0x10 + p * 0x60; let (n, at) = (u32_(&m, r + 0x48) as usize, u32_(&m, r + 0x4C) as usize); for k in 0..n { let o = at + k * 16; if u32_(&m, o) == 4 { let l = u32_(&m, o + 8) as usize; shapes.insert(id(&m, r + 0x40), (0..u32_(&m, o + 4) as usize).map(|i| id(&m, l + 8 * i)).collect()); } } }
     // skeletons
-    let u = nonr.down(&s, &["UPCB"])?.read(&s)?.into_owned(); let mut bones: HashMap<[u8; 4], Vec<(i32, V3)>> = HashMap::new();
+    let u = nonr.down(&s, &["UPCB"])?.read(&s)?.into_owned(); let mut bones: HashMap<[u8; 4], (Vec<(i32, V3)>, Vec<Arc<Gait>>)> = HashMap::new(); let moves = nonr.down(&s, &["AGRA"])?.read(&s)?.into_owned();
     for name in ["skel_if", "skel_im"] {
-        let a = crate::pack::find(&u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; bones.insert(u[a + 0x28..a + 0x2C].try_into().unwrap(), joints(&u, name, 16)?.into_iter().map(|q| (q.1, q.2)).collect());
+        let a = crate::pack::find(&u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; let hang = hung(&u, name, 16)?; let gaits = (0..3).map(|k| Gait::new(&moves, &hang, name == "skel_if", k).map(Arc::new)).collect::<Res<Vec<_>>>()?; bones.insert(u[a + 0x28..a + 0x2C].try_into().unwrap(), (joints(&u, name, 16)?.into_iter().map(|q| (q.1, q.2)).collect(), gaits));
     }
     let list = nonr.down(&s, &["PDMD"])?.read(&s)?.into_owned(); let (n, mut out) = (list.len().min(u32_(&list, 8) as usize), vec![]); let mut at = u32_(&list, 0) as usize;
     while at + 72 <= n && out.len() < most {
-        let r = &list[at..at + 72]; at += 72; let (Some(parts), Some(b)) = (shapes.get(&id(r, 24)), bones.get(&r[32..36])) else { continue }; let palette = pictures.get(&id(r, 48)); let row = (f32_(r, 56) * 2048.) as usize; let (mut verts, mut tris) = (vec![], vec![]); let mut cloth = None;
+        let r = &list[at..at + 72]; at += 72; let (Some(parts), Some((b, gaits))) = (shapes.get(&id(r, 24)), bones.get(&r[32..36])) else { continue }; let palette = pictures.get(&id(r, 48)); let row = (f32_(r, 56) * 2048.) as usize; let (mut verts, mut tris) = (vec![], vec![]); let mut cloth = None;
         for p in parts { let q = subs.get(p).ok_or("a piece is missing")?; let (stride, data) = pools.get(&id(q, 16)).ok_or("no points")?; if *stride != 20 { continue; } let ix = index.get(&id(q, 0x30)).ok_or("no order of points")?; let (base, first, count) = (u32_(q, 0x20) as usize, u32_(q, 0x38) as usize, u32_(q, 0x3C) as usize); cloth = Some(id(q, 8)); let mut new: HashMap<usize, u32> = HashMap::new();
             for i in first..first + count { let v = base + u16_(ix, i * 2) as usize; let o = v * stride; let k = *new.entry(v).or_insert_with(|| { let h = |k: usize| from_half(u16_(data, o + 2 * k)); verts.push(([h(0), h(1), h(2)], [h(4), h(5), h(6)], [h(3), h(7)], [data[o + 16].min(15), data[o + 17].min(15)], data[o + 18])); verts.len() as u32 - 1 }); tris.push(k); } }
         let Some(cloth) = cloth.filter(|_| !tris.is_empty()) else { continue }; if !atlases.contains_key(&cloth) { let Ok(a) = atlas(cloth) else { continue }; atlases.insert(cloth, a); } let a = &atlases[&cloth];
         // a sixteenth of the sheet is his. The alpha says which of the 16 colours of his row of the palette goes over it
         let mid = |k: usize| { let mut c: Vec<f32> = verts.iter().map(|v: &([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)| v.2[k]).collect(); c.sort_by(f32::total_cmp); (c[c.len() / 2].rem_euclid(1.) * 4.).floor() }; let field = [mid(0), mid(1)]; let (w, h) = (a.w / 4, a.h / 4); let mut px = Vec::with_capacity(w * h * 4);
         for y in 0..h { for x in 0..w { let o = ((field[1] as usize * h + y) * a.w + field[0] as usize * w + x) * 4; let q = &a.px[o..o + 4]; let tint = palette.and_then(|p| p.get(128 + (row * 128 + q[3] as usize / 2) * 4..)).filter(|t| t.len() > 3).map_or([255; 3], |t| [t[2], t[1], t[0]]); px.extend([0, 1, 2].map(|k| (q[k] as u32 * tint[k] as u32 / 255) as u8)); px.push(255); } }
-        for v in &mut verts { for k in 0..2 { v.2[k] = (v.2[k].rem_euclid(1.) * 4. - field[k]).clamp(0.002, 0.998); } } let hands = [4, 7].map(|k: usize| Hand::new(b[k].1[0] > 0., sub(b[k].1, b[k - 1].1), [0., 0., 1.], 0.085)); out.push(Figure { fit: fit(&verts, b), verts, tris, skin: Image { w, h, px }, bones: b.clone(), leg: b[10].1[1] - b[12].1[1], hands });
+        for v in &mut verts { for k in 0..2 { v.2[k] = (v.2[k].rem_euclid(1.) * 4. - field[k]).clamp(0.002, 0.998); } } let hands = [4, 7].map(|k: usize| Hand::new(b[k].1[0] > 0., sub(b[k].1, b[k - 1].1), [0., 0., 1.], 0.085)); out.push(Figure { fit: fit(&verts, b), verts, tris, skin: Image { w, h, px }, bones: b.clone(), gait: Some(gaits[out.len() % 3].clone()), hands });
     }
     if out.is_empty() { return Err("nobody in the file".into()); } Ok(out)
 }
 
-/// How the bones stand: for each a matrix from the standing figure to the city. at: the ground under it, phase: of the step, fast: m/s, calm: 0-1 how much it just stands
+/// How the bones stand: for each a matrix from the standing figure to the city. at: the ground under it, phase: of the two steps, fast: m/s
 pub fn pose(f: &Figure, at: V3, z: V3, phase: f64, fast: f64, time: f64) -> Vec<M4> {
-    let x = norm(cross([0., 1., 0.], z)); let body = matrix(x, [0., 1., 0.], z, at); let go = clamp(fast / 1.2, 0., 1.); let run = clamp((fast - 2.2) / 2., 0., 1.); let swing = stride(fast) * go; let breath = (time * 1.7).sin() * 0.012;
-    let leg = |p: f64| { let hip = swing * p.sin() + 0.12 * run; let knee = 0.06 + go * (0.62 + 0.8 * run) * (p + 0.45).cos().max(0.).powf(1.4) + 0.25 * run; (hip, knee, clamp(knee - hip, -0.5, 0.5) * 0.7 * go) }; let (l, r) = (leg(phase), leg(phase + std::f64::consts::PI)); let arm = |p: f64| (swing * (0.75 + 0.5 * run) * p.sin(), 0.18 + go * 0.22 + 1.1 * run);
-    let ((la, le), (ra, re)) = (arm(phase + std::f64::consts::PI), arm(phase)); let hang = 0.50; let mut turns: Vec<Vec<(V3, f64)>> = vec![vec![]; 16]; let (side, up, ahead) = ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.]);
-    turns[HIPS] = vec![(up, 0.10 * go * phase.sin()), (side, 0.05 * go + 0.12 * run)]; turns[SPINE] = vec![(up, -0.22 * go * phase.sin()), (side, breath)]; turns[HEAD] = vec![(up, 0.12 * go * phase.sin()), (side, -0.04 * go - 0.12 * run)]; let female = f.bones[2].1[0] > 0.; // the two skeletons list their arms the other way round
-    let (left, right_) = if female { (2, 5) } else { (5, 2) }; turns[left] = vec![(ahead, -hang), (side, -la)]; turns[left + 1] = vec![(side, -le)]; turns[right_] = vec![(ahead, hang), (side, -ra)]; turns[right_ + 1] = vec![(side, -re)]; turns[10] = vec![(side, -l.0)]; turns[11] = vec![(side, l.1)]; turns[12] = vec![(side, -l.2)]; turns[13] = vec![(side, -r.0)]; turns[14] = vec![(side, r.1)]; turns[15] = vec![(side, -r.2)];
-    let all = bend(f, &turns);
-    // the lower foot stands on the ground
-    let foot = |k: usize| { let (m, p) = (&all[k], f.bones[k].1); m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13] }; let low = foot(12).min(foot(15)) - f.bones[12].1[1]; let lift = matrix([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0., -low + 0.05 * run * (2. * phase).cos().max(0.), 0.]); let whole = mul(&body, &lift); all.iter().map(|m| mul(&whole, m)).collect()
+    let body = matrix(norm(cross([0., 1., 0.], z)), [0., 1., 0.], z, at); match &f.gait { Some(g) => g.pose(phase, fast, time).iter().map(|m| mul(&body, m)).collect(), None => vec![body; 16] }
 }
 /// Every joint turned: about which axis of the standing figure and how far, one after another
 fn bend(f: &Figure, turns: &[Vec<(V3, f64)>]) -> Vec<M4> {
@@ -155,9 +150,6 @@ pub fn sit(f: &Figure, body: &M4, seat: &Seat, wheel: f64) -> Vec<M4> {
     }
     let to = mul(body, &matrix([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], to)); all.iter().map(|m| mul(&to, m)).collect()
 }
-/// How far a leg swings, in radians, and with it how long a step is
-fn stride(fast: f64) -> f64 { clamp(0.26 + 0.13 * fast, 0.2, 0.85) }
-
 /// On the way: along a road on one side, or straight to a corner nearby. aside: jumps away for so many seconds, that way
 #[derive(Clone)] enum Way { Road { r: u32, s: f64, x: f64, dir: f64 }, Across { from: V3, to: V3, s: f64, next: (u32, u8, f64) } }
 #[derive(Clone)] pub struct Walker { pub id: u64, pub look: usize, way: Way, pub pos: V3, pub z: V3, pub fast: f64, pub phase: f64, own: f64, off: f64, slip: V3, aside: f64, flee: V3, rest: f64 }
@@ -168,25 +160,25 @@ impl Walker {
     pub fn between(&self, next: &Walker, part: f64) -> Walker { let mut w = self.clone(); if len(sub(next.pos, self.pos)) > 3. { return w; } w.pos = ease(self.pos, next.pos, part); w.z = norm(ease(self.z, next.z, part)); w.fast = mix(self.fast, next.fast, part); w.phase += (next.phase - self.phase).rem_euclid(std::f64::consts::TAU) * part; w }
 }
 pub struct Crowd { pub all: Vec<Walker>, /// As in Traffic
-    pub hub: Option<V3>, pub most: usize, looks: usize, legs: Vec<f64>, next: u64, rnd: Random, pub time: f64, ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> }
+    pub hub: Option<V3>, pub most: usize, looks: usize, gaits: Vec<Steps>, next: u64, rnd: Random, pub time: f64, ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> }
 const FIELD: f64 = 40.;
 impl Crowd {
-    pub fn new(roads: &Roads, legs: Vec<f64>, most: usize) -> Crowd {
+    pub fn new(roads: &Roads, folk: &[&Figure], most: usize) -> Crowd {
         let mut ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> = HashMap::new(); for r in 0..roads.roads.len() as u32 { for e in 0..2u8 { let s = if e == 0 { 0. } else { roads.roads[r as usize].long }; for l in roads.lanes(r, s).iter().filter(|l| l.way == 3) { let p = roads.beside(r, s, l.mid).0; ends.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((r, e, l.mid, p)); } } }
-        Crowd { all: vec![], hub: None, most, looks: legs.len(), legs, next: 1 << 20, rnd: Random(0x2545F4914F6CDD1D), time: 0., ends }
+        Crowd { all: vec![], hub: None, most, looks: folk.len(), gaits: folk.iter().map(|f| f.gait.as_ref().map_or(Steps { pace: 1.3, walk: 1.5, run: 3. }, |g| g.steps())).collect(), next: 1 << 20, rnd: Random(0x2545F4914F6CDD1D), time: 0., ends }
     }
     pub fn things(&self) -> Vec<Thing> { self.all.iter().map(|w| Thing { at: add(w.pos, [0., 0.5, 0.], 1.), long: 0.35, wide: 0.35, z: w.z, vel: mulk(w.z, w.fast) }).collect() }
     pub fn fill(&mut self, roads: &Roads, land: &dyn Land, me: Thing) { self.all.clear(); for _ in 0..self.most * 12 { if self.all.len() < self.most { self.add(roads, land, me, &|_| false, 4.); } } }
     fn add(&mut self, roads: &Roads, land: &dyn Land, me: Thing, seen: &dyn Fn(V3) -> bool, near: f64) {
         let hub = self.hub.unwrap_or(me.at); let all = roads.around(hub[0], hub[2], 110.); if all.is_empty() || self.looks == 0 { return; } let (r, s) = all[((self.rnd.next() * all.len() as f64) as usize).min(all.len() - 1)]; let lanes: Vec<_> = roads.lanes(r, s).iter().filter(|l| l.way == 3).copied().collect(); if lanes.is_empty() { return; }
         let l = lanes[((self.rnd.next() * lanes.len() as f64) as usize).min(lanes.len() - 1)]; let off = (self.rnd.next() - 0.5) * (l.wide - 1.8).max(0.); let dir = if self.rnd.next() < 0.5 { 1. } else { -1. }; let (p, t) = roads.beside(r, s, l.mid + off); let d = len(sub(p, hub)); if !(near..130.).contains(&d) || (p[1] - hub[1]).abs() > 30. || d < 75. && seen(p) { return; }
-        let Some(g) = land.ground(p[0], p[2], p[1] + 1.5).filter(|g| (g.h - p[1]).abs() < 1.5) else { return }; self.next += 1; let look = ((self.rnd.next() * self.looks as f64) as usize).min(self.looks - 1); let own = 1.05 + 0.6 * self.rnd.next(); let phase = self.rnd.next() * 6.28;
+        let Some(g) = land.ground(p[0], p[2], p[1] + 1.5).filter(|g| (g.h - p[1]).abs() < 1.5) else { return }; self.next += 1; let look = ((self.rnd.next() * self.looks as f64) as usize).min(self.looks - 1); let own = self.gaits[look].pace * (0.88 + 0.27 * self.rnd.next()); let phase = self.rnd.next() * 6.28;
         self.all.push(Walker { id: self.next, look, way: Way::Road { r, s, x: l.mid, dir }, pos: [p[0], g.h, p[2]], z: mulk(norm([t[0], 0., t[2]]), dir), fast: own, phase, own, off, slip: [0.; 3], aside: 0., flee: [0.; 3], rest: 0. });
     }
     /// cars: what they run away from
     pub fn step(&mut self, roads: &Roads, land: &dyn Land, me: Thing, cars: &[Thing], seen: &dyn Fn(V3) -> bool, dt: f64) {
         let dt = dt.min(0.1); self.time += dt; let hub = self.hub.unwrap_or(me.at); self.all.retain(|w| { let d = len(sub(w.pos, hub)); d < 150. && (d < 90. || seen(w.pos) || d < 135.) }); for _ in 0..3 { if self.all.len() < self.most { self.add(roads, land, me, seen, 35.); } } self.all.truncate(self.most);
-        let (ends, legs, rnd) = (&self.ends, &self.legs, &mut self.rnd);
+        let (ends, gaits, rnd) = (&self.ends, &self.gaits, &mut self.rnd);
         for w in &mut self.all {
             // a car that comes this way: aside, away from its line
             for c in cars.iter().chain([&me]) { let q = sub(w.pos, c.at); if q[1].abs() > 3. || q[0].abs() > 30. || q[2].abs() > 30. { continue; } let v = len(c.vel); if v < 2.5 { continue; } let d = mulk(c.vel, 1. / v); let ahead = dot(q, d); let off = dot(q, right(d)); let reach = c.long + 1. + v * 1.1; if ahead > -c.long - 0.5 && ahead < reach && off.abs() < c.wide + 1.1 { w.flee = mulk(right(d), if off >= 0. { 1. } else { -1. }); w.aside = 0.9; } }
@@ -205,7 +197,7 @@ impl Crowd {
             }
             let line = match &w.way { Way::Road { r, s, x, .. } => roads.beside(*r, *s, *x + w.off).0, Way::Across { from, to, s, .. } => { let d = sub(*to, *from); add(*from, d, clamp(*s / len(d).max(0.01), 0., 1.)) } };
             let p = add(line, w.slip, 1.); let h = land.ground(p[0], p[2], w.pos[1] + 1.2).map_or(w.pos[1], |g| g.h); let step = clamp(h - w.pos[1], -6. * dt, 2.5 * dt); let was = w.pos; w.pos = [p[0], if (h - w.pos[1]).abs() > 2. { h } else { w.pos[1] + step }, p[2]];
-            let z = norm(add(w.z, goal, (dt * 7.).min(1.))); if len(z) > 0.5 { w.z = norm([z[0], 0., z[2]]); } let gone = len([w.pos[0] - was[0], 0., w.pos[2] - was[2]]).min(8. * dt); w.phase = (w.phase + gone / (4. * legs[w.look] * stride(w.fast).sin()) * std::f64::consts::TAU) % std::f64::consts::TAU; w.rest = 0.;
+            let z = norm(add(w.z, goal, (dt * 7.).min(1.))); if len(z) > 0.5 { w.z = norm([z[0], 0., z[2]]); } let gone = len([w.pos[0] - was[0], 0., w.pos[2] - was[2]]).min(8. * dt); w.phase = (w.phase + gone / gaits[w.look].round(w.fast) * std::f64::consts::TAU) % std::f64::consts::TAU; w.rest = 0.;
         }
     }
 }

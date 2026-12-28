@@ -39,6 +39,8 @@ impl Progress {
 }
 /// 12000 -> 12 000
 pub fn money(n: u32) -> String { let s = n.to_string(); s.char_indices().fold(String::new(), |mut a, (i, c)| { if i > 0 && (s.len() - i) % 3 == 0 { a.push(' '); } a.push(c); a }) }
+/// 12000 -> 12,000, as the game writes it on the screen
+pub fn commas(n: u32) -> String { money(n).replace(' ', ",") }
 
 #[cfg(test)] mod tests {
     use super::*;

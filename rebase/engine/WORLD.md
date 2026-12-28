@@ -55,7 +55,9 @@ Code: `boost.rs` (the bar), `vehicle.rs` (`blast`), `hud.rs` (`bars`), `Smoke::f
 - **From `Driver.exe`** (0x8BBE30, 0x8BEE70, 0x8BD170; not checked in the running game): engine torque x (1 + 1.5 p), grip x (1 + 0.2 p); p shoots up to 1.5 in two beats, holds at 1, falls in two. `topSpeedIncrement` (2.5) is multiplied in, but no reader was found; the speed limiter stays as it is.
 - Challenger from 72 km/h after 1.65 s: 98, with the boost 115 (test `faster`).
 - **State of the car**: the yellow bar is 1 - `Damage::total`. Above 0.9 the engine has 0.8 of its torque (the game's). At 1 the car is a wreck.
-- **Mine:** a wreck does not pull at all, smoke from 0.75, the hiss of the boost, the wider picture (the 2 m back are the game's). R repairs and fills the bar.
+- **Mine:** a wreck does not pull at all, smoke from 0.75, the hiss of the boost.
+- **Camera** (2026-12-28, not judged; 0x5D0970, read, not measured in the running game): the pressure times how fast the car is of its best: up to 4 m further back while it holds, up to 20 degrees wider, trembling; it comes slowly (1 % a step of 1/120 s). Bonnet and bumper: up to 15 degrees. `Kick` in `camera.rs`.
+- **No flames in the game:** the program knows the name `EParticleEvent_nitro`, but no file has such an effect. The boost is seen on the bar and by the camera only. R repairs and fills the bar.
 - **Missing:** the upgrades, the boost and the ram in films.
 - For pictures: `--boost`, `--fuel 40`, `--worn 0.85`.
 
@@ -66,7 +68,9 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 - **Letting go:** up to 30 m/s more at once, for up to 0.4 s; turning and sliding sideways die out by a tenth each 1/120 s. Then the "parachute" (up to 1 s) brakes the car, so that it ends about where it would have been anyway plus 5 m.
 - Challenger from 72 km/h, full charge: 110, thrown to 218, 60 km/h after the braking (test `thrown`). The strong braking after a miss is the game's.
 - A hit car is damaged 1.2 times harder (`targetDamageScale`). The ramming car takes no damage during the throw: a guess from `damageScale`, which the scripts leave at 0.
-- **Mine:** the hiss, the wider picture, the size of the camera's move. **Left out:** the shaking camera, 1.2 times the tyres' grip while braking (guess), the ban on starting in a drift, the cancel at 1.5 m of height.
+- **Camera** (2026-12-28, not judged; 0x5D0FA0, the 4 m also seen in the machine code): while it charges the camera comes up to 4 m **closer**, at full charge it is over the roof, trembling by 2 cm; let go, it flies to 2 m behind its place in 0.2 s, settles in 0.5 s. Bonnet and bumper: the picture gets 1.23 times wider, then 0.77. Until then ours moved back, which was wrong.
+- The bar burns while it charges and goes out when the key is let go (0x7AB570).
+- **Mine:** the hiss. **Left out:** trembling of the cameras on the car, 1.2 times the tyres' grip while braking (guess), the ban on starting in a drift, the cancel at 1.5 m of height.
 - For pictures: `--charge 88` (held for so many `--frames`), `--ready` (held in `--steps`). `--place 5 --traffic 40 --other 5,2.4,-7 --ram 21 --gas 1 --charge 88 --frames 108` shows a hit.
 - Seen on the way, not repaired: smoke of the tyres ends in a straight line where its pictures cut the road.
 
@@ -74,7 +78,8 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 
 `roads.rs` (the game's road graph), `traffic.rs` (cars), `pilot.rs` (the program's own driver for films, `../film/README.md`), `people.rs` (people), drawn by `CarPainter::others`. How many: menu, "Weather and traffic" (up to 60 each, 36 to begin with); kept in `sound.txt`.
 - **From the game:** roads, lanes, pavements, which roads meet; the 14 models of its set "Free Drive"; 73 people with faces, clothes, colours and skeletons.
-- **Ours:** how the cars drive (the "intelligent driver" model, crossings are reserved, two green phases of 10 s), blows between cars, the walk. The game's own animations (AGRA in `character_global.fchunk`) are not read.
+- **The game's own animations** (2026-12-28, `moves.rs`, not judged): three walks for men and three for women, the sprint when they run aside, the pause when they stand. The step follows the speed, so a foot on the ground slides 15 cm at most in a round of two steps (test `roads`). The jumps aside of the game (`Avoid_N` to `Avoid_NW`), turning round, frights at a horn and the feet on slopes (0x57F5B0) are readable, but not used yet. Drivers still sit as `sit` in `people.rs` puts them.
+- **Ours:** how the cars drive (the "intelligent driver" model, crossings are reserved, two green phases of 10 s), blows between cars.
 - Nobody can be run over, as in the game: people jump aside.
 - **Cost** at 2560x1440, Max, 36 cars and 36 people: 11.15 → 11.58 ms a frame; loading 0.75 s longer.
 - **How many cars in one picture:** every car has its own materials in the frame's list, 64 numbers each (`dress` in `carmodel.rs`), with its paint, its lights and the light map it stands in; `Piece.car` is 1 + its first material. People are material kind 4: two bones move a point (`car.vert`), the rays see stiff pieces.
@@ -111,20 +116,46 @@ Read in the game's scripts `gamelogic/felony/*.lua`; the program does the drivin
 
 ## Shift (written 2026-12-28, not judged by the user yet)
 
-Up from the car, over the city, down into another car or back into the own one. `shift.rs`: heights, the camera, which car is meant, hands for the car nobody drives. `above.rs`: what it does to the cars, the streets, the time and the picture. Only facts and numbers are the game's; flight, tilt, signs and lights are ours.
+Up from the car, over the city, down into another car or back into the own one. `shift.rs`: heights, the camera, which car is meant, hands for the car nobody drives. `above.rs`: what it does to the cars, the streets, the time and the picture. The camera, the choice of a car, the overlay and the signs are the game's (below); the way up and down and the light on the car are ours.
 
-- **Keys** (the game's: `CONTROLS.md`): Left Shift or a click goes up; again, and let go, into the car that is meant. W S A D or the mouse fly, arrows left and right turn, up and down or the wheel height, Z back to the own one. Also in the menu.
-- Heights 6, 350, 1500 and 6000 m with the game's speeds; time at 0.2. A car can be chosen at the two lower ones. The eye stays 1.8 m from the houses and out of them; it glides along walls.
+- **Keys** (the game's: `CONTROLS.md`): Left Shift or a click goes up; again, and let go, into the car that is meant. W S A D or the mouse fly, a flight to the side turns the camera too, arrows left and right turn it round the middle, up and down or the wheel height, Z back to the own one. Also in the menu.
+- **The camera after `Driver.exe`** (2026-12-28, not judged; heights, distances and angles measured in the running game, the movement only read in the code; addresses: `../code/names.txt`): a flight to the side turns it by up to 99 degrees a second round the place in the middle and, at the street, leans it by up to 11 degrees; eye and middle come after the movement (6 and 13 parts a second), so it swings into a turn. After going up it follows the car that was left until the player moves.
+  Which car: the one in the very middle, else the nearest to the middle (9.6 m at the street, 35 m higher up), and it stays until 19.2 or 50 m. **The game does not pull the camera to a car**, it only chooses by itself.
+  Ours: a mouse gathers speed faster than the keys; only at the top a flight to the side does not turn it (`RotationSpeed` is 0 there). The heading of the car is kept at every height; north is not ahead.
+- **The signs are the game's scenes** (2026-12-28, not judged): the turning ring, the red sign that shrinks into place, the card of the car that slides in, the boost bar (`Hud::live`). ZOOM IN/OUT and Z are still ours. The blue ring around the own car was our invention and is gone (the user: the game has none).
+- **Heights, measured in the running game:** the eye stands so high over the place in the middle and so far behind it, and looks right at it. Speeds are the game's, time runs at 0.2.
+
+  | Height | Up, m | Behind, m | Angle of view across (16:9) | A car can be chosen |
+  |---|---|---|---|---|
+  | 1 | 6 | 25 | 90 | yes |
+  | 2, shut in the single game | 75 | 30 | 75 | |
+  | 3 | 380 | 100 | 65 | yes |
+  | 4 | 2000 | 835 | 75 | no |
+  | 5 | 3500 | 3100 | 70 | no |
+
+  Ours: the eye stays 1.8 m from the houses and out of them and glides along walls. The game's rises or comes closer behind an obstacle; how was not looked up.
+- **The zoom keys** (`camera_functions.lua`, `buttonlayouts.lua`, the game's own hints): `Zap_Up` goes **nearer**, `Zap_Down` goes **away**. So up and RT are ZOOM IN, down and LT are ZOOM OUT. Ours were the wrong way round until 2026-12-28.
+- **The overlay** (`iris.rs`, `iris.frag`; compared with the running game): five of the game's six rings, the sixth one is never lit. They bend the light of the scene before its tone curve, what they add is cut off at 1, and the sparks are read as sRGB. Modern bends the finished picture.
+  While a car is meant, a corner at the lower right is taken out of two rings within 0.35 s, so that the car on the card is seen; the sparks go down to 0.9 besides (`HOLE`).
+- **The car on the card** (`Game::card` in `above.rs`, `car.vert`): the real model of the car that is meant, before a camera of its own. Its scale is the game's rule, its way in from the right (x 6 to 1.7 in 10.5 frames) the game's scene. **Measured:** its turn, from the matrix in the running game; its place and the angle of the camera, from points on one picture (within 3 of 2560 pixels). **Guess:** the game divides by the width of the collision box, we take the seen width times 1.11, right for the Challenger. Lamps are off, no rays see it. Looked at only with the own car, in Original by day.
+- **The top height** has the net of all streets with a red drop (`google_map_show`, `google_map_icon`) instead of the round map. Missing: the fading between the two (`minimap_to_zap_in`, `_out`).
 - **Another car:** place, direction, speed (faster, by the game's rule), paint and dents stay, our driving takes over with the car's own numbers. The own car joins the traffic, turns back into a lane and drives on; while the player is above, it is driven too. A wreck throws the player up after 2.2 s; 1 s without damage after coming back.
 - From higher up the streets are filled where the player comes down, and no car appears where he looks.
-- **Tested:** `check shift` (in `test.py`): 798 flights without a moment in a house, closer than 0.9 m to one in 5 % of the pictures; the car that was left 63 times 25 s, 95 % within 0.74 m of the middle of its lane; 24 of 24 cars change hands. Pictures: `--shift level,seconds ahead,right,down,1` (the last number takes the nearest car over): Original and Modern, High and Potato, night and rain, Vulkan errors 0. Nobody has flown it in the window yet.
+- **Tested:** `check shift` (in `test.py`): 798 flights without a moment in a house, closer than 0.9 m to one in 6 % of the pictures, straight on and in bends, never shown from inside of one; the car that was left 63 times 25 s, 95 % within 0.74 m of the middle of its lane; 24 of 24 cars change hands. Pictures: `--shift level,seconds ahead,right,down,1,0.6` (the fifth number takes the nearest car over, the sixth flies to the right at the end): Original and Modern, High and Potato, night and rain, Vulkan errors 0. Nobody has flown it in the window yet.
 - The game's mood for every height in Original and Console (`Screen::aloft`; Modern keeps its own light), and three of its sounds (up, down, not possible), not heard yet: 2026-12-28.
-- **Missing:** the trail of light on the own car; the big map from 6000 m on; locked cars (there are no missions); height 75 m, as in the single game.
-- Seen, not repaired: on one very steep street (sutro_8l_north_01) the car that was left rolled back (it now brakes harder the steeper it stands, not tried on that street again); from 6 km a large white plate stands in the upper right corner in every style, so it comes from the game's files.
+- **Missing:** the trail of light on the own car; locked cars (there are no missions); height 75 m, as in the single game.
+- Seen, not repaired: on one very steep street (sutro_8l_north_01) the car that was left rolled back (it now brakes harder the steeper it stands, not tried on that street again); from 6 km the sea in Original is made of squares of different brightness.
+- **The white plate from 6 km** (repaired 2026-12-28) was a hole in the sea. Eight plain shapes of the city's file lie where the file has no cell of its own, and were lost with it; now each gets a cell without details (`Cell::lone` in `map.rs`). The bright shards between the houses were gaps in the plain shapes with the sky behind them: looking down, the background now has the colour of the ground (`light.comp`).
+- **After the user's pictures of the game** (2026-12-28, not judged): an orange ring in the middle, a red sign when nothing can be taken, a card with badge, model, speed, strength and drift (`vehicleStats`), the keys for the height beside the map, garages over the city, Z on the own car. The burning edges we made after them are gone: they are the overlay. The dark star behind the ring on those pictures is a fault of the user's game (the user): left out.
+- **The light on the meant car** was too strong (the user) and is now weak: a light white tint and a small warm spot, as `zapraysconfig.lua` says (scale 0.5).
+- The green pulse on `shift-farest.png` is a ring of the overlay that swells once while the height changes, not a place in the city. Our copy of it over the park is gone.
+- `--shift` in a picture needs `--traffic` too: only then are the roads read.
 
 ### How the game does it
 
-Read in the game's scripts, there called "zap": `gamelogic/zap/system/zapcore.lua`, `zapmodes.lua`, `settings/zapsettings.lua`, `player/localplayer/localplayer.lua`. The program flies the camera: `shift` in `../code/names.txt`, its step is not read yet.
+Read in the game's scripts, there called "zap": `gamelogic/zap/system/zapcore.lua`, `zapmodes.lua`, `settings/zapsettings.lua`, `player/localplayer/localplayer.lua`. The program flies the camera: `shift` in `../code/names.txt`, read on 2026-12-28.
+
+The metres are those of the scripts; the running game stands at 6, 75, 380, 2000 and 3500 (above).
 
 | Height | Metres | Speed, m/s | Change of height, s (two numbers) | Mood | `sky_scale` |
 |---|---|---|---|---|---|
@@ -165,9 +196,13 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 
 - **Film tokens** ("znaczki" in the user's list: the blue ones): the game's 130 at the game's places, taken within 3.5 m, 2000 each. On the round map only close ones.
 - **Garages:** the game's ten with its prices; bought by driving there. Each brings more cars to buy (the game's list and prices), repairs the car and pays 100 a minute. All cars stay free under Cars.
-- **The map** (Tab, held): opens out of the round one in 0.22 s, streets from the game's roads, tokens, garages with names, police. How it leans and how far it reaches are the game's (`minimapsupport.lua`).
+- **The map** (2026-12-28, compared with the running game at one place, not judged; `Dial` and `Streets` in `hud.rs`, `streets` in `map.rs`): the streets are the game's own model of them (`../FORMATS.md`, "Streets of the minimap"): white streets, black edges, grey alleys, brown tracks. Until then they came from the collisions, with small ways that the game does not show.
+  Small: a camera 350 m over the car sees 110 degrees across 270 units of the 1280 screen, 3.7 m a unit. **Unfolding** (Tab, held): the picture grows by the scene `expand_map` in 15 frames, 0.25 s; the angle is 73 degrees at once, height and lean go evenly to 1700 m and 8.183 degrees; letting go is the same backwards with 110 degrees at once.
+  Still different: the signs of activities, challenges and dares; which garage is shown at the rim; the flashes of the frame (`minimap_flash_*`).
+- **The game's own instruments** (2026-12-28, not judged): speed, badges, state of the car and boost are played from the game's files (`scenes.rs`, started in `Hud::live`; `../FORMATS.md`, "Interface"), 0.01 ms. HINT and the keys in Shift are still ours. If the package cannot be read, ours come back.
+- **The instruments after the game** (2026-12-28, from the user's 54 pictures in `D:\Windows\Pictures\Screenshots\driver-reference`, sizes measured on them): patrol cars are blue dots, those of a chase white with red around; LOSE THE COPS and LEAVING THE CHASE IN n under the map; the money for 4 s after it changed (not after the garages' rent); the hint in the place of HINT and the bar; the song as two lines with its three keys above HINT; the bar orange with a spark and a ring while boost or ram work.
 - **Hints** (the key above Tab): one at a time, about what can be done now. The texts are ours.
-- **Pictures:** `--unfold` (needs `--traffic`, which reads the roads), `--hint n`, `--police`, `--chase n`, `--menu garages|shop|mods`.
+- **Pictures:** `--unfold [0-1]` (how far; needs `--traffic`, which reads the roads), `--hint n`, `--purse`, `--song n`, `--police`, `--chase n`, `--menu garages|shop|mods`.
 - **Missing:** the game's own films behind the tokens, challenges, garages' upgrades, money from driving well.
 
 ## Sound and music (2026-12-27, not heard by the user yet)
@@ -175,8 +210,8 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 The game's own sounds, played by its own rules: `wwise.rs` reads the banks and plays them, `vorbis.rs` unpacks the longer ones, `sound.rs` tells them what the cars do. Formats and where each number comes from: `../FORMATS.md`, "Sounds".
 - **Works in tests:** engine and exhaust of 150 cars (19 of them made of grains), rolling, skidding, knocks of the springs, wind, hits, scraping, pops after letting the gas go, the city around, the menu. `check sounds file.wav [car] [city]` drives through ten situations without a sound card and writes a recording.
 - **Mine, not the game's:** the noise of the wind (the game has a model of air), how hard a hit or a scrape is, which of the four kinds of ambience plays where in the city.
-- **Missing:** sirens, horns, reverb, tunnels, voices, sounds of missions.
-- **Music:** 76 songs of free driving in the game's order, with the artist and the title from the recordings. Menu, "Sound and music"; keys M (on, off), comma and full stop (before, next). A panel shows the song for 5 s. Loudness of both is in `sound.txt` next to the program. No cover pictures of the songs were found in the interface packages (`media/GUI_*.fchunk`, `billboards.sp`, `Fonts`, `NonCityGadgets`: 168 pictures looked at). The "DRV SF" sleeve in the panel is the game's, probably `SocialUpdate_icon`; the buttons are drawn by us.
+- **Missing:** horns, reverb, tunnels, voices, sounds of missions.
+- **Music:** 76 songs of free driving in the game's order, with the artist and the title from the recordings. Menu, "Sound and music"; keys M (on, off), comma and full stop (before, next). Two lines show the song for 5 s. Loudness of both is in `sound.txt` next to the program. No cover pictures of the songs were found in the interface packages (`media/GUI_*.fchunk`, `billboards.sp`, `Fonts`, `NonCityGadgets`: 168 pictures looked at). The signs of the keys are drawn by us.
 - `DriverSF.exe` (everything in one) has only the sounds of cars; the music alone is 1.2 GB.
 
 ## Weather on the car, blizzard, fog (the user's wish, 2026-12-27, not judged yet)

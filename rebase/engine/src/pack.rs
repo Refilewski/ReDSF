@@ -82,6 +82,7 @@ impl Dds {
     }
     /// The largest level as RGBA
     pub fn rgba(&self) -> Res<crate::png::Image> {
+        if self.kind() == [0; 4] && u32_(&self.bytes, 88) == 32 { let (w, h) = (self.w(), self.h()); let mut px = self.bytes.get(128..128 + w * h * 4).ok_or("a texture ends too early")?.to_vec(); for q in px.chunks_exact_mut(4) { q.swap(0, 2); } return Ok(crate::png::Image { w, h, px }); } // not compressed: blue, green, red, alpha
         let (w, h, five) = (self.w(), self.h(), match self.kind() { b"DXT1" => false, b"DXT5" => true, k => return Err(format!("a texture of an unknown kind {}", text(k))) }); let mut px = vec![0u8; w * h * 4]; let block = if five { 16 } else { 8 };
         for (i, b) in self.bytes[128..].chunks_exact(block).take(w.div_ceil(4) * h.div_ceil(4)).enumerate() {
             let (bx, by) = (i % w.div_ceil(4) * 4, i / w.div_ceil(4) * 4); let c = &b[block - 8..]; let (c0, c1) = (u16_(c, 0) as u32, u16_(c, 2) as u32);
