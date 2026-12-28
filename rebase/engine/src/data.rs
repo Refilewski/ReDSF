@@ -41,6 +41,7 @@ pub fn loudness() -> [f64; 7] { let t = own("sound.txt").and_then(|f| fs::read_t
 pub fn hands() -> [f64; 3] { let t = own("controls.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0., 0.6, 1.].map(|d| v.next().unwrap_or(d)) }
 /// The player's own keys, see `Controls::own`
 pub fn keys() -> Option<String> { fs::read_to_string(own("keys.txt")?).ok() }
+pub fn keep_keys(text: &str) -> Result<(), String> { let f = own("keys.txt").ok_or("the program does not know where it is")?; fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display())) }
 pub fn keep_hands(v: [f64; 3]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 pub fn keep_loudness(v: [f64; 7]) { if let Some(f) = own("sound.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 
