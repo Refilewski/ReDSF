@@ -5,7 +5,7 @@
 //! Vertex, 32 bytes:  +0 f32 x3 place in the world   +12 f16 x4 uv, uv2   +20 f16 x2 uv3   +24 i8 x4 normal; w: height of the leaf in the crown
 //!                    +28 u8 x4 depends on the material: sky light, sun, atlas tile x, y or blend weight
 use crate::{collision::CellData, pack::*};
-use std::{collections::HashMap, path::Path};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 pub const CELL: f64 = 512.;
 /// The map of the sea: metres of a square, how many of them on a side
@@ -122,12 +122,20 @@ pub struct Group { pub material: usize, pub first: usize, pub count: usize, pub 
 #[derive(Default)]
 pub struct Mesh { pub verts: Vec<u8>, pub index: Vec<u32>, pub groups: Vec<Group>, pub spans: Vec<(u32, u32, u32)> }
 /// A thing that can be knocked over. m: rows are its axes, the last one its place; lo, hi: its size in them; foot: the part near the ground (x from, to, z from, to)
-#[derive(Clone)] pub struct Spot { pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool }
+#[derive(Clone)] pub struct Spot { pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool, /* what it breaks into; empty: it stays whole */ pub bits: Arc<Vec<Bit>>, /* its own light from the list of its cell */ light: Option<[f32; 2]>, bare: bool }
+/// A piece that a thing breaks into, from the game's own list (`breaks`). m: its place in the thing before it broke; stays: the stump that is left in the ground
+#[derive(Clone)] pub struct Bit { model: Uid, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub kind: u8, pub stays: bool }
+/// Marks an instance that is a piece of a broken thing
+const WRECK: u32 = 1 << 31;
 /// The two models of a hydrant, recognised by eye
 const HYDRANTS: [Uid; 2] = [0x2576be4e810f1200, 0x2b12a3468d4912c0];
 impl Spot {
     pub fn world(&self, p: [f64; 3]) -> [f64; 3] { [0, 1, 2].map(|k| p[0] * self.m[0][k] + p[1] * self.m[1][k] + p[2] * self.m[2][k] + self.m[3][k]) }
     pub fn middle(&self) -> [f64; 3] { self.world([0, 1, 2].map(|k| (self.lo[k] + self.hi[k]) / 2.)) }
+    #[cfg(test)] pub fn plain(m: [[f64; 3]; 4], lo: [f64; 3], hi: [f64; 3], foot: [f64; 4]) -> Spot { Spot { cell: 0, n: 0, m, lo, hi, foot, kind: 0, wet: false, bits: Default::default(), light: None, bare: false } }
+    #[cfg(test)] pub fn breaking(mut self, all: &[([f64; 3], [f64; 3], [f64; 3], bool)]) -> Spot { self.bits = Arc::new(all.iter().map(|&(at, lo, hi, stays)| Bit { model: 0, m: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], at], lo, hi, kind: 0, stays }).collect()); self }
+    /// A piece in the world: its axes, the last one its place
+    pub fn placed(&self, b: &Bit) -> [[f64; 3]; 4] { let turn = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| v[0] * self.m[0][k] + v[1] * self.m[1][k] + v[2] * self.m[2][k]) }; [turn(b.m[0]), turn(b.m[1]), turn(b.m[2]), self.world(b.m[3])] }
     /// Its foot seen from above
     pub fn foot(&self) -> Vec<[f64; 2]> { let [a, b, c, d] = self.foot; crate::collision::hull([[a, c], [b, c], [b, d], [a, d]].map(|[x, z]| { let p = self.world([x, self.lo[1], z]); [p[0], p[2]] }).to_vec()) }
     /// kg, from its size: a bollard 15, a bin 30, a lamp post 250. A guess
@@ -141,7 +149,7 @@ pub struct Cell { pub name: String, pub min: [f64; 2], entry: Entry, pub top: Op
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shells { All, Always, Far } // Far: only where the full detail is not loaded (low quality terrain and the like)
 
-pub struct Map { pack: Pack, pub cells: Vec<Cell>, pub materials: Vec<Material>, by: HashMap<Uid, usize>, pub textures: HashMap<Uid, Entry>, lib: Library, shells: Vec<Instance>, around: (Pack, Library), falls: HashMap<Uid, Shape> } // textures: a place after the end of `pack` is one in the file of what lies around the city
+pub struct Map { pack: Pack, pub cells: Vec<Cell>, pub materials: Vec<Material>, by: HashMap<Uid, usize>, pub textures: HashMap<Uid, Entry>, lib: Library, shells: Vec<Instance>, around: (Pack, Library), falls: HashMap<Uid, Shape>, breaks: HashMap<Uid, Arc<Vec<Bit>>> } // textures: a place after the end of `pack` is one in the file of what lies around the city
 const AROUND: f64 = 100.; // how much larger the game draws it (its world matrix), from the middle of the world
 pub const ABOVE: [Uid; 2] = [0x2AC6B99EF4491250, 0x2AC6B924F2491250]; // the whole city seen from above: colour and light, for the plain ground far away
 const AROUND_LIGHT: Uid = 0x2CAEB5C068491250; // its light map: red the light from around, green the sun
@@ -175,7 +183,7 @@ impl Map {
         }
         let mut left: Vec<bool> = vec![true; shells.len()]; for &i in cells.iter().flat_map(|c| &c.shells) { left[i] = false; } // without these eight there was a hole in the sea, seen from high above
         for (i, q) in shells.iter().enumerate().filter(|q| left[q.0]) { cells.push(Cell { name: format!("lone-{i}"), min: [q.m[3][0] - CELL / 2., q.m[3][2] - CELL / 2.], entry: all, top: None, walls: None, detail: false, shells: vec![i], lone: true }); }
-        let mut m = Map { pack: s, cells, materials, by, textures, lib, shells, around: (far, own), falls: HashMap::new() }; m.falls = m.falling(); for i in 0..m.materials.len() { m.materials[i].leaf = m.leaves(&m.lib, m.materials[i].uid); } Ok(m)
+        let mut m = Map { pack: s, cells, materials, by, textures, lib, shells, around: (far, own), falls: HashMap::new(), breaks: HashMap::new() }; m.breaks = m.breaking().unwrap_or_else(|e| { crate::log!("What things break into: {e}"); HashMap::new() }); m.falls = m.falling(); for i in 0..m.materials.len() { m.materials[i].leaf = m.leaves(&m.lib, m.materials[i].uid); } Ok(m)
     }
     /// Is this the material of flat leaves: the buffers say so
     fn leaves(&self, lib: &Library, uid: Uid) -> bool { lib.subs.values().any(|s| s.material == uid && lib.vbs.get(&s.vb).is_some_and(leafy)) }
@@ -186,20 +194,42 @@ impl Map {
         guarded("MegaMesh.sp", || Ok((self.bake([0.; 2], &mut all.iter(), &self.around.1)?, *self.textures.get(&AROUND_LIGHT).ok_or("no light map")?)))
     }
 
-    /// Models of things a car knocks over: small, on the ground, made only of the materials for props
+    /// Points of a model of the library, with everything that belongs to it
+    fn points(&self, part: &Part, good: &dyn Fn(&Material, &Sub) -> bool) -> Option<Vec<[f32; 3]>> {
+        let own = Library::default(); let mut out = vec![]; for u in &part.subs { let sub = self.lib.subs.get(u)?; let m = &self.materials[*self.by.get(&sub.material)?]; if !good(m, sub) { return None; } out.extend(self.local(&own, sub, m).ok()?.0.iter().map(|v| v.pos)); } (!out.is_empty()).then_some(out)
+    }
+    /// Models of things a car knocks over: small, on the ground, made only of the materials for props; or in the game's list with pieces they break into, which are also the masts with traffic lights over the street
     fn falling(&self) -> HashMap<Uid, Shape> {
-        let own = Library::default(); let mut out = HashMap::new();
+        let mut out = HashMap::new();
         for (uid, part) in &self.lib.parts {
-            let mut pts: Vec<[f32; 3]> = vec![]; let good = !part.subs.is_empty() && part.subs.iter().all(|u| { let Some(sub) = self.lib.subs.get(u) else { return false }; let Some(&n) = self.by.get(&sub.material) else { return false }; let m = &self.materials[n]; if !(m.path.contains("/prop_") || m.path.contains("trafficlight")) || sub.count > 9000 { return false; } let Ok(v) = self.local(&own, sub, m) else { return false }; pts.extend(v.0.iter().map(|v| v.pos)); true });
-            if !good || pts.is_empty() { continue; } let side = |k: usize, top: f32| pts.iter().filter(|p| p[1] <= top).fold([f32::MAX, f32::MIN], |a, p| [a[0].min(p[k]), a[1].max(p[k])]).map(|x| x as f64); let [x, y, z] = [0, 1, 2].map(|k| side(k, f32::MAX));
-            if (x[1] - x[0]).max(z[1] - z[0]) > 7. || !(0.25..15.).contains(&(y[1] - y[0])) || y[0].abs() > 0.35 { continue; } let low = y[0] as f32 + 0.8; let (a, b) = (side(0, low), side(2, low)); out.insert(*uid, ([x[0], y[0], z[0]], [x[1], y[1], z[1]], [a[0], a[1], b[0], b[1]]));
+            let breaks = self.breaks.contains_key(uid); let Some(pts) = self.points(part, &|m, sub| (breaks || m.path.contains("/prop_") || m.path.contains("trafficlight")) && sub.count <= 9000) else { continue };
+            let side = |k: usize, top: f32| pts.iter().filter(|p| p[1] <= top).fold([f32::MAX, f32::MIN], |a, p| [a[0].min(p[k]), a[1].max(p[k])]).map(|x| x as f64); let [x, y, z] = [0, 1, 2].map(|k| side(k, f32::MAX));
+            if (x[1] - x[0]).max(z[1] - z[0]) > if breaks { 10.5 } else { 7. } || !(0.25..15.).contains(&(y[1] - y[0])) || y[0].abs() > 0.35 { continue; } let low = y[0] as f32 + 0.8; let (a, b) = (side(0, low), side(2, low)); out.insert(*uid, ([x[0], y[0], z[0]], [x[1], y[1], z[1]], [a[0], a[1], b[0], b[1]]));
         } out
+    }
+    /// What the things in the game's list PROP break into. After its header of 0x20 bytes come 155 things and a few more, 0x70 each, then the pieces, 0x60 each: a matrix, the model, the place of its shape in GEPM; at 0x54 1: it stays in the ground.
+    /// A thing has at 0x5C the number of its first piece and at 0x60 how many. Read from the files; that the matrix stands before the model is seen in where the pieces land
+    fn breaking(&self) -> Res<HashMap<Uid, Arc<Vec<Bit>>>> {
+        let top = root(&self.pack)?; let n = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(&self.pack, &["NONR"])?; let (p, g) = (n.down(&self.pack, &["PROP"])?.read(&self.pack)?.into_owned(), n.down(&self.pack, &["GEPM"])?.read(&self.pack)?.into_owned());
+        guarded("Pieces of the props", || {
+            let (things, from) = (u32_(&p, 8) as usize, u32_(&p, 16) as usize); let mut out = HashMap::new();
+            for i in 0..u32_(&p, 4) as usize {
+                let r = things + i * 0x70; let (first, many) = (u16_(&p, r + 0x5C) as usize, p[r + 0x60] as usize); if many == 0 { continue; }
+                let bits: Vec<Bit> = (first..first + many).filter_map(|k| { let o = from + k * 0x60; let model = u64_(&p, o + 0x40); let pts = self.points(self.lib.parts.get(&model)?, &|_, _| true)?; let end = |k: usize, f: fn(f32, f32) -> f32, a: f32| pts.iter().fold(a, |a, q| f(a, q[k])) as f64;
+                    Some(Bit { model, m: std::array::from_fn(|a| std::array::from_fn(|b| f32_(&p, o + a * 16 + b * 4) as f64)), lo: [0, 1, 2].map(|k| end(k, f32::min, f32::MAX)), hi: [0, 1, 2].map(|k| end(k, f32::max, f32::MIN)), kind: material_of(&g, u32_(&p, o + 0x48) as usize).unwrap_or(0), stays: p[o + 0x54] == 1 }) }).collect();
+                if bits.iter().any(|b| !b.stays) { out.insert(u64_(&p, r + 0x40), Arc::new(bits)); }
+            } Ok(out)
+        })
+    }
+    /// The pieces of a broken thing as a picture of their own; the number of a span is the number of the piece
+    pub fn wreck(&self, s: &Spot) -> Res<Mesh> {
+        let all: Vec<Instance> = s.bits.iter().enumerate().map(|(i, b)| Instance { model: b.model, m: s.placed(b), light: s.light, bare: s.bare, n: WRECK | i as u32 }).collect(); let mut m = self.bake(self.cells[s.cell].min, &mut all.iter(), &Library::default())?; for q in &mut m.spans { q.0 &= !WRECK; } Ok(m)
     }
     /// The material of every prop: the block PROP lists them (0x70 bytes each: model, shape), GEPM beside it holds the shapes with their type, whose upper byte is the material
     fn prop_kinds(&self) -> Res<HashMap<Uid, u8>> { prop_kinds(&self.pack) }
     /// Everything in the city that can be knocked over
     pub fn spots(&self) -> Res<Vec<Spot>> {
-        let kinds = self.prop_kinds().unwrap_or_default(); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model) }); } } } Ok(out)
+        let kinds = self.prop_kinds().unwrap_or_default(); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model), bits: self.breaks.get(&q.model).cloned().unwrap_or_default(), light: q.light, bare: q.bare }); } } } Ok(out)
     }
     /// The same as `detail` in two parts: what stays, and what can be knocked over
     pub fn parted(&self, cell: usize) -> Res<(Mesh, Mesh)> {
@@ -252,7 +282,7 @@ impl Map {
             for uid in &part.subs {
                 let Some(sub) = own.subs.get(uid).or_else(|| self.lib.subs.get(uid)) else { continue }; let &n = self.by.get(&sub.material).ok_or("a shape without its material")?; let mat = &self.materials[n]; if mat.path.starts_with("occluder") { continue; }
                 if !cache.contains_key(uid) { cache.insert(*uid, self.local(own, sub, mat)?); } let (verts, tri, leaf) = &cache[uid];
-                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
+                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if q.n & WRECK != 0 || self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
                 let centre = if *leaf { mat.number("g_fTreeCenterAltitude", 0.) } else { 0. }; let middle: [f32; 3] = std::array::from_fn(|k| (m[3][k] + centre * m[1][k]) as f32); let wide = from_half(to_half(tall));
                 let shade = mat.four("g_vec4ColourVariation", [0.; 4]).map(|x| x as f32); let tree = (t[3][0] + 10. * t[3][1] + t[3][2]).rem_euclid(1.); let turn = mat.four("g_vec4GeomVariation", [0.; 4]).map(|x| x as f32); let bend = mat.number("g_fQuadRotationCompensation", 0.) as f32;
                 // leaves: from the middle of the crown, in a tree of size 1, and the largest of these numbers in whole metres
@@ -373,7 +403,9 @@ impl V {
     #[test] fn materials() { let Ok(g) = crate::data::need_game() else { return }; let pack = Pack::open(&g.join("Install/san_francisco.dngc")).unwrap(); let k = prop_kinds(&pack).unwrap(); println!("{} models", k.len()); assert!(k.len() >= 140 && k[&HYDRANTS[0]] == 36 && k[&0x2626de59996a1200] == 41 && k[&0x257ec550ce0f1200] == 13); }
 }
 
+/// The game's material of a shape in GEPM: the upper byte of its type
+fn material_of(g: &[u8], at: usize) -> Option<u8> { let at = at + 0x20; if at + 16 > g.len() { return None; } let (size, body) = (u32_(g, at) as usize, u32_(g, at + 4) as usize); if size != body + 16 || at + size > g.len() { return None; } (at + 16..at + size).step_by(0x60).map(|o| u32_(g, o + 0x44) >> 8).find(|k| (1..64).contains(k)).map(|k| k as u8) }
 fn prop_kinds(pack: &Pack) -> Res<HashMap<Uid, u8>> {
         let top = crate::pack::root(pack)?; let n = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(pack, &["NONR"])?; let (p, g) = (n.down(pack, &["PROP"])?.read(pack)?.into_owned(), n.down(pack, &["GEPM"])?.read(pack)?.into_owned());
-        crate::pack::guarded("Props", || { let mut out = HashMap::new(); for i in 0..u32_(&p, 4) as usize { let r = 0x60 + i * 0x70; let at = 0x20 + u32_(&p, r + 24) as usize; if at + 16 > g.len() { continue; } let (size, body) = (u32_(&g, at) as usize, u32_(&g, at + 4) as usize); if size != body + 16 || at + size > g.len() { continue; } if let Some(k) = (at + 16..at + size).step_by(0x60).map(|o| u32_(&g, o + 0x44) >> 8).find(|k| (1..64).contains(k)) { out.insert(crate::pack::u64_(&p, r), k as u8); } } Ok(out) })
+        crate::pack::guarded("Props", || { let mut out = HashMap::new(); for i in 0..u32_(&p, 4) as usize { let r = 0x60 + i * 0x70; if let Some(k) = material_of(&g, u32_(&p, r + 24) as usize) { out.insert(crate::pack::u64_(&p, r), k); } } Ok(out) })
     }
