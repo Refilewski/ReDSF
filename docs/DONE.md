@@ -1,0 +1,131 @@
+# Done: what of the real game is in the engine
+
+Everything of Driver: San Francisco (PC, 1.04) that `rebase/engine` already does, and how it is known. What is missing: `TODO.md`, part 1. How each thing works: the document in the last column.
+
+**How it is known**
+
+- **measured**: the same thing was done in the running game and in ours and the numbers were compared
+- **program**: read in `Driver.exe`; the numbers are the game's, but it was not compared side by side
+- **files**: read from the game's files or scripts, so it is the game's own data
+- **ours**: written by us in the place of something of the game that is not known or not read yet
+
+After every finished point: a line here, the point out of `TODO.md`.
+
+## City and picture
+
+| What | How it is known | Document |
+|---|---|---|
+| The whole city: 532 cells, full detail to 900 m, the game's simple blocks beyond | files, checked against a second reader: 0 differences | `WORLD.md`, `FORMATS.md` |
+| Light stored in the files (vertices, blocks, ground), shadows of the sun with the game's reach for each part of the city | measured | `PICTURE.md`, "Original" |
+| Paint, glass, lamps, people, sea, sky, haze, glow, exposure as in the game's shaders | measured | `PICTURE.md` |
+| All 19 moods with their colour tables | measured | `PICTURE.md` |
+| The picture of the consoles (colour table, grain, dark frame), which the PC version left out | measured | `PICTURE.md` |
+| The own moods of the heights of Shift | files | `WORLD.md`, "Shift" |
+| Exhaust from 137 of 150 cars, with the game's numbers and picture | files | `WORLD.md`, "Boost" |
+| Tyre smoke: the game's texture and amount; how it moves is ours | program | `physics.md` |
+
+## Driving
+
+| What | How it is known | Document |
+|---|---|---|
+| All 150 cars with their own numbers | files | `FORMATS.md` |
+| 25 steps a second, one tyre formula, the grip's delay at low speed, the hidden help in a slide | program and measured (recorded drives, step by step) | `physics.md` |
+| Engine, gears, clutch, brakes, springs, handbrake, reverse | measured | `physics.md` |
+| The road under the wheels, its height and kind | measured | `physics.md` |
+| Steering from keys and pad, dead zones | program | `CONTROLS.md` |
+| Blows against walls: no bounce, friction, at most 0.35 rad/s of turning a blow | program and measured (101 blows) | `WORLD.md`, "Physics" |
+| Boost: bar, pressure, torque, losses | program and measured | `WORLD.md`, "Boost" |
+| Ram: charge, throw, braking after a miss | program and measured | `WORLD.md`, "The ram" |
+| Driving up the ramp truck and jumping off it | the deck from its mesh; the blow after the game's law | `WORLD.md` |
+
+## Damage and things on the street
+
+| What | How it is known | Document |
+|---|---|---|
+| How much a blow does, which parts take it, when they come loose and fall off, three states of cracks in the glass | program, one blow measured | `WORLD.md`, "Damage" |
+| Dented shapes, hinges and bodies of the parts; the sheet of dents and scratches | files | `WORLD.md`, "Damage" |
+| Bollards, bins, lamp posts, shelters, hydrants fall over and break into the game's own 335 pieces | files | `WORLD.md`, "Things that fall over" |
+| They cost the car neither life nor speed | measured | `compare.md`, "Things on the street" |
+| They stand again when the game would have forgotten their square (the 18 nearest are kept) | program | `WORLD.md` |
+
+## Cameras
+
+| What | How it is known | Document |
+|---|---|---|
+| Behind the car, bonnet, bumper, the driver's eyes: place, angle of view, sway, lean, blows | measured | `compare.md`, "The cameras as tests" |
+| Looking aside and back with the stick and the mouse | measured (stick), program (mouse) | `CONTROLS.md` |
+| Camera of the boost and of the ram | measured | `WORLD.md` |
+| Camera of Shift: heights, distance, angle of view, turning, leaning, swinging | measured | `compare.md` |
+
+## Shift
+
+| What | How it is known | Document |
+|---|---|---|
+| The five heights (one is shut in the single game), speeds, time at 0.2 | files and measured | `WORLD.md`, "Shift" |
+| Which car is chosen, and how it gets faster when it is taken | files, program | `WORLD.md`, "Shift" |
+| The ring, the red sign, the card of the car with the turning model, the rings over the picture, the net of streets at the top | files, compared with the running game at three places | `WORLD.md`, "Shift" |
+| Its sounds: up, down, hum, wind | files | `WORLD.md`, "Shift" |
+
+## Traffic, people, police
+
+| What | How it is known | Document |
+|---|---|---|
+| Roads, lanes, crossings, pavements: 1695 roads, 8014 stretches of lane | files, compared with the memory of the running game | `FORMATS.md`, "Roads for traffic" |
+| As many cars as in the game, its models for each road, its speed on each road | program, files | `WORLD.md`, "Traffic and people" |
+| Braking for a player who stands in the lane; driving on after a hit | measured | `WORLD.md`, "Traffic and people" |
+| When drivers use the horn, how often and how long | program | `WORLD.md`, "Sound" |
+| 73 people with their faces, clothes and skeletons, the game's walks, sprint and eight jumps aside | files | `WORLD.md`, "Traffic and people" |
+| Police: what starts a chase, how many cars, where new ones come from, when it ends | files | `WORLD.md`, "Police" |
+| **Ours:** how the cars keep their distance, change lanes and pass crossings; how patrol cars find their way, steer and ram | ours | `WORLD.md` |
+
+## Interface
+
+| What | How it is known | Document |
+|---|---|---|
+| Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
+| The small map: the game's own model of the streets, its camera, how it unfolds | files and measured at one place | `WORLD.md`, "Tokens, garages, money, the map" |
+| The game's letters, digits, words and plates | files | `FORMATS.md` |
+| The game's keys and pad buttons, read from the player's own files | files | `CONTROLS.md` |
+
+## Money, garages, tokens
+
+| What | How it is known | Document |
+|---|---|---|
+| 130 film tokens and 10 garages at their places, prices, which cars each garage sells | files | `WORLD.md`, "Tokens, garages, money, the map" |
+| Money for drifts, jumps, overtaking, near misses, boost, turns and rolls | program | `WORLD.md`, the same chapter |
+
+## Sound and music
+
+| What | How it is known | Document |
+|---|---|---|
+| Engine and exhaust of 150 cars, 19 of them out of grains | files, the game's own rules | `WORLD.md`, "Sound and music" |
+| Tyres, springs, hits, scraping, horns, voices of people, the parts of the city, menu | files | `WORLD.md` |
+| 76 songs of free driving with artist and title | files | `WORLD.md` |
+
+## Read, but not in the engine
+
+| What | State | Document |
+|---|---|---|
+| All 1598 scripts, readable again; 9996 of 10 006 functions give the same bytecode when compiled again | tools | `missions.md` |
+| The first mission runs to its end on stand-ins, without the engine | tools | `missions.md` |
+| The save `autosave.dat` | read only | `FORMATS.md`, "The save" |
+| Texts and subtitles in all languages | subtitles not used yet | `FORMATS.md` |
+| Names for functions and fields of `Driver.exe` | `../rebase/code/names.txt` | `code.md` |
+
+## How close
+
+Measured on 2026-12-28 against the running game (`../rebase/compare/measured.json`, traps and details in `compare.md`):
+
+| Compared with the clean game | How far apart |
+|---|---|
+| Picture, 24 places, 15 of them chosen by chance | mean difference per pixel 0.009 (median; 0 is the same, 1 is black against white), from 0.003 to 0.031 |
+| Picture, all 19 moods, one street | 0.005 (median), from 0.002 to 0.008 |
+| Picture of the consoles, 3 places | 0.007, 0.011 and 0.015 |
+| Brightness of the whole picture, all of the above | at most 0.005 |
+| Camera behind the car, driving and into a wall | 0.6 and 1.8 cm on average, at most 5 cm; looking back during a crash up to 53 cm |
+| Cameras on the bonnet, the bumper and in the driver's eyes | 0.4 cm or less on average; the bumper camera up to 15 cm off while looking back |
+| Camera of Shift, 4 flights | 0.4 to 2.3 m on average, at heights from 6 m to 3.5 km. Weakest at street height: 1 m on average and 4 m after turning |
+| Road under the wheels, 47 789 points | none missing, height within 0.4 mm (median), 99 of 100 within 3.2 cm |
+| Engine, 12 112 recorded beats | within 0.2 % in 99 of 100 |
+| Turning of the car, the same recordings | 0.2 to 0.5 °/s (median), 90 of 100 within 2.7 °/s |
+| 24 drives with the same keys, 3 cars | 0.6 m on the way (median), 1.5 m at the end (median), at most 9.9 m |

@@ -5,8 +5,8 @@ Goal: picture and driving 1:1 with the game. The reference is the clean game wit
 - **For Claude:** MCP `dsf-pair` (`mcp_server.py`): `start_game`, `state`, `cars`, `car`, `teleport`, `photos`, `drive`, `traffic`, `engine` (an order for our engine), `lua` (Lua in the game), `stop_game`.
 - **For the user:** "The same place in the real game" in the engine's menu takes the real game to the same place and car. If the game is not running, it is started (about 1 min).
 - **After a change in the engine, without the game:** `python shots.py --save` before and `python shots.py` after it: 17 pictures of both looks, day, night, rain, snow, storm and the bay, about 7 s. The same program gives the same pictures to the pixel, so any difference comes from the change.
-- **Pictures for the main `README.md`:** `python gallery.py` takes the scenes of `gallery.txt` again, signs them (style, quality and weather in the upper left corner, ReDSF in the lower right; the user's wish) and makes `images/` and `slider.html`, 45 s. Since 2026-12-27 fewer of them: no arrows, no DLSS 5, the game beside Original and Modern (`looks.jpg`), one picture taken apart (`layers.jpg`), `weather.jpg`, `modern.jpg`. Pictures of the real game are not signed ReDSF. Every new picture goes through it; a finished one: `--stamp FILE`. The game's side: `out/gallery/game-*.png`, taken with `photos`.
-- Without MCP: `python pair.py picture shadows ao`. Pictures go to `out/` (not in the repository, they are from the game). Finished comparisons for the main `README.md` are in `images/`, at the user's request.
+- **Pictures for the main `../README.md`:** `python gallery.py` takes the scenes of `gallery.txt` again, signs them (style, quality and weather in the upper left corner, ReDSF in the lower right; the user's wish) and makes `images/` and `slider.html`, 45 s. Since 2026-12-27 fewer of them: no arrows, no DLSS 5, the game beside Original and Modern (`looks.jpg`), one picture taken apart (`layers.jpg`), `weather.jpg`, `modern.jpg`. Pictures of the real game are not signed ReDSF. Every new picture goes through it; a finished one: `--stamp FILE`. The game's side: `out/gallery/game-*.png`, taken with `photos`.
+- Without MCP: `python pair.py picture shadows ao`. Pictures go to `out/` (not in the repository, they are from the game). Finished comparisons for the main `../README.md` are in `images/`, at the user's request.
 
 ## State
 
@@ -16,14 +16,15 @@ Goal: picture and driving 1:1 with the game. The reference is the clean game wit
 |---|---|---|
 | street 1 (-432.7, 2009.1) and street 2 (-320.2, 1947.9), car 62 | 0.052 | 0.010 and 0.005 |
 | street 2, cars 184, 280, 173 | | 0.006, 0.005, 0.005 |
-| street 2, the other 18 moods | | 0.003-0.008 |
+| street 2, all 19 moods, again on 2026-12-28 | | 0.002-0.008, median 0.005 |
 | motorway (-1706.5, -4090.5, 107.5) | 0.019 | 0.014 |
 | (678, -2776.5, 177.5) | 0.019 | 0.009 |
 | hills (-4264.6, 1248.4, 87.5) | 0.015 | 0.012 |
 | centre (839.3, 2151.6, 137.4) | 0.015 | 0.012 |
 | bridge (-3045, -978.7, 172.5) | 0.040 | 0.013 |
 | 14 random places | | 0.003-0.018; a fence up close 0.022; under the high bridge 0.010; a phone box knocked over in the game 0.050 |
-| Console picture, 3 places and 7 moods | | 0.005-0.012 |
+| **24 places again, 2026-12-28** (`measure.py`, no traffic; downtown a second time, because cars of the game stood in the first picture) | | 0.003-0.031, median 0.009; worst: trees close by, one of them a random place with grass and leaves |
+| Console picture, 3 places and 7 moods; the 3 places again on 2026-12-28 | | 0.005-0.012; 0.007, 0.011, 0.015 |
 
 What is left is small: leaves, drifting clouds, edges (FXAA, the game uses MLAA), thinner wires far away, slightly brighter distant spans and billboards, the colour of the bridge railing.
 Not our mistakes: a phone box knocked over by a teleport onto the pavement, missing pillars in street 1 and the top of a tower in street 2 (the game hides them by mistake), exhaust smoke, the driver's hands, paper, tyre marks, traffic lights.
@@ -36,9 +37,15 @@ Not our mistakes: a phone box knocked over by a teleport onto the pavement, miss
 | throttle, brake and reverse, 7 s | 8.1 → 1.7 m |
 | throttle and full lock, into a wall | 2.6 → 0.6 m |
 
+**24 drives, 2026-12-28** (`measure.py drives`: cars 62, 173 and 276, four tests, each twice): on the way 0.58 m apart (median; 0.15 to 1.12), at the end 1.5 m (median; 0.6 to 9.9), speed 0.7 km/h (median). Far apart at the end only after walls: `turn` with 173 (5.0 and 8.3 m) and 276 (5.2 and 6.9), `slalom` with 62 (7.7) and 173 (4.9 and 9.9). The game's own two drives differ by up to 6 m in length, so one drive proves little. **Until that evening `pair.DRIVES` was overwritten by a second table of the same name** (the drives of the cameras), so `drive` of the MCP server knew none of the tests; the second one is called `VIEWED` now.
+
 Hits against walls (`impulse`, `collide`) are fitted to 101 hits recorded in the game. Error 4 beats after the hit: rotation 18.8 → 6.9 °/s, speed 3.0 → 1.9 km/h. Found on the recordings:
 - One hit speeds up the rotation by at most **0.35 rad/s**; the rest of the push goes into the path. Slowing the rotation down is not limited. Confirmed by measurements, not found in the game's code.
 - The car does not bounce (0). Friction is 0.3 in a hard hit and almost zero when scraping.
+
+## Measuring everything again
+
+`python measure.py places|console|moods|drives|gallery` beside the running game (`gallery`: the game's side of the pictures of `gallery.py`; `place downtown`: one known place once more), `again [names]` only our pictures once more after a change in the engine (without the game), `sheets` the pictures and tables for the README. Numbers: `measured.json`. Traps met: `DSF.quiet` alone leaves cars in the picture for a while, so the script switches the traffic off; the game's list of moods has 74 entries, 19 are real ones.
 
 ## The cameras as tests (2026-12-28)
 
@@ -51,11 +58,22 @@ Hits against walls (`impulse`, `collide`) are fitted to 101 hits recorded in the
 | bumper | 0.4 cm, at most 7.7 for a moment at the blow | 2.9 cm, at most 15 (looking back); 0.45 deg |
 | driver's eyes | 0.2 cm, at most 0.3; direction 0.14 deg, lean 0.06 | 0.3 cm, 0.23 deg |
 
-Shift: 0.4-2.2 m on average, at most 0.5 % of the height; the lean has the opposite sign in the two columns of the table (a convention, not repaired in the script). The angle of view agrees everywhere. Not in the MCP server and not in `check_bridge.py` yet.
+Again on 2026-12-28 with the build after pull requests 1 to 3: the four cameras gave the same numbers.
+
+Shift, four flights, the same evening:
+
+| Flight | Eye, on average | Eye, at most | Direction, on average |
+|---|---|---|---|
+| `shift-street` | 1.07 m (17 % of the height; again 1.01) | 3.96 m | 4.0 deg |
+| `shift-high` | 2.25 m (0.5 %) | 19.8 m, for a moment while rising | 0.3 deg |
+| `shift-down` | 0.38 m (1.8 %) | 5.1 m | 0.7 deg |
+| `shift-top` | 0.75 m (0.4 %) | 5.1 m | 0.3 deg |
+
+An earlier sentence here said "at most 0.5 % of the height"; that holds only for the average of the high flights. **At street height ours is not 1:1**: pushing the stick sideways leaves the direction 8 deg off for good (from 3.6 s on), and after turning the eye stands 21 m behind the middle and the game's 25 (from 5.4 s on), so 4 m apart. The same twice. Perhaps an obstacle that only ours keeps clear of (`TODO.md`, 1.4). The angle of view agrees except in the first step (60 deg in the game, ours already 90); the lean has the opposite sign in the two columns of the table (a convention, not repaired in the script). Not in the MCP server and not in `check_bridge.py` yet.
 
 ## Things on the street (2026-12-28)
 
-`python things.py [how many] [x z]`: ours looks for things with a free way to them, the game drives into the same ones at 17-20 m/s, and its own watch (`PropSystem.AddWatch`) says what was knocked over. 13 blows: no damage in 11, no loss of speed in 11 (`../engine/WORLD.md`, "Damage"). The car is put back afterwards, repaired.
+`python things.py [how many] [x z]`: ours looks for things with a free way to them, the game drives into the same ones at 17-20 m/s, and its own watch (`PropSystem.AddWatch`) says what was knocked over. 13 blows: no damage in 11, no loss of speed in 11 (`WORLD.md`, "Damage"). Again the same evening, 11 blows (2 more places did not work): no damage in 10, no loss of speed in 9; the one with damage (0.011, 1.15 m/s at once) passed 2.5 m from the thing, so it hit something else beside it. The car is put back afterwards, repaired.
 
 ## Next: driving
 
@@ -67,7 +85,7 @@ After every change run `check game` and the same tests again.
 How to look: `Pair.drive` leaves the whole state of the game's car before and after each beat in `Pair.whole`. Saved as `.dsflog` it is read by `check beat FILE 62`: a line for each beat, the game next to ours. `check hits 62 FILES` does the same for hits.
 To record the hits again: full throttle for 3.6 s from (-432.7, 2009.1), headings 25-220.
 
-Not checked: driving in cars other than 62 and 173, the picture while moving, "The same place in the real game" with the game off, switching off pursuits during one, Original on a card without ray tracing, a real console.
+Not checked: driving in cars other than 62, 173 and 276, the picture while moving, "The same place in the real game" with the game off, switching off pursuits during one, Original on a card without ray tracing, a real console.
 
 ## What it can do
 

@@ -41,7 +41,7 @@ In the menu besides: how a change comes (at once, slowly, along a slanted line) 
 
 ## DaVinci Resolve
 
-**How to make a film, step by step, the tools, the taste of the user, what to do when it breaks: the skill `davinci-resolve`** (`.claude/skills/davinci-resolve/SKILL.md`). Here is only what was made and found out.
+**How to make a film, step by step, the tools, the taste of the user, what to do when it breaks: the skill `davinci-resolve`** (`../.claude/skills/davinci-resolve/SKILL.md`). Here is only what was made and found out.
 
 **Songs of the next films, in this order** (the user, 2026-12-28; all are in the game's files, `song.py` lists them): 1. Dr. John, "(Everybody Wanna Get Rich) Rite Away"; 2. Maps, "Let Go Of The Fear"; 3. Narco, "Worth It"; 4. The Dirtbombs, "Chains Of Love"; 5. The Heavy, "Big Bad Wolf"; 6. The Heavy, "How You Like Me Now"; 7. Heavy Trash, "Good Man"; 8. The Herbaliser, "On Your Knees". Cross out what is used.
 

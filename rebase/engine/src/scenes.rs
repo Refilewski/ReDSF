@@ -1,4 +1,4 @@
-//! The game's own interface, played from its files (media/GUI_*.fchunk; ../FORMATS.md, "Interface"). Nothing here is drawn after pictures: places, sizes, colours, texts and movement are the game's.
+//! The game's own interface, played from its files (media/GUI_*.fchunk; docs/FORMATS.md, "Interface"). Nothing here is drawn after pictures: places, sizes, colours, texts and movement are the game's.
 //! A page has objects (pictures, flat meshes, texts, one hanging on another) and scenes: curves that move them, 60 frames a second. The game starts scenes, gives texts to objects and sets some scenes to a frame (a bar is a scene as long as the bar).
 //! The same in Python, slower, as a pattern: ../ui/draw.py. The layout of the records was described by the makers of MenusMaster (no licence: facts only, none of their code) and checked on all six packages (../ui/check.py).
 use crate::{gpu::*, media, pack::*, spv};

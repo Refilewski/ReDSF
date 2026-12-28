@@ -1,6 +1,6 @@
 # How our picture is made
 
-Styles, light, edges, frame generation, moods. The order of a frame and the names of the files: `README.md`, "Build and code". The longer plan: `GRAPHICS.md`.
+Styles, light, edges, frame generation, moods. The order of a frame and the names of the files: `engine.md`, "Build and code". The longer plan: `GRAPHICS.md`.
 After every change: `python ../compare/shots.py` (Original and Console must stay at 0.0000), and the skill `driver-sf`, "The engine's picture".
 
 ## Modern
@@ -19,7 +19,7 @@ The user's wish (2026-12-26): "a game that looks as it should in 2026", with rai
 - *Headlights in the air* (`beam`, `beams_` in `shaft.comp`): at night, for the player's car (with a shadow ray to the city) and up to 11 others, stronger in rain, snow and fog. The first try drew a column up to the sky; the light now ends just above the beam.
 - *Skin* (`flesh`, `under` in `light.comp`): light that goes through skin, a soft red edge of the shade, ears and fingers against the sun. Skin is told from clothes by its colour, because the game keeps both in one picture: a brown thing may be taken for skin. Seen only close up.
 - *Smoke* (`smoke.vert.rays`, `smoke.frag`): it fades where it meets the road (the hard line is gone), is darker in the shade of houses, shines against the sun and takes the light of street lamps. *Sparks* (`strike` in `smoke.rs`, `spark.*`): from hits against walls, cars and things on the street, also in films; they light nothing around them. Since 2026-12-28 in every style, because the game has them (`Collision_Car_Sparks`, `prop_sparks` in `SfxParticles.fchunk`), like the *dust* where a thing breaks and where the car comes down (`Smoke::dust`: the game's `prop_dust`, `Landing_dust`; how much is ours).
-  **The game's own sparks** (2026-12-28, the author of pull request 3: "after hitting cars, houses and other things", with a film of the game; not judged): orange drops for 0.15-0.35 s and, longer than anything else, dotted yellow streaks that fly 30-50 m/s for 0.04 s and are seen for 0.1 s more; their numbers are in the file (`../FORMATS.md`, "Effects"). With them fly bits of metal, and glass of the lamps after a hard hit (`debris.rs`). How many and which way is ours, after the film.
+  **The game's own sparks** (2026-12-28, the author of pull request 3: "after hitting cars, houses and other things", with a film of the game; not judged): orange drops for 0.15-0.35 s and, longer than anything else, dotted yellow streaks that fly 30-50 m/s for 0.04 s and are seen for 0.1 s more; their numbers are in the file (`FORMATS.md`, "Effects"). With them fly bits of metal, and glass of the lamps after a hard hit (`debris.rs`). How many and which way is ours, after the film.
 - Card at 2560x1440, driving, 36 cars and people, before → after: High 7.24 → 8.27, Ultra 10.01 → 10.45, Max without DLSS 5 14.09 → 15.01, Ultra at night 12.59 → 13.15 ms. The blur itself 0.2 → 0.6 (Max 1.0) ms; the rest of the difference at High is not explained (measured once).
 
 **Rules:** keep the warm, hazy mood. Roads and pavements are dry in dry weather; they may be wet only in rain and storm. Effects must be visible from the chase camera.

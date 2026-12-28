@@ -1,7 +1,7 @@
 // dsf_logger.dll: records the physics of the cars in Driver.exe 1.04 (PC) at every step of the game.
 // attach.exe loads it into the running game. It writes nothing to the game's folder and does not change how the game behaves:
 // it only reads memory around one function (the physics step of a car, 0x8C0DF0) and the import table of CreateFile.
-// Log: ..\logs\<date>.dsflog (format: README.md). F8 in the game = a mark in the log (with a sound).
+// Log: ..\logs\<date>.dsflog (format: docs/physics.md). F8 in the game = a mark in the log (with a sound).
 #define WIN32_LEAN_AND_MEAN              // without dlgs.h, which defines ctl1
 #include <windows.h>
 #include <tlhelp32.h>

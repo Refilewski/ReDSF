@@ -5,7 +5,7 @@ description: How to edit films in the free DaVinci Resolve through our own MCP d
 
 # Films in DaVinci Resolve
 
-State, finished films and the user's songs: `rebase/film/README.md`. Here is the order of work and what went wrong before. Run commands in `ROOT` (the main folder, with `TODO.md`); films lie in `rebase/engine/films`, only on the disk.
+State, finished films and the user's songs: `docs/film.md`. Here is the order of work and what went wrong before. Run commands in `ROOT` (the main folder, with `docs/TODO.md`); films lie in `rebase/engine/films`, only on the disk.
 
 ## 1. Before anything
 
@@ -120,10 +120,10 @@ Effects of a clip in `cut` (and in a plan). All are over within a quarter of a s
 
 Resolve's own log: `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\logs\davinci_resolve.log`. Tests: `python rebase/test.py film`; with the real one, changing nothing: `python rebase/film/check_resolve.py live`.
 
-**No other way in:** the free version runs no scripts from outside since 21.1. Do not put anything into Resolve's process and do not install other people's MCP servers for it; four were read on 2026-12-27 (`rebase/film/README.md`).
+**No other way in:** the free version runs no scripts from outside since 21.1. Do not put anything into Resolve's process and do not install other people's MCP servers for it; four were read on 2026-12-27 (`docs/film.md`).
 
 ## 7. Finishing
 
 1. Send the small copy, name the length, the song and what you yourself find weak. Ask for a verdict, not for praise.
-2. In `rebase/film/README.md`: the film, its plan, the user's verdict in their own words. A new trap goes into the table above.
+2. In `docs/film.md`: the film, its plan, the user's verdict in their own words. A new trap goes into the table above.
 3. Broken and unfinished files of your own go to the Recycle Bin. `python tools/dev.py check`. Publishing a film is the user's decision.

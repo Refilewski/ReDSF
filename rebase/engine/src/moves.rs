@@ -1,4 +1,4 @@
-//! The game's own animations: AGRA in Install/character_global.fchunk (../../FORMATS.md, "Animations"). Here for the people on the street; the drivers, passengers and birds lie in the same block.
+//! The game's own animations: AGRA in Install/character_global.fchunk (docs/FORMATS.md, "Animations"). Here for the people on the street; the drivers, passengers and birds lie in the same block.
 //! Read from Driver.exe: a track 0xBC96B0, the time of a key 0xBC9F40, a turn 0xBCC0B0, a place 0xBCBC10, from joints to the figure 0xBCA840.
 use crate::{math::*, pack::{f32_, find, u16_, u32_, Res}};
 use std::f64::consts::TAU;

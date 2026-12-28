@@ -20,7 +20,7 @@ A mod is a folder with data, never a program: whoever takes one cannot catch any
 62 p298  =35
 ```
 
-`*` multiplies, `=` sets, a bare number is added. Names: `mass`, `power`, `top` (highest speed), `grip`, `brakes`, `steering` (lock), `gears`; any other number of the handling as `p` and its number (`../FORMATS.md`). `mass` and `grip` stand for several numbers, so they can only be multiplied. Other cars on the street get the changes too, as far as they use those numbers.
+`*` multiplies, `=` sets, a bare number is added. Names: `mass`, `power`, `top` (highest speed), `grip`, `brakes`, `steering` (lock), `gears`; any other number of the handling as `p` and its number (`FORMATS.md`). `mass` and `grip` stand for several numbers, so they can only be multiplied. Other cars on the street get the changes too, as far as they use those numbers.
 
 Of two mods with the same texture the later one in the alphabet wins; changes of driving add up. Do not pass on textures taken from the game or from other people's work.
 

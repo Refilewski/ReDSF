@@ -1,5 +1,5 @@
 # Names for functions of the car, guessed by three Haiku agents from the pseudo-C on 2026-12-27; gamecode.py shows them as guesses.
-# About one in five is wrong (README.md, "Names from cheap agents"). Checked in the code or with live: move the line to names.txt. Wrong: delete it.
+# About one in five is wrong (docs/code.md, "Names from cheap agents"). Checked in the code or with live: move the line to names.txt. Wrong: delete it.
 # address, name, what it does; between them a tab
 0x4155f0	vehicle.5b4.pairDelta	Returns the difference of two stored four-float records at index a2, minus an optional correction, passed to a vector routine.
 0x534e00	car.a54.setup	Stores three inputs, measures four corners of the vehicle's helper object, sets extents, then calls car.a54.532c20.

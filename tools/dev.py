@@ -55,13 +55,13 @@ def state():
 
 def steps():
     """The next step as the documents give it"""
-    m = re.search(r"^- \[[ ~]\] (.+)", (ROOT / "TODO.md").read_text("utf-8"), re.M)
-    if m: t = m[1].replace("**", ""); yield "TODO.md", t[:150] + ("..." if len(t) > 150 else "")
+    m = re.search(r"^- \[[ ~]\] (.+)", (ROOT / "docs/TODO.md").read_text("utf-8"), re.M)
+    if m: t = m[1].replace("**", ""); yield "docs/TODO.md", t[:150] + ("..." if len(t) > 150 else "")
 
 
 # --- check
 
-def anchors(text): return {re.sub(r"[^\w\- ]", "", h.replace("`", "")).strip().lower().replace(" ", "-") for h in re.findall(r"^#+ (.+)$", text, re.M)}
+def anchors(text): return {re.sub(r"[^\w\- ]", "", h.strip().replace("`", "")).lower().replace(" ", "-") for h in re.findall(r"^#+ (.+)$", text, re.M)}  # as on GitHub: a sign in front goes, the space after it stays as "-"
 
 
 def links(f, text):
@@ -81,7 +81,7 @@ def names(f, text):
     """Paths of our files named in `...`: they get old when something is renamed"""
     for word in dict.fromkeys(re.findall(r"`([\w./\\-]*[\w-]\.(?:py|ps1|bat|sh|rs|cpp|java))(?: [^`]*)?`", re.sub(r"```.*?```", "", text, flags=re.S))):
         w = word.replace("\\", "/")
-        if w not in THEIRS and "_backup/" not in w and not any((base / w).exists() for base in ((ROOT / f).parent, ROOT, REBASE, REBASE / "engine", REBASE / "engine/src", REBASE / "engine/src/shaders", REBASE / "lib/driversf-forza")) and not ("/" not in w and w in NAMES): yield f"{f}: names {word}, which is not there"
+        if w not in THEIRS and "_backup/" not in w and not any((base / w).exists() for base in ((ROOT / f).parent, ROOT, REBASE, *(REBASE / d for d in ("code", "compare", "film", "missions", "physics", "telemetry") if f.startswith("docs/")), REBASE / "engine", REBASE / "engine/src", REBASE / "engine/src/shaders", REBASE / "lib/driversf-forza")) and not ("/" not in w and w in NAMES): yield f"{f}: names {word}, which is not there"
 
 
 def script(f, text):

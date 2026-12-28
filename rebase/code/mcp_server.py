@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import asm, gamecode, live as running, luamap
 from stdio_mcp import BOOLEAN, NUMBER, STRING, Server, list_of, text
 
-server = Server("dsf-code", "How Driver.exe does something: find (a word), show (a function or an object), uses (who reads and writes it), path, grep. In the running game: live (values of fields), first_calls (which code an event starts). Names and how to work: rebase/code/README.md.")
+server = Server("dsf-code", "How Driver.exe does something: find (a word), show (a function or an object), uses (who reads and writes it), path, grep. In the running game: live (values of fields), first_calls (which code an event starts). Names and how to work: docs/code.md.")
 WHAT, ADDRESS = "0x7AB5B0, a name printed by these tools (ram.step, C_e2d920.v6)", text("address or name of a function, e.g. 0x8C0DF0 or car.step")
 PLACE = text("game (the main object), a part of it (abilities), an object found by its kind (ram), one of several (ram@0x2A010000), or an address; then fields: ram.charge, game+688*+4 (* goes where the pointer leads)")
 def number(what):

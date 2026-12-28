@@ -57,7 +57,7 @@ def clean(t): return (1., 0, 0, 0) if t < 3 else (.6, 0, .3 if t < 3.6 else -.3 
 def wall(t): return (1., 0, 0, 0) if t < 3 else (.6, 0, .6 if t < 4 else -.6 if t < 5 else 0, 0) if t < 5.5 else (0, 1, 0, 0)
 def around(t): return (1, 0, 0) if t < .8 else (0, 0, 0) if t < 1.6 else (-1, 0, 0) if t < 2.4 else (0, 0, 0) if t < 3 else (0, -1, 0) if t < 3.6 else (0, 0, 0) if t < 4.4 else (.5, .5, 0) if t < 5.2 else (0, 0, 1) if t < 5.8 else (0, 0, 0)
 def ahead(t): return 0, 0, 0
-DRIVES = {"clean": (clean, ahead, 7.5), "wall": (wall, ahead, 7), "look": (lambda t: (.5, 0, 0, 0), around, 6.8)}  # the cameras of the car: driving, looking, seconds
+VIEWED = {"clean": (clean, ahead, 7.5), "wall": (wall, ahead, 7), "look": (lambda t: (.5, 0, 0, 0), around, 6.8)}  # the cameras of the car: driving, looking, seconds
 
 ROW = 40  # numbers for each step of the camera of Shift, from the bridge
 HEIGHT = {1: 0, 3: 1, 4: 2, 5: 3}  # the game's heights and ours; its second one stays shut
@@ -192,6 +192,7 @@ class Pair:
                 if eye: self.lua("DSF.time(1)"); self.lua("return DSF.eye({:.6f},{:.6f},{:.6f},{:.7f},{:.7f},{:.7f},{:.7f})".format(*eye[:6], 2 * math.atan(math.tan(math.radians(eye[6]) / 2) * 16 / 9))); time.sleep(.8)  # the game takes a new camera only while time runs
                 self.lua("DSF.time(0)"); time.sleep(.3)
                 if not eye: eye = self.eye()
+                self.seen = eye, self.body()["pose"]
                 for l in need:
                     self.lua(f"return DSF.view({LIGHTS[l]})"); time.sleep(.35)
                     for _ in range(9):  # the game does not draw its small pictures in every frame, so the number of the scene changes
@@ -333,7 +334,7 @@ if __name__ == "__main__":
         finally: p.close()
         sys.exit()
     if sys.argv[1:2] == ["cameras"]:  # python pair.py cameras [again] [drive ...]: the four cameras of the car. again: the recordings kept in out/ through our engine, without the game
-        kept = "again" in sys.argv[2:]; names = [n for n in sys.argv[2:] if n != "again"] or DRIVES
+        kept = "again" in sys.argv[2:]; names = [n for n in sys.argv[2:] if n != "again"] or VIEWED
         try:
             if not kept: p.change_car()
             else: p.ours("car 62 0 0")
@@ -341,7 +342,7 @@ if __name__ == "__main__":
                 for k in range(4):
                     file = OUT / f"view-{name}-{k}.npz"
                     if kept: r = np.load(file)["game"]; o = p.again(k, r)
-                    else: p.place(-1706.5, None, -4090.5, 107.5); r, o = p.gaze(k, *DRIVES[name]); np.savez(file, game=r, ours=o)
+                    else: p.place(-1706.5, None, -4090.5, 107.5); r, o = p.gaze(k, *VIEWED[name]); np.savez(file, game=r, ours=o)
                     print(gazes(name, k, r, o), flush=True)
         finally: p.close()
         sys.exit()

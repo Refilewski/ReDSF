@@ -1,5 +1,5 @@
 //! All that is heard: the cars, tyres, wind and hits with the game's own sounds (wwise.rs), the city around, the menu; rain and thunder are made from noise on the spot.
-//! What the game tells its sounds, and with which formulas, is read from Driver.exe: 0x8B2370 (engine speed, slip), 0x552920 (load, backfires), 0x553AF0 (tyres), 0x5519A0 and 0x54FD50 (bumps), 0x48E930 (hits). Files: ../../FORMATS.md, "Sounds".
+//! What the game tells its sounds, and with which formulas, is read from Driver.exe: 0x8B2370 (engine speed, slip), 0x552920 (load, backfires), 0x553AF0 (tyres), 0x5519A0 and 0x54FD50 (bumps), 0x48E930 (hits). Files: docs/FORMATS.md, "Sounds".
 //! Played by winmm.dll of Windows, elsewhere by SDL3; without a sound card nothing happens. The window only says what happens (`Scene`); a thread of its own turns it into sound.
 use crate::{cars::Garage, damage::Damage, math::{add, dot, len, norm, cross, V3}, pack::{f32_, u32_, u64_, Pack, Res, Source as _}, smoke::Random, system, vehicle::Vehicle, vorbis::Books, wwise::{self, *}};
 use std::{collections::{HashMap, HashSet}, ffi::c_void, path::{Path, PathBuf}, sync::{atomic::{AtomicU32, Ordering::Relaxed}, mpsc::{sync_channel, Receiver, SyncSender, TrySendError}, Arc, Mutex}};

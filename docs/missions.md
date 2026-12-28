@@ -15,7 +15,7 @@ After each run `out/used.tsv` lists the engine functions used, how often, and wh
 
 **Reading the scripts:** `python luaread.py` writes all of them as readable Lua to `out/lua` (1597 files, 5 s); the tool `find` of MCP `dsf-code` searches them. `--check` compiles them again and compares: 9996 of 10 006 functions give the same bytecode, one is not decompiled. They are Ubisoft's: never publish them.
 
-**The save:** `python save.py` reads the user's `autosave.dat` (money, chapter, cars, missions, statistics, settings), `save.py <file> <file>` says what differs between two. It never writes. The layout: `../FORMATS.md`, "The save". Useful for the engine later: `ProfileSettings` of the scripts are exactly these fields.
+**The save:** `python save.py` reads the user's `autosave.dat` (money, chapter, cars, missions, statistics, settings), `save.py <file> <file>` says what differs between two. It never writes. The layout: `FORMATS.md`, "The save". Useful for the engine later: `ProfileSettings` of the scripts are exactly these fields.
 
 ## Result
 
@@ -54,7 +54,7 @@ Mission 2 starts but stops after a few frames (`targetstyles.lua:1001`, the mark
 
 ## Findings
 
-Confirmed by running the scripts (the file format is in `../FORMATS.md`):
+Confirmed by running the scripts (the file format is in `FORMATS.md`):
 - The engine calls `loadScripts`, `launchScripts`, `EnterSession`, then `updateLuaUserFunctions` and `updateLuaFunctions` every step. After getting into a car it calls `CallbackOnZapToVehicle`.
 - Vectors have indices 0-3. For engine objects `type()` is "userdata".
 - The heading is (sin h, 0, cos h).

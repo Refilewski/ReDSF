@@ -1,6 +1,6 @@
 # Questions people ask about ReDSF
 
-From the questions under the user's post on Reddit and the user's own answers there (2026-12-28), brought up to date for 0.1.2. No names of the people who asked. The bot puts each question into `#faq` on Discord as one message and corrects it when this file changes (`tools/redsf_bot.py`).
+From the questions under the user's post on Reddit and the user's own answers there (2026-12-28), brought up to date for 0.1.2 r1. No names of the people who asked. The bot puts each question into `#faq` on Discord as one message and corrects it when this file changes (`tools/redsf_bot.py`).
 
 ### Do I need the original game?
 
@@ -16,11 +16,11 @@ There are no missions and no story yet. It is the hard part: the original script
 
 ### Was this made with AI?
 
-Most of the code was written by an AI (Claude) that I direct. Without it this would not have been possible for me. What it produces is measured against the running game, and the results, the worst ones too, are in the README: https://github.com/Refilewski/ReDSF#how-close-original-is
+Most of the code was written by an AI (Claude) that I direct. Without it this would not have been possible for me. What it produces is measured against the running game, and the results, the worst ones too, are in the README: https://github.com/Refilewski/ReDSF#-how-close-original-is
 
 ### What computer do I need?
 
-A newer graphics card than the original: Vulkan 1.3 with an up-to-date driver and about 2 GB of memory, on paper from GeForce GTX 900 or Radeon RX 400 on. The Modern look also needs ray tracing. Windows 10 or 11 in 64 bits, or Linux. It was measured only on a Radeon RX 9070 and the small Radeon inside a Ryzen; the rest is an estimate. The whole table: https://github.com/Refilewski/ReDSF#start
+A newer graphics card than the original: Vulkan 1.3 with an up-to-date driver and about 2 GB of memory, on paper from GeForce GTX 900 or Radeon RX 400 on. The Modern look also needs ray tracing. Windows 10 or 11 in 64 bits, or Linux. It was measured only on a Radeon RX 9070 and the small Radeon inside a Ryzen; the rest is an estimate. The whole table: https://github.com/Refilewski/ReDSF#-download-and-start
 
 ### Does it run on NVIDIA or Intel cards?
 
@@ -36,15 +36,19 @@ There is a Linux version since 0.1.2, for x64 and ARM64. So far it was tried onl
 
 ### Will there be a macOS version?
 
-Not now. The program was built for Apple Silicon and passed the tests that need no game, but nobody has driven with it, so it is not among the downloads. Original should be possible; Modern is the hard part, because ray tracing with Vulkan does not work there yet.
+There is no download. Since 0.1.2 r1 the source has a renderer for Apple's Metal, written by naymapl and tried with the game on an M1; I have no Mac and cannot check it. Whoever has one can build it from the source for themselves.
 
 ### Do the cars drive as in the original?
 
-They are meant to: the engine uses the game's own numbers for each car and was compared with recordings of the real game. With the same controls in the Dodge Challenger, 7 seconds of throttle, brake and reverse ended 1.6 m from where the original did, and a slalom that scraped a wall 5.1 m. Only the Challenger was compared like that, and scraping along walls still costs less speed than it should.
+They are meant to: the engine uses the game's own numbers for each car and was compared with the running game. In 24 drives with the same keys, in two Dodge Challengers and a van, our car was 0.6 m from the original one on the way and 1.5 m at the end (medians). After scraping along a wall it can be up to 10 m.
 
 ### Do rain and snow change the grip?
 
 No, on the road they are only something to look at. The original game has no such weather, so there is nothing to compare with. If you want slippery roads as an option, say so in the forum ideas.
+
+### Does ReDSF send anything about me?
+
+Only if you say yes. At the first start it asks, and "Send nothing" is chosen first; you can change it later under Esc, About. You can allow crash reports alone (the log of a start that ended badly, with the version and the system), or also a few numbers after a normal end: version, system, graphics card and driver, style and quality, size of the picture, minutes and fps. Folders, your user name and the name of the computer are taken out of the logs, and there is no number that stands for you or your computer. Details: https://github.com/Refilewski/ReDSF/blob/main/docs/telemetry.md
 
 ### Is it only the modern look?
 

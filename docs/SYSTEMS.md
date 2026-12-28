@@ -41,7 +41,7 @@ Measured on an M1 on 2026-12-28, graphics card only:
 - Driving with 60 cars and 60 people at 2048x1280 and 67 %: about 11 ms, 2 of 840 frames took longer than 16.7 ms.
 - Rays are on by themselves only where the card has parts for them (M3 and newer); `DSF_RAYS=1` turns them on for an older one. Without rays Modern has the light of Original.
 - Without `graphics.txt` a Mac without such parts starts with Original at 67 %.
-- **ReDSF.app:** `./app.sh` builds it and puts it into /Applications, with SDL3 inside, signed only for this Mac; its own files are in `~/Library/Application Support/ReDSF` (`data::own`), not beside the program. `icon.swift` makes the icon from `docs/icon.png`. Not to be passed on (`LICENSE.md`).
+- **ReDSF.app:** `./app.sh` builds it and puts it into /Applications, with SDL3 inside, signed only for this Mac; its own files are in `~/Library/Application Support/ReDSF` (`data::own`), not beside the program. `icon.swift` makes the icon from `docs/icon.png`. Not to be passed on (`../rebase/LICENSE.md`).
 - To do: an M6 with rays, MetalFX and the frame between; MetalFX's denoiser; HDR.
 
 ## Libraries of others
@@ -86,7 +86,7 @@ One street in driving traffic, without DLSS 5 and frame generation; time of the 
 | RX 9070 | 1920x1080 | 1.2 | | 3.2 | 5.6 |
 | RX 9070 | 2560x1440 | 1.3 | | 3.3 | 4.9 to 6.8 |
 
-**Later on 2026-12-28, after `cull.rs`** (`README.md`, "What is not drawn"): the weakest card, Original Potato at 720p, needs 9 to 12 ms with 60 cars and 60 people, so 80 to 110 fps; Modern Potato 50 ms, Modern Lowest 37 ms (27 fps); Lowest is called Potato since later that day, the old Potato is gone. See "Weak computers" there.
+**Later on 2026-12-28, after `cull.rs`** (`engine.md`, "What is not drawn"): the weakest card, Original Potato at 720p, needs 9 to 12 ms with 60 cars and 60 people, so 80 to 110 fps; Modern Potato 50 ms, Modern Lowest 37 ms (27 fps); Lowest is called Potato since later that day, the old Potato is gone. See "Weak computers" there.
 
 Memory of the computer 0.7 GB in use, 2 GB asked for; of the card 1.4 GB in Original, 2.4 GB in Modern at 720p (2.5 at 1440p). The program is 10 MB, the game 11 GB. Vulkan errors 0 on both cards. The processor: 6 s of work in a run of 3.5 s with 60 cars and 60 people, loading included; a slow processor was not tried.
 Try a card: `DSF_GPU="(TM) Graphics"` (a part of its name). `DSF_NO_RAYS=1`: a card without ray tracing. `DSF_NO_AMD=1`: without AMD's extensions.

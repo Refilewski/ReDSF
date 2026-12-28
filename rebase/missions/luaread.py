@@ -406,10 +406,10 @@ class Function:
 
 def listing(p):
     """The instructions themselves"""
-    out = []
+    out = []; ups = p.ups or [f"up{i}" for i in range(256)]; lines = p.lines or [0] * len(p.code)
     for i, w in enumerate(p.code):
         op, a, b, c, bx, s = split(w); rk = lambda x: repr(p.k[x - 256]) if x >= 256 else f"r{x}"
-        out.append(f"{i} [{p.lines[i]}] {op} r{a} " + (repr(p.k[bx]) if op in ("LOADK", "GETGLOBAL", "SETGLOBAL") else f"-> {i + 1 + s}" if op in ("JMP", "FORPREP", "FORLOOP") else p.ups[b] if op in ("GETUPVAL", "SETUPVAL") else f"function {bx}" if op == "CLOSURE" else f"{rk(b)} {rk(c)}" if op in ("GETTABLE", "SETTABLE", "SELF", "EQ", "LT", "LE", *SIGNS) else f"{b} {c}"))
+        out.append(f"{i} [{lines[i]}] {op} r{a} " + (repr(p.k[bx]) if op in ("LOADK", "GETGLOBAL", "SETGLOBAL") else f"-> {i + 1 + s}" if op in ("JMP", "FORPREP", "FORLOOP") else ups[b] if op in ("GETUPVAL", "SETUPVAL") else f"function {bx}" if op == "CLOSURE" else f"{rk(b)} {rk(c)}" if op in ("GETTABLE", "SETTABLE", "SELF", "EQ", "LT", "LE", *SIGNS) else f"{b} {c}"))
     return out
 
 
@@ -442,10 +442,10 @@ def check():
         for i, s in enumerate(pool.map(text, [c for *_, c in all], chunksize=40)): (d / f"{i}.lua").write_text(s, encoding="latin-1", newline="\n")
         (d / "do.lua").write_text("for i = 0, tonumber(arg[1]) - 1 do local f, e = loadfile(i .. '.lua'); local o = io.open(i .. '.out', 'wb'); if f then o:write(string.dump(f)) else o:write('!', e) end; o:close() end")
         subprocess.run([scripts.OUT / "lua32.exe", "do.lua", str(len(all))], cwd=d, check=True)
-        for i, (_, path, code) in enumerate(all):
+        for i, (package, path, code) in enumerate(all):
             new = (d / f"{i}.out").read_bytes(); old = list(flat(read(code))); total += len(old)
             other = list(flat(read(new))) if new[:1] != b"!" else [new[1:200].decode("latin1")]
-            bad += [(path, a.line, a, b) for a, b in zip(old, other) if form(a) != form(b)] if len(old) == len(other) else [(path, a.line, a, other[0] if len(other) == 1 else "another number of functions") for a in old]
+            path = f"{package}: {path}"; bad += [(path, a.line, a, b) for a, b in zip(old, other) if form(a) != form(b)] if len(old) == len(other) else [(path, a.line, a, other[0] if len(other) == 1 else "another number of functions") for a in old]
     return bad, total
 
 
@@ -458,6 +458,6 @@ if __name__ == "__main__":
         print(f"functions {total}, the same bytecode {total - len(bad)} ({100 - 100 * len(bad) / total:.1f} %), not decompiled {lost}"); sys.exit(len(bad) / total > 0.02)
     want = a[0].lower(); line = int(a[a.index("-f") + 1]) if "-f" in a else None; done = set()
     for package, path, code in every():
-        if want not in path.lower() or path in done: continue
-        done.add(path); print(f"-- {package}: {path}")
+        if want not in path.lower() or (path, code) in done: continue  # the same path may be another version in another package
+        done.add((path, code)); print(f"-- {package}: {path}")
         print(text(code) if line is None else "\n".join(l for p in flat(read(code)) if p.line == line for l in Function.body(p)))

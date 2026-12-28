@@ -61,13 +61,62 @@ traffic game+0x758
 0x77AA50 traffic.addCar ; gives nothing when 500 exist
 0x775F10 traffic.carrierPlace ; (time, length of the lane, out): where on its lane a carrier is, read between marks of time. Cars hang on carriers
 
+# The roads that the traffic keeps ready, and how lanes lead on. Found by Astra with Ghidra, checked in the code, on the file and in the running game (2026-12-28): ghidra-traffic-review.md
+0x771690 traffic.encodeRoadKey ; twice the road index plus direction, 0 along the road and 1 against
+0x771740 traffic.decodeRoadKey ; road pointer from the upper bits, direction from bit zero
+0x7716C0 traffic.roadKeyLess ; compares the two unsigned keys for the wanted list
+0x773B80 traffic.sortWantedRoads ; sorts pairs of road pointer and direction with the comparator passed by 0x772800
+0x772CF0 traffic.uniqueWantedRoads ; compacts adjacent equal pairs and returns the new end
+0x76F770 traffic.wantedRoadsDifferFromActive ; compares ordered keys and lengths, result in AL
+0x907030 roads.laneEdge ; road, direction and lane index to an AIEX 0x88 edge
+0x907180 roads.findLaneIndex ; position of an edge within one direction of a road, AL is 0xff if absent
+0x90B7B0 roads.edgeRoad ; parent road from the edge's u16 at +4
+0x90D930 roads.directLinkCount ; low seven bits of the byte at edge+0x10
+0x90D940 roads.firstDirectLink ; first 4-byte link in AIEX 0x90
+0x90D950 roads.directLinkAt ; indexed form of 0x90D940
+0x90D900 roads.directLinkTarget ; low 15 bits of the link's first word select a lane edge
+0x90D920 roads.directLinkDirection ; high bit of the same word
+0x90D970 roads.firstCrossingLink ; u16 at edge+0xe selects a 24-byte record in AIEX 0x98
+0x90E330 roads.crossingSourceEdge ; edge index at link+0x14
+0x90E350 roads.crossingTargetEdge ; edge index at link+0x16
+0x769BE0 roads.advanceLaneLink ; follows a direct link or steps through a crossing, clears the cursor on return to its starting edge
+0x906E10 roads.segmentAt ; road's first segment plus index, stride 0x50
+0x90FFD0 roads.segmentLaneAt ; indexes the lane set of a segment, lane stride 0x10
+0x7691C0 traffic.edgeCacheEntry ; per-edge data at 0x130CCB4, stride 0x3c
+0x76B9F0 traffic.roadCacheEntry ; per-road data at 0x13B42DC, stride 0x1c
+0x76BA20 traffic.roadCacheEntryForUpdate ; same address calculation as 0x76B9F0, used when registering and clearing the active direction
+0x77BD90 traffic.prepareRoadLanes ; prepares one 0x660-byte temporary record per lane of the selected direction
+0x774030 traffic.isOneWayOrDivided ; true if either direction is empty or a segment has two groups of driving lanes separated by another lane kind; kept at +0x27F4 of the direction, read by traffic.replan
+0x774340 traffic.initRoadDirection ; registers the active direction, sets lane count, links lateral neighbours
+0x76F570 traffic.linkRoadsEndToEnd this=traffic ; joins each lane with the one before and the one after it on other active roads: +0x768 and +0x770 before, +0x76C and +0x771 after
+0x76EF00 traffic.unlinkRoadsEndToEnd ; clears both ends of those links before road removal
+0x773DF0 traffic.initLanesAndFindMaxSpeed ; takes the maximum of lane+0x754, stores at +0x27fc and +0x2800
+0x773FC0 traffic.releaseRoadDirection ; releases each lane then clears its direction slot in the road cache
+0x76EFC0 traffic.markLane? this=traffic ; puts a lane, and with the last argument all lanes it leads to and comes from, on a list of at most 144 at +0x50382C and sets lane+0x734; called by the object C_e347a0
+0x76F220 traffic.unmarkLane? this=traffic ; the reverse
+0x76FB60 traffic.setEnabled this=traffic ; civilianTraffic.setTrafficOnOff, removes active roads on transition to off
+0x76FC50 traffic.resetIfEnabled this=traffic ; civilianTraffic.ResetTrafficSystem and both model override calls
+0x76FD30 traffic.setStopped this=traffic ; uses clock+0xc when the time argument is -1, resets enabled traffic when the state changes
+0x76FDD0 traffic.setAbandoned this=traffic ; also changes stopped state
+0x76FDF0 traffic.applySettings this=traffic ; selects a traffic profile and requests its vehicle list
+0x40A780 roads.findTrafficProfile ; shared lookup for settings, speeds and vehicle selection
+traffic +0x501818 activeLaneCount ; addRoad and removeRoad adjust this by the lane count in one direction
+traffic +0x50282c wantedRoadCount ; count of road and direction pairs at +0x50182c
+traffic +0x503644 roadUpdatePending ; comparison result, cleared after the second pass
+traffic +0x503645 removePass ; additions wait until both cursors rewind
+traffic +0x503646 forceRoadUpdate ; cleared at the end of traffic.step
+traffic +0x5ca84c enabled
+traffic +0x5ca84d stopped
+traffic +0x5ca850 stoppedTime
+traffic +0x5ca854 abandoned
+traffic +0x5ca9f0 vehicleModelOverride ; set by Lua 0x64D920, reset to -1 by 0x64D970
 
 interestingCars game+0x6d8 ; more kinds of cars for each district, besides the usual traffic (driversf-forza, traffic.md, 2)
 0x7ECDF0 interestingCars.step ; works every 39th call
 0x7EC170 interestingCars.region ; the first of 17 circles that holds the player
 0x7EB970 interestingCars.pick ; one draw from the list of the region, the beginning of the list more often
 
-# Shift, "zap" in the game's scripts. One part of 0xEE4 bytes for each player on this computer; in it 0x54 bytes for each height. Numbers and rules: engine/WORLD.md, "Shift"
+# Shift, "zap" in the game's scripts. One part of 0xEE4 bytes for each player on this computer; in it 0x54 bytes for each height. Numbers and rules: docs/WORLD.md, "Shift"
 shift game+0x678
 0x7BC3B0 shift.defaults ; every height starts with 71.5 m/s (160 mph), the scripts change it
 0x7ADD70 shift.height ; (player, height): where its metres above the ground are
@@ -115,13 +164,13 @@ minimap game+0x760
 0x75A510 minimap.setRoadColour
 0xBAA250 nameHash ; CRC-32 of a name
 
-# Parts that come loose. Found and described by driversf-forza (MIT), damage.md; the numbers were read in the program too (2026-12-28): engine/WORLD.md, "Damage"
+# Parts that come loose. Found and described by driversf-forza (MIT), damage.md; the numbers were read in the program too (2026-12-28): docs/WORLD.md, "Damage"
 0x89A8E0 hinge.spring ; (role, spring, damping, wind, tolerance): fixed for each kind of part, the car's file replaces the spring
 0x89AAE0 hinge.stops ; (role, ?, least, most, first angle, rest) in radians, the car's file replaces the upper stop
 0x89C330 part.setState ; (part, new state, car, ...): 3 puts it on a hinge, 4 sets it free
 0x8716E0 physicsCar.tearOff ; a hanging lid that is pressed to 0.8 of its way for 0.2 s falls off
 0x885E80 physicsCar.spreadDamage ; a blow goes to every part. Above p503 of the car's damage the engine burns: +0x11ec
-0x8858F0 physicsCar.hurtPart ; how much one part gets: engine/WORLD.md
+0x8858F0 physicsCar.hurtPart ; how much one part gets: docs/WORLD.md
 0x885050 physicsCar.damagePart ; adds it, and bursts the glass at a marked place
 0x8809A0 physicsCar.damageFactor ; p501 times a number of the car in the world, for every blow
 physicsCar +0x11ec engineFire ; 0..1
@@ -234,7 +283,7 @@ physicsCar +0x1150 car
 0x894060 contact.corner ; from contact.change: a contact at the corner of the car, sets +0x2fc of the changed one
 physicsCar +0x1228 attached ; the other car, see physicsCar.attach
 
-# Driving, measured with the logger (README.md). The fields of car and controls that the logger knows (dsflog.FIELDS) are added by themselves, p276 of the specification too
+# Driving, measured with the logger (docs/physics.md). The fields of car and controls that the logger knows (dsflog.FIELDS) are added by themselves, p276 of the specification too
 car 0x8BEE70 in vehicle+53c*+8*+1150*
 0x8C0DF0 car.step this=car a1=specification a2=controls ; 25 times a second
 0x8C3CF0 car.engine
@@ -448,7 +497,7 @@ vehicle +0xe8 postCollisionDamperStrength ; 1 for the player
 0x8816A0 damage.side ; 0 front, 1 rear, 2 side, 3 below, 4 roof, and the factor
 0x881810 damage.limit ; blows of one thing within 0.25 s add up to a limit (vehicle +0xc4)
 0x89AED0 part.scratch ; from scraping, a second pair of numbers beside the dents: +0x10, +0x14
-0x89DE20 part.nextState ; engine/WORLD.md
+0x89DE20 part.nextState ; docs/WORLD.md
 physicsCar +0x11c8 damage ; 0 new, 1 a wreck
 physicsCar +0xc04 parts ; 0x3c each, made at the first blow: +0x1c, +0x20 damage left and right, +0x2c state
 physicsCar +0xae0 partCount
@@ -511,7 +560,7 @@ getaway +0x4a4 timer
 # The song of the main menu, read 2026-12-28 (FORMATS.md, "Sounds")
 0x544830 music.frontEndState ; sets FrontEnd_State: MainMenu_Light while the progress in the story (game +0x36C, there +0x160) is below 2, else MainMenu_Dark
 
-# The sounds of Shift, read 2026-12-28 (engine/WORLD.md, "Shift"). `zapSound` is the object
+# The sounds of Shift, read 2026-12-28 (docs/WORLD.md, "Shift"). `zapSound` is the object
 0x54BBB0 zapSound.begin ; what is heard all the time above: event 0xBAD29893 with one player, 0xAE78213E with two
 0x54BC60 zapSound.end ; events 0x640669B7 and 0xF1161FCF
 0x54BFC0 zapSound.flight ; how fast the eye flies, up to 2500, as the parameter 0x3D8374A2; the loop 0xD782C7DF from 0.8 m/s on, 0xB92F3BFD ends it
@@ -535,7 +584,7 @@ getaway +0x4a4 timer
 0x53B7D0 ambience.regionAt ; the list AMBV
 0x53B750 ambience.change ; stops the old part of the city, starts the new one
 
-# Money for driving well, read 2026-12-28 (engine/WORLD.md, "Tokens, garages, money"). Only in the free ride of one player (flag +0x63A)
+# Money for driving well, read 2026-12-28 (docs/WORLD.md, "Tokens, garages, money"). Only in the free ride of one player (flag +0x63A)
 0x5088F0 progress.setWillpower ; (total, kind): kind 2 is money from driving
 0x788740 drift.step ; over 10 degrees and 13 m/s until below 7 degrees or 8.9 m/s; limits set in 0x7882A0
 0xE2BDD0 drift.extra ; 0, 0, 100, 150, 250, 500 by every 50 m
@@ -547,7 +596,7 @@ getaway +0x4a4 timer
 0x78CFB0 roll.step ; over 225 degrees in the air, down on three wheels: 500
 0x7896F0 carHop.step ; over another car: 100
 
-# Damage by what was hit, read 2026-12-28 (engine/WORLD.md, "Damage")
+# Damage by what was hit, read 2026-12-28 (docs/WORLD.md, "Damage")
 0x89EA90 contact.kind ; writes the kind of the thing hit at +0x37C
 0x89F71B damage.byKind ; the table +0x82C0 of the tuning: 1.15 for kinds 0-2, 1 for 3, 0.3 for 4 and 5; things on the street that give way take nothing at all, measured 2026-12-28 (compare/things.py)
 

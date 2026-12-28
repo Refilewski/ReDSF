@@ -33,7 +33,7 @@ def signed(img, text="", right=""):
     for t, side in ((text, 0), (right, 1)):
         if not t: continue
         w = d.textlength(t, font=f); x = img.width - w - s * 1.9 if side else s * .7; d.rounded_rectangle((x, s * .6, x + w + s * 1.2, s * 2.3), s * .35, fill=(18, 16, 20, 175)); d.text((x + s * .6, s * 1.45), t, font=f, fill="white", anchor="lm")
-    if text == GAME: return Image.alpha_composite(img, over).convert("RGB")
+    if text.startswith(GAME): return Image.alpha_composite(img, over).convert("RGB")
     f = font(round(s * 1.25)); w = d.textlength("ReDSF", font=f); x, y = img.width - w - s * .8, img.height - s * 1.15
     for dx, a in ((max(1, s // 14), 150), (0, 225)): d.text((x + dx, y + dx), "ReDSF", font=f, fill=(0, 0, 0, a) if dx else (255, 255, 255, a), anchor="lm")
     for i in (0, 1): d.rectangle((x, y + s * (.78 + .17 * i), x + w, y + s * (.85 + .17 * i)), fill=(226, 168, 58, 235))

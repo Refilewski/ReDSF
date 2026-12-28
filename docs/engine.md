@@ -7,12 +7,12 @@ Read only what the task needs:
 |---|---|
 | light, edges, styles, moods, frame generation | `PICTURE.md`; the longer plan: `GRAPHICS.md` |
 | driving, damage, the ram, traffic, props, sounds, weather on the car | `WORLD.md` |
-| how the game does it: driving, camera, instruments | `../physics/README.md` |
-| finding something in the game's program | `../code/README.md` |
+| how the game does it: driving, camera, instruments | `physics.md` |
+| finding something in the game's program | `code.md` |
 | keys, mouse, pads, wheels, gears, photo mode | `CONTROLS.md` |
 | Linux, macOS, ARM64, NVIDIA, Intel, other people's libraries, weak and strong computers, requirements | `SYSTEMS.md` |
-| the game's files | `../FORMATS.md` |
-| both side by side | `../compare/README.md` |
+| the game's files | `FORMATS.md` |
+| both side by side | `compare.md` |
 
 **Start:** `..\play.bat` (builds the first time). **Build:** `build.ps1`, about 8 s, also with the window open: the window starts the new version in the same place. So only leave working versions built. A trial while a window is open: the same `cargo build` with `--target-dir` in the temporary folder; `check_window.py` takes the path of a program.
 
@@ -42,12 +42,14 @@ There is no choice of the spoken language and no subtitles, as the original has:
 - Hour, weather, fog and mood are not here but in "Weather and traffic".
 - A `graphics.txt` from before 2026-12-28 is understood: settings equal to a level are that level, others are Custom.
 
-Time of the graphics card at 2560x1440, RX 9070 (2026-12-28, today's levels; an empty street, driving, `--frames 60 --gas 1`, FSR 4 from Low on in Modern, without DLSS 5):
+Time of the graphics card at 2560x1440, RX 9070 (2026-12-28, late evening, `python ../rebase/compare/measure.py speed`; an empty street, driving, FSR 4 from Low on in Modern, without DLSS 5):
 
 | ms | Potato | Low | Medium | High | Ultra | Max |
 |---|---|---|---|---|---|---|
-| Modern | 3.0 | 4.5 | 5.0 | 5.9 | 9.0 | 17.9 |
-| Original | 0.8 | 1.9 | 2.6 | 3.6 | 5.5 | 7.7 |
+| Original | 0.6 | 1.2 | 1.6 | 2.1 | 3.4 | 6.8 |
+| Modern | 2.0 | 3.8 | 5.0 | 6.4 | 10.3 | 20.7 |
+
+Measured right after the game was closed everything was up to 40 % slower; two rounds a minute apart agree. Earlier the same day Max of Modern took 17.9 ms and Original 0.8 to 7.7. The build of the afternoon, side by side, is as fast as this one, except for FSR 4 (`smooth edges`, about 0.9 ms at High and 2.2 at Max), which was not beside it. The small card in the processor, 1280x720, Potato: Original 7.6, Modern 31.7 ms.
 
 Before that, with the old levels (2026-12-27; Potato was 50 % without the simpler light, Max of Modern 125 %). Original: driving. Modern: standing at place 1 by day, Max without DLSS 5 and frame generation; in rain at night High 5.2, Ultra 7.6, Max 11.8:
 
@@ -127,7 +129,7 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 - **Discord** (`discord.rs`, `Game::doing`): what is being done (driving with which car, choosing one, Shift, free camera, photo, film, running from the police with a clock of its own), style, hour, weather, VR; over the picture the film tokens, garages and bought cars; two buttons, download and server, which only others see. The application is the user's "ReDSF" (its number since 2026-12-28; the public key is not needed). The picture comes from `docs/icon.png` on GitHub, so nothing has to be uploaded. On by default, the switch is under About. The real Discord took a status of this form on 2026-12-28; the engine itself was tried only with the stand-in (`check_window.py`).
 - **Icon and version**: `build.ps1` (rc.exe) and `build.rs`, from `docs/icon.ico`; `docs/logo.py` draws it.
 
-- **Crash reports and numbers** (`telemetry.rs`, the question: `Page::Tell`): only after a yes, to `#reports` on Discord: `../telemetry/README.md`.
+- **Crash reports and numbers** (`telemetry.rs`, the question: `Page::Tell`): only after a yes, to `#reports` on Discord: `telemetry.md`.
 
 ## Build and code
 
@@ -142,6 +144,7 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 
 - **A crash when the graphics are changed** (reported by the user on 2026-12-28, in 0.1.2-alpha.1 and alpha.2 too): with generated pictures the real one waits for its turn (`late` in `gpu.rs`) and was remembered only by its number; new settings deleted it and `Gpu::second` still showed it, 0xc0000005 in `amdvlk64.dll`. Now a deleted picture is forgotten (`Drop for Image`). The old build fell after 3 rounds of changes, the new one stood 25; `check_window.py` does it every time.
 - **A crash at the very end** (0xC0000374 after a film of `--play` was whole, 2026-12-28): AMD's `amdihk64.dll` writes 4 bytes past a block of 8 bytes of its own and frees it when the program ends (`ExitProcess`). Usually nobody notices. Found by starting the program under a debugger: Windows then checks the blocks of the heap, without changes in the registry. Before the repair the broken block was found in both runs, afterwards in neither of two. Now `system::leave` ends the program when everything is written, without the libraries' tidying up; use it instead of `std::process::exit` wherever the graphics card was used. `--play` writes a log, and a broken heap leaves a `CRASH` with the list of functions.
+- **Shadows and reflections of whole buildings were missing at random after a jump to another place** (found on 2026-12-28 by the comparison with the game: a pavement in the sun that lies in the shade there). The ray structures of new squares are made smaller "a few frames later", but calls were counted, not frames, and a jump calls `City::stream` several times before the card has answered; a wrong size left a square without shapes for the rays. In 8 starts it went wrong 6 times, without the step in none of 12, after the repair (`tidy` counts frames, `beat`) in none of 16. It needed a card with ray tracing.
 - **"Not responding" after the start** (found through the log on 2026-12-27): a frame had room for 5 parts, but DLSS 5, FSR 4, a generated picture and the picture that waits for its turn need more (`quality=best`). The panic was hidden, because tidying up waited for the graphics card for ever. Now there are as many parts as needed (`Gpu::more`), and `check_window.py` also tries the best settings and a mistake made on purpose (`DSF_BREAK`).
   The first start of a new build loads for about 8 s instead of 1 s: the card's driver translates the shaders. **They are kept since 2026-12-27** (the user's wish; `Gpu::ready`, `keep`): `cache/shaders.bin` next to the program, about 1 MB, with a checksum; one of another card or a broken one is ignored. `DSF_CACHE`: another folder, `0`: none.
 - `python ../test.py rust`: everything at once. The look: `python ../compare/shots.py`. Separately: `check.exe` (list in `src/bin/check.rs`), `python check_data.py 1` (the whole city and all cars), `cargo test --release --lib`.
@@ -151,4 +154,4 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 
 ## Next
 
-The plan, in waves, and what waits for the user's verdict: `../../TODO.md`. Nothing to be done is written here any more.
+The plan, in waves, and what waits for the user's verdict: `TODO.md`. Nothing to be done is written here any more.

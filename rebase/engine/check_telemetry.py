@@ -1,6 +1,6 @@
 """Tries what is sent to the author, with a stand-in for the server: python check_telemetry.py [ReDSF.exe]
 
-The question on the first screen, nothing before a yes, the numbers of a drive, a crash, and a crash from before. How it works: ../telemetry/README.md
+The question on the first screen, nothing before a yes, the numbers of a drive, a crash, and a crash from before. How it works: docs/telemetry.md
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path

@@ -453,7 +453,7 @@ class Code:
     @staticmethod
     def documents():
         skip = {"out", "target", "lib", "bin", "logs", "hd", "nr", "films", "images", "reference", "__pycache__", "backups", "node_modules", "screenshots"}
-        for top in (REBASE, ROOT / "mod", ROOT / ".claude/skills"):
+        for top in (REBASE, ROOT / "docs", ROOT / ".claude/skills"):
             for folder, sub, files in os.walk(top):
                 sub[:] = [d for d in sub if d not in skip and not d.startswith("_")]
                 for f in files:

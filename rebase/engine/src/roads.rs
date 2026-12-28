@@ -1,4 +1,4 @@
-//! The roads the game's own traffic drives on: media/san_franciscoAI.fchunk, AIRT/NONR/AIEX. Layout: ../../FORMATS.md, "Roads for traffic"; read from Driver.exe (0x906DC0-0x907490, 0x910AE0), confirmed on the file (`check roads`).
+//! The roads the game's own traffic drives on: media/san_franciscoAI.fchunk, AIRT/NONR/AIEX. Layout: docs/FORMATS.md, "Roads for traffic"; read from Driver.exe (0x906DC0-0x907490, 0x910AE0), confirmed on the file (`check roads`).
 use crate::{math::*, pack::{f32_, u16_, u32_, root, Pack, Res}};
 use std::{collections::HashMap, path::Path};
 

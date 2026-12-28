@@ -1,5 +1,5 @@
 //! Chase camera that behaves like the one in the game. From the former web version; written after studying Driver.exe (0x5B0AD0, start 0x5B0400).
-//! Step of 1/120 s. Notes and what is missing: physics/README.md.
+//! Step of 1/120 s. Notes and what is missing: docs/physics.md.
 use crate::{math::*, vehicle::Vehicle};
 use std::{f64::consts::PI, sync::OnceLock};
 

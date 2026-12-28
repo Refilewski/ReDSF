@@ -1,4 +1,4 @@
-"""The game's own interface: pages, objects and animations of media/GUI_*.fchunk (../FORMATS.md, "Interface").
+"""The game's own interface: pages, objects and animations of media/GUI_*.fchunk (docs/FORMATS.md, "Interface").
 
     python scenes.py pages SinglePlayer [word]          every page: how many objects and scenes
     python scenes.py tree SinglePlayer PAGE             its objects, one under another, with place, size and colour

@@ -1,0 +1,486 @@
+{
+ "console on": "2026-12-28",
+ "places on": "2026-12-28",
+ "moods on": "2026-12-28",
+ "places": {
+  "downtown": {
+   "error": 0.0052,
+   "brightness": 0.0009,
+   "flip": 0.0376
+  },
+  "street": {
+   "error": 0.0127,
+   "brightness": -0.0027,
+   "flip": 0.06
+  },
+  "motorway": {
+   "error": 0.0128,
+   "brightness": -0.0019,
+   "flip": 0.0764
+  },
+  "slope": {
+   "error": 0.0079,
+   "brightness": 0.0005,
+   "flip": 0.0522
+  },
+  "hills": {
+   "error": 0.0125,
+   "brightness": -0.0016,
+   "flip": 0.0685
+  },
+  "centre": {
+   "error": 0.0086,
+   "brightness": 0.0011,
+   "flip": 0.0557
+  },
+  "bridge": {
+   "error": 0.0107,
+   "brightness": -0.0014,
+   "flip": 0.0682
+  },
+  "hill above the bay": {
+   "error": 0.0282,
+   "brightness": 0.0007,
+   "flip": 0.1329
+  },
+  "harbour": {
+   "error": 0.0056,
+   "brightness": 0.001,
+   "flip": 0.0388
+  },
+  "random 1": {
+   "error": 0.0067,
+   "brightness": 0.0009,
+   "flip": 0.0456
+  },
+  "random 3": {
+   "error": 0.0078,
+   "brightness": 0.0003,
+   "flip": 0.0514
+  },
+  "random 5": {
+   "error": 0.0118,
+   "brightness": -0.0006,
+   "flip": 0.0741
+  },
+  "random 7": {
+   "error": 0.0313,
+   "brightness": -0.0053,
+   "flip": 0.1579
+  },
+  "random 10": {
+   "error": 0.0063,
+   "brightness": 0.0003,
+   "flip": 0.0425
+  },
+  "random 11": {
+   "error": 0.0169,
+   "brightness": -0.0011,
+   "flip": 0.0919
+  },
+  "random 12": {
+   "error": 0.0093,
+   "brightness": 0.001,
+   "flip": 0.0592
+  },
+  "random 13": {
+   "error": 0.0086,
+   "brightness": 0.0004,
+   "flip": 0.0554
+  },
+  "random 16": {
+   "error": 0.0031,
+   "brightness": 0.0006,
+   "flip": 0.0245
+  },
+  "random 18": {
+   "error": 0.0078,
+   "brightness": 0.0019,
+   "flip": 0.0474
+  },
+  "random 19": {
+   "error": 0.0038,
+   "brightness": 0.0003,
+   "flip": 0.029
+  },
+  "random 22": {
+   "error": 0.0122,
+   "brightness": 0.0005,
+   "flip": 0.068
+  },
+  "random 25": {
+   "error": 0.0065,
+   "brightness": 0.0008,
+   "flip": 0.0446
+  },
+  "random 26": {
+   "error": 0.0091,
+   "brightness": -0.0002,
+   "flip": 0.059
+  },
+  "random 27": {
+   "error": 0.0251,
+   "brightness": -0.0052,
+   "flip": 0.1277
+  }
+ },
+ "console": {
+  "downtown": {
+   "error": 0.0067,
+   "brightness": 0.0016,
+   "flip": 0.0506
+  },
+  "hills": {
+   "error": 0.0147,
+   "brightness": -0.0009,
+   "flip": 0.0835
+  },
+  "bridge": {
+   "error": 0.0114,
+   "brightness": 0.0001,
+   "flip": 0.0785
+  }
+ },
+ "moods": {
+  "Coma": {
+   "error": 0.0049,
+   "brightness": 0.0013,
+   "flip": 0.0397
+  },
+  "ClearDay": {
+   "error": 0.0053,
+   "brightness": 0.0008,
+   "flip": 0.0377
+  },
+  "JericohLite": {
+   "error": 0.0049,
+   "brightness": 0.0006,
+   "flip": 0.035
+  },
+  "JericohFull": {
+   "error": 0.0029,
+   "brightness": 0.0003,
+   "flip": 0.0231
+  },
+  "Frozen": {
+   "error": 0.0041,
+   "brightness": -0.0005,
+   "flip": 0.0265
+  },
+  "LastChapter": {
+   "error": 0.0024,
+   "brightness": -0.0001,
+   "flip": 0.022
+  },
+  "Fog": {
+   "error": 0.0035,
+   "brightness": 0.0007,
+   "flip": 0.0278
+  },
+  "Challenge_Escape": {
+   "error": 0.0049,
+   "brightness": 0.0011,
+   "flip": 0.0394
+  },
+  "Challenge_WhiteStripe": {
+   "error": 0.0053,
+   "brightness": 0.0016,
+   "flip": 0.041
+  },
+  "Challenge_Bullitt": {
+   "error": 0.0055,
+   "brightness": 0.0016,
+   "flip": 0.0418
+  },
+  "Challenge_LAConnexion": {
+   "error": 0.0049,
+   "brightness": 0.0013,
+   "flip": 0.04
+  },
+  "Challenge_Blues": {
+   "error": 0.0042,
+   "brightness": 0.0006,
+   "flip": 0.032
+  },
+  "Challenge_Cannonball": {
+   "error": 0.005,
+   "brightness": 0.0013,
+   "flip": 0.0388
+  },
+  "Challenge_Dukes": {
+   "error": 0.0055,
+   "brightness": 0.0017,
+   "flip": 0.0427
+  },
+  "Challenge_Vanishing": {
+   "error": 0.0051,
+   "brightness": 0.0013,
+   "flip": 0.0404
+  },
+  "Challenge_TheDriver": {
+   "error": 0.0054,
+   "brightness": 0.0013,
+   "flip": 0.0412
+  },
+  "Challenge_LuckyBandit": {
+   "error": 0.0049,
+   "brightness": 0.0012,
+   "flip": 0.0394
+  },
+  "Challenge_BelViaggio": {
+   "error": 0.0055,
+   "brightness": 0.0015,
+   "flip": 0.0418
+  },
+  "Challenge_RufStuff": {
+   "error": 0.0081,
+   "brightness": 0.0006,
+   "flip": 0.0546
+  }
+ },
+ "drives": {
+  "62 braking": {
+   "car": "Dodge Challenger R/T (Tanner)",
+   "runs": [
+    {
+     "distance": 89.2,
+     "apart at the end": 0.92,
+     "apart, median": 0.15,
+     "speed error, median": 0.39
+    },
+    {
+     "distance": 89.1,
+     "apart at the end": 2.51,
+     "apart, median": 0.67,
+     "speed error, median": 0.51
+    }
+   ]
+  },
+  "62 turn": {
+   "car": "Dodge Challenger R/T (Tanner)",
+   "runs": [
+    {
+     "distance": 70.2,
+     "apart at the end": 1.04,
+     "apart, median": 0.67,
+     "speed error, median": 0.96
+    },
+    {
+     "distance": 70.0,
+     "apart at the end": 1.3,
+     "apart, median": 0.46,
+     "speed error, median": 0.73
+    }
+   ]
+  },
+  "62 handbrake": {
+   "car": "Dodge Challenger R/T (Tanner)",
+   "runs": [
+    {
+     "distance": 68.1,
+     "apart at the end": 1.45,
+     "apart, median": 0.78,
+     "speed error, median": 0.8
+    },
+    {
+     "distance": 67.9,
+     "apart at the end": 1.41,
+     "apart, median": 0.79,
+     "speed error, median": 0.75
+    }
+   ]
+  },
+  "62 slalom": {
+   "car": "Dodge Challenger R/T (Tanner)",
+   "runs": [
+    {
+     "distance": 136.2,
+     "apart at the end": 7.67,
+     "apart, median": 0.72,
+     "speed error, median": 1.41
+    },
+    {
+     "distance": 141.6,
+     "apart at the end": 1.52,
+     "apart, median": 0.46,
+     "speed error, median": 0.29
+    }
+   ]
+  },
+  "173 braking": {
+   "car": "Dodge Challenger SRT8",
+   "runs": [
+    {
+     "distance": 94.1,
+     "apart at the end": 0.57,
+     "apart, median": 0.28,
+     "speed error, median": 0.08
+    },
+    {
+     "distance": 94.9,
+     "apart at the end": 1.33,
+     "apart, median": 0.79,
+     "speed error, median": 0.22
+    }
+   ]
+  },
+  "173 turn": {
+   "car": "Dodge Challenger SRT8",
+   "runs": [
+    {
+     "distance": 84.9,
+     "apart at the end": 4.98,
+     "apart, median": 0.54,
+     "speed error, median": 0.48
+    },
+    {
+     "distance": 85.8,
+     "apart at the end": 8.3,
+     "apart, median": 0.62,
+     "speed error, median": 0.68
+    }
+   ]
+  },
+  "173 handbrake": {
+   "car": "Dodge Challenger SRT8",
+   "runs": [
+    {
+     "distance": 68.7,
+     "apart at the end": 1.22,
+     "apart, median": 0.61,
+     "speed error, median": 0.48
+    },
+    {
+     "distance": 67.8,
+     "apart at the end": 1.23,
+     "apart, median": 0.52,
+     "speed error, median": 0.37
+    }
+   ]
+  },
+  "173 slalom": {
+   "car": "Dodge Challenger SRT8",
+   "runs": [
+    {
+     "distance": 138.1,
+     "apart at the end": 4.89,
+     "apart, median": 0.61,
+     "speed error, median": 0.76
+    },
+    {
+     "distance": 144.1,
+     "apart at the end": 9.85,
+     "apart, median": 0.34,
+     "speed error, median": 0.55
+    }
+   ]
+  },
+  "276 braking": {
+   "car": "GMC C5500 (Van 06)",
+   "runs": [
+    {
+     "distance": 74.9,
+     "apart at the end": 0.76,
+     "apart, median": 0.22,
+     "speed error, median": 0.59
+    },
+    {
+     "distance": 75.6,
+     "apart at the end": 3.11,
+     "apart, median": 0.88,
+     "speed error, median": 0.88
+    }
+   ]
+  },
+  "276 turn": {
+   "car": "GMC C5500 (Van 06)",
+   "runs": [
+    {
+     "distance": 78.7,
+     "apart at the end": 5.19,
+     "apart, median": 0.26,
+     "speed error, median": 1.13
+    },
+    {
+     "distance": 78.4,
+     "apart at the end": 6.93,
+     "apart, median": 0.3,
+     "speed error, median": 0.93
+    }
+   ]
+  },
+  "276 handbrake": {
+   "car": "GMC C5500 (Van 06)",
+   "runs": [
+    {
+     "distance": 72.0,
+     "apart at the end": 5.8,
+     "apart, median": 0.39,
+     "speed error, median": 0.54
+    },
+    {
+     "distance": 71.5,
+     "apart at the end": 1.33,
+     "apart, median": 0.71,
+     "speed error, median": 1.08
+    }
+   ]
+  },
+  "276 slalom": {
+   "car": "GMC C5500 (Van 06)",
+   "runs": [
+    {
+     "distance": 110.4,
+     "apart at the end": 3.45,
+     "apart, median": 0.4,
+     "speed error, median": 1.49
+    },
+    {
+     "distance": 113.9,
+     "apart at the end": 1.54,
+     "apart, median": 1.12,
+     "speed error, median": 2.4
+    }
+   ]
+  }
+ },
+ "drives on": "2026-12-28",
+ "speed": {
+  "original": {
+   "potato": 0.58,
+   "low": 1.24,
+   "medium": 1.6,
+   "high": 2.09,
+   "ultra": 3.38,
+   "max": 6.8
+  },
+  "modern": {
+   "potato": 1.98,
+   "low": 3.75,
+   "medium": 4.98,
+   "high": 6.36,
+   "ultra": 10.27,
+   "max": 20.71
+  },
+  "small original": {
+   "potato": 7.63
+  },
+  "small modern": {
+   "potato": 31.73
+  }
+ },
+ "speed on": "2026-12-28",
+ "more": {
+  "camera": [
+   "1.8 cm",
+   "off the game's camera",
+   "behind the car, mean, into a wall"
+  ],
+  "ground": [
+   "0.4 mm",
+   "off the game's road",
+   "47 789 points, median height"
+  ]
+ },
+ "more on": "2026-12-28"
+}

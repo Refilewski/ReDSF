@@ -1,4 +1,4 @@
-//! People on the pavements. Their shapes, faces, clothes and simple skeletons of 16 bones come from Install/character_global.fchunk (../../FORMATS.md, "People"); where they walk from the game's roads (lanes of the kind 3).
+//! People on the pavements. Their shapes, faces, clothes and simple skeletons of 16 bones come from Install/character_global.fchunk (docs/FORMATS.md, "People"); where they walk from the game's roads (lanes of the kind 3).
 //! They walk, run, jump aside and stand with the game's own animations from the same file (moves.rs). As in the game nobody can be run over: they jump or run aside, but never through a wall, and shout.
 use crate::{cars::Seat, collision::{overlap, Land}, damage::around, math::*, moves::{Gait, Steps, SCOLD}, pack::{f32_, from_half, root, u16_, u32_, Dds, Pack, Res}, png::Image, roads::{right, Roads}, smoke::Random, traffic::Thing};
 use std::{collections::HashMap, path::Path, sync::Arc};

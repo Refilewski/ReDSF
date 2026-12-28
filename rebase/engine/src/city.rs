@@ -180,12 +180,12 @@ impl City {
     pub fn stream(&mut self, eye: V3) -> Res<()> { if self.heights.as_ref().is_some_and(|h| h.is_finished()) { self.raise()?; } self.ask(eye); while let Ok((i, b)) = self.back.try_recv() { self.take(i, b)?; } self.send(PER_FRAME)?; self.tidy() }
     /// The ray structures of new cells give back the room they did not need, a few frames later. A cell that was read anew in the meantime waits for the next round
     fn tidy(&mut self) -> Res<()> {
-        if !gpu().ray { return Ok(()); } if let Some((all, age)) = &mut self.press {
-            *age += 1; if *age <= FRAMES as u32 { return Ok(()); } let Some(sizes) = Accel::sizes(all.len(), 0) else { return Ok(()) }; let all = self.press.take().unwrap().0;
+        if !gpu().ray { return Ok(()); } if let Some((all, asked)) = &self.press {
+            if self.beat.wrapping_sub(*asked) <= FRAMES as _ { return Ok(()); } /* whole frames, not calls: a jump to another place calls this several times before the card has answered, and a wrong size leaves holes in the city for the rays (2026-12-28) */ let Some(sizes) = Accel::sizes(all.len(), 0) else { return Ok(()) }; let all = self.press.take().unwrap().0;
             for (i, s) in all.into_iter().zip(sizes) { if self.loosened.contains(&i) { continue; } if let Near::Ready(_, p, _) = &mut self.cells[i].near { if let Some(a) = &mut p.accel { *a = a.pressed(s)?; } } } gpu().wait(); return Ok(());
         }
         let all: Vec<usize> = self.loosened.drain(..).filter(|&i| matches!(&self.cells[i].near, Near::Ready(_, p, _) if p.accel.is_some())).take(Accel::PRESS).collect(); if all.is_empty() { return Ok(()); }
-        Accel::measure(&all.iter().filter_map(|&i| if let Near::Ready(_, p, _) = &self.cells[i].near { p.accel.as_ref() } else { None }).collect::<Vec<_>>(), 0); self.press = Some((all, 0)); Ok(())
+        Accel::measure(&all.iter().filter_map(|&i| if let Near::Ready(_, p, _) = &self.cells[i].near { p.accel.as_ref() } else { None }).collect::<Vec<_>>(), 0); self.press = Some((all, self.beat)); Ok(())
     }
     /// Waits until everything closer than this is there. For the start and for jumps to another place
     pub fn settle(&mut self, eye: V3, reach: f64) -> Res<()> {

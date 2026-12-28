@@ -13,7 +13,7 @@ More documentation from others: `lib/driversf-forza/research/` (dngvehicles, han
 - `Install/san_francisco.dngc` has been the original again since 2026-12-25 (a copy is in `_backup/oryginal-mapy/`). Before that it had the Shiny Roads gloss in 5 road textures.
 - `common/fmv`: Bink films. `cinematics` (48), `pips` (102 small pictures of people talking, `uid<mission>_pip<number>.bik`), `previews` (`uid<mission>_mpr01.bik`). From the forum: some are left from an early version, with other voices, an older Tanner and missions that were cut (a tanker, a fire engine, an ambulance); not watched.
 - `Input/0x<maker>/0x<product>`: the settings of each steering wheel that the game knows (`ControlSet3.txt`, `ForceFeedback.ini` and three more; the numbers are those of USB). A wheel without a folder is not known; people added the G29 (`0x046d/0xc24f`) and the G920 (`0xc262`) by copying one.
-- `media/InputControlSet1.txt` (keyboard), `InputControlSet2.txt` (pad) and the defaults `defaultInputControlSet1.txt` to `3.txt`: which key does what; form and meaning: `engine/CONTROLS.md`. Confirmed on the files.
+- `media/InputControlSet1.txt` (keyboard), `InputControlSet2.txt` (pad) and the defaults `defaultInputControlSet1.txt` to `3.txt`: which key does what; form and meaning: `CONTROLS.md`. Confirmed on the files.
 - `media/Scripts*.fchunk`: 19 packages, 1598 compiled Lua 5.1 scripts (`LuaQ`): 1591 with 32-bit numbers, 7 (Tutorials) with 64-bit ones.
 
 ## Cars: `dngvehicles.sp`
@@ -134,11 +134,11 @@ Guess, not checked in the game: a new `configEntry` is enough to make the game l
 
 ## Newer findings by others
 
-**All that others wrote is kept whole and searched with our own names** since 2026-12-28: `code/others.py`, and `find` and `show` of `gamecode.py` (`code/README.md`). It holds the documents, sources and Lua mods that the user collected and the forum of drivermadness.net; the downloads themselves are gone. Nothing from them was ever run.
+**All that others wrote is kept whole and searched with our own names** since 2026-12-28: `code/others.py`, and `find` and `show` of `gamecode.py` (`code.md`). It holds the documents, sources and Lua mods that the user collected and the forum of drivermadness.net; the downloads themselves are gone. Nothing from them was ever run.
 
 From xob0t/driversf-forza (MIT; our copy in `lib/` is from 6 December, the database has the one from the end of December: `python code/others.py read driversf-forza pdl.md`). Counts were made on the files of all 150 cars, addresses are of `Driver.exe` 1.04. What we read in the program too says so.
 - **Collision shapes of cars** (`pdl.md`): 0x60 bytes each: matrix 4x4, +0x40 size, +0x44 shape (0 box, 1 cylinder along y, 2 ball, 3 polyhedron), +0x45 material (9 car, 10 tyre, 22 rough: ramps), +0x46 bits, +0x50 half sizes. Bits: 1 switched off, 2 does not touch the world (low ramps), 4 wall of a trailer to drive into, 8 guard against driving under. The first shape of a set is only its frame. A tyre meets the road with its cylinder.
-- **Hinges, springs and weight of parts** (`damage.md`): read in the program too, `engine/WORLD.md`, "Damage".
+- **Hinges, springs and weight of parts** (`damage.md`): read in the program too, `WORLD.md`, "Damage".
 - **Parts that move by themselves** (`panel-playback.md`, `upvh.md`): 13 cars. Kind 1 is a wing, up above 27 m/s and down below 24.3; 0 the wing as a brake, above 0.1 of the pedal; 3 the throttle above 0.5; 2 the ramp of truck 289; 4 turning lights. Keys: place and turn with their time, straight lines between them, 1/120 s a step.
 - **Marked places on a car** (`marker-roles.md`): 10 driver, 11 passenger, 57 and 58 rear seats, 47 steering wheel, 63 and 64 windscreen and rear window, 65-68 side windows (where glass bursts), 77 exhaust, 81 engine (sound, fire), 45 and 46 tow hitch, 85 light trails. 69-76 and 92 are read by nothing.
 - **Table of vehicles** (SSIC/NONR/`VSCT`, `vsct.md`): 28 bytes: number, kind (0 and 1 cars, 2 heavy, 5 tractor units, 6 trailers, 7 ramp truck, 12 tow truck), driver's pose (0 low, 1 upright, 3 truck, 4 very low), name, how he shifts (lever, paddles, column), automatic or not, class.
@@ -154,7 +154,7 @@ From xob0t/driversf-forza (MIT; our copy in `lib/` is from 6 December, the datab
 
 ## Sounds (2026-12-27)
 
-Confirmed on files, unless marked. The layout of the banks is from driversf-forza (MIT), its parser of Wwise banks is in our git history before `c05edf3`; notes in `lib/driversf-forza/research/engine-sound.md`. Names are hashed with FNV-1 of the small letters.
+Confirmed on files, unless marked. The layout of the banks is from driversf-forza (MIT), its parser of Wwise banks is in our git history before `c05edf3`; notes in `../rebase/lib/driversf-forza/research/engine-sound.md`. Names are hashed with FNV-1 of the small letters.
 - **Cars:** `Install/dngvehicles.sp`, NONR/VSRT: `VSVH` (table of events), `SBAK` (Wwise bank, version 48), `GRBK` (grains of 19 cars: 4-bit differences, the first sample is given, each grain is two turns of the shaft; the low half of the last number is its rpm; read from `Driver.exe`, 0x546B20 and 0x546C70: every sample is multiplied by 8 / 32768).
 - **Shared by all cars:** SSIC/NONR/VSRT, bank `8ecb2282`; `VSCH` has its events: rolling, skidding (start, stop), two empty, knock, wind (start, stop).
 - **`media/WWiseDefault.pck`** (AKPK): header, languages, list of banks, list of streams; an entry is 24 bytes: number, alignment, size, 0, block, language. Banks: `HUD` (menu, ambience), `Collision`, `Pedestrian`, `Music_01` to `Music_08`, and one with the buses and what every parameter is at the start.
@@ -172,8 +172,10 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 - **0x58 segments**, 0x50 bytes: +0x34 set of lanes, +0x38 first curve, +0x3A first point, +0x3C first distance (u16), +0x40 how many curves.
 - **0x60 curves**: three vectors; place = point + s*a + s²*b + s³*c, s in metres. **0x68** points, **0x70** distances.
 - **0x108 sets of lanes** (first, count), **0x110 lanes**, 16 bytes: left and right edge in metres to the right of the middle line, +8 kind: 1 cars along the road, 2 against it, 3 people, 0 the rest.
-- Which cars drive where: `lib/driversf-forza/research/traffic.md`.
+- Which cars drive where: `../rebase/lib/driversf-forza/research/traffic.md`.
 **Which cars on which road** (AIEX, pairs from the same list; read from `Driver.exe` 0x916510 and 0x77DA40, confirmed on the file, 2026-12-28): 0x118 sets, 0x120 their lists of models; 0x88 edges of lanes, 0x24 each (u16 +4 road, +0x12 group); 0xE8 groups, 12 each (u16 +8 first record); 0x128 records, 0x14 each (byte +0xD + set = range); 0x158 ranges {start, count, total}; 0x160 pairs {model, weight}. Free driving is the set whose list equals the 14 models (21).
+
+**How a lane leads on** (AIEX; found by Astra, checked by us on the file, in the code and in the running game, 2026-12-28): a road has at +0x0C and +0x0E its first edge for each direction (0 along, 1 against) and at +0x22 and +0x23 how many; so each of the 8014 edges belongs to one road and one direction. An edge has either one direct link (+0x10 & 0x7F = 1; 4199) or one way over a crossing (+0x11 = 1; 3815). **0x90 direct links**, 4 bytes, first at +0x0C of the edge: low 15 bits the next edge, highest bit its direction. **0x98 ways over crossings**, 24 bytes, first at +0x0E: +0x14 the edge it comes from, +0x16 the one it goes to. The file has the two directions in byte +0x13 (bit 0: comes from direction 0, bit 1: goes to direction 1); the game moves these bits to the word +0x0E when it loads the file and writes a number of its own to +0x10, so the bytes +0x0E to +0x13 differ in memory. The engine does not use these links yet.
 
 **How fast people drive** (AIEX, read from `Driver.exe` 0x90D9C0, confirmed on the file and against the set in the running game, 2026-12-28): 0x80 is a list of bytes, m/s, 59 for each stretch, one for every set of traffic; an edge of a lane (0x88) has the first of its 59 at +0x14 (u32), the set adds its own number (byte +24 of its record in 0x118). Free driving: 6 to 26 m/s, mostly 15.
 
@@ -244,7 +246,7 @@ Confirmed on the file and in the running game; read by `streets` in `engine/src/
 - 29 x 29 cells of 512 m from -7424 on, each a model named "1" to "841": 1 + column + 29 * row, the column counted from x, **the row from (7424 - z)**. The file holds the CRC-32 of the name. Not every cell has one.
 - Material `minimaproad.matxml`: 210 meshes, 77 054 triangles. A corner has 20 bytes: place in the world as four floats, colour as four bytes.
 - The colour says what it is: white streets, black edges 2 mm lower, grey (106) alleys, brown (171, 127, 79) tracks.
-- How the game looks at them: `minimapsupport.lua`; `engine/WORLD.md`, "The map".
+- How the game looks at them: `minimapsupport.lua`; `WORLD.md`, "The map".
 
 ## Water (2026-12-27)
 

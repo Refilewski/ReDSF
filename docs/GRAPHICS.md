@@ -5,7 +5,7 @@ The user's wish of 2026-12-27: a list of ten subjects and a preset "Cinematic Ul
 
 ## Order
 
-**Finished since this was written** (2026-12-27, state in `PICTURE.md`): steps 1, 4 (edges and frame generation of FSR 4; the network for noise measured worse than ours and is off) and 5 (not seen on a HDR screen), wind-blown leaves, wet paint, a part of the life in the city. **Between steps 1 and 2 comes sound** (the user, 2026-12-27; `../../TODO.md`). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
+**Finished since this was written** (2026-12-27, state in `PICTURE.md`): steps 1, 4 (edges and frame generation of FSR 4; the network for noise measured worse than ours and is off) and 5 (not seen on a HDR screen), wind-blown leaves, wet paint, a part of the life in the city. **Between steps 1 and 2 comes sound** (the user, 2026-12-27; `TODO.md`). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
 
 | | Step | First thing to do | Size |
 |---|---|---|---|
@@ -19,7 +19,7 @@ The user's wish of 2026-12-27: a list of ten subjects and a preset "Cinematic Ul
 | 8 | Trees | wind first (below), then more leaves | small, then large |
 | 9 | More bounces of light | measure first whether 8 differ from 3 at all (below) | small |
 
-Life in the city (traffic, pedestrians, a driver, things that break, moving signs) is not a step here: it is in `../../TODO.md`.
+Life in the city (traffic, pedestrians, a driver, things that break, moving signs) is not a step here: it is in `TODO.md`.
 
 **Small gaps found in the code, good for any free hour:**
 - Leaves do not move in Modern: `city.vert` has wind only for Original. The movement for TAA (`was`) must get the same wind.
@@ -40,7 +40,7 @@ Life in the city (traffic, pedestrians, a driver, things that break, moving sign
 | 7. Picture | automatic exposure that also adapts by place, glow, depth of field (off by default), blur of each moving thing, lens flares, our own tone curve | HDR on the screen; AgX or ACES as one more curve to compare with ours; wide (anamorphic) flares |
 | 8. Scaling and AI | own TAA with upscaling, own frame generation (one extra frame), DLSS 5 / OpenNR, FSR 4 only together with it | FSR 4 by itself, a denoiser with a network, more than one extra frame |
 | 9. Trees | light through leaves, ray-traced shadows of trees | wind, denser crowns |
-| 10. Life | nothing | see `../../TODO.md` |
+| 10. Life | nothing | see `TODO.md` |
 
 ## AMD
 

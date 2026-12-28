@@ -1,5 +1,5 @@
 //! NVIDIA DLSS (Super Resolution): a neural network that smooths edges and makes a smaller picture larger, on GeForce cards. Runs in our Vulkan, through NVIDIA's NGX.
-//! Two files of NVIDIA, neither in the repository (licence "NVIDIA RTX SDKs", see rebase/engine/SYSTEMS.md): nr/sdk/nvsdk_ngx_s.lib is needed to build it in (build.rs; without it this part is left out),
+//! Two files of NVIDIA, neither in the repository (licence "NVIDIA RTX SDKs", see docs/SYSTEMS.md): nr/sdk/nvsdk_ngx_s.lib is needed to build it in (build.rs; without it this part is left out),
 //! nvngx_dlss.dll next to the program or in its folder nr is the network itself. Both are on github.com/NVIDIA/DLSS. Structures and names are written after its headers (310.9).
 //! Never tried on a GeForce: on a Radeon only that it refuses, and that the engine goes on without it (DSF_DLSS=1 asks also there).
 use crate::{fsr::Eye, pack::Res};

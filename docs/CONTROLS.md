@@ -9,7 +9,7 @@ The user's wishes of 2026-12-28, in this order. **All of it is written (2026-12-
 5. Keyboards with Hall effect switches: how deep a key is pressed counts.
 6. A photo mode.
 
-For later: all cameras of the game 1:1 (`README.md`, "To do").
+For later: all cameras of the game 1:1 (`engine.md`, "To do").
 
 ## The original's assignments
 
@@ -66,7 +66,7 @@ Not looked up: which action turns the car back on its wheels (`selfRighting` in 
 - In Shift the mouse moves the player over the city, as in the game (the user, 2026-12-28); the wheel changes the height too, which is ours.
 - Our own keys are gone. What they did is in the menu (new there: Indicators). F11 stays for the full screen. The film editor keeps its keys (`key`, `picture_key`), it has no counterpart in the game. Free camera: W S A D, arrows and mouse, C up, Ctrl down, Shift faster, Space time, B back.
 - The key ` gives a hint and Tab held unfolds the map (2026-12-28, `WORLD.md`, "Tokens, garages, money, the map"). On a pad the hint is X (the game's `Focus`, also read from the user's file); with gears by hand X shifts down instead.
-- **Pictures of the buttons** (2026-12-28, not judged): `controls::icon` gives a letter from `media::ICONS` (0xE000) on, which every font of ours and the texts of the game's own page draw from `assets/pads.png`. It is made of 54 pictures of "Input Prompts 1.5A" by Kenney (www.kenney.nl, CC0, `assets/pads-license.txt`; from github.com/Maaack/Kenney-Input-Prompts, commit 68c6f1b), 64 pixels each, the gaps in letters and sticks filled dark. Order: Xbox (15 buttons, 8 halves of sticks, LT, RT), Sony the same, then Select and Start of a DualShock 3, Create and Options of a DualSense. The game has its own, only for Xbox (`../FORMATS.md`, "Interface").
+- **Pictures of the buttons** (2026-12-28, not judged): `controls::icon` gives a letter from `media::ICONS` (0xE000) on, which every font of ours and the texts of the game's own page draw from `assets/pads.png`. It is made of 54 pictures of "Input Prompts 1.5A" by Kenney (www.kenney.nl, CC0, `assets/pads-license.txt`; from github.com/Maaack/Kenney-Input-Prompts, commit 68c6f1b), 64 pixels each, the gaps in letters and sticks filled dark. Order: Xbox (15 buttons, 8 halves of sticks, LT, RT), Sony the same, then Select and Start of a DualShock 3, Create and Options of a DualSense. The game has its own, only for Xbox (`FORMATS.md`, "Interface").
 - **Missing:** horn (H), boot (Enter), swapping cars (X): the engine has none of these yet. Speed of the mouse in the menu; the game keeps its own in the profile (+0x4D98).
 - **Tested:** `cargo test --lib controls`, and `check_window.py` presses the new keys and the old ones, which must do nothing. Not tested: the held mouse, because the tests run beside the screen, where the window never takes it.
 

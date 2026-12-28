@@ -28,6 +28,6 @@ The user's wish of 2026-12-28: anonymous telemetry through a webhook to Discord,
 2. Cloudflare, the user's account: the worker `redsf-reports` from `worker.mjs` (main module, logs of requests off) with the secret `WEBHOOK` and two rate limits, `EACH` (5 in 60 s) and `ALL` (20 in 60 s; Discord takes about 30 in a minute for a channel).
 3. Its address is `TO` in `../engine/src/telemetry.rs`; it is no secret. A change of `worker.mjs` counts only after it was uploaded again: keep the bindings.
 
-With the next release `docs/faq.md` has to say what is sent (the note of the packages in `../release.py` says it already).
+`faq.md` says what is sent, and so does the note of the packages in `../rebase/release.py`.
 
 Tests: `node check.mjs` (the worker), `cargo test` (what is taken out), `../engine/check_telemetry.py` (the question, a drive, a crash, a crash from before, against a stand-in; `DSF_TELEMETRY` is its address). Tests beside the screen (`DSF_ASIDE`) never send to the real one.

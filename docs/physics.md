@@ -12,7 +12,7 @@ The engine that uses them is `../engine` (`src/vehicle.rs`); its test on recordi
 | MCP `dsf-physics` (`mcp_server.py`) | `sessions`, `summary`, `fields`, `series`, `events`, `params`. Test: `python check_mcp.py` after `build.py`. The same in a console: `python dsflog.py [session [field,field]]` |
 | `compare_drive.py` | compares a drive recorded in the engine (key N) with the recordings of the game |
 
-Finding a formula in `Driver.exe`, names of its functions: `../code/README.md`.
+Finding a formula in `Driver.exe`, names of its functions: `code.md`.
 In the game's folder the logger changes nothing apart from that copy of the saves.
 
 **Recordings** in `logs/` (only on the disk): `20261225-013610` (98 s, ambulance, id 276), `20261225-014342` (125 s) and `20261225-022952` (over 200 s, Challenger, id 62), `20261225-022737` (14 s, another car).
@@ -69,7 +69,7 @@ Open: `test.py` gives 0-100 km/h 4.40 s and braking from 60 mph 20.8 m, while th
 From the assembly; "confirmed" means seen in recordings.
 - Physics step `0x8C0DF0`: thiscall, ecx = car, arguments: specification, controls; `ret 8`. The first 5 bytes (`83 EC 38 53 55`) are whole instructions, so a jump fits. Called by `0x8C4840`.
 - Confirmed: 25 steps a second on average, but the position moves with a step of 1/24 or 1/30 s at 60 fps. Speed and rotation do not change inside `0x8C0DF0`: it only works out forces.
-- Fields of the car, its wheels and the controls: `../code/names.txt` and `FIELDS` in `dsflog.py`; all of them with values from the running game: `live car` (`../code/README.md`).
+- Fields of the car, its wheels and the controls: `../code/names.txt` and `FIELDS` in `dsflog.py`; all of them with values from the running game: `live car` (`code.md`).
 - Specification: parameter pN is at `0x2960 + 4*N`. Which functions use it: `uses pN`.
 - The player's car: `m = *(*0xFE7228 + 0x684)`; when `*(m+0x688) == 0`, the object is `*(m+0x678)`, its matrix is at +0x44. Its link to the physics object (`*(*(object+0x53C)+8)`) is a guess, so the logger can also match by position.
 

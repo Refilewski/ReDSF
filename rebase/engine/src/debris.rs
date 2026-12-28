@@ -1,4 +1,4 @@
-//! What flies off when something is hit: bits of metal and wood, splinters of glass, newspapers, rubbish. Pictures, sizes, lives, weights and colours are the game's own, from its effects in `Media/SfxParticles.fchunk` (`../FORMATS.md`, "Effects").
+//! What flies off when something is hit: bits of metal and wood, splinters of glass, newspapers, rubbish. Pictures, sizes, lives, weights and colours are the game's own, from its effects in `Media/SfxParticles.fchunk` (`docs/FORMATS.md`, "Effects").
 //! Ours: how many of them, which material gets which effect, and that they bounce once on the ground.
 use crate::{gpu::*, math::*, pack::*, smoke::Random, spv}; use std::collections::VecDeque;
 /// An effect: its picture by number, columns and rows of it (a row is one thing that turns over, or, still, every field another thing), life, half its size, pull in m/s², spread of the speed, colour, seconds for one turn

@@ -1,5 +1,5 @@
 //! NVIDIA NRD (Real-Time Denoisers), of it RELAX: takes the noise out of the light from rays, over time and between neighbours. Works on every card with rays, not only NVIDIA's.
-//! The library is a file of its own, NRD.dll or libNRD.so (4.x, built from github.com/NVIDIA-RTX/NRD; licence "NVIDIA RTX SDKs", see rebase/engine/SYSTEMS.md). Without it `calm.comp` does the work.
+//! The library is a file of its own, NRD.dll or libNRD.so (4.x, built from github.com/NVIDIA-RTX/NRD; licence "NVIDIA RTX SDKs", see docs/SYSTEMS.md). Without it `calm.comp` does the work.
 //! It says which of its shaders to run with which pictures and numbers, gpu::Bound runs them. The structures are written after its public headers NRDDescs.h and NRDSettings.h; their sizes were measured with the C++ compiler.
 use crate::{gpu::*, pack::Res, system, vk::*};
 use std::{ffi::{c_char, c_void, CStr}, ptr::{null, null_mut}, sync::OnceLock};

@@ -28,7 +28,7 @@ Made on 2026-12-28 after the user's wishes: the roles, channels and tags below a
 | `#does-it-run` | forum, **site** | one post for each computer: card, system, style, fps. Wanted most: GeForce, Intel, a real Linux, Steam Deck, ARM64 | everybody |
 | **STAFF** | | | |
 | `#staff` | text, hidden | reports, plans | staff |
-| `#reports` | text, hidden | crash reports and numbers of ReDSF from players who said yes (`rebase/telemetry/README.md`) | webhook |
+| `#reports` | text, hidden | crash reports and numbers of ReDSF from players who said yes (`telemetry.md`) | webhook |
 
 The difference that has to be clear to everybody: **it works, but the game does it differently** goes to `#what-feels-off`; **it is broken** goes to `#bugs`.
 

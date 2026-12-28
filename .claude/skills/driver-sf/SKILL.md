@@ -5,19 +5,19 @@ description: How to work on Driver San Francisco in this folder - rebase, former
 
 # Working on Driver San Francisco
 
-Facts and paths are in the `CLAUDE.md` and `README.md` files. Here is only the order of work. Documents are written in English, answers to the user in Polish.
-`ROOT` = the main folder, with `TODO.md`; `GAME` = `ROOT\Driver San Francisco`.
+Facts and paths are in the `CLAUDE.md` files and in `docs/`. Here is only the order of work. Documents are written in English, answers to the user in Polish.
+`ROOT` = the main folder, with `docs/TODO.md`; `GAME` = `ROOT\Driver San Francisco`.
 
 ## 1. Start
 
 1. `python tools/dev.py`: git, what is running, mods on or off, stale builds, last tests, next step.
-   Then `TODO.md`: the plan in waves; for "kontynuuj" and "co dalej" take the first open point.
+   Then `docs/TODO.md`: the plan in waves; for "kontynuuj" and "co dalej" take the first open point.
 2. Read only the files of the subject:
 
 | The request is about | Read, in this order |
 |---|---|
-| the new engine, driving, collisions, Lua, the logger | `rebase/CLAUDE.md`, then the README of the folder it names; in `engine/` only the one file of the subject beside it |
-| how the original game does something, a value in the running game | `rebase/code/README.md` |
+| the new engine, driving, collisions, Lua, the logger | `rebase/CLAUDE.md`, then the document in `docs/` it names; for the engine only the one file of the subject |
+| how the original game does something, a value in the running game | `docs/code.md` |
 | a film, editing, DaVinci Resolve | the skill `davinci-resolve` |
 
 The graphics mod for the original game is not here any more (`ROOT/../ReDSF-mod`, not developed).
@@ -53,7 +53,7 @@ The user drives. Do not send keys or mouse. First make sure that the user is at 
 
 | What | How |
 |---|---|
-| rebase, comparison with our engine | MCP `dsf-pair`: `start_game` (copies the saves itself), `car`, `teleport`, `photos`, `drive`. The mods must be off. Description: `rebase/compare/README.md` |
+| rebase, comparison with our engine | MCP `dsf-pair`: `start_game` (copies the saves itself), `car`, `teleport`, `photos`, `drive`. The mods must be off. Description: `docs/compare.md` |
 | rebase, recording physics | the user starts `rebase/record.bat`: saves, game, logger, a summary at the end |
 | only the game, with a copy of the saves | `python -c "import sys; sys.path.insert(0, 'rebase/common'); import game; print(game.start('test'))"` |
 
@@ -61,13 +61,13 @@ Say in a few points what to check and with which key, then wait for the user's w
 
 **Recording physics:** `Driver.exe` starts twice, the first process goes away after about 20 s. The user drives the Challenger; F8 puts a mark before each try. Afterwards MCP `dsf-physics` (`summary`, `series`, `events`) or `python rebase/physics/dsflog.py`. Before using the numbers: a step is about 40 ms, agreement 1, the car recognised. Roles of fields with "?" are guesses.
 
-**Which code does it, what is in a field:** `first_calls` and `live` of MCP `dsf-code`. The user wants the running game asked first, before reading the code. How: `rebase/code/README.md`.
+**Which code does it, what is in a field:** `first_calls` and `live` of MCP `dsf-code`. The user wants the running game asked first, before reading the code. How: `docs/code.md`.
 
 ## 4. How to find things out
 
 Partly chosen from the add-on `universal-modder` (MIT).
 
-- **How the game does it** (`rebase/code/README.md`): `find` a word → `show` the object and its function → `uses` for the rest; no word: `first_calls`. A guess about a field is checked with `live` before it goes into the code.
+- **How the game does it** (`docs/code.md`): `find` a word → `show` the object and its function → `uses` for the rest; no word: `first_calls`. A guess about a field is checked with `live` before it goes into the code.
   What is understood goes into `rebase/code/names.txt` in the same step, with a remark, and the address of the game's function beside our own code. Otherwise the next session pays for it again.
 - **Read, do not guess**: the reference is the game's code, its data or a measurement in the running game. The same mistake three times: stop, write down what is known and change the approach.
 - **Physics**: before a number from the game goes into the code, find its unit, its **meaning** and where `Driver.exe` uses it. Traps: damping as a coefficient and not a fraction; the middle of the wheel instead of where the tyre touches; suspension travel different down and up.
@@ -81,7 +81,7 @@ Partly chosen from the add-on `universal-modder` (MIT).
 
 ## 5. Finishing (always, also before a break)
 
-1. `TODO.md` first: tick what is written, add what is left and every new wish, move waves only at the user's word. Then update the state **in place**: the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
+1. `docs/TODO.md` first: tick what is written, add what is left and every new wish, move waves only at the user's word. Then update the state **in place**: the document in `docs/` of the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
 2. Write down what works, what was not checked, the user's verdict in their own words and one next step.
 3. Clean up after yourself: test results, working pictures. Other people's or unclear files go to the Recycle Bin only with consent. Do not touch `_backup` in the game or copies of the code.
 4. `python tools/dev.py check`.

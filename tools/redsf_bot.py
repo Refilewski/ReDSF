@@ -15,32 +15,32 @@ ROOT = Path(__file__).resolve().parents[1]; HOME = Path(os.environ.get("DSF_BOT_
 WEB = "https://github.com/Refilewski/ReDSF/blob/main/"; LIMIT = 1900  # Discord takes 2000 characters
 HOW, CODE, UI = "how-the-game-works", "reverse-engineering", "driver-ui"; FAQ, GET = "faq", "download"; PLAIN = (FAQ, GET); LIST = "The whole list: what we have, what is missing"
 SOURCES = [  # forum, tag, document, chapter (as it begins; "A > B": B inside A), name of the post
-    (HOW, "Driving", "rebase/physics/README.md", "How the game drives", "How the game drives"),
-    (HOW, "Driving", "rebase/physics/README.md", "Measured in the game", "Driving: measured in the game"),
-    (HOW, "Police", "rebase/engine/WORLD.md", "Police > How the game does it", "Police and chases"),
-    (HOW, "Shift", "rebase/engine/WORLD.md", "Shift > How the game does it", "Shift"),
-    (HOW, "Controls", "rebase/engine/CONTROLS.md", "The original's assignments", "Keys, pads and wheels of the original"),
-    (HOW, "Picture", "rebase/physics/README.md", "Picture effects", "Picture effects"),
-    (HOW, "Picture", "rebase/FORMATS.md", "Skies, moods and distance", "Skies, moods and how far you see"),
-    (HOW, "Missions", "rebase/missions/README.md", "Findings", "Missions: what their scripts show"),
-    (CODE, "Files", "rebase/FORMATS.md", "Game and files", "Where to find what in the game's folder"),
-    (CODE, "Files", "rebase/FORMATS.md", "Cars", "Cars: dngvehicles.sp"),
-    (CODE, "Files", "rebase/FORMATS.md", "City", "The city: san_francisco.dngc"),
-    (CODE, "Files", "rebase/FORMATS.md", "Collisions", "Collisions"),
-    (CODE, "Files", "rebase/FORMATS.md", "Props", "Things that fall over"),
-    (CODE, "Files", "rebase/FORMATS.md", "Scripts", "Scripts: *.fchunk"),
-    (CODE, "Files", "rebase/FORMATS.md", "The save", "The save: autosave.dat"),
-    (CODE, "Files", "rebase/FORMATS.md", "Subtitles", "Subtitles"),
-    (CODE, "Files", "rebase/FORMATS.md", "Another city", "Another city next to the original"),
-    (CODE, "Files", "rebase/FORMATS.md", "Newer findings by others", "Findings by others"),
-    (CODE, "Files", "rebase/FORMATS.md", "Sounds", "Sounds"),
-    (CODE, "Files", "rebase/FORMATS.md", "Roads for traffic", "Roads for traffic"),
-    (CODE, "Files", "rebase/FORMATS.md", "People", "People"),
-    (CODE, "Files", "rebase/FORMATS.md", "Animations", "Animations (AGRA)"),
-    (CODE, "Interface", "rebase/FORMATS.md", "Interface", "The interface: GUI_*.fchunk"),
-    (CODE, "Interface", "rebase/FORMATS.md", "Streets of the minimap", "Streets of the minimap"),
-    (CODE, "Files", "rebase/FORMATS.md", "Water", "Water"),
-    (CODE, "Driver.exe", "rebase/physics/README.md", "Memory of the game", "Memory: car, wheels, controls"),
+    (HOW, "Driving", "docs/physics.md", "How the game drives", "How the game drives"),
+    (HOW, "Driving", "docs/physics.md", "Measured in the game", "Driving: measured in the game"),
+    (HOW, "Police", "docs/WORLD.md", "Police > How the game does it", "Police and chases"),
+    (HOW, "Shift", "docs/WORLD.md", "Shift > How the game does it", "Shift"),
+    (HOW, "Controls", "docs/CONTROLS.md", "The original's assignments", "Keys, pads and wheels of the original"),
+    (HOW, "Picture", "docs/physics.md", "Picture effects", "Picture effects"),
+    (HOW, "Picture", "docs/FORMATS.md", "Skies, moods and distance", "Skies, moods and how far you see"),
+    (HOW, "Missions", "docs/missions.md", "Findings", "Missions: what their scripts show"),
+    (CODE, "Files", "docs/FORMATS.md", "Game and files", "Where to find what in the game's folder"),
+    (CODE, "Files", "docs/FORMATS.md", "Cars", "Cars: dngvehicles.sp"),
+    (CODE, "Files", "docs/FORMATS.md", "City", "The city: san_francisco.dngc"),
+    (CODE, "Files", "docs/FORMATS.md", "Collisions", "Collisions"),
+    (CODE, "Files", "docs/FORMATS.md", "Props", "Things that fall over"),
+    (CODE, "Files", "docs/FORMATS.md", "Scripts", "Scripts: *.fchunk"),
+    (CODE, "Files", "docs/FORMATS.md", "The save", "The save: autosave.dat"),
+    (CODE, "Files", "docs/FORMATS.md", "Subtitles", "Subtitles"),
+    (CODE, "Files", "docs/FORMATS.md", "Another city", "Another city next to the original"),
+    (CODE, "Files", "docs/FORMATS.md", "Newer findings by others", "Findings by others"),
+    (CODE, "Files", "docs/FORMATS.md", "Sounds", "Sounds"),
+    (CODE, "Files", "docs/FORMATS.md", "Roads for traffic", "Roads for traffic"),
+    (CODE, "Files", "docs/FORMATS.md", "People", "People"),
+    (CODE, "Files", "docs/FORMATS.md", "Animations", "Animations (AGRA)"),
+    (CODE, "Interface", "docs/FORMATS.md", "Interface", "The interface: GUI_*.fchunk"),
+    (CODE, "Interface", "docs/FORMATS.md", "Streets of the minimap", "Streets of the minimap"),
+    (CODE, "Files", "docs/FORMATS.md", "Water", "Water"),
+    (CODE, "Driver.exe", "docs/physics.md", "Memory of the game", "Memory: car, wheels, controls"),
 ]
 NAMES = "rebase/code/names.txt"
 
@@ -209,7 +209,10 @@ def send(d, wanted, state, keep):
         print(f"sent  #{forum}  {title}", flush=True)
 
 
-def fresh(old, new): old = set(old.split("\n")); return [l for l in new.split("\n") if l.strip() and l not in old]
+def fresh(old, new):
+    """Lines that say something new; a document that only moved to another folder is not news"""
+    same = lambda l: re.sub(r"[\w./-]*/([\w-]+\.md)", r"\1", l); old = {same(l) for l in old.split("\n")}
+    return [l for l in new.split("\n") if l.strip() and not l.startswith("Source: <") and same(l) not in old]
 
 
 def test():

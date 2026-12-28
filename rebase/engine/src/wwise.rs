@@ -1,5 +1,5 @@
 //! The game's own sounds, played by its own rules: a small player of the banks of Wwise, version 48. A bank says which loop plays at which engine speed, how loud and how high, on which ground, from which camera.
-//! Layout of the banks from driversf-forza (MIT, Copyright (c) 2026 xob0t): formats/wwise_bank.py; confirmed on the files. What the numbers mean and who sets them: ../../FORMATS.md, "Sounds".
+//! Layout of the banks from driversf-forza (MIT, Copyright (c) 2026 xob0t): formats/wwise_bank.py; confirmed on the files. What the numbers mean and who sets them: docs/FORMATS.md, "Sounds".
 //! Nothing here knows about cars: `sound.rs` plays events and sets parameters.
 use crate::{pack::{f32_, u16_, u32_, Res}, smoke::Random, vorbis::{self, Books}};
 use std::{collections::{HashMap, HashSet}, sync::Arc};
