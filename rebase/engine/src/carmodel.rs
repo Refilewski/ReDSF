@@ -158,7 +158,7 @@ fn press(shade: &mut Option<Arc<Accel>>, parts: &mut [(u32, u64, Arc<Accel>)]) -
 fn shapes<'a>(to: &Buffer, d: impl Iterator<Item = &'a Draw>) -> Vec<Shape> { d.map(|d| Shape { points: to.at + d.first as u64 * 36, stride: 36, last: d.count - 1, index: 0, count: d.count, solid: true }).collect() }
 
 /// Something without a picture of its own: people and litter
-const BARE: Material = Material { tex: !0, prog: 4, packed: 0, inside: 0, spec: [0.05, 12., 0., 0.], reflect: [0., 0., 5.], push: 0., base: [0.5; 3], lamp: 0, shine: [0.; 4], sharp: [0.05, 12., 0., 0.], filters: 0, sharper: 0., c2: [0.; 3], cell: 0, c3: [0.; 3], marks: !0, paint: [0.; 4], coat: [0.; 4], soil: [0.; 4], grime: !0 };
+const BARE: Material = Material { tex: !0, prog: 4, packed: 0, inside: 0, spec: [0.05, 12., 2., 0.], reflect: [0., 0., 5.], push: 0., base: [0.5; 3], lamp: 0, shine: [0.; 4], sharp: [1., 32., 2., 0.], filters: 0, sharper: 0., c2: [0.; 3], cell: 0, c3: [0.; 3], marks: !0, paint: [0.; 4], coat: [0.; 4], soil: [0.; 4], grime: !0 };
 /// The materials of one car with its own paint, lights and place, at their numbers in the frame's list
 fn dress(table: &mut Vec<Material>, at: usize, m: &Model, paint: usize, d: f64, lights: [f32; 2], cell: u32, [dust, snow, drops]: [f64; 3]) {
     let k = &m.paints[paint.min(m.paints.len() - 1)]; let marks = m.scratches.as_ref().map_or(!0, |t| t.tex); if table.len() < at + m.materials.len() { if let Some(q) = m.materials.first() { table.resize(at + m.materials.len(), *q); } }

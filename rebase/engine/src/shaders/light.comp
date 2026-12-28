@@ -196,6 +196,7 @@ void main(){
     if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),24.); // from the game: see lamp
 #else
     Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(P.xz-e.corner+44.)/600.,0.).rg; ao=k.z*(.6+.4*l.r); dir=m.sharp.w>0.?1.:1.+.66*(k.z-1.); // the city takes at most 40 % of the light around
+    bool man=m.prog==4&&PLAIN; if(man){ ao=l.r; dir=min(l.g*2.,1.); } else // people in the game know only the map from above, all of it
 #if defined(NEAR)||defined(MAP)
     dir*=close_(p,R,g,far,0.,1.,CITY,1.53); // no shadow of the car's own parts
 #else

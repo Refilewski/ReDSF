@@ -162,6 +162,7 @@ vec3 carLight(Frame f, CarMaterial m, Skin s, vec3 n, vec3 E, float ao, float di
     return min(light*s.albedo+h+clamp(s.gloss*fr*m.paint.z*MIRROR*env,0.,1.),6.);
   }
   if(PLAIN&&m.prog==2) return min(light*s.albedo+dir*CARSPEC*m.sharp.x*s.gloss*pow(RL,m.sharp.y)+clamp(s.back*max(m.shine.y,m.shine.z+pow(1.-ne,m.shine.w))*m.shine.x*MIRROR*env,0.,1.),6.); // one formula of the game for bumpers, lamps and wheels, only the numbers differ
+  if(m.prog==4) return min(light*s.albedo+dir*SPEC*m.sharp.x*s.gloss*pow(RL,m.sharp.y),6.); // people: the game's formula. Only where the picture's alpha says so do they shine, those on the street nowhere
   if(PLAIN&&m.prog==1) return light*s.albedo+dir*CARSPEC*s.back*pow(RL,1500.)+clamp(s.back*max(.2,.9-ne)*.25*MIRROR*env,0.,1.); // the game's glass
   if(m.prog==1) return light*s.albedo+env*s.back*max(.02,.25*((1.-ne)*(1.-ne)+.1))+CARSPEC*s.back*pow(RL,1500.);
   float fr=m.reflect_.y+(1.-m.reflect_.y)*pow(1.-ne,m.reflect_.z);
