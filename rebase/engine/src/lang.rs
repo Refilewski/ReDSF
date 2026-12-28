@@ -59,7 +59,7 @@ pub fn say(t: &str) -> String {
         for (from, to) in all { assert!(seen.insert(from), "twice: {from}"); let mut n = cut(from).1; n.sort(); for t in to { let (p, mut h) = cut(t); h.sort(); assert!(!t.trim().is_empty() && h.len() == n.len(), "{from}: {t}"); if !p.is_empty() && !t.contains("{1}") { assert_eq!(h, n, "{from}: {t}"); } } }
     }
     #[test] fn texts_are_put_together() {
-        let de = |t: &str| find(t, 1).unwrap_or("?".into()); assert_eq!(de("Graphics"), "Grafik"); assert_eq!(de("3 of 12"), "3 von 12"); assert_eq!(de("Space: fly"), "Leertaste: fliegen"); assert_eq!(de("Enter: choose    Esc: back"), "Enter: wählen    Esc: zurück");
+        let de = |t: &str| find(t, 1).unwrap_or("?".into()); assert_eq!(de("Graphics"), "Grafik"); assert_eq!(de("3 of 12"), "3 von 12"); assert_eq!(de("Space: fly"), "Leertaste: fliegen"); assert_eq!(de("60 fps (120 shown)    graphics card 14.0 ms"), "60 Bilder/s (120 gezeigt)    Grafikkarte 14.0 ms"); assert_eq!(de("Enter: choose    Esc: back"), "Enter: wählen    Esc: zurück");
         assert_eq!(de("The closest one is 320 m to the left, higher up. Each is worth 500."), "Die nächste: 320 m links, weiter oben. Jede ist 500 wert."); assert_eq!(de("2560x1440, windowed"), "2560x1440, Fenster"); assert_eq!(find("Dodge Challenger", 5), None);
         assert_eq!((coded("pl-PL"), coded("de_DE.UTF-8"), coded("ja"), named("Русский"), named(" polish\n")), (Some(6), Some(2), None, Some(4), Some(6)));
     }

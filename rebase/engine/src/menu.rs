@@ -1,6 +1,6 @@
 //! The menu inside the game: style and quality of the picture, cars, places, the free camera. Drawn like the instruments, over the finished picture, with the game's lettering.
 //! Rows are made anew from the state of the game whenever they are needed, so nothing here can disagree with it.
-use dsf::{progress::money, controls::{self, Action, GROUPS}, data, gpu::*, hud::{flat, premultiplied, put, Push}, lang::{self, say}, media::{self, Font, Glyph, Media, MOODS}, render::{self, Style}, sky, telemetry::{self, Level}, win::{self, key, Desk, Event, Show, Way, Window}}; use crate::{icons, photo, studio::{self, Do}, Game}; use dsf::film;
+use dsf::{progress::money, controls::{self, Action, GROUPS}, data, gpu::*, hud::{flat, premultiplied, put, Push}, lang::{self, say}, media::{self, Font, Glyph, Media, MOODS}, render::{self, Style}, sky, telemetry::{self, Level}, win::{self, key, Desk, Event, Show, Way, Window}}; use crate::{icons, logo::Logo, photo, studio::{self, Do}, Game}; use dsf::film;
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Page { Start, Main, Create, Graphics, More, Resolution, Sizes, World, Cars, Make(usize), Garages, Shop, Mods, Places, View, Controls, Keys, Buttons, Wheel, About, Language, Music, Film, Shot, Reel, New, Photo, Tell }
 impl Page {
@@ -58,9 +58,11 @@ const START: usize = 8; // gaps above the first screen's own rows, for the name
 const FIRST: f64 = 132.; const STEP: f64 = 28.; const TALL: f64 = 504.; const WIDE: f64 = 468.; const LEFT: f64 = 40.; // in units of a screen 720 high
 /// Rows end at END, values at VEND, whatever the leaning edge of the panel does; from VALUE on a click changes a value; BAR: the line of a slider, from where, how long
 const END: f64 = 456.; const VEND: f64 = END - 18.; const VALUE: f64 = 262.; const BAR: (f64, f64) = (VALUE + 16., VEND - VALUE - 16.);
-pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, icons: Option<Image>, asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
+pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, icons: Option<Image>, /* the name in its two sizes: on the first screen, at the top of the menu */ logos: [Option<Logo>; 2], asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
 impl Menu {
-    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
+    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, logos: [None, None], asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
+    /// Draws the name anew for another size of the window. Before `draw`, outside of drawing
+    pub fn ready(&mut self, size: (i32, i32)) -> Result<(), String> { if !self.open { return Ok(()); } let i = match self.page { Page::Start => 0, Page::Main => 1, _ => return Ok(()) }; let tall = NAME[i] * unit(size); if self.logos[i].as_ref().is_none_or(|l| !l.suits(tall)) { self.logos[i] = Some(Logo::new(tall)?); } Ok(()) }
     /// While cars are being chosen, now and then: takes the small pictures from the disk. When there are none yet, another copy of the program makes them, for about half a minute
     pub fn fetch(&mut self, cars: &[data::Name]) {
         if self.icons.is_some() || !self.cars() { return; } let Some(f) = icons::file(cars) else { return };
@@ -242,7 +244,7 @@ impl Menu {
     pub fn draw(&self, g: &Game, letters: &Font, size: (i32, i32)) {
         let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let mut rows = self.rows(g); for r in rows.iter_mut().filter(|r| !matches!(r.enter, Act::Song(_) | Act::Language(_))) { (r.text, r.value) = (say(&r.text), say(&r.value)); } for r in &mut rows { r.tip = say(&r.tip); if matches!(r.enter, Act::Language(_)) { r.value = say(&r.value); } } let all = places(&rows); let top = self.top(&all);
         const INK: [f32; 4] = [0.05, 0.05, 0.06, 1.]; let from = self.before.last().map(|b| b.0);
-        p.side(-60., WIDE + 84., [0.02, 0.022, 0.03, 0.86]); p.side(WIDE + 30., 4., GOLD); if self.page == Page::Start { name(&p); } else { if let Some(b) = from { p.arrow(LEFT, 32.5, -1., GOLD); p.text(&say(&b.title(g)), LEFT + 14., 38., 11., 300., GOLD); } p.text(&say(&self.page.title(g)), LEFT, 84., 34., WIDE - LEFT, white(1.)); p.slab(LEFT, 100., 90., 4., 2., GOLD); }
+        p.side(-60., WIDE + 84., [0.02, 0.022, 0.03, 0.86]); p.side(WIDE + 30., 4., GOLD); if self.page == Page::Start { name(&p, self.logos[0].as_ref()); } else { if let Some(b) = from { p.arrow(LEFT, 32.5, -1., GOLD); p.text(&say(&b.title(g)), LEFT + 14., 38., 11., 300., GOLD); } match &self.logos[1] { Some(l) if self.page == Page::Main => p.logo(l, 84.), _ => p.text(&say(&self.page.title(g)), LEFT, 84., NAME[1], WIDE - LEFT, white(1.)) } p.slab(LEFT, 100., 90., 4., 2., GOLD); }
         for (i, (r, q)) in rows.iter().zip(&all).enumerate() {
             let y = FIRST + q[1] - top; if y < FIRST - 1. || y + q[3] > FIRST + TALL + 1. { continue; }
             if let Some(pic) = r.pic {
@@ -267,7 +269,7 @@ impl Menu {
             p.slab(x - 14., 618., p.wide(&name, 24.).min(room).max(p.wide(&line, 13.)) + 34., 74., 8., [0.02, 0.022, 0.03, 0.72]); p.slab(x - 14., 618., 4., 74., 8., GOLD); p.text(&name, x + 6., 654., 24., room, white(1.)); p.text(&line, x + 2., 679., 13., room, white(0.7));
         }
         if let Some(r) = rows.get(self.at).filter(|r| !r.still()) { p.text(&r.tip, LEFT, 656., 12., END - LEFT, white(0.75)); } let [yes, no] = g.controls.pad.map_or(["Enter".into(), "Esc".into()], |k| [controls::PAD, controls::PAD + 1].map(|b| controls::button(b, k)));
-        p.text(&say(&if self.page == Page::Start { format!("{yes}: choose    A fan project: the game's files are your own") } else if rows.iter().all(Row::still) { format!("Up, down: move the list    {no}: back") } else if self.page == Page::Main { format!("{yes}: choose    {no}: back to the car") } else { format!("{yes}: choose    Left, right: change    {no}: back") }), LEFT, 680., 11., 380., white(0.5)); p.text(&g.fps, LEFT, 698., 11., 380., white(0.5));
+        p.text(&say(&if self.page == Page::Start { format!("{yes}: choose    A fan project: the game's files are your own") } else if rows.iter().all(Row::still) { format!("Up, down: move the list    {no}: back") } else if self.page == Page::Main { format!("{yes}: choose    {no}: back to the car") } else { format!("{yes}: choose    Left, right: change    {no}: back") }), LEFT, 680., 11., 380., white(0.5)); p.text(&say(&g.fps), LEFT, 698., 11., 380., white(0.5));
     }
     /// One line at the bottom of the screen
     /// The song that plays now, over HINT: the keys with what they do, who sings, the title. keys: before, stop, next. seen: 1 to 0, fading
@@ -324,14 +326,15 @@ impl Menu {
     }
 }
 const GOLD: [f32; 4] = [0.98, 0.66, 0.07, 1.]; fn white(a: f32) -> [f32; 4] { [1., 1., 1., a] }
-/// The name of the program, on the first screen and while it loads
-fn name(p: &Pen) { p.text("ReDSF", LEFT, 176., 76., 400., white(1.)); p.slab(LEFT, 196., 210., 5., 2., GOLD); p.text(&say("Driver: San Francisco, in a new engine"), LEFT, 226., 13., 400., white(0.7)); }
+/// How high the name is: on the first screen and while it loads, at the top of the menu
+const NAME: [f64; 2] = [76., 34.];
+fn name(p: &Pen, logo: Option<&Logo>) { if let Some(l) = logo { p.logo(l, 176.); } p.slab(LEFT, 196., 210., 5., 2., GOLD); p.text(&say("Driver: San Francisco, in a new engine"), LEFT, 226., 13., 400., white(0.7)); }
 /// What the window shows while the city is read
-pub struct Splash<'a> { win: Option<&'a Window>, letters: Font, sheet: Image, white: Image, pipe: Pipe, pub out: Image }
+pub struct Splash<'a> { win: Option<&'a Window>, letters: Font, sheet: Image, white: Image, pipe: Pipe, logo: Logo, pub out: Image }
 impl<'a> Splash<'a> {
     pub fn new(game: &std::path::Path, win: Option<&'a Window>, size: (i32, i32)) -> Result<Splash<'a>, String> {
         let letters = media::letters(game)?; let s = &letters.sheet; let (w, h) = win.map_or(size, |w| w.size());
-        Ok(Splash { win, sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, out: Image::target(w.max(16) as u32, h.max(16) as u32, 1, RGBA8)?, letters })
+        Ok(Splash { win, logo: Logo::new(NAME[0] * unit((w.max(16), h.max(16))))?, sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, out: Image::target(w.max(16) as u32, h.max(16) as u32, 1, RGBA8)?, letters })
     }
     /// part: how much is done, 0-1. Closing the window ends the program here too
     pub fn show(&self, text: &str, part: f64) {
@@ -340,7 +343,7 @@ impl<'a> Splash<'a> {
         let size = (self.out.w as i32, self.out.h as i32); gpu().wait(); gpu().pass(&[(&self.out, true)], None, || {
             gpu().bind(&self.pipe); let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: &self.letters }; let wide = size.0 as f64 / p.k;
             p.slab(0., 0., wide, p.high(), 0., [0.02, 0.022, 0.03, 1.]); for i in 0..9 { let x = wide - 520. + i as f64 * 62.; p.side(x, 34., [0.98, 0.66, 0.07, 0.012 + 0.012 * i as f32]); } // stripes of a road
-            name(&p); p.text(&say(text), LEFT, 640., 13., 600., white(0.75)); p.slab(LEFT, 656., wide - 2. * LEFT, 4., 0., white(0.12)); p.slab(LEFT, 656., (wide - 2. * LEFT) * part.clamp(0., 1.), 4., 0., GOLD); if let Some(t) = lent() { p.text(&say(&t), LEFT, 690., 10., 600., white(0.45)); }
+            name(&p, Some(&self.logo)); p.text(&say(text), LEFT, 640., 13., 600., white(0.75)); p.slab(LEFT, 656., wide - 2. * LEFT, 4., 0., white(0.12)); p.slab(LEFT, 656., (wide - 2. * LEFT) * part.clamp(0., 1.), 4., 0., GOLD); if let Some(t) = lent() { p.text(&say(&t), LEFT, 690., 10., 600., white(0.45)); }
         }); if self.win.is_some() { if let Err(e) = gpu().end(Some((&self.out, None))) { dsf::log!("{e}"); } }
     }
 }
@@ -370,6 +373,8 @@ struct Pen<'a> { k: f64, screen: [f32; 2], sheet: u32, white: u32, f: &'a Font }
 impl Pen<'_> {
     fn put(&self, tex: u32, at: [f64; 2], turn: [f64; 4], part: [f64; 4], c: [f32; 4]) { put(&Push { tex, screen: self.screen, at: at.map(|x| (x * self.k) as f32), turn: turn.map(|x| (x * self.k) as f32), part: part.map(|x| x as f32), tint: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]], ..Push::default() }); }
     /// A box whose upper edge lies `lean` further right than the lower one
+    /// The name, its letters in line with the rows below; base: where they stand
+    fn logo(&self, l: &Logo, base: f64) { l.draw((LEFT + 2.) * self.k, base * self.k, self.screen); }
     fn slab(&self, x: f64, y: f64, w: f64, h: f64, lean: f64, c: [f32; 4]) { self.put(self.white, [x + lean / 2., y], [w, 0., -lean, h], [0., 0., 1., 1.], c); }
     /// How high the screen is: 720, more where it is less wide than 16:9
     fn high(&self) -> f64 { (self.screen[1] as f64 / self.k).max(720.) }

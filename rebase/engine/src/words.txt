@@ -379,6 +379,9 @@ Drone behind | Drone derrière | Drohne dahinter | Drone alle spalle | Дрон 
 By the road | Au bord de la route | Am Straßenrand | A bordo strada | У дороги | Junto a la carretera | Przy drodze
 From afar | De loin | Aus der Ferne | Da lontano | Издалека | De lejos | Z daleka
 My own points | Mes propres points | Meine eigenen Punkte | I miei punti | Мои точки | Mis propios puntos | Moje własne punkty
+{#} fps | {#} i/s | {#} Bilder/s | {#} fps | {#} кадр/с | {#} fps | {#} kl./s
+{#} fps ({#} shown) | {#} i/s ({#} affichées) | {#} Bilder/s ({#} gezeigt) | {#} fps ({#} mostrati) | {#} кадр/с (показано {#}) | {#} fps ({#} mostrados) | {#} kl./s (na ekranie {#})
+graphics card {#} ms | carte graphique {#} ms | Grafikkarte {#} ms | scheda grafica {#} ms | видеокарта {#} мс | tarjeta gráfica {#} ms | karta graficzna {#} ms
 {#} s | {#} s | {#} s | {#} s | {#} с | {#} s | {#} s
 {#} m | {#} m | {#} m | {#} m | {#} м | {#} m | {#} m
 {#} / {#} s | {#} / {#} s | {#} / {#} s | {#} / {#} s | {#} / {#} с | {#} / {#} s | {#} / {#} s
