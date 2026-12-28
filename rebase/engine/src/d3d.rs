@@ -78,4 +78,4 @@ impl Side {
     }
 }
 /// After a panic the other side may never answer, and waiting for it would hide the mistake behind a window that hangs
-impl Drop for Side { fn drop(&mut self) { if std::thread::panicking() { return; } let g = gpu(); g.d.vkQueueWaitIdle(g.queue); if self.n > 0 && !self.bad { call!(self.fences[1], 9, (u64, P) -> i32, self.n, null_mut()); } if !self.context.is_null() { (self.lib.end)(&mut self.context, null()); } } }
+impl Drop for Side { fn drop(&mut self) { if std::thread::panicking() { return; } let g = gpu(); g.idle(); if self.n > 0 && !self.bad { call!(self.fences[1], 9, (u64, P) -> i32, self.n, null_mut()); } if !self.context.is_null() { (self.lib.end)(&mut self.context, null()); } } }

@@ -37,7 +37,7 @@ pub fn near(names: &'static [&'static str]) -> Option<Library> { beside(names).f
 /// The first of these files that is there, see beside
 pub fn path(names: &'static [&'static str]) -> Option<PathBuf> { beside(names).next() }
 /// The files of these names that lie next to the program, in a folder above it, or in nr or third_party/SDL3 there
-fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let exe = std::env::current_exe().unwrap_or_default(); exe.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>().into_iter().flat_map(move |d| names.iter().flat_map(move |n| [d.join(n), d.join("nr").join(n), d.join("third_party/SDL3").join(n)]).collect::<Vec<_>>()).filter(|f| f.is_file()) }
+fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let exe = std::env::current_exe().unwrap_or_default(); exe.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>().into_iter().flat_map(move |d| names.iter().filter(|n| !Path::new(n).is_absolute()).flat_map(move |n| [d.join(n), d.join("Frameworks").join(n), d.join("nr").join(n), d.join("third_party/SDL3").join(n)]).collect::<Vec<_>>()).filter(|f| f.is_file()) }
 
 // ---- questions of the system, through rfd. On Linux they need the desktop portal (folders) and zenity (texts); a text is written to the console too, in case there is no window for it
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};

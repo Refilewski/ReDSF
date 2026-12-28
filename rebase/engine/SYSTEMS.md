@@ -11,7 +11,7 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 | Linux x64 | runs in Debian 13 under WSL on Mesa's software driver (lavapipe): the tests, pictures of Original, Console and Modern with rays, 0 Vulkan errors, the window on Wayland (about 1.3 pictures a second, the processor draws). **Not tried:** a real graphics card, X11 (stopped here because `libxkbcommon-x11.so` is missing), sound, pads, folder window |
 | Windows ARM64 | built here (`build.ps1 -Arm`) and on GitHub's ARM64 machine, where the 75 tests without the game pass; the game itself was never started there |
 | Linux ARM64 | the same, on GitHub's machine |
-| macOS | built on GitHub's Mac (ARM64) on 2026-12-28, where the 75 tests without the game pass (run 52229958000, the one of the tag); never started with the game, not in the release. Needs MoltenVK. No rays there: spirv-cross cannot translate the 8 shaders that ask rays, so Original, and Modern with the light of Original |
+| macOS (ARM64) | **draws with Metal** since 2026-12-28 (below); tried with the game on an M1 (8 GB, macOS 27.3): Original, night, rain, Modern without and with rays, the window, the 75 tests. Not tried: an M3 or newer, driving judged by a player, HDR (not written), pads |
 | GeForce | never tried. Nothing of a maker is needed any more; DLSS is written |
 | Intel | never tried. Its clock (36 bits), its rule for pictures beside buffers in memory and the missing 64-bit integers are taken care of |
 
@@ -21,6 +21,26 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 - **Without devices:** `.github/workflows/build.yml` builds Linux and Windows, x64 and ARM64, on GitHub's machines and runs the tests without the game. macOS was taken out on 2026-12-28 (the user: skip the Mac; its last build is run 52229958000). The shaders still need a Mac, unless they did not change: `gh workflow run build.yml -f shaders_from=RUN` takes them from an earlier good run (kept for 14 days) and stops when `src/shaders` or `build.rs` changed since. A red macOS job with "The job was not acquired by Runner" and no steps is not a mistake of ours: GitHub had no free Mac for 15 minutes (run 52229240432). Start it again: `gh run rerun RUN --failed`.
 - **A release:** the version in `Cargo.toml` and `Cargo.lock`, commit, push, `gh workflow run build.yml`, `gh run download RUN -n linux-x64 -D FOLDER/linux-x64` (also linux-arm64, windows-arm64), `python ../release.py --others FOLDER`, tag, `gh release create --prerelease`.
 - Needed on Linux: Vulkan 1.3 driver, `libsdl3` for pads and sound (without it neither), `libxkbcommon` (X11: also `libxkbcommon-x11`), the desktop portal for the folder window, zenity for questions (they are written to the console too).
+
+## Metal (macOS)
+
+`src/metal.rs` has the same names as `gpu.rs`, `src/metal.m` talks to Apple's frameworks, `src/fx.rs` puts MetalFX in the places of FSR. `build.rs` translates the shaders with `spirv-cross` into `target/msl` (`glslc -DMETAL` first; in `trace.glsl` the world for rays is then a binding, not an address). Needed: `brew install rust shaderc spirv-cross sdl3`. `--features vulkan` takes `gpu.rs` instead (compiles on 2026-12-28, never run on a Mac).
+
+Measured on an M1 on 2026-12-28, graphics card only:
+
+| What | ms |
+|---|---|
+| Original High, 1920x1080, day / night / rain | 9.5 / 9.9 / 14.3 |
+| Original High, 3360x1850, all of it / 67 % with traffic and people | 21.8 / 14.5 |
+| Original at 50 % with MetalFX, 3360x1850 | 23.5: MetalFX itself takes about 12 ms at this size, so it pays only where the light is expensive (rays) |
+| frame between by MetalFX, 1920x1080 / 3360x1850 | 16.5 / 48: too slow on an M1 |
+| Modern with rays, 1280x720 from 50 % (`DSF_RAYS=1`) | 99, of it 63 for the light from around |
+
+- **Lists of fixed numbers in shaders:** spirv-cross copies them for every pixel; the light took 51 ms at 1920x1080. `once` in `build.rs` reads them from one place, and `light.comp.day` leaves out night and weather: 1.4 ms.
+- Rays are on by themselves only where the card has parts for them (M3 and newer); `DSF_RAYS=1` turns them on for an older one. Without rays Modern has the light of Original.
+- Without `graphics.txt` a Mac without such parts starts with Original at 67 %.
+- **ReDSF.app:** `./app.sh` builds it and puts it into /Applications, with SDL3 inside, signed only for this Mac; its own files are in `~/Library/Application Support/ReDSF` (`data::own`), not beside the program. `icon.swift` makes the icon from `docs/icon.png`. Not to be passed on (`LICENSE.md`).
+- To do: an M6 with rays, MetalFX and the frame between; MetalFX's denoiser; HDR. Seen, not repaired: on a 16:10 screen the dark panel of the menu ends before the bottom.
 
 ## Libraries of others
 

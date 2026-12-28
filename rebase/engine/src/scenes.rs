@@ -250,7 +250,7 @@ impl Stage {
     pub fn draw(&self, s: &Sheet, w: i32, h: i32) {
         let Some(pipe) = &self.pipe else { return }; if s.draws.is_empty() { return; } let g = gpu(); g.bind(pipe); let k = (w as f64 / WIDE).min(h as f64 / TALL) as f32; let number = |u: Option<u64>| u.map_or(Some(NONE), |u| self.tex.get(&u).map(|i| i.tex)); let (_, _, at) = g.put(bytes(&s.corners));
         for d in &s.draws { let Some(tex) = number(d.uid) else { continue }; let masks: Vec<f32> = d.masks.iter().filter_map(|m| { let (n, u) = &s.masks[*m]; Some((n, number(*u)?)) }).flat_map(|(n, t)| n.iter().copied().chain([f32::from_bits(t)])).collect(); let m = if masks.is_empty() { at } else { g.put(bytes(&masks)).2 };
-            g.push(&Push { at, masks: m, screen: [w as f32, h as f32], k, tex, count: masks.len() as u32 / 11, light: d.light as u32 }); g.d.vkCmdDraw(g.cmd(), d.n as u32, 1, d.from as u32, 0); }
+            g.push(&Push { at, masks: m, screen: [w as f32, h as f32], k, tex, count: masks.len() as u32 / 11, light: d.light as u32 }); g.draw_from(d.from as u32, d.n as u32); }
     }
 }
 

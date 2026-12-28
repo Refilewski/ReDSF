@@ -195,7 +195,7 @@ impl Headset {
     }
     fn show(&mut self, all: &[P]) -> Result<(), String> { self.open = false; ok(unsafe { (self.r.c.EndFrame)(self.session, &FrameEndInfo { ty: 12, time: self.time, blend: 1, n: all.len() as u32, layers: all.as_ptr(), ..Default::default() }) }, "showing the pictures") }
 }
-impl Drop for Headset { fn drop(&mut self) { let (g, c) = (gpu(), &self.r.c); g.d.vkQueueWaitIdle(g.queue); unsafe { if self.open { let _ = self.show(&[]); } if self.running { (c.EndSession)(self.session); } for k in &self.chains { (c.DestroySwapchain)(k.h); } (c.DestroySession)(self.session); (c.DestroyInstance)(self.r.instance); } } }
+impl Drop for Headset { fn drop(&mut self) { let (g, c) = (gpu(), &self.r.c); g.idle(); unsafe { if self.open { let _ = self.show(&[]); } if self.running { (c.EndSession)(self.session); } for k in &self.chains { (c.DestroySwapchain)(k.h); } (c.DestroySession)(self.session); (c.DestroyInstance)(self.r.instance); } } }
 
 /// A headset that is not there: the same functions, answered by us. For the tests, and to see the pictures of both eyes without one (`--vr pretend`). It is strict about the order of the calls; every mistake is counted
 pub mod pretend {

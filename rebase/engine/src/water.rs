@@ -48,7 +48,7 @@ pub struct Waves(Pipe);
 const RINGS: u32 = 280; const SECTORS: u32 = 400;
 impl Waves {
     pub fn new() -> Res<Waves> { Ok(Waves(gpu().graphics(&Look { vs: spv!("sea.vert"), fs: spv!("sea.frag"), colours: &PARTS, cull: false, ..Look::default() })?)) }
-    pub fn draw(&self, f: u64) { let g = gpu(); g.bind(&self.0); g.push(&f); g.d.vkCmdDraw(g.cmd(), SECTORS * 6, RINGS, 0, 0); }
+    pub fn draw(&self, f: u64) { let g = gpu(); g.bind(&self.0); g.push(&f); g.draw(SECTORS * 6, RINGS); }
 }
 #[cfg(test)] mod tests { use super::*; use crate::{collision::{Solid, Surface, Wall}, data::Drive};
     struct Bay; impl Land for Bay { fn ground(&self, _: f64, _: f64, _: f64) -> Option<Surface> { None } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } fn wet(&self, _: f64, _: f64) -> bool { true } }

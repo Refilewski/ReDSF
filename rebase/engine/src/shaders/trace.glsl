@@ -1,6 +1,12 @@
 // Rays through the city and the car. Before it: common.glsl, #define RAYS_, surface.glsl, and f, the frame.
 // Things that are hit show the light baked by the game, so one ray brings light that has already bounced many times.
 #extension GL_EXT_ray_query : require
+#ifdef METAL // no structure can be made from an address there: metal.m binds the one of this frame
+layout(set=1,binding=0) uniform accelerationStructureEXT world_;
+#define WORLD_ world_
+#else
+#define WORLD_ accelerationStructureEXT(f.world)
+#endif
 const uint CITY=1, CAR=2;
 vec3 up_(vec3 P, bool wet){ if(wet&&P.y<.05) P.y=.05; return P; } // for the rays the sea is flat: they start above it
 uvec3 corners(Piece p, Draw d, uint prim){ uint i=d.first+prim*3; return p.car!=0?uvec3(i,i+1,i+2):uvec3(p.index.w[i],p.index.w[i+1],p.index.w[i+2]); }
@@ -12,18 +18,18 @@ bool hole(uint piece, uint geo, uint prim, vec2 b, bool front){
 #define WALK(q) while(rayQueryProceedEXT(q)) if(!hole(rayQueryGetIntersectionInstanceCustomIndexEXT(q,false),rayQueryGetIntersectionGeometryIndexEXT(q,false),rayQueryGetIntersectionPrimitiveIndexEXT(q,false),rayQueryGetIntersectionBarycentricsEXT(q,false),rayQueryGetIntersectionFrontFaceEXT(q,false))) rayQueryConfirmIntersectionEXT(q)
 // How far something is that stands in the way, -1: nothing
 float blocked(vec3 P, vec3 d, float from, float to, uint mask){
-  rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsTerminateOnFirstHitEXT,mask,P,from,d,to); WALK(q);
+  rayQueryEXT q; rayQueryInitializeEXT(q,WORLD_,gl_RayFlagsTerminateOnFirstHitEXT,mask,P,from,d,to); WALK(q);
   return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT?-1.:rayQueryGetIntersectionTEXT(q,true);
 }
 // The same, faster and rougher: leaves count as whole
-bool shut(vec3 P, vec3 d, float to){ rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,CITY,P,0.,d,to); rayQueryProceedEXT(q); return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT; }
+bool shut(vec3 P, vec3 d, float to){ rayQueryEXT q; rayQueryInitializeEXT(q,WORLD_,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,CITY,P,0.,d,to); rayQueryProceedEXT(q); return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT; }
 // The sun on a thing that a ray has met. The light baked by the game is only right for the hour of the game
 bool rough_=false; // in a reflection on a weak card: no second ray to the sun, as if most of it got there
 float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if(rough_) return max(nl,0.)*.6; if(CLOSED&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
 struct Hit { float t; vec3 P, n, albedo, light, glow; bool sign_; }; // t: -1 when there is only the sky
 // cone: how much wider the ray gets with each metre
 Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
-  Hit h; h.t=-1.; h.n=-d; h.albedo=vec3(0.); h.light=vec3(0.); h.glow=vec3(0.); h.sign_=false; rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsNoneEXT,mask,P,from,d,to); WALK(q);
+  Hit h; h.t=-1.; h.n=-d; h.albedo=vec3(0.); h.light=vec3(0.); h.glow=vec3(0.); h.sign_=false; rayQueryEXT q; rayQueryInitializeEXT(q,WORLD_,gl_RayFlagsNoneEXT,mask,P,from,d,to); WALK(q);
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT) return h;
   h.t=rayQueryGetIntersectionTEXT(q,true); h.P=P+d*h.t; Piece p=Pieces(f.pieces).p[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)]; Draw r=p.draws.d[rayQueryGetIntersectionGeometryIndexEXT(q,true)];
   uvec3 c=corners(p,r,rayQueryGetIntersectionPrimitiveIndexEXT(q,true)); vec2 b=rayQueryGetIntersectionBarycentricsEXT(q,true); vec3 w=vec3(1.-b.x-b.y,b); bool front=rayQueryGetIntersectionFrontFaceEXT(q,true);

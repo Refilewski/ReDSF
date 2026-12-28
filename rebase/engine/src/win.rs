@@ -46,6 +46,8 @@ impl Ears {
     }
 }
 impl ApplicationHandler for Ears {
+    /// macOS ends a program by itself: Cmd+Q, its menu, shutting the computer down
+    fn exiting(&mut self, _: &ActiveEventLoop) { self.all.push(Event::Close); }
     fn resumed(&mut self, l: &ActiveEventLoop) { if self.own.is_none() { match l.create_window(looks(self.icon)) { Ok(w) => self.own = Some(w), Err(e) => self.bad = format!("Cannot open a window: {e}") } } }
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         match e {

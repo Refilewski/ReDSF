@@ -16,7 +16,7 @@ fn upload(w: usize, h: usize, px: &[u8]) -> Res<Image> { Image::picture(w, h, px
 /// The same as in sprite.vert
 /// tint: the colour a white picture gets, all 0: the picture as it is
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct Push { pub tex: u32, pub k: f32, pub screen: [f32; 2], pub at: [f32; 2], pub turn: [f32; 4], pub part: [f32; 4], pub place: [f32; 2], pub front: [f32; 2], pub zoom: f32, pub wide: u32, pub tint: [f32; 4] }
-pub fn put(p: &Push) { gpu().push(p); gpu().d.vkCmdDraw(gpu().cmd(), 4, 1, 0, 0); }
+pub fn put(p: &Push) { gpu().push(p); gpu().draw(4, 1); }
 /// Draws pictures onto a finished picture, one at a time
 pub fn flat() -> Res<Pipe> { gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: spv!("sprite.frag"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, ..Look::default() }) }
 /// The same picture with its colours multiplied by how much of it is there
@@ -112,7 +112,7 @@ impl Hud {
     pub fn dial(&self, media: &Media, got: &Progress, w: i32, h: i32, pos: V3, dir: V3, front: V3) {
         let Some(r) = &self.ready else { return }; let screen = [w as f64, h as f64]; let look = level(dir); let g = gpu(); let (k, d) = self.dialled(w, h); let left = (d.x * k).round() - 135. * k; let open = self.open > 0. && self.streets.is_some();
         if let Some(tex) = self.streets.as_ref().and_then(|s| s.tex()) {
-            let [x, y, wide, tall] = d.frame(); g.bind(&self.chart); g.push(&Push { tex, k: k as f32, screen: f(screen), at: f([x * k, y * k]), turn: f([wide * k, 0., 0., tall * k]), part: f([x - d.x, y - d.me, wide, tall]), tint: f([d.r, d.y - d.me, d.top - d.me, 0.]), ..Push::default() }); g.d.vkCmdDraw(g.cmd(), 4, 1, 0, 0);
+            let [x, y, wide, tall] = d.frame(); g.bind(&self.chart); g.push(&Push { tex, k: k as f32, screen: f(screen), at: f([x * k, y * k]), turn: f([wide * k, 0., 0., tall * k]), part: f([x - d.x, y - d.me, wide, tall]), tint: f([d.r, d.y - d.me, d.top - d.me, 0.]), ..Push::default() }); g.draw(4, 1);
         }
         g.bind(&self.plain); let on = |p: V3| d.held(d.spot(look, sub(p, pos)), false);
         let put = |s: &Sprite, [x, y]: [f64; 2], size: f64| self.tinted(screen, &s.tex, [x * k, y * k], s.w / 2. * size * d.signs, 1., 1.);
@@ -246,7 +246,7 @@ impl Streets {
         let [x, y, wide, tall] = d.frame(); let size = |v: f64| ((v * k * 2. / 8.).ceil() as u32).max(1) * 8; let (w, h) = (size(wide), size(tall)); if self.on.as_ref().is_none_or(|o| (o.0.w, o.0.h) != (w, h)) { self.on = Some((Image::target(w, h, 1, RGBA8)?, Image::target(w, h, 1, DEPTH)?)); }
         let (to, depth) = self.on.as_ref().unwrap(); let g = gpu(); let far = d.up / d.focus * d.r * 2.6 + 380.; g.pass(&[(to, true)], Some((depth, true)), || {
             g.bind(&self.pipe); g.push(&StreetPush { verts: self.verts.at, order: self.order.at, pos: f(pos), look: f(look), view: f([d.up, d.focus, d.lean, (1. - d.lean * d.lean).sqrt()]), frame: f([x - d.x, y - d.me, wide, tall]) });
-            for (at, first, n) in &self.cells { if (at[0] - pos[0]).hypot(at[1] - pos[2]) < far { g.d.vkCmdDraw(g.cmd(), *n, 1, *first, 0); } }
+            for (at, first, n) in &self.cells { if (at[0] - pos[0]).hypot(at[1] - pos[2]) < far { g.draw_from(*first, *n); } }
         }); Ok(())
     }
 }

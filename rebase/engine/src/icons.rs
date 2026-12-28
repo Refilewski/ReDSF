@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const W: usize = 256; pub const H: usize = 144; pub const ROW: usize = 10; const LARGE: (i32, i32) = (1280, 720);
 /// The number of cars is in the name: another list of cars, other pictures
-pub fn file(cars: &[Name]) -> Option<PathBuf> { Some(std::env::current_exe().ok()?.with_file_name(format!("car-icons-{}.png", cars.len()))) }
+pub fn file(cars: &[Name]) -> Option<PathBuf> { dsf::data::own(&format!("car-icons-{}.png", cars.len())) }
 /// Where in the file the picture of a car is, as parts of the whole
 pub fn part(i: usize, n: usize) -> [f64; 4] { let rows = n.div_ceil(ROW) as f64; [(i % ROW) as f64 / ROW as f64, (i / ROW) as f64 / rows, 1. / ROW as f64, 1. / rows] }
 
