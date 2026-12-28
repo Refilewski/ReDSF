@@ -1,27 +1,31 @@
 # Builds the engine for every system on GitHub's machines and runs the tests that need neither the game nor a graphics card.
-# Nothing of the game and nothing of NVIDIA or AMD is there, so these programs have no DLSS. Started by hand (Actions, "Run workflow") and for every version.
+# Nothing of the game and nothing of NVIDIA or AMD is there, so these programs have no DLSS. Started by hand (Actions, "Run workflow").
+# GitHub often has no free Mac. Only the shaders need one: shaders_from takes them from an earlier run instead (kept for 14 days), but only when nothing in src/shaders and build.rs changed since.
 name: build
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+    inputs:
+      shaders_from: { description: "Number of an earlier run with the same shaders (empty: compile them on a Mac)", required: false, default: "" }
 permissions:
   contents: read
+  actions: read # the shaders of an earlier run
 defaults:
   run:
     shell: bash
     working-directory: rebase/engine
 jobs:
   shaders: # once for all: the same files everywhere. On a Mac, because Homebrew has the newest glslc: the one of Ubuntu 24.04 fails with "OpSampledImage ... different basic block"
+    if: inputs.shaders_from == ''
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: brew install shaderc && glslc --version
       - run: cargo check --release --locked
       - uses: actions/upload-artifact@v4
-        with: { name: shaders, path: rebase/engine/target/spv, retention-days: 3 }
+        with: { name: shaders, path: rebase/engine/target/spv, retention-days: 14 }
   program:
     needs: shaders
+    if: ${{ !cancelled() && (needs.shaders.result == 'success' || inputs.shaders_from != '') }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,12 +34,11 @@ jobs:
           - { name: linux-arm64, on: ubuntu-22.04-arm }
           - { name: windows-arm64, on: windows-11-arm }
           - { name: windows-x64, on: windows-latest }
-          - { name: macos-arm64, on: macos-latest }
     runs-on: ${{ matrix.on }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: shaders, path: rebase/engine/target/spv }
+        with: { name: shaders, path: rebase/engine/target/spv, run-id: "${{ inputs.shaders_from || github.run_id }}", github-token: "${{ github.token }}" }
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
       - run: cargo build --release --locked
       - run: cargo test --release --locked --lib

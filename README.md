@@ -5,7 +5,7 @@ Two separate fan projects around the PC version of Driver: San Francisco (2011, 
 - **[rebase/](rebase/)**: a new engine in Rust and Vulkan that reads the files of your own copy of the game. This page is mostly about it.
 - **[mod/](mod/)**: a graphics mod for the original game on AMD cards.
 
-You can drive all 150 cars around the whole city, with traffic, pedestrians, damage, the game's sounds and its music. **There are no missions, no story and no garages.** It is an experiment, not a replacement for the game.
+You can drive all 150 cars around the whole city, with traffic, pedestrians, damage, the game's sounds and its music. **There are no missions, no story and no garages.** It is an experiment, not a replacement for the game. The engine is free for your own use, but it is not open source ([licence](#licence)).
 
 Most of the code and of this page was written by an AI (Claude) that I direct. Where this page says that something matches the game, it was measured against the running game; the numbers, the method and [what was not checked](#what-does-not-work) are below.
 
@@ -95,7 +95,7 @@ Driving with the same controls in both, from the same spot, Dodge Challenger:
 - No police, sirens or horns.
 - Tyre smoke ends in a hard line on the road in Original and Console.
 - The map and the interface are only partly like the game's.
-- Nothing online, no saves, no garage. What is planned: [engine/README.md](rebase/engine/README.md), "Next".
+- Nothing online, no saves, no garage.
 
 Not checked:
 
@@ -104,6 +104,15 @@ Not checked:
 - **ARM64 and macOS.** The programs are built on GitHub's machines and pass the tests that need no game there, but nobody has driven with one. The one for macOS is not among the downloads, and it would have no ray tracing.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - Driving against the game in cars other than the Challenger, and the picture in motion (all comparisons were made standing still).
+
+## Planned
+
+Nothing of this is there yet, and there are no dates. The whole list: [engine/README.md](rebase/engine/README.md), "Next".
+
+- Changing keys in the menu, the driver's eyes and a mirror, very wide screens, music and textures of your own from a folder.
+- Cars from Forza Horizon 2 (Xbox One), added in the menu from the unpacked files of your own copy. No files of Forza will be in the repository or in a release.
+- Better surfaces for Modern, made in Blender. Original and Console stay as they are.
+- A garage, then missions; driving together over the network last.
 
 ## Start
 
@@ -115,7 +124,7 @@ You need Windows (Linux: see below), your own PC copy of the game and a card wit
 | Processor | 4 cores | 6 to 8 newer cores |
 | Memory | 8 GB | 16 GB |
 | Graphics card | Vulkan 1.3 and 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc, or the one inside a newer processor | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better |
-| Disk | 11 GB for the game's files, 10 MB for the engine | the same |
+| Disk | 11 GB for the game's files, 80 MB for the engine (59 MB of it is NVIDIA's DLSS) | the same |
 
 Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11: an RX 9070, and the small one inside the processor, which draws Original on Potato at 1280 × 720 in 9.6 ms (about 100 fps) and Modern in 37 ms (27 fps). Everything else in the table is an estimate.
 
@@ -150,7 +159,7 @@ It works inside the original game and shares nothing with the engine. It is buil
 | [rebase/missions](rebase/missions/) | runs the game's mission scripts without an engine |
 | [mod/dsf-enhanced](mod/dsf-enhanced/), [mod/tools](mod/tools/) | the code of the mod, its installer and texture tools |
 
-`python tools/dev.py` shows the state of everything and `python rebase/test.py` runs the tests that do not need the game running (about 50 s).
+`python tools/dev.py` shows the state of everything and `python rebase/test.py` runs the tests that do not need the game running (about two minutes).
 
 ## Credits
 
