@@ -549,7 +549,7 @@ getaway +0x4a4 timer
 
 # Damage by what was hit, read 2026-12-28 (engine/WORLD.md, "Damage")
 0x89EA90 contact.kind ; writes the kind of the thing hit at +0x37C
-0x89F71B damage.byKind ; the table +0x82C0 of the tuning: 1.15 for kinds 0-2, 1 for 3, 0.3 for 4 and 5
+0x89F71B damage.byKind ; the table +0x82C0 of the tuning: 1.15 for kinds 0-2, 1 for 3, 0.3 for 4 and 5; things on the street that give way take nothing at all, measured 2026-12-28 (compare/things.py)
 
 # Squares of the city and what is broken in them, read 2026-12-28 (FORMATS.md, "Props")
 0x53A460 squares.find ; the loaded square with this number
