@@ -57,9 +57,11 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 - [ ] Shift in Modern by day and in the afternoon: sunny walls burn out white from above; at sunset it is right (2026-12-28, seen while filming)
 - [ ] Shift: the trail of light on the own car; the steep street sutro_8l_north_01 tried again
 - [ ] Damage: dents beside the real game; hanging bonnets, boots, doors and bumpers with the game's own springs and stops (ours are made up); the wheel after damage
-- [ ] Props: a puddle round the hydrant, bits that break off, the real masses, sounds of the missing materials
+- [x] Props break into the game's own pieces and cost the car no life; sparks, dust and tyre marks in every style (2026-12-28, not judged)
+- [ ] Props: a puddle round the hydrant, splinters of glass and paper, the real masses, sounds of the missing materials
 - [ ] Police: barricades, helicopter, voices, felony that grows, speeding; what being caught costs
-- [ ] Garages: their upgrades, money from driving well; tokens: the game's films and challenges behind them
+- [x] Money from driving well: drifts, jumps, overtaking, near misses, turns, rolls (2026-12-28, not judged)
+- [ ] Garages: their upgrades; tokens: the game's films and challenges behind them
 - [ ] Mods: writing the game's textures out to be changed, an order chosen by the user, sounds, models
 - [ ] Hints: a button on the pad
 - [ ] Picture: glow of the city at night, signs that light the street more (hardly seen now), drops on glass, denser trees, waves from the car, light patterns under water

@@ -427,3 +427,19 @@ car +0x133c slipBody
 0x54BFC0 zapSound.flight ; how fast the eye flies, up to 2500, as the parameter 0x3D8374A2; the loop 0xD782C7DF from 0.8 m/s on, 0xB92F3BFD ends it
 0x54C920 zapSound.goal ; a new height is wanted (1-5): higher 0x08222E4E, to the top 0x795B11BA, lower 0x34516EB3, from the top 0x55F50607
 0x54CAB0 zapSound.height ; every frame: the parameter ZAP_Zoom_Level (0x446AE38B) = height - 1, and a fifth of the height as 0xABDCACE7; the metres above the ground as 0x07DE8284
+
+# Money for driving well, read 2026-12-28 (engine/WORLD.md, "Tokens, garages, money"). Only in the free ride of one player (flag +0x63A)
+0x5088F0 progress.setWillpower ; (total, kind): kind 2 is money from driving
+0x788740 drift.step ; over 10 degrees and 13 m/s until below 7 degrees or 8.9 m/s; limits set in 0x7882A0
+0xE2BDD0 drift.extra ; 0, 0, 100, 150, 250, 500 by every 50 m
+0x787DC0 jump.step ; a straight line from the take-off; paid in 0x787BD0, extra 0xE2BC90
+0x78A830 overtake.step ; through the plane of the other car, less than 5 m aside; 5 with the flow, 10 against it
+0x78D6C0 boostScore.step ; from 1.5 s on, a point a metre
+0x78C410 reverseTurn.step ; 50
+0x78CB60 spin.step ; 162 degrees: 50, 342 degrees: 100
+0x78CFB0 roll.step ; over 225 degrees in the air, down on three wheels: 500
+0x7896F0 carHop.step ; over another car: 100
+
+# Damage by what was hit, read 2026-12-28 (engine/WORLD.md, "Damage")
+0x89EA90 contact.kind ; writes the kind of the thing hit at +0x37C
+0x89F71B damage.byKind ; the table +0x82C0 of the tuning: 1.15 for kinds 0-2, 1 for 3, 0.3 for 4 and 5

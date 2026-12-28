@@ -13,6 +13,7 @@ Formulas: `../physics/README.md`; functions have the same names in `vehicle.rs`.
 
 ## Damage
 
+**Things that give way cost no life** (2026-12-28, the user's word: so it was in the game; bollards, shelters, masts). In `Driver.exe` the damage is multiplied by what was hit: 1.15 for cars, 1 for one kind, 0.3 for the two kinds of everything else (0x89EA90, 0x89F71B), which leaves next to nothing. They still cost speed.
 Code: `damage.rs` (force, parts, hinges, falling off), `cars.rs` (`Panel`, `Bend`), `carmodel.rs` (`Model::dent`), `surface.glsl` (`scratch`). R repairs and puts the car on its wheels, T repairs and goes back to the start. What it does to driving: "Boost and state of the car".
 Without driving: `ReDSF.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" --hit "0.3,0.3,2.3,0,0,-1,22" --then 200 --hurt` (place and direction from the car, m/s).
 
@@ -118,6 +119,7 @@ Read in the game's scripts `gamelogic/felony/*.lua`; the program does the drivin
 
 Up from the car, over the city, down into another car or back into the own one. `shift.rs`: heights, the camera, which car is meant, hands for the car nobody drives. `above.rs`: what it does to the cars, the streets, the time and the picture. The camera, the choice of a car, the overlay and the signs are the game's (below); the way up and down and the light on the car are ours.
 
+- **Its sounds** (2026-12-28, not judged; `Sound::aloft`): going up, to the top, down, the hum above and the wind of flying are the game's events with its own parameters for height and speed (`../code/names.txt`, `zapSound`); test `aloft`.
 - **Keys** (the game's: `CONTROLS.md`): Left Shift or a click goes up; again, and let go, into the car that is meant. W S A D or the mouse fly, a flight to the side turns the camera too, arrows left and right turn it round the middle, up and down or the wheel height, Z back to the own one. Also in the menu.
 - **The camera after `Driver.exe`** (2026-12-28, not judged; heights, distances and angles measured in the running game, the movement only read in the code; addresses: `../code/names.txt`): a flight to the side turns it by up to 99 degrees a second round the place in the middle and, at the street, leans it by up to 11 degrees; eye and middle come after the movement (6 and 13 parts a second), so it swings into a turn. After going up it follows the car that was left until the player moves.
   Which car: the one in the very middle, else the nearest to the middle (9.6 m at the street, 35 m higher up), and it stays until 19.2 or 50 m. **The game does not pull the camera to a car**, it only chooses by itself.
@@ -178,17 +180,18 @@ The metres are those of the scripts; the running game stands at 6, 75, 380, 2000
 Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`), `city.rs` (`Loose`, `shove`).
 
 - **Which:** models made only of the materials `prop_*` or of traffic lights, up to 7 m wide and 15 m tall, standing on the ground: bollards, bins, benches, lamp posts, signs, phone boxes, bus shelters, traffic lights. The game has a list of its own in `Driver.exe`; 129 of the 130 models compared stand in it (`../FORMATS.md`, "Props").
+- **They go to pieces** (2026-12-28, not judged; `Bit`, `breaking` and `wreck` in `map.rs`, `shatter` in `props.rs`, `Wreck` and `strew` in `city.rs`): the game's own list has 335 pieces with their places (`../FORMATS.md`, "Props"), so shelters, booths, masts, benches and hydrants come apart as they do there, and a stump stays in the ground. The masts with an arm over the street fall too, although they are wider than 7 m. How the pieces fly is ours: with the blow, away from it and up, the near ones fastest.
+  The picture of the pieces is made when a thing breaks (0.05-0.25 ms on an M1); 48 broken things keep theirs, then the oldest are cleared away. Takes and films show them. Sound: the material of each piece, four falls in a step at most. Dust and sparks: `Smoke::dust`, `strike`.
 - **Ours, not the game's:** masses (from the size, 10-250 kg), what a hit costs (test: 3-4 km/h for a bollard, 3-10 for a lamp post; the game takes 3-6), how they fly. Below 1.5 m/s a thing stops the car.
 - They lie where they fell until their cell is read again (farther than 1.2 km). A street lamp goes out. Cars of the traffic knock them over only when they slide after a hit.
 - They are drawn by writing their points anew, so the picture, the shadows and the rays need nothing special.
 - **Sound:** the game's own, one for each of 26 materials when a car hits a thing and another when it falls (`map.rs`, `prop_kinds`; test `heard`). Things of metal with wood and of plastic with fabric were silent in the test when they fell.
 - **Hydrants** (two models, 798 in the city, recognised by eye): water shoots up about seven metres until the cell is read again (`Smoke::jet`). Look and sound of the water are ours. It does not push cars and leaves no puddle.
-- **Missing:** films and replays do not show them, no bits.
-- To see it: `ReDSF.exe --shot p.png --bare --place 1 --prop 25 --nth 6 --frames 55` (drives into the seventh nearest thing at 25 m/s; `--tall 8`: only so tall ones; `--hydrant`: only hydrants). `--jet 3,9`: water beside the car.
+- To see it: `ReDSF.exe --shot p.png --bare --place 1 --prop 25 --nth 6 --frames 55` (drives into the seventh nearest thing at 25 m/s; `--tall 8`: only so tall ones; `--bits 6`: only what breaks into so many pieces; `--hydrant`: only hydrants). `--jet 3,9`: water beside the car.
 
 **Indicators of the player's car:** in the menu under Cars, left, right or both; they go out after the turn. Green arrows beside the speed are ours, because old American cars hardly show them from behind. They tick; that sound is ours, none was found in the game's banks.
 
-**2026-12-28, not judged:** a hydrant's water lifts a car that stands on it (11 500 N, ours); what lies on the ground is written into takes and shown in films (older takes simply have nothing there). **Missing:** a puddle round the hydrant, bits that break off, sounds of some materials; masses are still guesses (`Spot::mass` in `map.rs`).
+**2026-12-28, not judged:** a hydrant's water lifts a car that stands on it (11 500 N, ours); what lies on the ground is written into takes and shown in films (older takes simply have nothing there). **Missing:** a puddle round the hydrant, splinters of glass and paper (the game has effects for them: `propglass`, `Collision_NewsPaper_Frags`), sounds of some materials; masses are still guesses (`Spot::mass` in `map.rs`).
 
 ## Tokens, garages, money, the map (written 2026-12-28, not judged by the user yet)
 
@@ -196,6 +199,16 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 
 - **Film tokens** ("znaczki" in the user's list: the blue ones): the game's 130 at the game's places, taken within 3.5 m, 2000 each. On the round map only close ones.
 - **Garages:** the game's ten with its prices; bought by driving there. Each brings more cars to buy (the game's list and prices), repairs the car and pays 100 a minute. All cars stay free under Cars.
+- **Money for driving well** (2026-12-28, not judged; `stunts.rs`, `Menu::feats`; `--feats` shows the lines): read from `Driver.exe` (addresses in `../code/names.txt`), not measured in the running game. Nothing is paid for what is knocked over: only a mission does that (the user, 2026-12-28).
+  | What | When | Pays |
+  |---|---|---|
+  | drift | the car points more than 10 degrees beside its way at over 13 m/s; ends below 7 degrees or 8.9 m/s | 1 a metre, and 100, 150, 250, 500 more from 100, 150, 200, 250 m on |
+  | jump | no wheel on the ground, in a straight line | the same |
+  | overtaking / near miss (oncoming) | within 5 m to the side, 20 mph faster / always | 5 / 10 each, paid 3 s after the last one |
+  | boost | after 1.5 s of it | 1 a metre |
+  | reverse turn, 180, 360 | | 50, 50, 100 |
+  | barrel roll, over another car | | 500, 100 |
+  A hard blow stops it for a second (from 7500 on in its scripts; that this is N·s is a guess). Ours: how a sliding rear wheel is told (slip over 0.2), and that a drift broken by a blow is still paid. Words and sounds are the game's. Missing: driving under a trailer.
 - **The map** (2026-12-28, compared with the running game at one place, not judged; `Dial` and `Streets` in `hud.rs`, `streets` in `map.rs`): the streets are the game's own model of them (`../FORMATS.md`, "Streets of the minimap"): white streets, black edges, grey alleys, brown tracks. Until then they came from the collisions, with small ways that the game does not show.
   Small: a camera 350 m over the car sees 110 degrees across 270 units of the 1280 screen, 3.7 m a unit. **Unfolding** (Tab, held): the picture grows by the scene `expand_map` in 15 frames, 0.25 s; the angle is 73 degrees at once, height and lean go evenly to 1700 m and 8.183 degrees; letting go is the same backwards with 110 degrees at once.
   Still different: the signs of activities, challenges and dares; which garage is shown at the rim; the flashes of the frame (`minimap_flash_*`).

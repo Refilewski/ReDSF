@@ -67,7 +67,9 @@ Guess: type 1 in GEPM is a cylinder; names of the other types.
 ## Props: what falls over (confirmed on the files, 2026-12-27)
 
 - `Driver.exe` holds a list of 178 models (0xF333D0, 8 bytes each) and beside it their kinds (0xF33960, a hash each); read by 0x82C380.
-- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts, then a matrix with the centre of mass. The masses were not found.
+- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts. The masses were not found.
+  **What they break into** (2026-12-28, confirmed: every model is there and the pieces fit together again). The header has 155 and then the places of five tables: 0x20, 0x43F0, 0x47E0, 0xC580, 0xC940. A thing's 0x70 bytes begin with its matrix, 0x40 before the model; from the model on: at 28 (u16) its first piece, at 32 (u8) how many.
+  At 0x47E0 335 pieces, 0x60 bytes each: matrix (rows are axes, the last one the place in the thing), at 0x40 the model, at 0x48 its shape in GEPM, at 0x54 the kind: 1 stays in the ground, 2 light bits, 3 solid ones (the names are ours). 0x43F0: 9 more things. 0xC580: 30 places of 32 bytes, perhaps where water and light come from (guess). 0xC940: moments of inertia of the pieces.
 - Upper byte of a shape's type = the material, by the table of names at 0xF2F6D4 (1 Concrete, 3 Grass, 4 Mud, 5 Tarmac, 7 Gravel, 9 Car, 13 Chainlink_Fence, 20 Cardboard, 31 Metal_Solid, 36 Metal_Bollard_Solid, 41 Plastic_Solid, 49 Concrete_Smash, 54 Metal_ManholeCover, 55 Grass_HayBales ...). 1 << material is the mask in `WWiseCollisions.fchunk`.
 - That table disagrees with the names of the ground under "Sounds" (gravel 2 and 3, grass 4 and 7): those were guesses. The sounds themselves follow the game's switches.
 
