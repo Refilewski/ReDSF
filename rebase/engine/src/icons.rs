@@ -1,11 +1,11 @@
-//! Small pictures of all cars for the menu. The game has none, so the engine takes them itself: each car in the open air above the city, in the sun.
+//! Small pictures of all cars for the menu. The game has its own cards for 146 of the 150 (`gui.sp`), with a grey background and the maker's sign; these are cut out, all of them, and taken by the engine itself: each car in the open air above the city, in the sun, in the paint of its card (`cars::first_paint`).
 //! Made once by `ReDSF.exe --icons`, which the menu starts on its own, and kept in one file next to the program. Made from the game's files, so never in the repository.
 use crate::Game; use dsf::{data::Name, gpu::*, math::*, pack::Res, png, render::Style};
 use std::path::{Path, PathBuf};
 
 pub const W: usize = 256; pub const H: usize = 144; pub const ROW: usize = 10; const LARGE: (i32, i32) = (1280, 720);
-/// The number of cars is in the name: another list of cars, other pictures
-pub fn file(cars: &[Name]) -> Option<PathBuf> { dsf::data::own(&format!("car-icons-{}.png", cars.len())) }
+/// The number of cars is in the name: another list of cars, other pictures. Until 2026-12-28 it was `car-icons`, with every car in its paint 0, mostly black and grey
+pub fn file(cars: &[Name]) -> Option<PathBuf> { dsf::data::own(&format!("car-colours-{}.png", cars.len())) }
 /// Where in the file the picture of a car is, as parts of the whole
 pub fn part(i: usize, n: usize) -> [f64; 4] { let rows = n.div_ceil(ROW) as f64; [(i % ROW) as f64 / ROW as f64, (i / ROW) as f64 / rows, 1. / ROW as f64, 1. / rows] }
 
@@ -15,7 +15,7 @@ impl Game {
         self.screen.look = Style { scale: 1., auto: false, edges: 0, large: false, clouds: false, shafts: false, blur: false, flare: false, frame: false, ..Style::new().with_quality(3) }; self.screen.resize(LARGE.0, LARGE.1)?; self.clean = true;
         let turn = 0.25f64.atan2(-0.6) + 0.45; let at = self.places[1].at; // the camera has the sun behind its shoulder
         for i in 0..n {
-            let id = self.cars[i].id; self.put(at, (turn - 0.62) * 180. / std::f64::consts::PI)?; if self.choose(id, 0).is_err() { continue; } self.car.pos[1] += 300.; self.restart(); self.screen.anew();
+            let id = self.cars[i].id; self.put(at, (turn - 0.62) * 180. / std::f64::consts::PI)?; if self.choose(id, 0).is_err() { continue; } self.model.paint = dsf::cars::first_paint(id, self.model.paints.len()); self.car.pos[1] += 300.; self.restart(); self.screen.anew();
             let (lo, hi) = (self.car.lo, self.car.hi); let long = (hi[2] - lo[2]).max(3.); let mid = add(self.car.pos, [0., 1., 0.], (lo[1] + hi[1]) / 2.); self.view = Some((add(mid, [turn.sin(), 0.24, turn.cos()], long * 3.4), mid, 20.));
             for _ in 0..14 { self.draw(0., [0.5; 2])?; gpu().end(None)?; } self.draw(0., [0.5; 2])?; let img = self.screen.picture(false)?;
             let depth = self.screen.pieces().into_iter().find(|p| p.0 == "depth").ok_or("no depth")?.2.read()?; gpu().end(None)?; let far = (dsf::render::NEAR / (long * 6.)) as f32; let near = |x: usize, y: usize| { let o = (y * img.w + x) * 4; f32::from_le_bytes(depth[o..o + 4].try_into().unwrap()) > far };

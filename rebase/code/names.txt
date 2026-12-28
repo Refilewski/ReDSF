@@ -417,3 +417,6 @@ car +0x133c slipBody
 0x546970 grains.unpackLoop ; the same for a loop, up to 11025 samples
 0x546B20 grains.playLoop ; sample * 8 / 32768, 1024 at a time
 0x546C70 grains.playGrain ; sample * 8 / 32768; where two grains meet the factor goes from what fits the last sample (3 to 12) to 8
+
+# The song of the main menu, read 2026-12-28 (FORMATS.md, "Sounds")
+0x544830 music.frontEndState ; sets FrontEnd_State: MainMenu_Light while the progress in the story (game +0x36C, there +0x160) is below 2, else MainMenu_Dark

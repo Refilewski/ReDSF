@@ -518,7 +518,8 @@ fn sounds(game: &std::path::Path, g: &dsf::cars::Garage, file: &str, car: u32, c
     // a car made of grains: its engine must stand out of the low tone that all cars have
     let grain = g.list.iter().find(|c| g.voice(c.id).is_ok_and(|v| v.granular())).ok_or("no car made of grains")?.id; let (b, _) = trial(game, g, grain, LONG * 2., false, &|t| { let (mut m, e) = drive(t); m.model = grain; (m, e) })?; let b = &b[n + n / 6..]; let pull = (b.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / b.len() as f64).sqrt(); println!("car {grain}, made of grains, with full gas: loudness {pull:.0}");
     let (songs, long, least, names) = dsf::sound::trial_songs(game)?; let named = names.lines().count(); println!("{named} with a title, the first: {}", names.lines().next().unwrap_or("none")); println!("{songs} songs, {} minutes, the quietest has {least:.0} in the middle", long / 60);
-    let good = pull > 3000. && songs > 50 && named == songs && least > 100. && bad == 0 && news.starts_with(" at") && loud.iter().all(|l| *l > 100.) && loud[1] > loud[0] * 1.3 && loud[4] > loud[0]; println!("sounds: {}", if good { "every situation is heard" } else { "something is wrong" }); Ok(good)
+    let t = Instant::now(); let tune = dsf::sound::theme(game)?; let (much, spent) = ((tune.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / tune.len() as f64).sqrt(), t.elapsed().as_secs_f64()); println!("the song of the menu: {:.1} s, loudness {much:.0}, unpacked in {spent:.1} s", tune.len() as f64 / 88200.);
+    let good = pull > 3000. && songs > 50 && named == songs && least > 100. && much > 500. && tune.len() > 88200 * 300 && bad == 0 && news.starts_with(" at") && loud.iter().all(|l| *l > 100.) && loud[1] > loud[0] * 1.3 && loud[4] > loud[0]; println!("sounds: {}", if good { "every situation is heard" } else { "something is wrong" }); Ok(good)
 }
 
 /// When the body of the car is inside a wall during the kept drives: such a place must not get into a film

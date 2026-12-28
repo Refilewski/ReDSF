@@ -72,11 +72,13 @@ impl Menu {
     /// The first screen of the program, with the city behind it
     pub fn begin(&mut self) { (self.open, self.page, self.at, self.top) = (true, Page::Start, 0, None); self.before.clear(); self.go(Page::Start, &[]); self.before.clear(); self.at = START; }
     /// Is the program still at its first screen: then the camera looks at the city, except while a car is being chosen
-    pub fn starting(&self) -> bool { self.open && !self.cars() && (self.page == Page::Start || self.before.first().is_some_and(|b| b.0 == Page::Start)) }
+    pub fn starting(&self) -> bool { self.first() && !self.cars() }
+    /// The first screen or a page opened from it, also the one with the cars: nobody has driven yet, and the game's song for the menu plays
+    pub fn first(&self) -> bool { self.open && (self.page == Page::Start || self.before.first().is_some_and(|b| b.0 == Page::Start)) }
     pub fn show(&mut self, page: Page) { (self.open, self.page, self.at, self.top) = (true, Page::Main, 0, None); self.before.clear(); if matches!(page, Page::Film | Page::Photo) { self.page = page; } else if page != Page::Main { self.go(page, &[]); } }
     pub fn go(&mut self, page: Page, rows: &[Row]) { self.before.push((self.page, self.at)); self.page = page; self.top = None; let first = |f: &dyn Fn(&Row) -> bool| rows.iter().position(f); self.at = first(&|r| page == Page::Sizes && r.value == "Chosen").or_else(|| first(&|r| matches!(page, Page::Sizes | Page::Language) && r.value == "In use")).or_else(|| first(&|r| r.pic.is_some() && !r.value.is_empty())).or_else(|| first(&|r| r.pic.is_some())).or_else(|| first(&|r| !r.still())).unwrap_or(0); } // among tiles: the car that is being driven
     /// The sound of what has just changed: another row, or a page left
-    pub fn heard(&mut self) -> Option<u32> { let (now, was) = ((self.page, self.at), self.last); self.last = now; if !self.open || now == was { None } else if now.0 == was.0 { Some(dsf::sound::MOVE) } else { Some(dsf::sound::BACK) } }
+    pub fn heard(&mut self) -> Option<u32> { let (now, was) = ((self.page, self.at), self.last); self.last = now; if !self.open || now == was { None } else if now.0 == was.0 { Some(if matches!(now.0, Page::Make(_)) { dsf::sound::SHUFFLE } else { dsf::sound::MOVE }) } else { Some(dsf::sound::BACK) } }
     fn back(&mut self) -> Act { self.top = None; match self.before.pop() { Some((p, at)) => { (self.page, self.at) = (p, at); Act::None } None => Act::Close } }
     /// A size was chosen from the list: back to the page before, on its Apply
     pub fn sized(&mut self) { if self.page == Page::Sizes { self.back(); self.at = 2; } }

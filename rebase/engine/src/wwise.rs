@@ -105,6 +105,8 @@ fn nibble(n: u8, x: &mut i32, i: &mut i32) { let d = ((n as i32 & 7) * 2 + 1) * 
 pub fn ima(b: &[u8], ch: usize) -> Vec<i16> {
     let mut out = vec![0i16; b.len() / (36 * ch) * 64 * ch]; for (k, p) in b.chunks_exact(36).enumerate().take(out.len() / 64) { let (c, from) = (k % ch, k / ch * 64); let (mut x, mut i) = (u16_(p, 0) as i16 as i32, (p[2] as i32).min(88)); out[from * ch + c] = x as i16; for j in 0..63 { nibble(p[4 + j / 2] >> (4 * (j & 1)) & 15, &mut x, &mut i); out[(from + j + 1) * ch + c] = x as i16; } } out
 }
+/// A whole recording: samples in a second, channels, samples
+pub fn whole(b: &[u8], books: &Books) -> Res<(f32, usize, Vec<i16>)> { crate::pack::guarded("a recording", || clip(b, Some(books)).map(|c| (c.rate, c.ch, c.data))) }
 fn clip(b: &[u8], books: Option<&Books>) -> Res<Clip> {
     let mut parts: HashMap<&[u8], &[u8]> = HashMap::new(); let mut at = 12; while at + 8 <= b.len() { let n = u32_(b, at + 4) as usize; parts.insert(&b[at..at + 4], &b[at + 8..(at + 8 + n).min(b.len())]); at += 8 + n + (n & 1); }
     let (f, d) = (parts.get(&b"fmt "[..]).ok_or("no format")?, parts.get(&b"data"[..]).ok_or("no data")?); let (kind, ch, rate) = (u16_(f, 0), u16_(f, 2) as usize, u32_(f, 4) as f32); if !(1..=2).contains(&ch) { return Err(format!("{ch} channels")); }

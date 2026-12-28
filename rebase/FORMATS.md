@@ -150,6 +150,7 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 - **Hits:** `media/WWiseCollisions.fchunk`: CPAR (two masks of materials, event, least and largest push, 1 = scraping), SFAD (mask of surfaces, switch for the tyres). Roads are 1 and 5, grass 4 and 7, gravel 2 and 3.
 - **Parameters** (read from `Driver.exe`): 0x8B2370 (engine speed, slip), 0x552920 (load), 0x553AF0 (tyres), 0x54FD50 (knocks), 0x48E930 (which hit).
 - **Kinds of samples:** 2 = IMA in blocks of 36 bytes, 0xFFFE = plain, 0xFFFF = Vorbis without headers. Its 598 codebooks lie in `Driver.exe`, table of pointers at 0xFE35F8 (version 1.04).
+- **Song of the main menu** (confirmed): bank `Bootup` in `WWiseDefault.pck`, events `Mus_FrontEnd_Play` and `Mus_FrontEnd_Stop`; the state `FrontEnd_State` chooses `MainMenu_Light` (stream 285233557, 3:05) or `MainMenu_Dark` (stream 688383439, 6:08), both Vorbis in stereo. `Driver.exe` 0x544830: Light while the progress in the story is below 2, then Dark.
 - **Music:** events `Play_Music_Light_00`-`39` and `Play_Music_Dark_00`-`39` (0x542590), 76 exist. Each stream has a mark (chunk LIST, labl) "Mus_artist_title".
 
 ## Roads for traffic (2026-12-27)
@@ -197,6 +198,13 @@ Everything on the screen is made with "Menus Master": pages of objects and scene
 - **Masks:** a zone with mode 3-10 writes mask 0-7 with its pictures; an object with that bit in +0x23 is seen only there. So a bar is a mesh pushed under a mask.
 - **Scene:** +0x4c and +0x50 first and last frame, +0x40 its objects, each with tracks. **60 frames a second** (written at the start of every scene). A track: +12 what it moves (`CHANNELS` in `ui/scenes.py`), a fixed value or keys: frame, value, shape (tension, Hermite, straight, step, Bezier: as in LightWave) and four numbers.
 - **What the game does with them:** starts scenes, gives texts to objects, and sets a scene to a frame: `car_damage_bar` 0-100, `sp_resourcebar_animation` 0-160 (the longest of four bars). When which scene starts is **a guess** made after the names and the user's pictures.
+
+## Cards of the cars: `Install/gui.sp` (confirmed, 2026-12-28)
+
+- 921 pictures (`SPOI`: a flat mesh and a `TEXC`, DXT5), then `SSIC`, `NONR`: `UIDL` (how many, then 12 bytes each: CRC-32 of the name that begins with 0, number of the picture), `SPOL` (the numbers in order of their places), `SSLP`.
+- 221 of them are cards of cars, 512 x 256: the car on a grey background with the maker's sign, turned the other way than in our pictures. Small signs are 64 x 64.
+- Which card belongs to which car: `vehicleStats[id]` in the script `vehiclestats.lua`, `Picture1` (card), `Picture2` and `Picture3` (large and small sign), 146 cars. Without a card: 123, 131, 277, 289, 302.
+- **The paint on the card is written nowhere** that we have found: it is only in the picture. `FIRST` in `engine/src/cars.rs` has it as a number of the paint, compared by the colour of the body and by eye; where a car has no paint quite like its card, the nearest one was taken.
 
 ## Streets of the minimap: `media/NonCityGadgets.fchunk` (2026-12-28)
 
