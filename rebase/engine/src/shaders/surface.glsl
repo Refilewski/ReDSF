@@ -118,7 +118,7 @@ vec3 original(Material m, Surface s, vec3 E){
 }
 // The original look: far is the depth and the haze grows evenly to the distance from the mood, as in the game
 const float HAZED=200.; // the most metres that go into the picture, see deep_ in city.frag
-vec3 haze(Frame f, vec3 c, float far, vec3 d){ if(PLAIN) return mix(c,f.air.haze,f.fog*f.air.hazeMost*clamp(far*f.air.hazeNear*.001,0.,1.)); return misty(f,c,d,far); }
+vec3 haze(Frame f, vec3 c, float far, vec3 d){ if(PLAIN) { float k=pow(max(f.fog,1.),.72), most=f.fog>1.?mix(1.,f.air.hazeMost,1./k):f.fog*f.air.hazeMost; return mix(c,mix(vec3(luma(f.air.haze))*vec3(.97,1.,1.03),f.air.haze,f.fog>1.?.15:1.),most*clamp(far*f.air.hazeNear*.001*k,0.,1.)); } return misty(f,c,d,far); }
 
 struct Skin { vec3 albedo; float gloss, back, alpha; }; // gloss: strength of the highlight, back: of the reflection (paint: how much of it is paint)
 Skin car(Frame f, CarMaterial m, vec4 t, float ne){
@@ -135,7 +135,9 @@ void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
 }
 // How bright a lamp of the original game is by day: its running lights are always on. The numbers are from Driver.exe (driversf-forza, research/lights.md), times the mood's vehColourBoost
 float lamp(Frame f, CarMaterial m, uint kind){
-  float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; return f.air.boost*(kind==2u?brake:kind==3u?2.:kind==6u||kind==7u?.5*brake:kind==8u?m.coat.w:kind==18u?3.:kind==19u?10.:kind>=20u&&kind<=23u?1.:kind>=24u&&kind<=28u?max(.2,brake):kind==29u?1.:0.);
+  float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; int w=int(m.coat.w+.5); // reverse 1, indicators: lit on the left 2, right 4, blinking there 8, 16
+  int side=kind==4u||kind==6u||kind==20u||kind==25u||kind==27u?1:kind==5u||kind==7u||kind==21u||kind==26u||kind==28u?2:0; if((w>>3&side)!=0) return (w>>1&side)!=0?f.air.boost*4.:0.; // which kinds are indicators: seen from where they sit on the cars; how bright is mine
+  return f.air.boost*(kind==2u?brake:kind==3u?2.:kind==6u||kind==7u?.5*brake:kind==8u?float(w&1):kind==18u?3.:kind==19u?10.:kind>=20u&&kind<=23u?1.:kind>=24u&&kind<=28u?max(.2,brake):kind==29u?1.:0.);
 }
 const vec3 LAMPS[5]=vec3[5](vec3(.588,0.,0.),vec3(1.,.229,.001),vec3(1.,.361,0.),vec3(1.,.958,.76),vec3(.876,.892,1.));
 // What the player's car reflects in the original game: the picture of the scene, laid on half a ball turned to the camera (paint-re.md)

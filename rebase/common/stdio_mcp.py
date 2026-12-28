@@ -1,6 +1,6 @@
 """A small MCP server and its client over standard input and output, in place of the official SDK and its packages.
 
-    server = Server("name")
+    server = Server("name", "What it is for: Claude sees this in every session, so a sentence or two.")
 
     @server.tool("What it does.", place=STRING)       # one schema for each argument of the function
     def look(place, far=10): ...                      # arguments without a default value are required
@@ -21,7 +21,7 @@ class Picture(str):
 
 
 class Server:
-    def __init__(self, name): self.name, self.tools = name, {}
+    def __init__(self, name, about=""): self.name, self.about, self.tools = name, about, {}
 
     def tool(self, about, /, *, _name=None, _read=True, **args):
         def add(f):
@@ -47,7 +47,7 @@ class Server:
         with open(x, "rb") as f: return {"type": "image", "data": base64.b64encode(f.read()).decode(), "mimeType": "image/jpeg"}
 
     def answer(self, method, p):
-        if method == "initialize": return {"protocolVersion": p.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": self.name, "version": "1"}}
+        if method == "initialize": return {"protocolVersion": p.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": self.name, "version": "1"}, **({"instructions": self.about} if self.about else {})}
         if method == "ping": return {}
         if method == "tools/list": return {"tools": [about for _, about in self.tools.values()]}
         if method == "tools/call": return self.call(p["name"], p.get("arguments") or {})

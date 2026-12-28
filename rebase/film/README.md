@@ -15,7 +15,7 @@ Everything made lies in `engine/films` (only on the disk): `takes/*.take`, `*.fi
 
 ## In the program
 
-**G** keeps the last minute of driving, **J** opens the editor (also in the menu). The first film is cut by itself from the best moments: crash, jump, drift, near miss, speed.
+The menu (Esc) keeps the last minute of driving and opens the editor. The first film is cut by itself from the best moments: crash, jump, drift, near miss, speed.
 
 | Key | In the editor |
 |---|---|

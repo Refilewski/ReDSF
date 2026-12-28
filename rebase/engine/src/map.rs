@@ -96,7 +96,7 @@ impl Library {
 const BARE: f64 = -1000.;
 /// bare: without the light map of the street, for things on flyovers (a bit in the file, checked against the running game).
 /// A placed model: rows of the matrix are the axes, the last one the place. light: ambient light and sun for the whole of it, for trees and bushes
-struct Instance { model: Uid, m: [[f64; 3]; 4], light: Option<[f32; 2]>, bare: bool }
+struct Instance { model: Uid, m: [[f64; 3]; 4], light: Option<[f32; 2]>, bare: bool, /* its number in the list */ n: u32 }
 fn instances(b: &[u8]) -> Vec<Instance> {
     let (at, count, uids) = (u32_(b, 4) as usize, u16_(b, 12) as usize & 0x7FFF, u32_(b, 0x20) as usize); let ten = f32::from_bits(0x3AB53234) as f64; let nine = f32::from_bits(0x3B141743) as f64; let step = f32::from_bits(0x3AC0300C) as f64; // constants of Driver.exe
     // the light follows the list, 32 bytes for each one with bit 23 beside its x: an id, zeros, then the two numbers. Checked against the running game
@@ -112,21 +112,36 @@ fn instances(b: &[u8]) -> Vec<Instance> {
         };
         let size = |s: u32| (r10 >> s & 0x3FF) as f64 * step + 0.5; let k = [size(22) * (1 - (r10 & 2) as i32) as f64, size(12), size(2)]; let place = |v: u32| ((v & 0xFFFFF) as i32 - 0x5A000) as f64 / 64.;
         let light = if r4 >> 23 & 1 != 0 { lit += 1; let l = bright + lit * 32 - 32; (bright > 0 && l + 32 <= b.len()).then(|| [f32_(b, l + 16), f32_(b, l + 20)]) } else { None };
-        Instance { light, bare: r4 >> 25 & 1 != 0, model: u64_(b, uids + model * 8), m: [rot[0].map(|x| x * k[0]), rot[1].map(|x| x * k[1]), rot[2].map(|x| x * k[2]), [place(r4), (y as i32 - 0x3200) as f64 / 128., place(rc)]] }
+        Instance { n: i as u32, light, bare: r4 >> 25 & 1 != 0, model: u64_(b, uids + model * 8), m: [rot[0].map(|x| x * k[0]), rot[1].map(|x| x * k[1]), rot[2].map(|x| x * k[2]), [place(r4), (y as i32 - 0x3200) as f64 / 128., place(rc)]] }
     }).collect()
 }
 
 /// Triangles of one material in a cell. first, count: indices
 pub struct Group { pub material: usize, pub first: usize, pub count: usize, pub min: [f32; 3], pub max: [f32; 3] }
+/// spans: which points belong to which thing that can fall over: its number, the first point, how many
 #[derive(Default)]
-pub struct Mesh { pub verts: Vec<u8>, pub index: Vec<u32>, pub groups: Vec<Group> }
+pub struct Mesh { pub verts: Vec<u8>, pub index: Vec<u32>, pub groups: Vec<Group>, pub spans: Vec<(u32, u32, u32)> }
+/// A thing that can be knocked over. m: rows are its axes, the last one its place; lo, hi: its size in them; foot: the part near the ground (x from, to, z from, to)
+#[derive(Clone)] pub struct Spot { pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool }
+/// The two models of a hydrant, recognised by eye
+const HYDRANTS: [Uid; 2] = [0x2576be4e810f1200, 0x2b12a3468d4912c0];
+impl Spot {
+    pub fn world(&self, p: [f64; 3]) -> [f64; 3] { [0, 1, 2].map(|k| p[0] * self.m[0][k] + p[1] * self.m[1][k] + p[2] * self.m[2][k] + self.m[3][k]) }
+    pub fn middle(&self) -> [f64; 3] { self.world([0, 1, 2].map(|k| (self.lo[k] + self.hi[k]) / 2.)) }
+    /// Its foot seen from above
+    pub fn foot(&self) -> Vec<[f64; 2]> { let [a, b, c, d] = self.foot; crate::collision::hull([[a, c], [b, c], [b, d], [a, d]].map(|[x, z]| { let p = self.world([x, self.lo[1], z]); [p[0], p[2]] }).to_vec()) }
+    /// kg, from its size: a bollard 15, a bin 30, a lamp post 250. A guess
+    pub fn mass(&self) -> f64 { (12. + 55. * (0..3).map(|k| self.hi[k] - self.lo[k]).product::<f64>()).clamp(10., 250.) }
+}
+/// Size and foot of a model that can fall over
+type Shape = ([f64; 3], [f64; 3], [f64; 4]);
 
 /// top: light seen from above, walls: light baked onto the walls
 pub struct Cell { pub name: String, pub min: [f64; 2], entry: Entry, pub top: Option<Entry>, pub walls: Option<Entry>, detail: bool, shells: Vec<usize> }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shells { All, Always, Far } // Far: only where the full detail is not loaded (low quality terrain and the like)
 
-pub struct Map { pack: Pack, pub cells: Vec<Cell>, pub materials: Vec<Material>, by: HashMap<Uid, usize>, pub textures: HashMap<Uid, Entry>, lib: Library, shells: Vec<Instance>, around: (Pack, Library) } // textures: a place after the end of `pack` is one in the file of what lies around the city
+pub struct Map { pack: Pack, pub cells: Vec<Cell>, pub materials: Vec<Material>, by: HashMap<Uid, usize>, pub textures: HashMap<Uid, Entry>, lib: Library, shells: Vec<Instance>, around: (Pack, Library), falls: HashMap<Uid, Shape> } // textures: a place after the end of `pack` is one in the file of what lies around the city
 const AROUND: f64 = 100.; // how much larger the game draws it (its world matrix), from the middle of the world
 pub const ABOVE: [Uid; 2] = [0x2AC6B99EF4491250, 0x2AC6B924F2491250]; // the whole city seen from above: colour and light, for the plain ground far away
 const AROUND_LIGHT: Uid = 0x2CAEB5C068491250; // its light map: red the light from around, green the sun
@@ -158,17 +173,37 @@ impl Map {
             let here = (0..shells.len()).filter(|&i| (0..2).all(|k| (shells[i].m[3][k * 2] - min[k] - CELL / 2.).abs() < 1.)).collect();
             cells.push(Cell { name: r.name(&s)?, min, entry: *r, top, walls, detail: nonr.kid(&s, "GEBI")?.is_some(), shells: here });
         }
-        let mut m = Map { pack: s, cells, materials, by, textures, lib, shells, around: (far, own) }; for i in 0..m.materials.len() { m.materials[i].leaf = m.leaves(&m.lib, m.materials[i].uid); } Ok(m)
+        let mut m = Map { pack: s, cells, materials, by, textures, lib, shells, around: (far, own), falls: HashMap::new() }; m.falls = m.falling(); for i in 0..m.materials.len() { m.materials[i].leaf = m.leaves(&m.lib, m.materials[i].uid); } Ok(m)
     }
     /// Is this the material of flat leaves: the buffers say so
     fn leaves(&self, lib: &Library, uid: Uid) -> bool { lib.subs.values().any(|s| s.material == uid && lib.vbs.get(&s.vb).is_some_and(leafy)) }
     pub fn texture(&self, mut t: Entry) -> Res<Dds> { let s = if t.at < self.pack.size { &self.pack } else { t.at -= self.pack.size; &self.around.0 }; Ok(Dds { bytes: t.read(s)?.into_owned() }) }
     /// The hills and the sea around the city, and their light map
     pub fn around(&self) -> Res<(Mesh, Entry)> {
-        let all: Vec<_> = self.around.1.parts.keys().map(|&model| Instance { model, m: [[AROUND, 0., 0.], [0., AROUND, 0.], [0., 0., AROUND], [0.; 3]], light: None, bare: false }).collect();
+        let all: Vec<_> = self.around.1.parts.keys().map(|&model| Instance { model, m: [[AROUND, 0., 0.], [0., AROUND, 0.], [0., 0., AROUND], [0.; 3]], light: None, bare: false, n: 0 }).collect();
         guarded("MegaMesh.sp", || Ok((self.bake([0.; 2], &mut all.iter(), &self.around.1)?, *self.textures.get(&AROUND_LIGHT).ok_or("no light map")?)))
     }
 
+    /// Models of things a car knocks over: small, on the ground, made only of the materials for props
+    fn falling(&self) -> HashMap<Uid, Shape> {
+        let own = Library::default(); let mut out = HashMap::new();
+        for (uid, part) in &self.lib.parts {
+            let mut pts: Vec<[f32; 3]> = vec![]; let good = !part.subs.is_empty() && part.subs.iter().all(|u| { let Some(sub) = self.lib.subs.get(u) else { return false }; let Some(&n) = self.by.get(&sub.material) else { return false }; let m = &self.materials[n]; if !(m.path.contains("/prop_") || m.path.contains("trafficlight")) || sub.count > 9000 { return false; } let Ok(v) = self.local(&own, sub, m) else { return false }; pts.extend(v.0.iter().map(|v| v.pos)); true });
+            if !good || pts.is_empty() { continue; } let side = |k: usize, top: f32| pts.iter().filter(|p| p[1] <= top).fold([f32::MAX, f32::MIN], |a, p| [a[0].min(p[k]), a[1].max(p[k])]).map(|x| x as f64); let [x, y, z] = [0, 1, 2].map(|k| side(k, f32::MAX));
+            if (x[1] - x[0]).max(z[1] - z[0]) > 7. || !(0.25..15.).contains(&(y[1] - y[0])) || y[0].abs() > 0.35 { continue; } let low = y[0] as f32 + 0.8; let (a, b) = (side(0, low), side(2, low)); out.insert(*uid, ([x[0], y[0], z[0]], [x[1], y[1], z[1]], [a[0], a[1], b[0], b[1]]));
+        } out
+    }
+    /// The material of every prop: the block PROP lists them (0x70 bytes each: model, shape), GEPM beside it holds the shapes with their type, whose upper byte is the material
+    fn prop_kinds(&self) -> Res<HashMap<Uid, u8>> { prop_kinds(&self.pack) }
+    /// Everything in the city that can be knocked over
+    pub fn spots(&self) -> Res<Vec<Spot>> {
+        let kinds = self.prop_kinds().unwrap_or_default(); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model) }); } } } Ok(out)
+    }
+    /// The same as `detail` in two parts: what stays, and what can be knocked over
+    pub fn parted(&self, cell: usize) -> Res<(Mesh, Mesh)> {
+        let c = &self.cells[cell]; if !c.detail { return Ok(Default::default()); }
+        guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let (falls, stays): (Vec<_>, Vec<_>) = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?).into_iter().partition(|q| self.falls.contains_key(&q.model)); Ok((self.bake(c.min, &mut stays.iter(), &own)?, self.bake(c.min, &mut falls.iter(), &own)?)) })
+    }
     /// Everything that stands in a cell, in full detail
     pub fn detail(&self, cell: usize) -> Res<Mesh> {
         let c = &self.cells[cell]; if !c.detail { return Ok(Mesh::default()); }
@@ -206,7 +241,7 @@ impl Map {
     }
     fn bake(&self, corner: [f64; 2], list: &mut dyn Iterator<Item = &Instance>, own: &Library) -> Res<Mesh> {
         struct Pile { material: usize, verts: Vec<u8>, index: Vec<u32>, min: [f32; 3], max: [f32; 3] }
-        let mut piles: Vec<Pile> = vec![]; let mut known: HashMap<usize, usize> = HashMap::new(); let mut cache: HashMap<Uid, (Vec<V>, Vec<u32>, bool)> = HashMap::new();
+        let mut piles: Vec<Pile> = vec![]; let mut known: HashMap<usize, usize> = HashMap::new(); let mut cache: HashMap<Uid, (Vec<V>, Vec<u32>, bool)> = HashMap::new(); let mut spans = vec![];
         for q in list {
             let Some(part) = own.parts.get(&q.model).or_else(|| self.lib.parts.get(&q.model)) else { continue }; let m = &q.m; let t = m.map(|r| r.map(|x| x as f32));
             let cof = |a: usize, b: usize| -> [f64; 3] { [m[a][1] * m[b][2] - m[a][2] * m[b][1], m[a][2] * m[b][0] - m[a][0] * m[b][2], m[a][0] * m[b][1] - m[a][1] * m[b][0]] };
@@ -215,7 +250,7 @@ impl Map {
             for uid in &part.subs {
                 let Some(sub) = own.subs.get(uid).or_else(|| self.lib.subs.get(uid)) else { continue }; let &n = self.by.get(&sub.material).ok_or("a shape without its material")?; let mat = &self.materials[n]; if mat.path.starts_with("occluder") { continue; }
                 if !cache.contains_key(uid) { cache.insert(*uid, self.local(own, sub, mat)?); } let (verts, tri, leaf) = &cache[uid];
-                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32;
+                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
                 let centre = if *leaf { mat.number("g_fTreeCenterAltitude", 0.) } else { 0. }; let middle: [f32; 3] = std::array::from_fn(|k| (m[3][k] + centre * m[1][k]) as f32); let wide = from_half(to_half(tall));
                 let shade = mat.four("g_vec4ColourVariation", [0.; 4]).map(|x| x as f32); let tree = (t[3][0] + 10. * t[3][1] + t[3][2]).rem_euclid(1.); let turn = mat.four("g_vec4GeomVariation", [0.; 4]).map(|x| x as f32); let bend = mat.number("g_fQuadRotationCompensation", 0.) as f32;
                 // leaves: from the middle of the crown, in a tree of size 1, and the largest of these numbers in whole metres
@@ -239,7 +274,7 @@ impl Map {
             }
         }
         let mut out = Mesh::default(); out.verts.reserve_exact(piles.iter().map(|p| p.verts.len()).sum()); out.index.reserve_exact(piles.iter().map(|p| p.index.len()).sum());
-        for p in piles { let base = (out.verts.len() / 32) as u32; out.groups.push(Group { material: p.material, first: out.index.len(), count: p.index.len(), min: p.min, max: p.max }); out.verts.extend(p.verts); out.index.extend(p.index.into_iter().map(|i| i + base)); } Ok(out)
+        for (slot, p) in piles.into_iter().enumerate() { let base = (out.verts.len() / 32) as u32; out.spans.extend(spans.iter().filter(|s| s.0 == slot).map(|s| (s.1, s.2 + base, s.3))); out.groups.push(Group { material: p.material, first: out.index.len(), count: p.index.len(), min: p.min, max: p.max }); out.verts.extend(p.verts); out.index.extend(p.index.into_iter().map(|i| i + base)); } Ok(out)
     }
 
     /// One shape in its own axes: the vertices it uses, its triangles, is it leaves
@@ -296,6 +331,13 @@ fn oct(d: [f32; 3]) -> [u8; 4] {
     let l = d.iter().map(|x| x.abs()).sum::<f32>(); if l < 1e-6 { return [0; 4]; } let [x, y, z] = d.map(|a| a / l); let side = |a: f32| if a < 0. { -1. } else { 1. };
     let [u, v] = (if y < 0. { [(1. - z.abs()) * side(x), (1. - x.abs()) * side(z)] } else { [x, z] }).map(|a| ((a * 32767.).round() as i16).to_le_bytes()); [u[0], u[1], v[0], v[1]]
 }
+/// The way back
+fn unoct(b: [u8; 4]) -> [f64; 3] { let [x, z] = [[b[0], b[1]], [b[2], b[3]]].map(|a| i16::from_le_bytes(a) as f64 / 32767.); let y = 1. - x.abs() - z.abs(); let side = |a: f64| if a < 0. { -1. } else { 1. }; if y < 0. { [(1. - z.abs()) * side(x), y, (1. - x.abs()) * side(z)] } else { [x, y, z] } }
+/// Points (32 bytes each) of a thing that was turned about `from` and moved to `at`. turn: where the axes of the world went
+pub fn moved(points: &[u8], from: [f64; 3], at: [f64; 3], turn: [[f64; 3]; 3]) -> Vec<u8> {
+    let mut out = points.to_vec(); let go = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| v[0] * turn[0][k] + v[1] * turn[1][k] + v[2] * turn[2][k]) };
+    for b in out.chunks_exact_mut(32) { let p = go(std::array::from_fn(|k| f32_(b, k * 4) as f64 - from[k])); for k in 0..3 { b[k * 4..][..4].copy_from_slice(&((p[k] + at[k]) as f32).to_le_bytes()); } let n = oct(go(unoct([b[24], b[25], b[26], b[27]])).map(|x| x as f32)); b[24..28].copy_from_slice(&n); } out
+}
 /// packed: what goes to the card as the normal; for a leaf its place in the crown
 #[derive(Clone, Copy)]
 struct V { pos: [f32; 3], uv: [u16; 4], uv3: [u16; 2], nrm: [f32; 3], packed: [u8; 4], light: [u8; 4] }
@@ -305,3 +347,13 @@ impl V {
         for k in 0..2 { b[20 + k * 2..][..2].copy_from_slice(&self.uv3[k].to_le_bytes()); } out.extend(b);
     }
 }
+
+#[cfg(test)] mod prop_tests { use super::*;
+    /// The game's materials of the things on the street. Needs the game
+    #[test] fn materials() { let Ok(g) = crate::data::need_game() else { return }; let pack = Pack::open(&g.join("Install/san_francisco.dngc")).unwrap(); let k = prop_kinds(&pack).unwrap(); println!("{} models", k.len()); assert!(k.len() >= 140 && k[&HYDRANTS[0]] == 36 && k[&0x2626de59996a1200] == 41 && k[&0x257ec550ce0f1200] == 13); }
+}
+
+fn prop_kinds(pack: &Pack) -> Res<HashMap<Uid, u8>> {
+        let top = crate::pack::root(pack)?; let n = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(pack, &["NONR"])?; let (p, g) = (n.down(pack, &["PROP"])?.read(pack)?.into_owned(), n.down(pack, &["GEPM"])?.read(pack)?.into_owned());
+        crate::pack::guarded("Props", || { let mut out = HashMap::new(); for i in 0..u32_(&p, 4) as usize { let r = 0x60 + i * 0x70; let at = 0x20 + u32_(&p, r + 24) as usize; if at + 16 > g.len() { continue; } let (size, body) = (u32_(&g, at) as usize, u32_(&g, at + 4) as usize); if size != body + 16 || at + size > g.len() { continue; } if let Some(k) = (at + 16..at + size).step_by(0x60).map(|o| u32_(&g, o + 0x44) >> 8).find(|k| (1..64).contains(k)) { out.insert(crate::pack::u64_(&p, r), k as u8); } } Ok(out) })
+    }

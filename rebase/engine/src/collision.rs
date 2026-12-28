@@ -4,7 +4,7 @@ use crate::math::*;
 use std::collections::HashMap;
 
 const CELL: f64 = 512.; const GRID: f64 = 24.; const VOID: i16 = 16000; const STEEP: f64 = 0.5; const BOX_CELL: f64 = 16.;
-pub const WALL: i32 = 64;
+const ROAD: i32 = 5; pub const WALL: i32 = 64;
 pub type P2 = [f64; 2];
 
 /// Collision of one cell of the map. boxes: kind, centre, three axes, half sizes
@@ -23,6 +23,18 @@ impl Solid {
         let k = self.top?; let n = mulk(self.ax[k], sign(self.ax[k][1])); let p = add(self.c, n, self.h[k]);
         Some((p[1] - (n[0] * (x - p[0]) + n[2] * (z - p[2])) / n[1], n, 2. * self.h[k] / n[1]))
     }
+    /// From which height to which it stands at one place
+    pub fn column(&self, x: f64, z: f64) -> Option<(f64, f64)> {
+        let d = [x - self.c[0], -self.c[1], z - self.c[2]]; let (mut lo, mut hi) = (-1e9f64, 1e9f64);
+        for k in 0..3 { let (n, h) = (self.ax[k], self.h[k]); let at = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]; if n[1].abs() < 1e-6 { if at.abs() > h { return None; } continue; } let (a, b) = ((-h - at) / n[1], (h - at) / n[1]); lo = lo.max(a.min(b)); hi = hi.min(a.max(b)); } (lo < hi).then_some((lo, hi))
+    }
+    /// Is it in the way of something between two heights, at a place at its edge? A leaning box is not a column: under the ends of bridges lie blocks 30 m thick whose top is the road itself, and the sides of tunnels lean over it
+    pub fn blocks(&self, x: f64, z: f64, floor: f64, roof: f64) -> bool {
+        if self.hi < floor || self.lo > roof { return false; } if self.ax.iter().any(|a| a[1].abs() > 0.9999) { return true; } let (dx, dz) = (self.c[0] - x, self.c[2] - z); let l = dx.hypot(dz).max(1e-6);
+        [0.02f64, 0.15, 0.4].iter().any(|k| self.column(x + dx / l * k.min(l), z + dz / l * k.min(l)).is_some_and(|(a, b)| b >= floor && a <= roof))
+    }
+    /// How steep its top is where one can drive up it: metres up for a metre along; 0 for a level one
+    pub fn rise(&self) -> f64 { self.top.map_or(0., |k| { let y = self.ax[k][1].abs().min(1.); if y > 0.9999 { 0. } else { (1. - y * y).sqrt() / y } }) }
     /// A thin sloping slab, like a ramp
     pub fn thin(&self) -> bool { self.top.is_some_and(|k| self.h[k] < 2.) }
 }
@@ -37,6 +49,8 @@ pub trait Land {
     /// Is there sea, and the way from the shore to it
     fn wet(&self, _x: f64, _z: f64) -> bool { false }
     fn shore(&self, _x: f64, _z: f64) -> V3 { [0.; 3] }
+    /// How fast the ground at this place and height moves by itself: the deck of a truck
+    fn moves(&self, _x: f64, _z: f64, _h: f64) -> V3 { [0.; 3] }
 }
 
 struct Cell { data: Vec<u8>, x: f64, z: f64, leaves: usize }
@@ -142,6 +156,9 @@ impl Land for World {
             let l = s.n[0].hypot(s.n[2]); let depth = (s.h - y) * s.n[1] / l;
             if best.is_none_or(|b| depth < b.depth) { best = Some(Wall { depth, n: [s.n[0] / l, 0., s.n[2] / l], solid: false }); }
         });
+        // a wall over a road, like the face above the mouth of a tunnel: its plane goes on down to the asphalt, the wall itself does not. Looked for only on the road, so that no real wall is lost
+        if let Some(b) = best.filter(|b| !solid && b.depth < 1.) { let mut road = false; self.surfaces(x, z, |s| road |= s.kind == ROAD && s.n[1] > STEEP && (s.h - y).abs() < 1.);
+            if road && ![0.5, 0.9, 1.05].iter().any(|k| { let mut on = false; self.surfaces(x + b.n[0] * b.depth * k, z + b.n[2] * b.depth * k, |s| on |= s.kind == WALL && s.n[1] <= STEEP && s.h < y + 3.); on }) { return None; } }
         best.map(|b| Wall { solid, ..b })
     }
     fn solids(&self, x: f64, z: f64, r: f64) -> Vec<&Solid> {

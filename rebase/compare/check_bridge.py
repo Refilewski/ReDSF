@@ -1,7 +1,8 @@
 """Test of the bridge without the game: bin/obj/test/Driver.exe pretends to be it (the game's real Lua, frames in D3D9)."""
-import os, shutil, struct, subprocess, sys, time
+import ctypes, os, re, shutil, sqlite3, struct, subprocess, sys, time
 
 import bridge
+sys.path.insert(0, str(bridge.HERE.parent / "code")); import gamecode
 from bridge import HERE, Problem, ask, lua
 from paths import EXE
 
@@ -15,6 +16,10 @@ def check(name, ok, info=""):
 def fails(f):
     try: return "no error: " + str(f())
     except Problem as e: return str(e)
+def read(a):
+    """A byte of the program's memory"""
+    k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p; h = ctypes.c_void_p(k.OpenProcess(0x10, False, pid)); b = ctypes.c_ubyte()
+    assert k.ReadProcessMemory(h, ctypes.c_void_p(a), ctypes.byref(b), 1, None); k.CloseHandle(h); return b.value
 def pixel(name, x, y):
     with open(pre + name, "rb") as h: d = h.read()
     m, w, hh, kind, b = struct.unpack_from("<5I", d); assert m == 0x4F465344 and len(d) == 20 + w * hh * b
@@ -25,7 +30,7 @@ fake = subprocess.Popen([T / "Driver.exe", EXE, "40"], stdout=subprocess.PIPE, t
 try:
     print(fake.stdout.readline().strip())
     for f in ("dsf_bridge.dll", "attach.exe"): shutil.copy(HERE / "bin" / f, T)
-    print(bridge.attach(20, T)); check("attaching twice does no harm", "already works" in bridge.attach(5, T))
+    told = bridge.attach(20, T); print(told); pid = int(re.search(r"process (\d+)", told)[1]); check("attaching twice does no harm", "already works" in bridge.attach(5, T))
     time.sleep(.5); s = ask(bridge.STATE).decode(); check("the game calls Lua and draws", " frames 0 " not in s and not s.startswith("lua 0"), s)
     check("counting", lua("return 2+3") == "5"); check("letters outside ASCII", lua("return 'zażółć'") == "zażółć")
     a = float(lua("return counter")); time.sleep(.3); check("the game's data is seen and changes", float(lua("return counter")) > a > 0)
@@ -49,6 +54,29 @@ try:
     check("plan of a drive: 10 steps in a row", len(r) == 10 and all(r[i + 1][12] - r[i][12] == 1 for i in range(9)) and r[9][3] == .25 and abs(r[9][7] - .9) < 1e-6)
     check("body of the player's car", len(ask(bridge.BODY)) == 96)
 
+    def ran(): return {a for a, in struct.iter_unpack("<I", ask(bridge.FIRST))}
+    names = {n: int(a, 16) for a, n in re.findall(r"^(0x\w+) (lua\w+)", (HERE.parent / "code/names.txt").read_text("utf-8"), re.M)}; code = {n: read(a) for n, a in names.items()}
+    e = fails(ran); check("first calls: nothing waits yet", "nothing waits" in e, e); n = int(ask(bridge.FIRST, struct.pack(f"<{len(names)}I", *names.values())))
+    lua("return 2+3"); time.sleep(.3); usual = ran(); lua("return 2+3"); again = ran(); lua("return next({1})"); new = ran()
+    check("first calls: each function is told once, and a new command shows its own", n == len(names) > 60 and names["lua_pcall"] in usual and not again and names["luaH_next"] in new and not new & usual, f"{len(usual)}, then {len(again)}, then {[k for k, a in names.items() if a in new]} of {n}")
+    if gamecode.DB.exists():  # the same through the tool of dsf-code, with every function of the game
+        import live
+        attach, bridge.attach = bridge.attach, lambda *_: ""; print(live.first_calls()[:60]); lua("return 2+3"); time.sleep(.5); live.first_calls(); lua("return 2+3"); none = live.first_calls(); lua("return string.rep('ab', 3)"); new = live.first_calls()
+        live.first_calls(again=True); lua("return 2+3"); quiet = live.first_calls(); lua("return string.rep('ab', 3)"); back = live.first_calls(); bridge.attach = attach
+        check("first calls: the code behind a new command among all functions", [".rep" in x for x in (none, new, quiet, back)] == [False, True, False, True], f"{new}\n--{none}\n--{quiet}\n--{back}")
+    if gamecode.DB.exists():  # everything that Lua holds, read from outside
+        import live, luamap
+        lua("""thing = {speed = 12.5, name = 'Challenger', on = true, wheels = {10, 20, 30}, [7] = 'seven', ['two words'] = 2}; thing.self = thing; thing.place = vec.vector(1.5, -2, 3, 1); setmetatable(thing, {__index = {base = 1}})
+            local hidden = {secret = 'found'}; function thing.go() return hidden end; co = coroutine.create(function() local deep = 'in a coroutine' coroutine.yield() return deep end) coroutine.resume(co)""")
+        T1, T2 = T / "lua.txt", T / "lua.db"; luamap.write(live.Game(pid), T1, T2); other = sqlite3.connect(f"file:{T2.as_posix()}?mode=ro", uri=True); other.execute("SELECT * FROM value").fetchall()
+        told = luamap.write(live.Game(pid), T1, T2); print(told); check("all of Lua: written again while another program has it open", other.execute("SELECT COUNT(*) FROM value WHERE path = 'string.rep'").fetchone() == (1,)); other.close(); had = T1.read_text("utf-8").splitlines()
+        want = ["thing.speed  number  12.5", "thing.name  string  Challenger", "thing.on  boolean  true", "thing.wheels[3]  number  30", "thing[7]  string  seven", "thing['two words']  number  2", "thing.self  table  (= thing)", "thing.place  userdata  vector 1.5 -2 3 1", "thing<meta>.__index.base  number  1", "thing.go<hidden>.secret  string  found", "string.rep  function  0x5fd5c0", "math.pi  number  3.14159"]
+        missing = [w for w in want if not any(l.startswith(w) for l in had)] + ["the coroutine"] * (not any(l.startswith("co<stack") and l.endswith("in a coroutine") for l in had))
+        check("all of Lua: values, tables, metatables, hidden variables, coroutines, addresses", not missing and "left out" not in told, missing)
+        keys = {k for k in lua("local t = {} for k in pairs(_G) do if type(k) == 'string' then t[#t + 1] = k end end return table.concat(t, ' ')").split()}; seen = {re.split(r"[.\[< ]", l)[0] for l in had}
+        check("all of Lua: every global that the game itself lists", len(keys) > 20 and keys <= seen, f"{len(keys)}, missing: {sorted(keys - seen)}")
+    ask(bridge.FIRST, b"end"); check("first calls: the end gives the game its code back", {n: read(a) for n, a in names.items()} == code and lua("return 2+3") == "5")
+
     os.utime(T / "dsf_bridge.dll"); lua("mark = 7"); out = bridge.attach(5, T); s = ask(bridge.STATE).decode()
     check("a new bridge without restarting the game", "new version" in out and lua("return mark") == "7" and "lua 0 " not in s and len(ask(bridge.PICTURE).decode().splitlines()) == 3, s[:60])
     ask(bridge.PLAN, struct.pack("<3fI", 1, 0, 0, 0) * 5); time.sleep(.4); check("plan of a drive after the change", len(ask(bridge.TRACK)) == 5 * 96)
@@ -57,5 +85,5 @@ except Problem as e: bad.append(str(e)); print("FAILED", e)
 finally:
     if bad: time.sleep(.5)
     if fake.poll() is None: fake.kill()
-    if bad: print(fake.stdout.read(), end="")
+    if bad and not fake.stdout.closed: print(fake.stdout.read(), end="")
 sys.exit(1 if bad else 0)

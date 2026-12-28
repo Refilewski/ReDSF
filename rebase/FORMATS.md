@@ -8,8 +8,12 @@ More documentation from others: `lib/driversf-forza/research/` (dngvehicles, han
 
 ## Game and files (confirmed)
 
-- The game is 1.04 according to `changelog.txt`; the exe has no version number of its own. `Driver.exe` differs from `Driver.exe.Backup` in two bytes: the LAA flag and the checksum.
+- The game is 1.04 according to `changelog.txt`; the exe has no version number of its own. `Driver.exe` differs from `Driver.exe.Backup` in three bytes: the LAA flag (0x56 in the file), the checksum (0x98) and 0x455EF3, where the game asks Windows to switch off the Windows key (corrected 2026-12-28).
+- It is a clean 1.04 (2026-12-28): every file of the official patch 1.04 is the same byte for byte, and `Driver.exe.Backup` has the code of the patch's signed program; only its header is shorter and the signature is gone. The patches 1.02, 1.03 and 1.04 hold whole original files, so older programs can be compared.
 - `Install/san_francisco.dngc` has been the original again since 2026-12-25 (a copy is in `_backup/oryginal-mapy/`). Before that it had the Shiny Roads gloss in 5 road textures.
+- `common/fmv`: Bink films. `cinematics` (48), `pips` (102 small pictures of people talking, `uid<mission>_pip<number>.bik`), `previews` (`uid<mission>_mpr01.bik`). From the forum: some are left from an early version, with other voices, an older Tanner and missions that were cut (a tanker, a fire engine, an ambulance); not watched.
+- `Input/0x<maker>/0x<product>`: the settings of each steering wheel that the game knows (`ControlSet3.txt`, `ForceFeedback.ini` and three more; the numbers are those of USB). A wheel without a folder is not known; people added the G29 (`0x046d/0xc24f`) and the G920 (`0xc262`) by copying one.
+- `media/InputControlSet1.txt` (keyboard), `InputControlSet2.txt` (pad) and the defaults `defaultInputControlSet1.txt` to `3.txt`: which key does what; form and meaning: `engine/CONTROLS.md`. Confirmed on the files.
 - `media/Scripts*.fchunk`: 19 packages, 1598 compiled Lua 5.1 scripts (`LuaQ`): 1591 with 32-bit numbers, 7 (Tutorials) with 64-bit ones.
 
 ## Cars: `dngvehicles.sp`
@@ -24,6 +28,8 @@ From others (driversf-forza): block layout, paint shader formulas, ClearDay ligh
 
 Guess: stickers are mixed as SRCALPHA / INVSRCALPHA.
 
+The paint of one car: `g_vec3TintColour2` and `g_vec3TintColour3` of its material, three floats each. The mod Yellow Tanner Car changes these two in one place of the file and nothing else (compared byte by byte, 2026-12-28).
+
 ## City: `san_francisco.dngc`
 
 Confirmed:
@@ -37,6 +43,7 @@ Confirmed:
 - Light of single objects comes from a table in GEBI: the offset is at 0x28, 32 bytes for each object with bit 23 in the second word of its record, +16 ambient, +20 sun (also confirmed in the running game).
 - Bit 25 of the second word: the object has no light map (bollards, small things on the road). 51 of 51 objects with the bit, 0 of 42 without.
 - Roads: texture * markings * 4, then lines on top (r = paint, g = gloss, b = coverage).
+- The alpha of the asphalt textures is probably their gloss: the mod Shiny Roads raises it in four of them (mean 2-10 to 14-29 of 255), leaves their colours alone and changes nothing else in the file (compared byte by byte, 2026-12-28; the shader was not read).
 - 45 vertices of the first 9 cells have UV = inf in the file (0 is used instead); 28 meshes there have no light in the vertex colour.
 - Leaves are flat and turned to the camera: POSITION = uv, angle, size; NORMAL.yzw = centre.
 - Normals: walls 16-bit (octahedron), cars `v/127.5*pi - pi` for both angles.
@@ -57,10 +64,43 @@ Confirmed (all 9 cells of the first version read to the last byte; `engine` read
 
 Guess: type 1 in GEPM is a cylinder; names of the other types.
 
+## Props: what falls over (confirmed on the files, 2026-12-27)
+
+- `Driver.exe` holds a list of 178 models (0xF333D0, 8 bytes each) and beside it their kinds (0xF33960, a hash each); read by 0x82C380.
+- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts, then a matrix with the centre of mass. The masses were not found.
+- Upper byte of a shape's type = the material, by the table of names at 0xF2F6D4 (1 Concrete, 3 Grass, 4 Mud, 5 Tarmac, 7 Gravel, 9 Car, 13 Chainlink_Fence, 20 Cardboard, 31 Metal_Solid, 36 Metal_Bollard_Solid, 41 Plastic_Solid, 49 Concrete_Smash, 54 Metal_ManholeCover, 55 Grass_HayBales ...). 1 << material is the mask in `WWiseCollisions.fchunk`.
+- That table disagrees with the names of the ground under "Sounds" (gravel 2 and 3, grass 4 and 7): those were guesses. The sounds themselves follow the game's switches.
+
 ## Scripts: `*.fchunk`
 
 - Confirmed: SCRR > SCRH (count), SCRC (12-byte records: offset, hash, unused), SCRS (LuaQ bytecode, one after another). The bytecode has names, paths and line numbers.
 - Confirmed: `routedatae3files.lua` and `dailyupdatedisplay.lua` are missing from the packages. It does no harm.
+
+## The save: `autosave.dat` (2026-12-28)
+
+`Documents/Ubisoft/Driver San Francisco/.../savegames/autosave.dat`, 19 704 bytes, not encrypted, no checksum. It is a copy of the middle of the game's object `profile` (game+0x36C): **place in the file = place in `profile` - 0xA4**. `missions/save.py` reads it and compares two. Confirmed in the program and on two saves; what is marked * only in the program.
+
+| From | What |
+|---|---|
+| 0x0, 0x10, 0x18, 0x20, 0xA4, 0x1B00, 0x4764, 0x4B6C, 0x4CA0, 0x4CEC | the word 0x278A106F before each section. The game refuses the file when one is wrong |
+| 0x4 | spoken language*, language of the texts*, then bits: 0 miles, 1 subtitles, 2, 5 and 6 explanations of the garage already shown |
+| 0x14 | four volumes in percent |
+| 0x24 | controls of two players, 0x40 bytes each: kind of device*, whether the pad shakes*, numbers of the wheel* |
+| 0xA8 | progress: willpower, +0x14 chapter, +0x18 progression |
+| 0xE0 | pairs (id, bits), an empty one has the id -1: 304 cars, then 10 garages (0xA60), 30 abilities (0xAB0; id = 3 * ability + level), 180 missions (0xBA0), 80 dares (0x1140), 100 challenges (0x13C0), 130 tokens (0x16E0) |
+| 0x1B04 | statistics; the names and places of 67 numbers (with the progress above) are in `save.py`, taken from the functions behind `ProfileSettings.Get...` |
+| 0x1FE4, 0x200C, 0x205C | one bit for each car id: ever unlocked, driven, driven in Take a Ride (from driversf-forza, MIT, and the same in the program) |
+| 0x26E0 | ids of the cars owned, in the order they were bought |
+| 0x4CF0, 0x4CF4 | version 1, sensitivity of the mouse. A file 4 bytes shorter, without the mouse, is taken too* |
+
+Bits of a car, garage or ability: 0 unlocked, 1 owned, 2 new. Missions and challenges: 0 unlocked, 1 owned, 2 attempted, 3 completed, 4 new. Dares: 0 unlocked, 1 completed, 2 new. Not read: 0x4768 (0x404 bytes), 0x4B70 (0x12E bytes), 0x4CA4 (0x48 bytes); the first two are empty in both saves.
+
+## Subtitles: `Locale/<language>/subtitles.astd` (2026-12-28)
+
+The layout is from the user's own tool for this file; checked on all ten languages, 26 708 entries each, without one exception.
+- **Header**: u32 how many entries, 32 characters for the font ("Agency FB 30pt"), 0.5 (unknown). From 0x28 a list sorted by id: u32 id, u32 place in the file. The first entry is at 0x34800.
+- **An entry** takes a multiple of 0x800 bytes, the rest is zeros: f32 (0.43 in nearly all, unknown), u32 how many groups (3, rarely 4 or 5). A group: f32 (0.5-0.8, unknown), u32 how many lines, then for each line f32 beginning and f32 end in seconds (0 and -1: as long as the voice), four bytes of colour, u32 place of the text from the beginning of the entry. The texts follow, UTF-16, each ended with 0.
+- The small ids go up in steps of a few, the last ones look like hashes: what gives the id is not known. `Driver.exe` opens the file in 0x496370; `subtitles` (game+0x1E8) shows them.
 
 ## Skies, moods and distance (confirmed)
 
@@ -79,10 +119,22 @@ Guess, not checked in the game: a new `configEntry` is enough to make the game l
 
 ## Newer findings by others
 
-From xob0t/driversf-forza (MIT, v1.0.2 of 2026-12-25; our copy in `lib/` is from 6 December, cut down to the parsers and the notes about the game on 2026-12-27). Read on GitHub on 2026-12-26, nothing was downloaded. Counts were made on our files (150 cars).
-- `research/handling.md`: the missing parts of the physics are already in `engine`. A correction: engine torque (p512) works in all cars, not in 23; the parameter only says which way the shaft turns.
-- `research/damage.md`, `pdl.md`, `panel-playback.md`: damage, hinges, collision bodies of parts.
-- `research/traffic.md` and `game/traffic_ai.py`: which cars drive on which road (`san_franciscoAI.fchunk`, section AIEX). They do not describe the course of the roads.
+**All that others wrote is kept whole and searched with our own names** since 2026-12-28: `code/others.py`, and `find` and `show` of `gamecode.py` (`code/README.md`). It holds the documents, sources and Lua mods that the user collected and the forum of drivermadness.net; the downloads themselves are gone. Nothing from them was ever run.
+
+From xob0t/driversf-forza (MIT; our copy in `lib/` is from 6 December, the database has the one from the end of December: `python code/others.py read driversf-forza pdl.md`). Counts were made on the files of all 150 cars, addresses are of `Driver.exe` 1.04. What we read in the program too says so.
+- **Collision shapes of cars** (`pdl.md`): 0x60 bytes each: matrix 4x4, +0x40 size, +0x44 shape (0 box, 1 cylinder along y, 2 ball, 3 polyhedron), +0x45 material (9 car, 10 tyre, 22 rough: ramps), +0x46 bits, +0x50 half sizes. Bits: 1 switched off, 2 does not touch the world (low ramps), 4 wall of a trailer to drive into, 8 guard against driving under. The first shape of a set is only its frame. A tyre meets the road with its cylinder.
+- **Hinges, springs and weight of parts** (`damage.md`): read in the program too, `engine/WORLD.md`, "Damage".
+- **Parts that move by themselves** (`panel-playback.md`, `upvh.md`): 13 cars. Kind 1 is a wing, up above 27 m/s and down below 24.3; 0 the wing as a brake, above 0.1 of the pedal; 3 the throttle above 0.5; 2 the ramp of truck 289; 4 turning lights. Keys: place and turn with their time, straight lines between them, 1/120 s a step.
+- **Marked places on a car** (`marker-roles.md`): 10 driver, 11 passenger, 57 and 58 rear seats, 47 steering wheel, 63 and 64 windscreen and rear window, 65-68 side windows (where glass bursts), 77 exhaust, 81 engine (sound, fire), 45 and 46 tow hitch, 85 light trails. 69-76 and 92 are read by nothing.
+- **Table of vehicles** (SSIC/NONR/`VSCT`, `vsct.md`): 28 bytes: number, kind (0 and 1 cars, 2 heavy, 5 tractor units, 6 trailers, 7 ramp truck, 12 tow truck), driver's pose (0 low, 1 upright, 3 truck, 4 very low), name, how he shifts (lever, paddles, column), automatic or not, class.
+- **Animations of the driver** (`rhd-animations.md`): graphs DriverSport, DriverSaloon, DriverTruck, DriverSport_t in `character_global.fchunk`: steering hand over hand, reversing, being hit from each side. The place of the skeletons and their bones is there too.
+- **Order of drawing** (`lights-re.md`, 7): solid things first (their alpha holds the depth), then glass without alpha, then smoke in a picture of a quarter of the size, which fades over the last 0.25 m before a surface.
+- **Shadows of the sun** (`vehicle-model.md`): the distance is split 0.25 logarithmic and 0.75 even; only faces turned away from the sun are drawn into them. Cars are never hidden by each other, only by the edge of the picture.
+- **Broken glass** (`vehicle-model.md`): about 21 stiff pieces a windscreen; cracks are thin fins that stand 3-5 mm out of the glass.
+- **Curves of Wwise** (`engine-sound.md`): the 10 shapes between two points (0 to 9) with their formulas.
+- **Colour filters** (`paint-re.md`): `media/SfxMisc.fchunk` holds 64 of them, 16x16x16; the one of ClearDay is the DDS at 4 343 664.
+- `handling.md`: the missing parts of the physics are already in `engine`; its last chapters name the numbers of the visible wheels (p585-p595), hanging mirrors (p571-p582) and cameras. A correction: engine torque (p512) works in all cars, not in 23; the parameter only says which way the shaft turns.
+- `traffic.md` and `game/traffic_ai.py`: which cars drive on which road (`san_franciscoAI.fchunk`, section AIEX). They do not describe the course of the roads.
 - Forks by Somemustangidunno: `driversf-forza-custom` (MIT) has `research/panel-state.md` (a part of the car: touched from 0.19 damage, hangs from 0.50, falls off from 0.54-0.80; one measurement by its author). `driversf-felony-scanner` (MIT) plays police radio; its recordings are from NFS, do not use them.
 
 ## Sounds (2026-12-27)
@@ -115,6 +167,7 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 - **UPCB**: skeletons. `skel_if` and `skel_im` have 16 bones of 0x70 bytes: name, +0x24 parent, +0x30 turn, +0x40 place, then the same the other way round.
 - **AGRA**: animations, 3.5 MB, not read.
 - **People of the story** (Tanner, Jones, Jericho) hang on `skel_gm`, 60 bones with fingers and face. Tanner's shape is not in this file: it is the first `CHAR` piece of `Install/Challenges.sp` (MDXN: one picture 1024 x 512, points of 24 bytes with four bones and four shares; NONR/MODL: the number of the shape at +0x50, the same as at +24 of `DriTanner` in PDMD). Confirmed on the files.
+- **How the game lights them** (pixel shaders in the same file at 0x1700C, with a map of bumps, and 0x35A18, without; read 2026-12-28): sun on the surface, ambient light between two colours by direction, and a highlight = (reflected light · view) to the power `g_hSpecularPower` of the material × the alpha of the picture. The mod Skin And Cloth Fix only squares that highlight, because on the PC skin and clothes shine too much. Our engine has one made-up highlight for everybody (`BARE` in `carmodel.rs`).
 - **Where people sit in a car**: UPVH records of type 3 (markers), role 10 the driver, 11 the passenger, 47 the hub of the steering wheel. Read from 15 cars.
 
 ## Water (2026-12-27)

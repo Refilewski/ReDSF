@@ -4,9 +4,10 @@
 // For NVIDIA's DLSS 5 (nr.rs): it wants a picture as it is on a screen, from 0 to 1, and the engine has light. WHAT 0: there, 1: exactly the way back, 2: how much of the change is kept (mean: a number)
 layout(local_size_x=8,local_size_y=8) in;
 layout(constant_id=0) const int WHAT=0;
+layout(set=0,binding=2,rgba16f) uniform readonly image2D changed[];
 layout(push_constant,scalar) uniform Push { uint src, to, mean; };
 void main(){
-  ivec2 p=ivec2(gl_GlobalInvocationID.xy), s=imageSize(img2[to]); if(any(greaterThanEqual(p,s))) return; if(WHAT==2){ vec3 a=fold(max(textureLod(TEX(src,SMOOTH),(vec2(p)+.5)/vec2(s),0.).rgb,0.)), b=fold(max(imageLoad(img2[to],p).rgb,0.)); float k=uintBitsToFloat(mean); vec3 c=mix(a,b,k);
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy), s=imageSize(img2[to]); if(any(greaterThanEqual(p,s))) return; if(WHAT==2){ vec3 a=fold(max(textureLod(TEX(src,SMOOTH),(vec2(p)+.5)/vec2(s),0.).rgb,0.)), b=fold(max(imageLoad(changed[to],p).rgb,0.)); float k=uintBitsToFloat(mean); vec3 c=mix(a,b,k);
     if(k>1.){ vec3 e=(k-1.)*(b-a), top=max(b+.01,vec3(.9)); c=mix(b*exp(min(e,0.)/max(b,1e-4)),b+(top-b)*(1.-exp(-max(e,0.)/(top-b))),step(0.,e)); } // exaggerated up to 10 times: bends towards black and white and never gets there
     imageStore(img2[to],p,vec4(unfold(clamp(c,0.,.98)),1.)); return; } float k=.18/clamp(texelFetch(tex2[mean],ivec2(0),0).r,.02,2.);
   vec3 c=max(textureLod(TEX(src,SMOOTH),(vec2(p)+.5)/vec2(s),0.).rgb,0.);

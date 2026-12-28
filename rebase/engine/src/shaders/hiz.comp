@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// The depth of what is drawn so far, smaller and smaller: every pixel keeps the farthest of the ones it stands for. For cull.comp
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=2,r32f) uniform readonly image2D before[];
+layout(push_constant,scalar) uniform Push { uint src, to, first; }; // first: from the depth itself, 4x4 pixels into one; else from the level before (a place for writing), 2x2
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,imageSize(img2[to])))) return; float d=1.; // 1: nothing there to be behind
+  if(first!=0){ ivec2 n=textureSize(tex2[src],0); for(int i=0;i<16;i++){ ivec2 c=p*4+ivec2(i&3,i>>2); if(all(lessThan(c,n))) d=min(d,texelFetch(tex2[src],c,0).r); } }
+  else { ivec2 n=imageSize(img2[src])-1; for(int i=0;i<4;i++) d=min(d,imageLoad(before[src],min(p*2+ivec2(i&1,i>>1),n)).r); }
+  imageStore(img2[to],p,vec4(d));
+}

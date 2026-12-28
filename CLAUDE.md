@@ -30,6 +30,6 @@ The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` script
 4. The game and the keyboard belong to the user. Claude only starts and closes the game and reads logs.
 5. Downloads, commits, pushes and registry changes only with the user's consent.
 6. Move unneeded files to the Recycle Bin, do not delete them for good. Keep temporary files outside the project.
-7. Write down as you go everything needed to resume (state, findings, the user's decisions, the next step) in the project's documents and in memory. When the state is saved and it makes sense, for example after a series of tasks or before a new topic, suggest `/clear`.
+7. **After every finished task** (the user, 2026-12-28) write everything needed to resume (state, findings, the user's decisions, the next step) into the project's text documents and into memory, without being asked. Then **always end the answer by reminding the user of `/clear`**: say that the state is saved and that `/clear` is safe now, or what is still missing.
 
 How to work (resuming, testing in the game, finishing): the skill `driver-sf`.

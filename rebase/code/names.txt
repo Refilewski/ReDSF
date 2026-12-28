@@ -1,0 +1,356 @@
+# What we have named ourselves in Driver.exe 1.04, for gamecode.py. Behind ; stands what we know. Never the game's code.
+#   0x7AB5B0 ram.step                an address: a function or a variable
+#   0x7A8090 abilities.ram = ram     a function that returns an object of this kind
+#   0x7AB5B0 ram.step a1=body        what its arguments are (this=car: when the program cannot tell by itself)
+#   ram 0xE2D920                     an object: the address of its table of virtual functions
+#   car 0x8BEE70                     an object without such a table: the address of one of its functions
+#   car 0x8BEE70 in vehicle+53c*+8*  the same, and where the running game has the one to look at (places: live.py)
+#   abilities game+0x688             an object that the game's main object points to
+#   ram +0x58 extraSpeed             a field
+#   physicsCar+1150* = car           what lies at a place is the same as an object with a name
+
+0xFE7228 game ; pointer to the game's main object, made at first use
+0x40A690 game.make = game ; returns the main object; the test before each use is left out of the readable form
+
+# Parts of the main object, named after the functions for Lua and the texts that they use: guesses, good for finding the way. `show game` lists all
+draw game+0x0c
+scriptPackages game+0x120
+subtitles game+0x1e8
+music game+0x25c
+radio game+0x260
+challengerSound game+0x264
+ambience game+0x26c
+environmentSound game+0x270
+sirens game+0x278
+vehicleSound game+0x27c
+zapSound game+0x284
+abilitySound game+0x288
+engineSound game+0x294
+audioState game+0x29c
+sky game+0x2c8
+scoring game+0x2d8
+particles game+0x2fc
+input game+0x68 ; pads and keys (also in driversf-forza, MIT)
+handling game+0x3cc
+clock game+0x584
+online game+0x630
+players game+0x684
+scan game+0x6c8
+noTraffic game+0x6d4
+garage game+0x6f0
+patrols game+0x70c
+suspects game+0x710
+sound game+0x728
+willpower game+0x72c
+vehicles game+0x794
+
+0x852F10 input.step ; once a frame, also in the menu and in a pause
+0x8564E0 input.readPad ; asks XInput. Triggers: nothing up to 0.2, then (v - 0.2) * 1.25
+0x856020 input.stick ; both sticks sideways and the right one up and down: nothing up to 0.2, full from 0.8, straight between
+0x856090 input.stickUp ; the left stick up and down: the same from 0.4 to 0.8
+0x856E60 input.readMouse ; DirectInput, sums up what has moved since the last time
+
+# The city's traffic. Found and described by driversf-forza (MIT): research/draw-distance.md and traffic.md; what stands here was read in the program too (2026-12-28)
+traffic game+0x758
+0x770A50 traffic.step this=traffic ; keeps the sorted list of active roads and adds or removes one at a time
+0x772AA0 traffic.refresh ; every 30 updates makes the list of wanted roads anew
+0x772800 traffic.wantedRoads ; whole roads that come within 350 m of the player (256 m when [game+0x754] is on: online or a divided screen, not known)
+0x7723A0 traffic.roadsAround ; (list, place, radius)
+0x770860 traffic.addRoad this=traffic
+0x76F990 traffic.removeRoad this=traffic
+0x77AA50 traffic.addCar ; gives nothing when 500 exist
+0x775F10 traffic.carrierPlace ; (time, length of the lane, out): where on its lane a carrier is, read between marks of time. Cars hang on carriers
+
+interestingCars game+0x6d8 ; more kinds of cars for each district, besides the usual traffic (driversf-forza, traffic.md, 2)
+0x7ECDF0 interestingCars.step ; works every 39th call
+0x7EC170 interestingCars.region ; the first of 17 circles that holds the player
+0x7EB970 interestingCars.pick ; one draw from the list of the region, the beginning of the list more often
+
+# Shift, "zap" in the game's scripts. One part of 0xEE4 bytes for each player on this computer; in it 0x54 bytes for each height. Numbers and rules: engine/WORLD.md, "Shift"
+shift game+0x678
+0x7BC3B0 shift.defaults ; every height starts with 71.5 m/s (160 mph), the scripts change it
+0x7ADD70 shift.height ; (player, height): where its metres above the ground are
+0x7AE150 shift.setSpeed ; (player, height, m/s)
+0x7ADDB0 shift.setRadius ; (player, metres): how near a car must be to be chosen
+0x7ADA80 shift.target ; (out, player): the car that is chosen now
+shift +0xaf4 slowMotion ; 0.05..1, player 0
+shift +0x3b0 level ; 0 in a car, 1-5
+shift +0x3b4 wantedLevel
+
+# Parts that come loose. Found and described by driversf-forza (MIT), damage.md; the numbers were read in the program too (2026-12-28): engine/WORLD.md, "Damage"
+0x89A8E0 hinge.spring ; (role, spring, damping, wind, tolerance): fixed for each kind of part, the car's file replaces the spring
+0x89AAE0 hinge.stops ; (role, ?, least, most, first angle, rest) in radians, the car's file replaces the upper stop
+0x89C330 part.setState ; (part, new state, car, ...): 3 puts it on a hinge, 4 sets it free
+0x8716E0 physicsCar.tearOff ; a hanging lid that is pressed to 0.8 of its way for 0.2 s falls off
+0x885E80 physicsCar.spreadDamage ; a blow goes to every part. Above p503 of the car's damage the engine burns: +0x11ec
+0x8858F0 physicsCar.hurtPart ; how much one part gets: engine/WORLD.md
+0x885050 physicsCar.damagePart ; adds it, and bursts the glass at a marked place
+0x8809A0 physicsCar.damageFactor ; p501 times a number of the car in the world, for every blow
+physicsCar +0x11ec engineFire ; 0..1
+
+# The profile: the settings and all that autosave.dat holds. A place in the file = the place here - 0xA4: missions/save.py, FORMATS.md "The save". Named input by mistake until 2026-12-28
+profile game+0x36c
+profile +0xa8 spokenLanguage
+profile +0xac textLanguage
+profile +0xb0 settings ; bit 0 miles per hour, 1 subtitles, 2, 5 and 6 explanations of the garage already shown
+profile +0xb8 volumes ; four bytes of percent, the first is channel 0 of game+0x50
+profile +0xc8 controls ; two players, 0x40 bytes each: kind of device, whether the pad shakes (+4), then numbers of the wheel
+profile +0x4d94 version ; 1
+profile +0x4d98 mouseSensitivity ; 0..1
+profile +0x4d9c file ; the same 0x4CF8 bytes again, as read from the disk
+0x505A10 profile.accept ; checks the guards and the version, copies the file into place, calls profileLoadedCallback of Lua
+0x503B50 profile.guards ; 0x278A106F stands before each section
+0x507500 profile.defaults
+0x8534A0 saveFile.read ; also takes the older length 0x4CF4, without the mouse
+0x853620 saveFile.write
+progress 0x507D30
+progress +0x00 willpower
+progress +0x14 chapter
+progress +0x18 progression
+progress +0x38 cars ; 304 pairs (id, bits: 0 unlocked, 1 owned, 2 new); then garages, abilities, missions, dares, challenges, tokens in the same form
+0x5088F0 progress.setWillpower ; (amount, kind of income)
+0x507D30 progress.car ; (id, bit)
+0x508990 progress.setCar ; (id, bit, on)
+0x507E40 progress.garage
+0x507E80 progress.setGarage
+0x507FE0 progress.ability ; (ability, level, bit)
+0x508A10 progress.setAbility
+0x508100 progress.mission ; bits: 0 unlocked, 1 owned, 2 attempted, 3 completed, 4 new
+0x508150 progress.setMission
+0x508250 progress.dare
+0x5082A0 progress.setDare
+0x5083B0 progress.challenge
+0x508400 progress.setChallenge
+0x508510 progress.token
+0x508560 progress.setToken
+0x508AA0 progress.setChapter
+statistics 0x50A120
+0x50A120 statistics.carDriven
+0x50A170 statistics.carDrivenTakeARide
+0x50A1A0 statistics.carUnlocked
+0x50A500 statistics.carOwned
+0x509D60 statistics.missionsCompleted
+
+# The ram (ability "ram"), read for engine/src/boost.rs
+ram 0xE2D920
+abilities game+0x688
+0x7A8090 abilities.ram = ram ; (player)
+0x7AAC50 ram.make
+0x7ABB60 ram.delete
+0x7AB450 ram.start
+0x7AB4E0 ram.cancel
+0x7AB570 ram.release
+0x7AB5B0 ram.step a1=body ; (body), once a step of the physics
+0x7AAE50 ram.change ; (state)
+0x7AAD90 ram.hit
+0x7AA910 ram.damp a1=body
+0x7AABA0 ram.restore
+ram +0x04 state ; 0 idle, 1 charge, 2 throw, 3 brake
+ram +0x24 speedBefore
+ram +0x28 aimSpeed
+ram +0x2c push ; mass * extraSpeed
+ram +0x30 brakePush
+ram +0x34 ticks
+ram +0x38 chargeTicks
+ram +0x3c mostChargeTicks
+ram +0x44 charge ; 0..1
+ram +0x124 vehicle
+ram +0x140 player
+ram +0x144 active
+ram +0x145 hasHit
+
+# A car in the city, the one that everything keeps a pointer to
+vehicle 0xE3A74C in players+678*
+game+680+8* = vehicle
+players +0x678 vehicle ; the player's car, valid while +0x688 is 0
+vehicle +0x53c physics ; +8 in it leads to physicsCar
+vehicle +0x544 kind ; 3: it has physics
+0x8CE810 vehicle.damage ; 0..100, the HUD shows 100 minus this
+0x8D1380 vehicle.make
+0x8D7F70 vehicle.setKind ; (kind): makes or removes its car in the physics
+0x8CE300 vehicle.getCar ; (out): physicsCar, 0 when kind is not 3. 0x8CE330 does the same
+0x8D6A90 vehicle.handle ; gets its number at first use, kept in +0x578
+0x8DE1F0 vehicle.physics.make
+0x8DAFF0 vehicle.physics.getCar ; (out). 0x8DB290 does the same
+vehicle +0x574 pair ; two cars that belong together (a trailer ?): +0 the first, +4 the second
+
+# The body in the physics: what ram.step gets
+body +0x20 forward
+body +0x40 impulse
+body +0x50 spinImpulse
+body +0x60 velocity
+body +0x74 spin
+body +0x80 speed
+body +0x84 mass
+body +0x98 vehicle
+
+# The car in the world of the physics: its body, parts, paint. It holds `car`, which computes the driving. Seen in the running game on 2026-12-27
+physicsCar 0xE39B18
+vehicle+53c*+8* = physicsCar
+game+244+8&+8c* = physicsCar
+physicsCar+1150* = car
+physicsCar +0x1150 car
+0x886370 physicsCar.hit ; (result of a contact), after the blow is computed: damage, sounds, points. Found with first_calls at a wall
+0x8809F0 physicsCar.hitParts ; (strength, direction, place): damages the parts within 0.35 m of the place
+0x894600 contact.change ; (contact, changed contact, ?, ?): asked for each contact of a car BEFORE the blow is computed. Walls only (height of the normal up to 0.5): moves the point where they touch. 4 = leave it
+0x894060 contact.corner ; from contact.change: a contact at the corner of the car, sets +0x2fc of the changed one
+physicsCar +0x1228 attached ; the other car, see physicsCar.attach
+
+# Driving, measured with the logger (README.md). The fields of car and controls that the logger knows (dsflog.FIELDS) are added by themselves, p276 of the specification too
+car 0x8BEE70 in vehicle+53c*+8*+1150*
+0x8C0DF0 car.step this=car a1=specification a2=controls ; 25 times a second
+0x8C3CF0 car.engine
+0x8C2F00 car.gears
+0x8BC3F0 car.drivenWheels
+0x8BCBB0 car.brakes
+0x8BC6E0 car.pedals
+0x8AF860 car.steering
+0x8BD9B0 car.assist
+0x8B8110 car.tyre
+0x8B7010 car.tyreHeat
+0x8BA760 car.rolling
+0x8BE990 car.damping
+0x8BE410 car.straighten ; first the drag of the air: (p509 + groundDrag * a constant) * speed squared
+0x8C0C50 car.groundDrag ; wheels on ground of kind 0x38 raise +0xd74, elsewhere it falls; then straighten and damping
+0x8BBD90 car.wheel ; (number): the address of a wheel, 0 when it is not there
+0x876620 physicsCar.attach ; (other car): lets go of the controls and keeps the other in +0x1228
+0x8B9C40 car.smoke
+0x8735D0 car.controls ; every frame, wakes a standing car
+car +0x30 position ; the last row of a 4x4 matrix
+car +0x40 velocity ; m/s
+car +0x54 spin ; about the vertical, rad/s
+car +0xd24 balance_side ; 0.5 + p496 * accelerationSmooth
+car +0xdc steeringWheel ; -1..1
+car +0xe0 engine
+car +0x1ac wheels ; the first one, the next every 0x164. In a wheel: +0x128 speed of the ground, +0x130 slip angle, +0x134 speed of the wheel, +0x13c lengthwise slip, +0x15f held in place
+car +0xd28 pathFront ; angle of the path of the front axle
+car +0xd34 velocityBefore
+car +0xd44 acceleration ; difference of the velocity * 25
+car +0xd54 accelerationSmooth ; 0.25 a step
+car +0xd74 groundDrag ; 0..1, from wheels on ground of kind 0x38
+car +0xd80 wheelCount
+car +0xd64 along ; lengthwise forces of the tyres
+car +0xd68 alongTurned ; the braking part of turned wheels and rolling resistance
+car +0x133c slipBody
+0x5B0AD0 camera.step
+0x5B0400 camera.start
+0x5AF940 camera.fieldOfView
+
+# Lua 5.1.2: the names of its own source (rebase/lib/lua), recognised by what they do
+0x5E91C0 lua_index2adr
+0x5E9300 lua_gettop
+0x5E9310 lua_settop
+0x5E9360 lua_remove
+0x5E93A0 lua_insert
+0x5E93E0 lua_pushvalue
+0x5E9410 lua_type
+0x5E9480 lua_isstring
+0x5E94B0 lua_isuserdata
+0x5E94E0 lua_toboolean
+0x5E9540 lua_touserdata
+0x5E9590 lua_topointer
+0x5E9600 lua_pushnil
+0x5E9620 lua_pushnumber
+0x5E9640 lua_pushinteger
+0x5E9660 lua_pushboolean
+0x5E9680 lua_pushlightuserdata
+0x5E96A0 lua_pushthread
+0x5E96D0 lua_getmetatable
+0x5EB8F0 luaO_rawequalObj
+0x5EB950 luaO_str2d
+0x5EC130 luaS_newlstr
+0x5ECA80 luaH_new
+0x5ECB80 luaH_getnum
+0x5ECC40 luaH_get
+0x5ECD00 luaH_set
+0x5ECFF0 luaV_tostring
+0x5ED6F0 lua_checkstack
+0x5ED760 lua_isnumber
+0x5ED7A0 lua_rawequal
+0x5ED7E0 lua_equal
+0x5ED880 lua_tonumber
+0x5ED8E0 lua_tointeger
+0x5ED940 lua_objlen
+0x5ED9B0 lua_rawget
+0x5ED9E0 lua_rawgeti
+0x5EDA20 lua_rawset
+0x5EDA90 lua_setmetatable
+0x5EDB40 lua_setfenv
+0x5EEFD0 luaV_gettable
+0x5EF120 luaV_settable
+0x5EF610 lua_gettable
+0x5EF640 lua_getfield
+0x5EF6A0 lua_settable
+0x5EF6D0 lua_setfield
+0x5EF730 lua_rawseti
+0x5EF810 luaL_ref
+0x5EF8F0 luaL_unref
+0x5EFD80 luaD_throw
+0x5F0210 luaD_pcall
+0x5F1550 luaD_call
+0x5F1CA0 lua_pcall
+0x5F1D10 luaG_errormsg
+0x5F1E40 luaO_pushvfstring
+0x5F2120 luaO_pushfstring
+0x5F2220 lua_error
+0x5F22A0 luaG_runerror
+0x5F2460 luaH_next
+0x5F2520 lua_replace
+0x5F25D0 lua_next
+0x5F2C30 luaC_step
+0x5F2CB0 luaC_fullgc
+0x5F2D20 lua_tolstring
+0x5F2D90 lua_pushlstring
+0x5F2DD0 lua_pushstring
+0x5F2E40 lua_pushvfstring
+0x5F2E70 lua_pushfstring
+0x5F2EA0 lua_newtable
+0x5F2EE0 lua_gc
+0x5F3050 luaL_where
+0x5F30E0 luaL_error
+0x5F3150 luaL_newmetatable
+0x5F31F0 luaL_checkstack
+0x5F3300 luaL_findtable
+0x5F6680 lua_newuserdata
+0x5F66E0 luaL_argerror
+0x5F6870 luaL_checkudata
+0x5F6940 luaL_checktype
+0x5F69C0 luaL_checklstring
+0x5F6A90 luaL_checknumber
+0x5F6BE0 luaL_checkinteger
+0x5F6CC0 luaL_optinteger
+0x601540 lua_pushcclosure
+0x601780 luaL_openlib
+0x602C60 luaL_register ; (state, name of the table, table {name, function})
+0xDF1AE8 Lua.TrafficParametersSet ; every function is empty, in the PC version these numbers from trafficdata.lua do nothing
+0xDF1CD8 Lua.TrafficParametersGet ; empty too, they give 0
+0x5E4760 script.pcall ; (state, arguments, results): lua_pcall, what went wrong is thrown away
+0x5E47A0 script.call ; (name of a global function in Lua, kinds of the arguments, arguments): how the program calls the scripts
+0x5E4A70 script.step ; (paused): once a frame, calls updateLuaUserFunctions of Lua, not in a pause. This and the next three were found by DriverNGToolkit, read here
+0x5E7E40 script.delete ; the end of the game's Lua
+0x65A810 script.giveLoader ; puts ScriptLoader into Lua
+0x8641C0 window.message ; every message of Windows to the game's window
+0x122B498 script.state
+0x5EF5D0 script.isVector
+0x5EF5F0 script.isMatrix
+0x5E9110 script.vector ; (out, state, index)
+0x6012F0 script.toVector ; (state, index, out)
+0x601340 script.toMatrix ; (state, index, out)
+0x6013C0 script.pushVector ; (state, vector)
+0x6013F0 script.pushMatrix ; (state, matrix)
+0x5E8E00 script.fieldVector ; (state, key, out, ?)
+0xDFB538 Lua.ramSet
+0xDFB5B0 Lua.ramGet
+
+# Small helpers
+0xC2875A free
+0xC28780 new
+0x40B420 vector.minus ; (vector, out)
+0x4154A0 vector.unit ; (vector, out)
+0x408B80 vector.times ; (vector, out, number)
+0x40B760 vector.normalise ; (vector): writes the unit vector into this
+0x408F70 matrix.apply ; (out, vector)
+
+# Lists
+0xF333D0 models ; 178 models, 8 bytes each
+0x82C380 models.read

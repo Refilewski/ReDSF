@@ -15,7 +15,7 @@ Film (91 s, YouTube): day, night, rain, storm and snow, first in Original, then 
 
 ![Four places: the game from 2011, the look Original and the look Modern](rebase/compare/images/looks.jpg)
 
-Left: the real game. Middle: the engine set to **Original**, which is meant to be the same picture. Right: **Modern**, which is meant to be different: ray-traced light, another sky, another time of day. If you like the art of 2011, use Original (F2 switches). Apart from the film, no picture here is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
+Left: the real game. Middle: the engine set to **Original**, which is meant to be the same picture. Right: **Modern**, which is meant to be different: ray-traced light, another sky, another time of day. If you like the art of 2011, use Original (in the menu under Graphics). Apart from the film, no picture here is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
 
 ## How the game works inside
 
@@ -85,28 +85,54 @@ Driving with the same controls in both, from the same spot, Dodge Challenger:
 ![Night, rain, storm and snow in Original and in Modern](rebase/compare/images/weather.jpg)
 
 - **Traffic**: the roads, lanes, car models and people are the game's. How they drive and walk is ours.
-- **Optional**: FSR 4 and frame generation with AMD's libraries, DLSS 5 through OpenNR. None of these files are in the repository, and the engine works without them.
+- **Shift** from above the city into any car, seen from 6 m to 6 km up. In the game this is a part of the story; here it only looks and works alike.
+- **Optional**: FSR 4 and frame generation with AMD's libraries, DLSS 5 through OpenNR, NVIDIA's denoiser NRD, DLSS. None of these files are in the repository, and the engine works without them. NRD was measured against a reference and is worse than the engine's own denoiser (mean error 2.2 against 1.35 of 255 while driving), so it is off unless you choose it.
 
 ## What does not work
 
 - No missions. The original script of the first mission runs to its end, but separately and without graphics ([missions/](rebase/missions/)).
-- Bollards, lamp posts and phone boxes stand like rocks; in the game they fall.
 - Sliding along a wall costs less speed than in the game.
-- After a hard front hit a wheel sticks out of the body.
-- Other cars do not change lanes and have no dents. No police, sirens or horns.
+- No police, sirens or horns.
+- Tyre smoke ends in a hard line on the road in Original and Console.
 - The map and the interface are only partly like the game's.
+- Nothing online, no saves, no garage. What is planned: [engine/README.md](rebase/engine/README.md), "Next".
 
-Not checked: NVIDIA and Intel cards, driving against the game in cars other than the Challenger, the picture in motion (all comparisons were made standing still).
+Not checked:
+
+- **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but it has only run on Radeons and on the software driver of Linux. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
+- **Linux on a real graphics card.** It runs in Debian under WSL, where the processor draws: the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
+- **ARM64 and macOS.** The programs are built, nobody has started one. macOS would have no ray tracing.
+- Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
+- Driving against the game in cars other than the Challenger, and the picture in motion (all comparisons were made standing still).
 
 ## Start
 
-You need Windows, your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
+You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
 
-**Ready program:** the zip from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.1. AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation.
+| | Minimum: Original, quality Potato or Low, 1280 × 720 to 1920 × 1080 | Recommended: Modern, quality High, 2560 × 1440 |
+|---|---|---|
+| System | Windows 10, 64-bit | Windows 11 |
+| Processor | 4 cores | 6 to 8 newer cores |
+| Memory | 8 GB | 16 GB |
+| Graphics card | Vulkan 1.3 and 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc, or the one inside a newer processor | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better |
+| Disk | 11 GB for the game's files, 10 MB for the engine | the same |
 
-**From the source:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
+Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11: an RX 9070, and the small one inside the processor, which draws Original on Potato at 1280 × 720 in 9.6 ms (about 100 fps) and Modern in 37 ms (27 fps). Everything else in the table is an estimate.
 
-W S A D drive, Space handbrake, C camera, R repair, **Esc menu** (everything can be set there, and it lists all keys), F2 next look, V free camera, K weather, L time of day.
+**Ready program:** from [Releases](https://github.com/Refilewski/ReDSF/releases). The newest is 0.1.2-alpha.1, a test version:
+
+| File | Tried? |
+|---|---|
+| windows-x64 | yes, on a Radeon RX 9070 and the small card inside a Ryzen |
+| linux-x64 | only in Debian under WSL, without a real graphics card |
+| windows-arm64, linux-arm64 | never started, only built |
+
+AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. For DLSS you have to put NVIDIA's `nvngx_dlss.dll` beside the program yourself. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
+
+**From the source on Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
+**On Linux:** Rust, a C compiler, `glslc` and SDL3, then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
+
+Keys: W S A D drive, Space handbrake, Left Ctrl boost, Left Alt ram (hold, let go), Left Shift leaves the car to fly over the city and take another one, B camera, the mouse and the arrows look round, **Esc menu** (everything else is there, and it lists all keys). Pads work with the game's own buttons, tried so far only with a PlayStation 4 pad being recognised. Gears by hand, steering wheels, a photo mode and a film editor are in the menu too.
 
 On an RX 9070 at 2560 × 1440 a frame takes the card 1.3 to 9.9 ms in Original and 3.3 to 11.5 ms in Modern, depending on the quality.
 
@@ -118,7 +144,7 @@ It works inside the original game and shares nothing with the engine. It is buil
 
 | Folder | What is in it |
 |---|---|
-| [rebase/engine](rebase/engine/) | the engine: Rust without other people's libraries, Vulkan 1.3, GLSL |
+| [rebase/engine](rebase/engine/) | the engine: Rust, Vulkan 1.3, GLSL. The window, questions of the system, pads and (outside Windows) sound go through other people's libraries, the rest is its own |
 | [rebase/compare](rebase/compare/) | runs the game and the engine side by side and measures the difference |
 | [rebase/physics](rebase/physics/) | records the forces of the running game; notes on how it drives |
 | [rebase/missions](rebase/missions/) | runs the game's mission scripts without an engine |
@@ -134,5 +160,9 @@ It works inside the original game and shares nothing with the engine. It is buil
 | [driversf-forza](https://github.com/xob0t/driversf-forza) by xob0t | parsers and documentation of the cars, their sounds and the traffic | MIT |
 | [ambientCG](https://ambientcg.com) | roughness of roads and walls in Modern | CC0 1.0 |
 | [Lua 5.1.2](https://www.lua.org) | running the game's scripts | MIT |
+| [winit](https://github.com/rust-windowing/winit) | window, keys, mouse | Apache 2.0 |
+| [rfd](https://github.com/PolyMeilex/rfd) | the system's questions and folder windows | MIT |
+| [SDL3](https://github.com/libsdl-org/SDL) | pads, wheels, sound on Linux | zlib |
+| [NRD](https://github.com/NVIDIA-RTX/NRD) and [DLSS](https://github.com/NVIDIA/DLSS) by NVIDIA | an optional denoiser; optional scaling on GeForce RTX | NVIDIA RTX SDKs, not in the repository |
 
 A fan project, not connected with Ubisoft. The repository has no files of the game, only pictures for comparison; the logos are drawn from scratch. ReDSF is free; if you want to support it, there is a [Ko-fi](https://ko-fi.com/refilewski).

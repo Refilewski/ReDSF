@@ -7,7 +7,7 @@ import game
 from paths import REBASE
 
 PIPE = r"\\.\pipe\dsf-bridge"
-STATE, LUA, PICTURE, PLAN, TRACK, MENU, BODY, END, WHOLE, CONSOLE = range(10)  # kinds of messages, described in src/bridge.cpp
+STATE, LUA, PICTURE, PLAN, TRACK, MENU, BODY, END, WHOLE, CONSOLE, FIRST = range(11)  # kinds of messages, described in src/bridge.cpp
 
 
 class Problem(ValueError):

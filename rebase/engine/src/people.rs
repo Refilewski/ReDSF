@@ -167,24 +167,25 @@ impl Walker {
     pub fn read(r: &mut crate::take::Get) -> Walker { Walker { id: r.id(), look: r.n() as usize, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: r.p(), z: r.v(), fast: r.n(), phase: r.n(), own: 1., off: 0., slip: [0.; 3], aside: 0., flee: [0.; 3], rest: 0. } }
     pub fn between(&self, next: &Walker, part: f64) -> Walker { let mut w = self.clone(); if len(sub(next.pos, self.pos)) > 3. { return w; } w.pos = ease(self.pos, next.pos, part); w.z = norm(ease(self.z, next.z, part)); w.fast = mix(self.fast, next.fast, part); w.phase += (next.phase - self.phase).rem_euclid(std::f64::consts::TAU) * part; w }
 }
-pub struct Crowd { pub all: Vec<Walker>, pub most: usize, looks: usize, legs: Vec<f64>, next: u64, rnd: Random, pub time: f64, ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> }
+pub struct Crowd { pub all: Vec<Walker>, /// As in Traffic
+    pub hub: Option<V3>, pub most: usize, looks: usize, legs: Vec<f64>, next: u64, rnd: Random, pub time: f64, ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> }
 const FIELD: f64 = 40.;
 impl Crowd {
     pub fn new(roads: &Roads, legs: Vec<f64>, most: usize) -> Crowd {
         let mut ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> = HashMap::new(); for r in 0..roads.roads.len() as u32 { for e in 0..2u8 { let s = if e == 0 { 0. } else { roads.roads[r as usize].long }; for l in roads.lanes(r, s).iter().filter(|l| l.way == 3) { let p = roads.beside(r, s, l.mid).0; ends.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((r, e, l.mid, p)); } } }
-        Crowd { all: vec![], most, looks: legs.len(), legs, next: 1 << 20, rnd: Random(0x2545F4914F6CDD1D), time: 0., ends }
+        Crowd { all: vec![], hub: None, most, looks: legs.len(), legs, next: 1 << 20, rnd: Random(0x2545F4914F6CDD1D), time: 0., ends }
     }
     pub fn things(&self) -> Vec<Thing> { self.all.iter().map(|w| Thing { at: add(w.pos, [0., 0.5, 0.], 1.), long: 0.35, wide: 0.35, z: w.z, vel: mulk(w.z, w.fast) }).collect() }
     pub fn fill(&mut self, roads: &Roads, land: &dyn Land, me: Thing) { self.all.clear(); for _ in 0..self.most * 12 { if self.all.len() < self.most { self.add(roads, land, me, &|_| false, 4.); } } }
     fn add(&mut self, roads: &Roads, land: &dyn Land, me: Thing, seen: &dyn Fn(V3) -> bool, near: f64) {
-        let all = roads.around(me.at[0], me.at[2], 110.); if all.is_empty() || self.looks == 0 { return; } let (r, s) = all[((self.rnd.next() * all.len() as f64) as usize).min(all.len() - 1)]; let lanes: Vec<_> = roads.lanes(r, s).iter().filter(|l| l.way == 3).copied().collect(); if lanes.is_empty() { return; }
-        let l = lanes[((self.rnd.next() * lanes.len() as f64) as usize).min(lanes.len() - 1)]; let off = (self.rnd.next() - 0.5) * (l.wide - 1.8).max(0.); let dir = if self.rnd.next() < 0.5 { 1. } else { -1. }; let (p, t) = roads.beside(r, s, l.mid + off); let d = len(sub(p, me.at)); if !(near..130.).contains(&d) || (p[1] - me.at[1]).abs() > 30. || d < 75. && seen(p) { return; }
+        let hub = self.hub.unwrap_or(me.at); let all = roads.around(hub[0], hub[2], 110.); if all.is_empty() || self.looks == 0 { return; } let (r, s) = all[((self.rnd.next() * all.len() as f64) as usize).min(all.len() - 1)]; let lanes: Vec<_> = roads.lanes(r, s).iter().filter(|l| l.way == 3).copied().collect(); if lanes.is_empty() { return; }
+        let l = lanes[((self.rnd.next() * lanes.len() as f64) as usize).min(lanes.len() - 1)]; let off = (self.rnd.next() - 0.5) * (l.wide - 1.8).max(0.); let dir = if self.rnd.next() < 0.5 { 1. } else { -1. }; let (p, t) = roads.beside(r, s, l.mid + off); let d = len(sub(p, hub)); if !(near..130.).contains(&d) || (p[1] - hub[1]).abs() > 30. || d < 75. && seen(p) { return; }
         let Some(g) = land.ground(p[0], p[2], p[1] + 1.5).filter(|g| (g.h - p[1]).abs() < 1.5) else { return }; self.next += 1; let look = ((self.rnd.next() * self.looks as f64) as usize).min(self.looks - 1); let own = 1.05 + 0.6 * self.rnd.next(); let phase = self.rnd.next() * 6.28;
         self.all.push(Walker { id: self.next, look, way: Way::Road { r, s, x: l.mid, dir }, pos: [p[0], g.h, p[2]], z: mulk(norm([t[0], 0., t[2]]), dir), fast: own, phase, own, off, slip: [0.; 3], aside: 0., flee: [0.; 3], rest: 0. });
     }
     /// cars: what they run away from
     pub fn step(&mut self, roads: &Roads, land: &dyn Land, me: Thing, cars: &[Thing], seen: &dyn Fn(V3) -> bool, dt: f64) {
-        let dt = dt.min(0.1); self.time += dt; self.all.retain(|w| { let d = len(sub(w.pos, me.at)); d < 150. && (d < 90. || seen(w.pos) || d < 135.) }); for _ in 0..3 { if self.all.len() < self.most { self.add(roads, land, me, seen, 35.); } } self.all.truncate(self.most);
+        let dt = dt.min(0.1); self.time += dt; let hub = self.hub.unwrap_or(me.at); self.all.retain(|w| { let d = len(sub(w.pos, hub)); d < 150. && (d < 90. || seen(w.pos) || d < 135.) }); for _ in 0..3 { if self.all.len() < self.most { self.add(roads, land, me, seen, 35.); } } self.all.truncate(self.most);
         let (ends, legs, rnd) = (&self.ends, &self.legs, &mut self.rnd);
         for w in &mut self.all {
             // a car that comes this way: aside, away from its line

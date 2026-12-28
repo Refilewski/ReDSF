@@ -1,16 +1,16 @@
 //! DLSS 5. On a GeForce RTX 50 with nvngx_dlssnr.dll it is NVIDIA's own. That one does not start on a Radeon, so there it is OpenNR, a neural network that redraws the picture, followed by FSR 4.
 //! It works in a program of its own, dsf-dlss5-helper.exe from dsf-enhanced (MIT, xob0t, protocol 2): pictures and fences are shared on the graphics card, short messages go through a pipe.
 //! None of it belongs to the engine or its repository: the user's own copy lies in the folder "nr". Without it, or when something in it fails, the picture stays as it is.
-use crate::{gpu::*, log::note, pack::Res, vk::*};
-use std::{env, ffi::c_void, fs::{File, OpenOptions}, io::{Read, Write}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null_mut, sync::{mpsc::*, Arc, Mutex, MutexGuard, OnceLock}, thread, time::{Duration, Instant}};
+use crate::{gpu::*, log::note, pack::Res, system, vk::*};
+use std::{env, fs::File, io::{Read, Write}, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{mpsc::*, Arc, Mutex, MutexGuard, OnceLock}, thread, time::{Duration, Instant}};
 
 const PROGRAM: &str = "dsf-dlss5-helper.exe"; const MAGIC: u32 = 0x3546_5344; const NVIDIA: u32 = 0; const FSR: u32 = 2; // what the program can do: NVIDIA's DLSS 5; FSR, the feature OpenNR hooks into
 const OWN: &str = "nvngx_dlssnr.dll";
 const FORMATS: [(u32, VkFormat); 4] = [(10, VK_FORMAT_R16G16B16A16_SFLOAT), (10, VK_FORMAT_R16G16B16A16_SFLOAT), (41, VK_FORMAT_R32_SFLOAT), (34, VK_FORMAT_R16G16_SFLOAT)]; // colour, result, distance, movement: numbers of DXGI and Vulkan
 const PATIENCE: Duration = Duration::from_secs(20); // the network is built in the first frames
 
-/// DSF_NR_DIR or a folder "nr" next to the program or above it
-pub fn folder() -> Option<PathBuf> { env::var_os("DSF_NR_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("nr")).find(|d| d.is_dir())).filter(|d| d.join(PROGRAM).is_file()) }
+/// DSF_NR_DIR or a folder "nr" next to the program or above it. None where these programs cannot run
+pub fn folder() -> Option<PathBuf> { if !system::direct3d() { return None; } env::var_os("DSF_NR_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("nr")).find(|d| d.is_dir())).filter(|d| d.join(PROGRAM).is_file()) }
 
 pub fn there() -> bool { static T: OnceLock<bool> = OnceLock::new(); *T.get_or_init(|| folder().is_some()) }
 
@@ -65,19 +65,18 @@ fn hear(p: &mut File, kind: u32, size: usize) -> Res<Vec<u8>> {
 }
 fn u32_at(b: &[u8], i: usize) -> u32 { u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) }
 fn words(b: &[u8]) -> String { String::from_utf8_lossy(b.split(|&c| c == 0).next().unwrap_or(b)).into_owned() }
-#[link(name = "kernel32")] extern "system" { fn GetCurrentProcess() -> *mut c_void; fn DuplicateHandle(from: *mut c_void, h: *mut c_void, to: *mut c_void, out: *mut *mut c_void, access: u32, inherit: i32, how: u32) -> i32; }
 /// (Started in its own folder, OpenNR takes the program for a part of itself and does nothing, hence the working folder below.)
 /// A handle of this program that the other one gets at its start: it puts the handles of the pictures here and ends when this program ends. It may do no more with it
-fn own() -> usize { static H: OnceLock<usize> = OnceLock::new(); *H.get_or_init(|| unsafe { let mut h = null_mut(); let me = GetCurrentProcess(); DuplicateHandle(me, me, me, &mut h, 0x0010_0040, 1, 0); h as usize }) }
+fn own() -> usize { static H: OnceLock<usize> = OnceLock::new(); *H.get_or_init(|| system::myself(0x0010_0040)) }
 fn talk(dir: &Path, luid: [u8; 8], asks: &Receiver<Ask>, tell: &Sender<Told>, program: &Program) -> Res<()> {
     static ONE: Mutex<()> = Mutex::new(()); let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); let id = std::process::id(); // the pipe has one name, so the program before this one must be gone
-    *open(program) = Some(Command::new(dir.join(PROGRAM)).arg("--game-pid").arg(id.to_string()).arg("--game-process").arg(own().to_string()).arg("--runtime").arg(if dir.join(OWN).is_file() { dir.to_path_buf() } else { dir.join("OptiScaler") }).arg("--log").arg(dir.join("helper.log")).current_dir(env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("{PROGRAM}: {e}"))?);
+    *open(program) = Some(system::quiet(Command::new(dir.join(PROGRAM)).arg("--game-pid").arg(id.to_string()).arg("--game-process").arg(own().to_string()).arg("--runtime").arg(if dir.join(OWN).is_file() { dir.to_path_buf() } else { dir.join("OptiScaler") }).arg("--log").arg(dir.join("helper.log")).current_dir(env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())).spawn().map_err(|e| format!("{PROGRAM}: {e}"))?);
     note("DLSS 5: its program is started"); let r = speak(id, luid, asks, tell, program); let t = Instant::now(); note(&format!("DLSS 5: its program is let go: {r:?}"));
     loop { let mut c = open(program); let Some(p) = c.as_mut() else { break }; if !matches!(p.try_wait(), Ok(None)) { break; } if r.is_err() || t.elapsed() > Duration::from_secs(3) { let _ = p.kill(); let _ = p.wait(); break; } drop(c); thread::sleep(Duration::from_millis(20)); }
     r
 }
 fn speak(id: u32, luid: [u8; 8], asks: &Receiver<Ask>, tell: &Sender<Told>, program: &Program) -> Res<()> {
-    let t = Instant::now(); let mut p = loop { match OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\dsf-dlss5.{id}")) { Ok(p) => break p, Err(e) if t.elapsed() > PATIENCE => return Err(format!("the pipe: {e}")), _ => {} } if let Some(Ok(Some(s))) = open(program).as_mut().map(|c| c.try_wait()) { return Err(format!("{PROGRAM} ended, {s}")); } thread::sleep(Duration::from_millis(20)); };
+    let t = Instant::now(); let mut p = loop { match system::pipe(&format!("dsf-dlss5.{id}")) { Ok(p) => break p, Err(e) if t.elapsed() > PATIENCE => return Err(format!("the pipe: {e}")), _ => {} } if let Some(Ok(Some(s))) = open(program).as_mut().map(|c| c.try_wait()) { return Err(format!("{PROGRAM} ended, {s}")); } thread::sleep(Duration::from_millis(20)); };
     let mut b = [id, 2].map(u32::to_le_bytes).concat(); b.extend(luid); send(&mut p, 1, &b)?; let a = hear(&mut p, 2, 360)?; let can = |k: u32| u32_at(&a, 344) >> k & 1 == 1; if u32_at(&a, 0) != 0 || !can(NVIDIA) && !can(FSR) { return Err(words(&a[88..344])); } let kind = if can(NVIDIA) { NVIDIA } else { FSR }; // 2: Vulkan
     for q in asks { match q {
         Ask::Size(w, h) => { let mut b: Vec<u8> = [w, h, FORMATS[0].0, FORMATS[1].0, FORMATS[2].0, FORMATS[3].0, 0, 2, if kind == NVIDIA { 2 } else { 0 }, kind].iter().flat_map(|x| x.to_le_bytes()).collect(); b.extend([0; 40]); send(&mut p, 3, &b)?; // 2: the nearest is 1; then the version of the network, the one RTX Remix uses

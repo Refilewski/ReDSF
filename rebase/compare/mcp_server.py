@@ -8,7 +8,7 @@ import bridge, game, pair, views
 from bridge import Problem
 from stdio_mcp import BOOLEAN, INTEGER, NUMBER, STRING, Picture, Server, list_of, one_of, text
 
-server = Server("dsf-pair"); P = pair.Pair()
+server = Server("dsf-pair", "The original game and our engine side by side: starts the game, the same car and place in both, pictures, drives, Lua inside the game. The mods must be off."); P = pair.Pair()
 def f(v, n=2): return " ".join(f"{x:.{n}f}" for x in v)
 
 
@@ -88,7 +88,7 @@ def traffic(cars=None, pedestrians=None, pursuits=None): return P.traffic(cars, 
 def engine(command): return json.dumps(P.ours(command), ensure_ascii=False)
 
 
-@server.tool("Lua code run in the running game; returns the value of return.", _read=False, code=STRING)
+@server.tool("Lua code run in the running game; returns the value of return. The game's own scripts, readable: rebase/missions/out/lua (tool find of dsf-code searches them).", _read=False, code=STRING)
 def lua(code): return P.lua(code)
 
 

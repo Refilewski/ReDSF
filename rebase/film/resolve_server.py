@@ -14,7 +14,7 @@ from stdio_mcp import NUMBER, STRING, Picture, Server, list_of, text
 
 FILMS = Path(os.environ.get("DSF_FILMS", REBASE / "engine/films")); PROGRAM = Path("C:/Program Files/Blackmagic Design/DaVinci Resolve/Resolve.exe")
 HAND = os.environ.get("DSF_RESOLVE_HAND", "").split("|") if os.environ.get("DSF_RESOLVE_HAND") else ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "resolve_console.ps1")]  # another one for the test
-server = Server("dsf-resolve"); count, hand = 0, None
+server = Server("dsf-resolve", "Puts our recordings together in DaVinci Resolve. How to: the skill davinci-resolve."); count, hand = 0, None
 
 
 def word(x):

@@ -1,6 +1,6 @@
-//! The status on Discord: the car and the look of the picture. It goes to the Discord on this computer through its pipe (`\\.\pipe\discord-ipc-0`), from a thread of its own, so a slow Discord never holds up the picture.
+//! The status on Discord: the car and the look of the picture. It goes to the Discord on this computer through its pipe or socket (`discord-ipc-0`), from a thread of its own, so a slow Discord never holds up the picture.
 //! Protocol: discord.com/developers/docs/topics/rpc. Each message is a number (0 hello, 1 message, 2 end, 3 ping, 4 pong), a length and JSON. Nothing is sent when it is off, when Discord is not running or without the number of an application.
-use std::{env, fs::{self, File, OpenOptions}, io::{self, Read, Write}, path::PathBuf, sync::mpsc::*, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{env, fs::{self, File}, io::{self, Read, Write}, path::PathBuf, sync::mpsc::*, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 /// The number of the application "ReDSF" from discord.com/developers/applications. Not a secret. Its picture for the status must be called "icon" (docs/icon.png). Empty: no status
 const APP: &str = "";
@@ -31,14 +31,14 @@ fn run(app: &str, pipe: &str, told: &Receiver<Option<[String; 2]>>) {
     loop {
         while let Ok(x) = told.try_recv() { now = x; sent = false; }
         if !sent {
-            if line.is_none() && now.is_some() && tried.is_none_or(|t| t.elapsed() > AGAIN) { tried = Some(Instant::now()); line = (0..10).find_map(|i| hello(app, &format!(r"\\.\pipe\{pipe}{i}")).ok()); }
+            if line.is_none() && now.is_some() && tried.is_none_or(|t| t.elapsed() > AGAIN) { tried = Some(Instant::now()); line = (0..10).find_map(|i| hello(app, &format!("{pipe}{i}")).ok()); }
             if let Some(f) = &mut line { n += 1; match write(f, 1, &activity(&now, began, n)).and_then(|_| answer(f)) { Ok(()) => sent = true, Err(_) => line = None } } else if now.is_none() { sent = true; }
         }
         // asleep until something changes; without Discord it looks again now and then
         match told.recv_timeout(if sent { Duration::from_secs(3600) } else { REST }) { Ok(x) => { now = x; sent = false; if line.is_some() { thread::sleep(REST); } } Err(RecvTimeoutError::Timeout) => {} Err(RecvTimeoutError::Disconnected) => return }
     }
 }
-fn hello(app: &str, pipe: &str) -> io::Result<File> { let mut f = OpenOptions::new().read(true).write(true).open(pipe)?; write(&mut f, 0, &format!(r#"{{"v":1,"client_id":"{}"}}"#, text(app)))?; answer(&mut f)?; Ok(f) }
+fn hello(app: &str, pipe: &str) -> io::Result<File> { let mut f = crate::system::pipe(pipe)?; write(&mut f, 0, &format!(r#"{{"v":1,"client_id":"{}"}}"#, text(app)))?; answer(&mut f)?; Ok(f) }
 fn write(f: &mut File, kind: u32, json: &str) -> io::Result<()> { let mut b = kind.to_le_bytes().to_vec(); b.extend((json.len() as u32).to_le_bytes()); b.extend(json.as_bytes()); f.write_all(&b) }
 fn answer(f: &mut File) -> io::Result<()> {
     loop {

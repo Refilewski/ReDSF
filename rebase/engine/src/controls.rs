@@ -1,0 +1,141 @@
+//! What the player can do, and with which key: the original's assignments, and what the user has changed in the game (media/InputControlSet1.txt, for pads InputControlSet2.txt). Knows nothing of a window or a device. The plan for wheels: CONTROLS.md
+use crate::pad::Kind; use std::{collections::{HashMap, HashSet}, ops::{Deref, DerefMut}, path::Path};
+
+/// Keys are scan codes (+256: extended), as in win.rs. The buttons of the mouse are counted from here
+pub const MOUSE: u16 = 0x300;
+/// A pad: its 15 buttons in SDL's order, from STICKS on the halves of the sticks (left one: left, right, up, down; then the right one), then the triggers
+pub const PAD: u16 = 0x400; pub const STICKS: usize = 15; pub const LT: usize = 23; pub const RT: usize = 24; pub const LEVELS: usize = 25;
+const fn half(i: u16) -> u16 { PAD + STICKS as u16 + i } const LTRIGGER: u16 = PAD + LT as u16; const RTRIGGER: u16 = PAD + RT as u16;
+
+/// What is held down now: keys and buttons by their codes, and how deep on the pad
+pub struct Held { pub keys: HashSet<u16>, pub pad: [f64; LEVELS], /* keys of a keyboard that says how deep, 0-1 */ pub depth: HashMap<u16, f64> }
+impl Default for Held { fn default() -> Held { Held { keys: HashSet::new(), pad: [0.; LEVELS], depth: HashMap::new() } } }
+impl Deref for Held { type Target = HashSet<u16>; fn deref(&self) -> &HashSet<u16> { &self.keys } }
+impl DerefMut for Held { fn deref_mut(&mut self) -> &mut HashSet<u16> { &mut self.keys } }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Action { Gas, Brake, Left, Right, Hand, Boost, Ram, Map, Shift, View, LookLeft, LookRight, LookBack, LookOff, LookUp, LookDown, Ahead, Back, AsideLeft, AsideRight, TurnLeft, TurnRight, Higher, Lower, Home, Next, Previous, Song, GearUp, GearDown, Pause }
+use Action::*;
+/// The parts of the list of keys in the menu, in their order
+pub const GROUPS: [&str; 5] = ["Driving", "Camera and map", "Shift", "Music", "Menu"];
+impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | GearUp | GearDown => 0, Map | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] } }
+
+/// For each action, in the order of the enum: what it does, for the menu; the game's names for it, with the place in the pair of an axis; the keys when the file does not say.
+/// Without a name the file is not asked: the user wants W S A D to drive and the arrows to turn the camera (2026-12-28), the other way round than the game, and M for the music, because W is the gas
+type Line = (Action, &'static str, &'static [(&'static str, usize)], &'static [u16]);
+const TABLE: [Line; 31] = [
+    (Gas, "Gas", &[], &[0x11]), (Brake, "Brake and reverse", &[], &[0x1F]), (Left, "Steer left", &[], &[0x1E]), (Right, "Steer right", &[], &[0x20]),
+    (Hand, "Handbrake", &[("Vehicle_HandBrake", 0)], &[0x39]), (Boost, "Boost", &[("Activate_Boost", 0)], &[0x1D]), (Ram, "Ram: hold, let go", &[("Activate_Ram", 0)], &[0x38]), (Map, "Minimap shows more, while held", &[("Zoom_Minimap", 0)], &[0x0F]),
+    (Shift, "Up, and into another car", &[("Zap_In", 0), ("Zap_In_Ext", 0)], &[0x2A, MOUSE + 1]),
+    (View, "Next camera", &[("Camera_Change", 0)], &[0x30]), (LookLeft, "Look left", &[], &[0x14B]), (LookRight, "Look right", &[], &[0x14D]), (LookBack, "Look back", &[], &[0x150]), (LookOff, "Mouse does not turn the camera", &[("Camera_DisableControl", 0)], &[MOUSE + 2]), (LookUp, "Look, camera up", &[], &[0x148]), (LookDown, "Look, camera down", &[], &[]),
+    (Ahead, "Ahead", &[("Zap_Move_BackForward", 1)], &[0x11]), (Back, "Back", &[("Zap_Move_BackForward", 0)], &[0x1F]), (AsideLeft, "To the left", &[("Zap_Move_LeftRight", 0)], &[0x1E]), (AsideRight, "To the right", &[("Zap_Move_LeftRight", 1)], &[0x20]),
+    (TurnLeft, "Turn left", &[("Zap_Look_LeftRight", 0)], &[0x14B]), (TurnRight, "Turn right", &[("Zap_Look_LeftRight", 1)], &[0x14D]), (Higher, "Higher", &[("Zap_Up", 0)], &[0x148]), (Lower, "Lower", &[("Zap_Down", 0)], &[0x150]), (Home, "Back to your car", &[("Zap_Return", 0)], &[0x2C]),
+    (Next, "Next song", &[("Jukebox_NextTrack", 0)], &[0x12]), (Previous, "Song before", &[("Jukebox_PrevTrack", 0)], &[0x10]), (Song, "Music on or off", &[], &[0x32]), (GearUp, "Gear up, by hand", &[], &[0x13]), (GearDown, "Gear down, by hand", &[], &[0x21]), (Pause, "This menu", &[("PauseButton", 0)], &[0x01]),
+];
+
+/// The same for a pad, in the same order: the game's names, the buttons when the file does not say
+type PadLine = (&'static [(&'static str, usize)], &'static [u16]);
+const PADS: [PadLine; 31] = [
+    (&[("Vehicle_Accelerate", 0)], &[RTRIGGER]), (&[("Vehicle_Reverse", 0)], &[LTRIGGER]), (&[("Vehicle_Steer", 0)], &[half(0)]), (&[("Vehicle_Steer", 1)], &[half(1)]), (&[("Vehicle_HandBrake", 0)], &[PAD + 1]), (&[("Activate_Boost", 0)], &[half(2)]), (&[("Activate_Ram", 0)], &[PAD + 9]), (&[("Zoom_Minimap", 0)], &[PAD + 3]),
+    (&[("Zap_In", 0)], &[PAD]), (&[("Camera_Change", 0)], &[PAD + 4]), (&[("Camera_LookLeft", 0)], &[half(4)]), (&[("Camera_LookRight", 0)], &[half(5)]), (&[("Camera_LookBack", 0)], &[PAD + 8]), (&[("Camera_DisableControl", 0)], &[PAD + 10]), (&[("Camera_LookUp", 0)], &[half(7)]), (&[("Camera_LookDown", 0)], &[half(6)]),
+    (&[("Zap_Move_BackForward", 1)], &[half(2)]), (&[("Zap_Move_BackForward", 0)], &[half(3)]), (&[("Zap_Move_LeftRight", 0)], &[half(0)]), (&[("Zap_Move_LeftRight", 1)], &[half(1)]), (&[("Zap_Look_LeftRight", 0)], &[half(4)]), (&[("Zap_Look_LeftRight", 1)], &[half(5)]),
+    (&[("Zap_Up", 0), ("Zap_Up", 1)], &[half(6), RTRIGGER]), (&[("Zap_Down", 0), ("Zap_Down", 1)], &[half(7), LTRIGGER]), (&[("Zap_Return", 0)], &[PAD + 10]), (&[("Jukebox_NextTrack", 0)], &[PAD + 14]), (&[("Jukebox_PrevTrack", 0)], &[PAD + 13]), (&[("Jukebox_Pause", 0)], &[PAD + 12]), (&[], &[PAD + 10]), (&[], &[PAD + 2]), (&[("PauseButton", 0)], &[PAD + 6]),
+];
+/// The game's names of the buttons, without BUTTON_XI_, in SDL's order (GUIDE is SDL's), then the names on an Xbox pad, on Sony's
+const BUTTONS: [(&str, &str, &str); 15] = [("A", "A", "Cross"), ("B", "B", "Circle"), ("X", "X", "Square"), ("Y", "Y", "Triangle"), ("BACK", "Back", "Share"), ("GUIDE", "Guide", "PS"), ("START", "Start", "Options"), ("LEFT_THUMB", "Left stick pressed", "L3"), ("RIGHT_THUMB", "Right stick pressed", "R3"), ("LEFT_SHOULDER", "LB", "L1"), ("RIGHT_SHOULDER", "RB", "R1"),
+    ("DPAD_UP", "Cross up", "Cross up"), ("DPAD_DOWN", "Cross down", "Cross down"), ("DPAD_LEFT", "Cross left", "Cross left"), ("DPAD_RIGHT", "Cross right", "Cross right")];
+const HALVES: [(&str, &str); 8] = [("-STICK_XI_LEFT_HORZ", "Left stick left"), ("+STICK_XI_LEFT_HORZ", "Left stick right"), ("+STICK_XI_LEFT_VERT", "Left stick up"), ("-STICK_XI_LEFT_VERT", "Left stick down"), ("-STICK_XI_RIGHT_HORZ", "Right stick left"), ("+STICK_XI_RIGHT_HORZ", "Right stick right"), ("+STICK_XI_RIGHT_VERT", "Right stick up"), ("-STICK_XI_RIGHT_VERT", "Right stick down")];
+/// A word of the file: a key, a button of the mouse or of a pad, half of a stick
+fn control(word: &str) -> Option<u16> {
+    if let Some(i) = HALVES.iter().position(|h| h.0 == word) { return Some(half(i as u16)); }
+    match word.strip_prefix("BUTTON_XI_") { Some("LEFT_TRIGGER") => Some(LTRIGGER), Some("RIGHT_TRIGGER") => Some(RTRIGGER), Some(b) => BUTTONS.iter().position(|q| q.0 == b).map(|i| PAD + i as u16), None => word.strip_prefix("BUTTON_").and_then(code) }
+}
+/// The name of a button, a half of a stick or a trigger
+pub fn button(code: u16, kind: Kind) -> String {
+    let i = (code - PAD) as usize; let sony = kind != Kind::Xbox;
+    match i { 4 if kind == Kind::Sony5 => "Create", 4 if kind == Kind::Sony3 => "Select", 6 if kind == Kind::Sony3 => "Start", LT => if sony { "L2" } else { "LT" }, RT => if sony { "R2" } else { "RT" }, _ if i < STICKS => if sony { BUTTONS[i].2 } else { BUTTONS[i].1 }, _ => HALVES[i - STICKS].1 }.into()
+}
+/// In the menu a pad does what these keys do: the cross and the left stick, A, B; Start leaves it
+pub fn in_menu(k: u16) -> Option<u16> { match k.checked_sub(PAD)? as usize { 11 | 17 => Some(0x148), 12 | 18 => Some(0x150), 13 | 15 => Some(0x14B), 14 | 16 => Some(0x14D), 0 => Some(0x1C), 1 => Some(0x01), _ => None } }
+
+/// The game's names of the keys, without BUTTON_, their codes and what we call them. Those that no file of the game uses (F1 to F12, the block of digits and so on) are guesses from the names in Driver.exe
+const KEYS: [(&str, u16, &str); 37] = [
+    ("ESCAPE", 0x01, "Esc"), ("RETURN", 0x1C, "Enter"), ("SPACE", 0x39, "Space"), ("TAB", 0x0F, "Tab"), ("GRAVE", 0x29, "`"), ("BACKSPACE", 0x0E, "Backspace"), ("LSHIFT", 0x2A, "Left Shift"), ("RSHIFT", 0x36, "Right Shift"), ("LCONTROL", 0x1D, "Left Ctrl"), ("RCONTROL", 0x11D, "Right Ctrl"), ("LALT", 0x38, "Left Alt"), ("RALT", 0x138, "Right Alt"),
+    ("UP", 0x148, "Up"), ("DOWN", 0x150, "Down"), ("LEFT", 0x14B, "Left"), ("RIGHT", 0x14D, "Right"), ("PGUP", 0x149, "Page Up"), ("PGDN", 0x151, "Page Down"), ("HOME", 0x147, "Home"), ("END", 0x14F, "End"), ("INSERT", 0x152, "Insert"), ("DELETE", 0x153, "Delete"), ("NUMPADENTER", 0x11C, "Enter (digits)"),
+    ("MINUS", 0x0C, "-"), ("EQUALS", 0x0D, "="), ("LBRACKET", 0x1A, "["), ("RBRACKET", 0x1B, "]"), ("SEMICOLON", 0x27, ";"), ("APOSTROPHE", 0x28, "'"), ("COMMA", 0x33, ","), ("PERIOD", 0x34, "."), ("SLASH", 0x35, "/"), ("BACKSLASH", 0x2B, "\\"), ("CAPITAL", 0x3A, "Caps Lock"),
+    ("MOUSE_1", MOUSE + 1, "Left mouse button"), ("MOUSE_2", MOUSE + 2, "Right mouse button"), ("MOUSE_3", MOUSE + 3, "Middle mouse button"),
+];
+/// Rows of the keyboard: the code of the first key, then one after another
+const ROWS: [(u16, &str); 4] = [(0x02, "1234567890"), (0x10, "QWERTYUIOP"), (0x1E, "ASDFGHJKL"), (0x2C, "ZXCVBNM")];
+
+fn code(name: &str) -> Option<u16> {
+    if let Some(k) = KEYS.iter().find(|k| k.0 == name) { return Some(k.1); }
+    if name.len() == 1 { return ROWS.iter().find_map(|r| r.1.find(name).map(|i| r.0 + i as u16)); }
+    if let Some(d) = name.strip_prefix("NUMPAD").and_then(|d| d.parse::<usize>().ok()) { return [0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49].get(d).copied(); }
+    match name.strip_prefix('F')?.parse::<u16>().ok()? { n @ 1..=10 => Some(0x3A + n), n @ 11..=12 => Some(0x4C + n), _ => None }
+}
+fn called(code: u16) -> String {
+    if let Some(k) = KEYS.iter().find(|k| k.1 == code) { return k.2.into(); }
+    if let Some(c) = ROWS.iter().find_map(|r| r.1.chars().nth(code.checked_sub(r.0)? as usize)) { return c.into(); }
+    match code { 0x3B..=0x44 => format!("F{}", code - 0x3A), 0x57 | 0x58 => format!("F{}", code - 0x4C), _ => (0..10).find(|d| self::code(&format!("NUMPAD{d}")) == Some(code)).map_or(format!("key {code}"), |d| format!("{d} (digits)")) }
+}
+
+/// Reads the file into the lists of keys. right: does a code belong to this device at all
+fn fill<'a>(text: &str, lists: impl Iterator<Item = (&'a mut Vec<u16>, &'static [(&'static str, usize)])>, right: &dyn Fn(u16) -> bool) {
+    let words: Vec<&str> = text.lines().flat_map(|l| l.split('#').next().unwrap_or("").split_whitespace()).collect(); let mut all: Vec<(&str, &[&str])> = vec![];
+    for (i, _) in words.iter().enumerate().filter(|w| *w.1 == "ACTION") { let rest = &words[i + 1..]; let end = rest.iter().position(|w| *w == "END" || *w == "ACTION").unwrap_or(rest.len()); if end >= 3 && rest.get(end) == Some(&"END") { all.push((rest[0], &rest[2..end])); } }
+    for (keys, names) in lists {
+        if names.is_empty() { continue; } let said: Vec<Option<u16>> = names.iter().filter_map(|(name, at)| { let w = all.iter().rev().find(|a| a.0 == *name)?.1.get(*at)?; if *w == "NULL" { Some(None) } else { control(w).filter(|k| right(*k)).map(Some) } }).collect();
+        if said.len() == names.len() { *keys = said.into_iter().flatten().collect(); }
+    }
+}
+
+/// pad: was a pad the last thing the player used, and whose signs are on it: then the hints name its buttons
+pub struct Controls { keys: Vec<Vec<u16>>, pads: Vec<Vec<u16>>, pub pad: Option<Kind> }
+impl Default for Controls { fn default() -> Controls { Controls { keys: TABLE.iter().map(|l| l.3.to_vec()).collect(), pads: PADS.iter().map(|l| l.1.to_vec()).collect(), pad: None } } }
+impl Controls {
+    /// The user's own files, read where the game keeps them. Without them: the original's defaults
+    pub fn load(game: &Path) -> Controls { let text = |n: &str| std::fs::read(crate::system::real(&game.join(n))).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")) }
+    /// ACTION name, BUTTON or AXIS, one or two controls, END. An action the file leaves out, or gives a key we do not know, keeps its defaults; NULL takes the key away
+    pub fn read(keys: &str, pads: &str) -> Controls {
+        let mut c = Controls::default(); fill(keys, c.keys.iter_mut().zip(TABLE.iter().map(|l| l.2)), &|k| k < PAD); fill(pads, c.pads.iter_mut().zip(PADS.iter().map(|l| l.0)), &|k| k >= PAD);
+        for (now, was) in [(&mut c.keys, 0x01), (&mut c.pads, PAD + 6)] { if now[Pause as usize].is_empty() { now[Pause as usize] = vec![was]; } } c // without the menu nobody could leave
+    }
+    /// The first button of an action, for the buttons of a wheel, which count as those of a pad
+    pub fn button(&self, a: Action) -> u16 { self.pads[a as usize].first().copied().unwrap_or(0) }
+    fn both(&self, a: Action) -> impl Iterator<Item = &u16> { self.keys[a as usize].iter().chain(&self.pads[a as usize]) }
+    pub fn is(&self, a: Action, k: u16) -> bool { self.both(a).any(|q| *q == k) }
+    pub fn on(&self, a: Action, down: &Held) -> bool { self.both(a).any(|k| down.contains(k)) }
+    /// How much, 0-1: a key all or nothing, unless its keyboard says how deep, a stick or trigger as deep as it is
+    pub fn much(&self, a: Action, down: &Held) -> f64 { let pad = self.pads[a as usize].iter().map(|k| down.pad[(*k - PAD) as usize]).fold(0., f64::max); self.keys[a as usize].iter().map(|k| down.depth.get(k).copied().unwrap_or(down.contains(k) as u8 as f64)).fold(pad, f64::max) }
+    /// -1 to 1
+    pub fn axis(&self, less: Action, more: Action, down: &Held) -> f64 { self.much(more, down) - self.much(less, down) }
+    /// The first key of an action, or the first button when the pad was used last, for hints
+    pub fn name(&self, a: Action) -> String { match self.pad { Some(kind) => self.pads[a as usize].first().map(|k| button(*k, kind)), None => self.keys[a as usize].first().map(|k| called(*k)) }.unwrap_or("no key".into()) }
+    /// For the page "Keys": what, with what. Actions that no keyboard has are left out
+    pub fn list(&self) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.keys).filter(|(l, k)| !l.3.is_empty() || !k.is_empty()).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no key".into() } else { k.iter().map(|k| called(*k)).collect::<Vec<_>>().join(", ") })).collect() }
+    pub fn buttons(&self, kind: Kind) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.pads).filter(|(l, _)| l.0 != LookOff).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no button".into() } else { k.iter().map(|k| button(*k, kind)).collect::<Vec<_>>().join(", ") })).collect() }
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn the_table_follows_the_enum() { for (i, l) in TABLE.iter().enumerate() { assert_eq!(l.0 as usize, i, "{:?}", l.0); assert_eq!(l.0 == Pause, i == TABLE.len() - 1); } }
+    #[test] fn the_users_file_wins() {
+        let c = Controls::read("# BUTTON_X\nACTION Vehicle_Accelerate\n BUTTON\n BUTTON_UP\nEND ACTION Vehicle_HandBrake\n BUTTON\n BUTTON_N\nEND\nACTION Zap_Move_LeftRight\nAXIS BUTTON_J BUTTON_L END\nACTION Activate_Ram BUTTON NULL END\nACTION Vehicle_Horn BUTTON BUTTON_H END ACTION Activate_Boost BUTTON BUTTON_WHAT END ACTION PauseButton BUTTON NULL END ACTION Zap_Up BUTTON BUTTON_F5", "");
+        assert!(c.is(Hand, 0x31) && !c.is(Hand, 0x39)); assert!(c.is(Gas, 0x11) && !c.is(Gas, 0x148)); /* the user's own wish stands above the file */ assert!(c.is(AsideLeft, 0x24) && c.is(AsideRight, 0x26)); assert_eq!(c.name(Ram), "no key"); // taken away
+        assert!(c.is(Boost, 0x1D) && c.is(Map, 0x0F) && c.is(Pause, 0x01) && c.is(Higher, 0x148)); // unknown, left out, needed, cut off
+        let down = Held { keys: HashSet::from([0x26]), ..Held::default() }; assert_eq!(c.axis(AsideLeft, AsideRight, &down), 1.); assert_eq!(c.axis(TurnLeft, TurnRight, &down), 0.);
+    }
+    #[test] fn every_key_has_one_name() {
+        let mut names: Vec<String> = KEYS.iter().map(|k| k.0.to_string()).chain(ROWS.iter().flat_map(|r| r.1.chars().map(String::from))).chain((1..=12).map(|n| format!("F{n}"))).chain((0..10).map(|n| format!("NUMPAD{n}"))).collect(); let n = names.len();
+        let mut codes: Vec<u16> = names.iter().map(|k| code(k).unwrap_or_else(|| panic!("{k}"))).collect(); codes.sort(); codes.dedup(); assert_eq!(codes.len(), n); names = codes.iter().map(|c| called(*c)).collect(); names.sort(); names.dedup(); assert_eq!(names.len(), n);
+        for (n, c) in [("W", 0x11), ("H", 0x23), ("B", 0x30), ("F1", 0x3B), ("F12", 0x58), ("0", 0x0B)] { assert_eq!(code(n), Some(c), "{n}"); assert_eq!(called(c), n); }
+    }
+    #[test] fn a_key_with_depth() { let c = Controls::default(); let mut d = Held { keys: HashSet::from([0x11, 0x1E]), depth: HashMap::from([(0x11, 0.3), (0x20, 0.5)]), ..Held::default() }; assert_eq!((c.much(Gas, &d), c.axis(Left, Right, &d)), (0.3, -0.5)); d.depth.insert(0x11, 0.); assert_eq!(c.much(Gas, &d), 0.); d.pad[RT] = 0.7; assert_eq!(c.much(Gas, &d), 0.7); }
+    #[test] fn a_pad_is_read_by_its_depth() {
+        let c = Controls::read("", "ACTION Vehicle_Accelerate BUTTON BUTTON_XI_RIGHT_SHOULDER END ACTION Zap_Up AXIS -STICK_XI_RIGHT_VERT BUTTON_XI_X END ACTION Vehicle_HandBrake BUTTON BUTTON_H END ACTION PauseButton BUTTON NULL END");
+        assert!(c.is(Gas, PAD + 10) && c.is(Gas, 0x11) && !c.is(Gas, RTRIGGER)); assert!(c.is(Higher, half(7)) && c.is(Higher, PAD + 2)); assert!(c.is(Hand, PAD + 1) && !c.is(Hand, 0x23) && c.is(Pause, PAD + 6)); // a key is not a button
+        let mut down = Held::default(); down.pad[STICKS] = 0.4; assert_eq!(c.axis(Left, Right, &down), -0.4); down.insert(0x20); assert_eq!(c.axis(Left, Right, &down), 0.6); assert_eq!(c.name(Shift), "Left Shift");
+        assert_eq!([Kind::Xbox, Kind::Sony3, Kind::Sony4, Kind::Sony5].map(|k| Controls { pad: Some(k), ..Controls::default() }.name(View)), ["Back", "Select", "Share", "Create"]);
+    }
+}

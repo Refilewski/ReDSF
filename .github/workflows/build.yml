@@ -1,0 +1,44 @@
+# Builds the engine for every system on GitHub's machines and runs the tests that need neither the game nor a graphics card.
+# Nothing of the game and nothing of NVIDIA or AMD is there, so these programs have no DLSS. Started by hand (Actions, "Run workflow") and for every version.
+name: build
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+    working-directory: rebase/engine
+jobs:
+  shaders: # once for all: the same files everywhere
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y glslc
+      - run: cargo check --release --locked
+      - uses: actions/upload-artifact@v4
+        with: { name: shaders, path: rebase/engine/target/spv, retention-days: 3 }
+  program:
+    needs: shaders
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, on: ubuntu-22.04 } # an older system: the program then starts on newer ones too
+          - { name: linux-arm64, on: ubuntu-22.04-arm }
+          - { name: windows-arm64, on: windows-11-arm }
+          - { name: windows-x64, on: windows-latest }
+          - { name: macos-arm64, on: macos-latest }
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: shaders, path: rebase/engine/target/spv }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked --lib
+      - run: mkdir -p out && cp target/release/ReDSF* out/ && rm -f out/*.d out/*.pdb && (strip out/ReDSF 2>/dev/null || true) && ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: rebase/engine/out, retention-days: 14 }

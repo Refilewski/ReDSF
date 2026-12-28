@@ -18,7 +18,8 @@ float blocked(vec3 P, vec3 d, float from, float to, uint mask){
 // The same, faster and rougher: leaves count as whole
 bool shut(vec3 P, vec3 d, float to){ rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,CITY,P,0.,d,to); rayQueryProceedEXT(q); return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT; }
 // The sun on a thing that a ray has met. The light baked by the game is only right for the hour of the game
-float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if(CLOSED&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
+bool rough_=false; // in a reflection on a weak card: no second ray to the sun, as if most of it got there
+float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if(rough_) return max(nl,0.)*.6; if(CLOSED&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
 struct Hit { float t; vec3 P, n, albedo, light, glow; }; // t: -1 when there is only the sky
 // cone: how much wider the ray gets with each metre
 Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
@@ -44,5 +45,5 @@ Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
 }
 // What is seen in a mirror. P: on the surface, g: its real direction, cone: how much the mirror spreads the picture, for example because it is bent
 vec3 mirror(vec3 P, vec3 g, vec3 d, float far, float cone, uint mask){
-  if(dot(d,g)<0.02) d=normalize(d+g*(.02-dot(d,g))); Hit h=trace(P+g*(.004+far*.0008),d,.02,1200.,cone,mask); return h.t<0.?heaven(f,vec3(d.x,max(d.y,0.),d.z),max(cone,.005)):haze(f,h.albedo*h.light+h.glow,h.t,d);
+  if(dot(d,g)<0.02) d=normalize(d+g*(.02-dot(d,g))); rough_=THRIFT; Hit h=trace(P+g*(.004+far*.0008),d,.02,THRIFT?300.:1200.,cone,mask); rough_=false; return h.t<0.?heaven(f,vec3(d.x,max(d.y,0.),d.z),max(cone,.005)):haze(f,h.albedo*h.light+h.glow,h.t,d);
 }

@@ -22,6 +22,9 @@ impl Place {
         (Place::Away(p, a), Place::Away(q, b)) => Place::Away(ease(p, q, part), [0, 1, 2].map(|k| norm(ease(a[k], b[k], part)))), (Place::Turned(a), Place::Turned(b)) => Place::Turned(mix(a, b, part)), (Place::Shut, Place::Turned(b)) => Place::Turned(b * part), _ => *next,
     } }
 }
+/// The car a panel hangs on. com: from the origin of its shape to the middle of its mass
+#[derive(Clone, Copy)] pub struct Body { pub pos: V3, pub axes: [V3; 3], pub com: V3, pub vel: V3, pub ang: V3 }
+impl Body { pub fn of(c: &Vehicle) -> Body { Body { pos: c.pos, axes: [c.x, c.y, c.z], com: c.com, vel: c.vel, ang: c.ang } } }
 /// low, high: damage at the right side of the car (-x) and at the left one (+x), 0 to 1. crack: 0 to 3, for the glass
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Part { pub low: f64, pub high: f64, pub crack: u8, pub state: u8, angle: f64, spin: f64, free: Option<Free> }
@@ -52,15 +55,19 @@ impl Damage {
     /// After every step of the physics
     pub fn step(&mut self, car: &Vehicle, land: &dyn Land) {
         if !car.blows.is_empty() { // a wall touches the car in several places at once: one blow, between them
-            let all: f64 = car.blows.iter().map(|b| b.2).sum(); let mid = |f: fn(&(V3, V3, f64)) -> V3| car.blows.iter().fold([0.; 3], |s, b| add(s, f(b), b.2 / all)); let speed = car.blows.iter().fold(0f64, |m, b| m.max(b.2)); self.blow(mid(|b| b.0), norm(mid(|b| b.1)), speed, Some(car));
+            let all: f64 = car.blows.iter().map(|b| b.2).sum(); let mid = |f: fn(&(V3, V3, f64)) -> V3| car.blows.iter().fold([0.; 3], |s, b| add(s, f(b), b.2 / all)); let speed = car.blows.iter().fold(0f64, |m, b| m.max(b.2)); self.blow(mid(|b| b.0), norm(mid(|b| b.1)), speed, Some(&Body::of(car)));
         }
-        let push = self.was.map_or([0.; 3], |w| mulk(sub(car.vel, w), 1. / STEP)); self.was = Some(car.vel); let own = |v: V3| [dot(v, car.x), dot(v, car.y), dot(v, car.z)];
+        self.sway(&Body::of(car), 1, land);
+    }
+    /// The loose panels, so many steps of the physics later
+    pub fn sway(&mut self, car: &Body, steps: usize, land: &dyn Land) {
+        let push = self.was.map_or([0.; 3], |w| mulk(sub(car.vel, w), 1. / (STEP * steps.max(1) as f64))); self.was = Some(car.vel); let own = |v: V3| car.axes.map(|a| dot(v, a));
         let push = own(push); let pull = sub(own([0., -9.81, 0.]), mulk(push, (60. / len(push).max(1e-9)).min(1.))); let air = own(car.vel);
-        for (p, q) in self.parts.iter_mut().zip(&self.panels) { if let Some(f) = &mut p.free { f.step(q.half, land); } else if p.state >= LOOSE { p.swing(q, pull, air); } }
+        for _ in 0..steps { for (p, q) in self.parts.iter_mut().zip(&self.panels) { if let Some(f) = &mut p.free { f.step(q.half, land); } else if p.state >= LOOSE { p.swing(q, pull, air); } } }
     }
 
     /// at: where, seen from the car; n: which way the car is pushed; speed: m/s along n
-    pub fn blow(&mut self, at: V3, n: V3, speed: f64, car: Option<&Vehicle>) {
+    pub fn blow(&mut self, at: V3, n: V3, speed: f64, car: Option<&Body>) {
         let x = speed * FAST; let from = if n[1] > 0.707 { (1. - n[1]) * 3.4129696 * 0.3 } else if n[1] < -0.707 { 0.3 } else { 1. }; let much = if speed < 0.5 { 0. } else { SCALE * WALL * from * if x > 1. { x * x } else { x } }; if much <= 0.001 { return; }
         self.total = if self.total < 0.97 { (self.total + much).min(1.) } else if much > 0.03 { 1. } else { self.total }; // nearly a wreck: small knocks do not finish it off
         if much <= 0.01 && self.total <= self.seen + 0.01 { return; } self.seen = self.total;
@@ -102,10 +109,10 @@ impl Part {
 }
 
 impl Free {
-    fn new(q: &Panel, angle: f64, c: &Vehicle, n: V3) -> Free {
+    fn new(q: &Panel, angle: f64, c: &Body, n: V3) -> Free {
         let (at, turn) = match q.hinge { Some((p, axis, _)) => (add(p, around(sub(q.mid, p), axis, angle), 1.), [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|v| around(v, axis, angle))), None => (q.mid, [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]) };
-        let out = |v: V3| add(add(mulk(c.x, v[0]), c.y, v[1]), c.z, v[2]); let r = out(sub(at, c.com)); let away = out(norm([q.mid[0], 0., q.mid[2]])); let n = out(n);
-        Free { pos: add(c.pos, r, 1.), axes: turn.map(out), vel: add(add(add(c.vel_at(r), away, 1.5), [0., 1., 0.], 2.), n, 1.), ang: add(c.ang, cross(away, [0., 1., 0.]), -3.), still: 0. }
+        let out = |v: V3| add(add(mulk(c.axes[0], v[0]), c.axes[1], v[1]), c.axes[2], v[2]); let r = out(sub(at, c.com)); let away = out(norm([q.mid[0], 0., q.mid[2]])); let n = out(n);
+        Free { pos: add(c.pos, r, 1.), axes: turn.map(out), vel: add(add(add(add(c.vel, cross(c.ang, r), 1.), away, 1.5), [0., 1., 0.], 2.), n, 1.), ang: add(c.ang, cross(away, [0., 1., 0.]), -3.), still: 0. }
     }
     /// A box that falls on the ground. Walls and the car do not stop it
     fn step(&mut self, half: V3, land: &dyn Land) {

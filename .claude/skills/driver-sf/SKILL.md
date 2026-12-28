@@ -1,6 +1,6 @@
 ---
 name: driver-sf
-description: How to work on Driver San Francisco in this folder, for both projects - graphics (mod - FSR, NR, AO, GI, SSR, HD textures, menu) and rebase, formerly remaster (new engine, engine, physics, logger, Lua). Use it when the user says "kontynuuj", "wznów", "wznów m5", "odpal grę", "włącz logger", "x32dbg", "kto to zapisuje", "test w grze", "sprawdź logi", "wgraj", "cofnij", "co dalej", "zapisz stan", "zdjęcia do readme", "wydanie", "release", or asks for a change in the graphics, physics or engine of this game.
+description: How to work on Driver San Francisco in this folder, for both projects - graphics (mod - FSR, NR, AO, GI, SSR, HD textures, menu) and rebase, formerly remaster (new engine, physics, logger, Lua, reverse engineering of Driver.exe). Use it when the user says "kontynuuj", "wznów", "wznów m5", "odpal grę", "włącz logger", "Ghidra", "kto to zapisuje", "jak gra to robi", "znajdź w kodzie gry", "inżynieria wsteczna", "test w grze", "sprawdź logi", "wgraj", "cofnij", "co dalej", "zapisz stan", "zdjęcia do readme", "wydanie", "release", or asks for a change in the graphics, physics or engine of this game.
 ---
 
 # Working on Driver San Francisco
@@ -16,7 +16,8 @@ Facts and paths are in the `CLAUDE.md` and `STATUS.md` files. Here is only the o
 | The request is about | Read, in this order |
 |---|---|
 | how the game looks, FPS, NR, effects, textures | `mod/CLAUDE.md`, `mod/STATUS.md` |
-| the new engine, driving, collisions, Lua, the logger | `rebase/CLAUDE.md`, then the README of the folder it names |
+| the new engine, driving, collisions, Lua, the logger | `rebase/CLAUDE.md`, then the README of the folder it names; in `engine/` only the one file of the subject beside it |
+| how the original game does something, a value in the running game | `rebase/code/README.md` |
 | a film, editing, DaVinci Resolve | the skill `davinci-resolve` |
 
 Only "kontynuuj" without a project: take the one from the last conversation or memory. If that is not clear, ask.
@@ -63,30 +64,14 @@ Say in a few points what to check and with which key, then wait for the user's w
 
 **Recording physics:** `Driver.exe` starts twice, the first process goes away after about 20 s. The user drives the Challenger; F8 puts a mark before each try. Afterwards MCP `dsf-physics` (`summary`, `series`, `events`) or `python rebase/physics/dsflog.py`. Before using the numbers: a step is about 40 ms, agreement 1, the car recognised. Roles of fields with "?" are guesses.
 
-### x32dbg: who writes this in the running game
-
-The user wants it **first**, before Ghidra, when the question is what writes a value or which code runs.
-
-x64dbg is in `%USERPROFILE%\x64dbg` (outside the repository). `python rebase/physics/x32dbg/build.py` restores its plugin and settings; test without the game: `python rebase/test.py x32dbg` (about 1 min, opens a window).
-Use addresses from Ghidra as they are: base 0x400000, no ASLR. Numbers in x32dbg are hexadecimal.
-
-| What | MCP `x32dbg` | By hand, in x32dbg's command line |
-|---|---|---|
-| attach to the second process | `attach` (refuses a process younger than 25 s) | File → Attach, a `Driver.exe` running for more than 25 s |
-| breakpoint at an address | `breakpoint address=0x8C0DF0` | `bp 8C0DF0` |
-| who writes a field | `breakpoint address=… kind=write stop=false`, then `log` | `bphws ADDRESS, w, 4` |
-| log without stopping | `breakpoint address=… log="throttle={f:ecx+C8}"`, then `log` | `bplog ADDRESS, "text"` and `bpcond ADDRESS, "0"` (hardware: `bphwlog`, `bphwcond`) |
-| the end | `detach` | `bc`, `bphc`, `run`, `detach` |
-
-- At most 4 hardware breakpoints at once. A write is caught afterwards: the instruction **before** EIP did it; the server already allows for that.
-- By hand change breakpoints only while the game is stopped, or they can stay in a thread and crash the game after detaching. The MCP pauses by itself.
-- x32dbg remembers breakpoints between sessions: `attach` warns about them, `detach` removes them.
-- Every hit slows the game down. Do not log functions called thousands of times a second.
+**Which code does it, what is in a field:** `first_calls` and `live` of MCP `dsf-code`. The user wants the running game asked first, before reading the code. How: `rebase/code/README.md`.
 
 ## 4. How to find things out
 
 Partly chosen from the add-on `universal-modder` (MIT).
 
+- **How the game does it** (`rebase/code/README.md`): `find` a word → `show` the object and its function → `uses` for the rest; no word: `first_calls`. A guess about a field is checked with `live` before it goes into the code.
+  What is understood goes into `rebase/code/names.txt` in the same step, with a remark, and the address of the game's function beside our own code. Otherwise the next session pays for it again.
 - **Read, do not guess**: the reference is the game's code, its data or a measurement in the running game. The same mistake three times: stop, write down what is known and change the approach.
 - **Physics**: before a number from the game goes into the code, find its unit, its **meaning** and where `Driver.exe` uses it. Traps: damping as a coefficient and not a fraction; the middle of the wheel instead of where the tyre touches; suspension travel different down and up.
   Measure first, then change one constant at a time and drive the same route. The game counts in float32 (`0.2f` is not `0.2`), and controls may work only in the next beat.
@@ -103,7 +88,7 @@ Close the game and run `undo.ps1` from the newest `GAME\_backup\<label>-<date>\`
 
 ## 6. Finishing (always, also before a break)
 
-1. Update the state **in place**: `mod/STATUS.md`, or the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary. Each piece of information has one place.
+1. Update the state **in place**: `mod/STATUS.md`, or the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
 2. Write down what works, what was not checked, the user's verdict in their own words and one next step.
 3. Clean up after yourself: test results, working pictures. Other people's or unclear files go to the Recycle Bin only with consent. Do not touch `_backup` in the game or copies of the code.
 4. `python tools/dev.py check`.

@@ -1,7 +1,7 @@
 //! The game's archives (CHNK: .sp, .dngc, .fchunk) and DDS textures. The files are only ever opened for reading.
 //! Format from driversf-forza and dsf-enhanced (MIT, Copyright (c) 2026 xob0t): formats/chnk.py, dds.py. Confirmed on the files: `check_data.py` compares with their parsers.
 //!   header  "CHNK", u32 total size, u32 count, u32 version        entry  4cc, u32 offset from this CHNK, u8 version, u8 name length, u8 align, u8, u32 size; the name follows the data
-use std::{borrow::Cow, fs::File, os::windows::fs::FileExt, path::{Path, PathBuf}};
+use std::{borrow::Cow, fs::File, path::{Path, PathBuf}};
 
 pub type Res<T> = Result<T, String>;
 pub type Uid = u64;
@@ -36,7 +36,7 @@ impl Source for Pack {
     fn get(&self, at: u64, n: usize) -> Res<Cow<'_, [u8]>> {
         if at + n as u64 > self.size { return Err(format!("{}: the file ends too early", self.path.display())); }
         let mut b = vec![0; n]; let mut done = 0;
-        while done < n { match self.file.seek_read(&mut b[done..], self.from + at + done as u64) { Ok(0) => return Err(format!("{}: the file ends too early", self.path.display())), Ok(k) => done += k, Err(e) => return Err(format!("{}: {e}", self.path.display())) } }
+        while done < n { match crate::system::read_at(&self.file, &mut b[done..], self.from + at + done as u64) { Ok(0) => return Err(format!("{}: the file ends too early", self.path.display())), Ok(k) => done += k, Err(e) => return Err(format!("{}: {e}", self.path.display())) } }
         Ok(b.into())
     }
 }

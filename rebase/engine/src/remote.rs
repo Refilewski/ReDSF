@@ -39,10 +39,10 @@ impl Game {
             "camera" => self.camera = num(0) as usize % 3,
             "style" => { self.screen.look.read(rest); }
             "light" => { self.screen.part = match rest { "all" => render::Part::All, "nosun" => render::Part::NoSun, "even" => render::Part::Even, _ => return Err("light all, nosun or even".into()) }; }
-            "steps" => { let input = Input { gas: num(1), brake: num(2), steer: num(3), hand: num(4) > 0. }; for i in 0..num(0) as usize { self.step(input); if i % 4 == 3 { self.keep(4. * STEP); } } }
+            "steps" => { let input = Input { gas: num(1), brake: num(2), steer: num(3), hand: num(4) > 0., boost: num(5) > 0., ram: false }; for i in 0..num(0) as usize { self.step(input); if i % 4 == 3 { self.keep(4. * STEP); } } }
             "key" => for w in &words { let k = u16::from_str_radix(w.trim_start_matches("0x"), 16).map_err(|_| "key: scan codes in hexadecimal")?; let a = self.key(k); self.act(a)?; }
             "film" => { let asp = self.screen.w as f64 / self.screen.h as f64; for _ in 0..((num(0) * 30.).round() as usize).max(1) { self.edit(1. / 30., asp)?; } let s = self.studio.as_ref().ok_or("the editor is not open")?; return Ok(format!("film at {:.2} of {:.2}, shot {}, drive {:.2}, busy {}, {}", s.s, s.film.long(), s.sel, self.screen.wind.unwrap_or(0.), s.busy().unwrap_or("no".into()), s.film.text().replace('\n', " | "))); }
-            "menu" => { if words.is_empty() { self.menu.open = false; } else { self.menu.show(if words[0] == "shot" { Page::Shot } else { Page::Film }); } }
+            "menu" => { if words.is_empty() { self.menu.open = false; } else { self.leaf(words[0])?; } }
             "drive" => {
                 let [from, to, ref idle @ ..] = words[..] else { return Err("drive in out [rpm]".into()) }; let plan = std::fs::read(from).map_err(|e| e.to_string())?; let mut out: Vec<u8> = vec![];
                 for _ in 0..25 { let c = &mut self.car; c.beat(&*self.world, Input::default()); for _ in 0..10 { c.go(&*self.world, TICK / 10.); } } // first one second of standing, as the car in the game did
@@ -50,7 +50,7 @@ impl Game {
                 for r in plan.chunks_exact(16) {
                     let v = |i: usize| f32::from_le_bytes(r[i * 4..i * 4 + 4].try_into().unwrap()) as f64; let hand = u32::from_le_bytes(r[12..16].try_into().unwrap()) > 0; let c = &mut self.car;
                     // One beat of the physics for each one of the game. Its steering wheel turns the other way than ours; the plan already moves it at the pace of the keyboard
-                    let input = Input { gas: v(0), brake: v(1), steer: -v(2), hand }; c.stick = input.steer; c.beat(&*self.world, input); for _ in 0..10 { c.go(&*self.world, TICK / 10.); }
+                    let input = Input { gas: v(0), brake: v(1), steer: -v(2), hand, boost: false, ram: false }; c.stick = input.steer; c.beat(&*self.world, input); for _ in 0..10 { c.go(&*self.world, TICK / 10.); }
                     let line = [&c.x[..], &[-c.stick], &c.y, &[input.gas], &c.z, &[input.brake], &c.pos, &[1.], &c.vel, &[0.], &c.ang, &[-c.steer * 2048. / PI]].concat(); out.extend(line.iter().flat_map(|x| (*x as f32).to_le_bytes()));
                 } self.restart(); std::fs::write(to, out).map_err(|e| e.to_string())?;
             }
@@ -67,13 +67,13 @@ impl Game {
     }
 }
 /// From the axes of the car, the opposite of Vehicle::turn
-fn quaternion(x: V3, y: V3, z: V3) -> [f64; 4] {
+pub fn quaternion(x: V3, y: V3, z: V3) -> [f64; 4] {
     let t = [x[0] - y[1] - z[2], y[1] - x[0] - z[2], z[2] - x[0] - y[1], x[0] + y[1] + z[2]]; let i = (0..4).max_by(|&a, &b| t[a].total_cmp(&t[b])).unwrap(); let s = (t[i] + 1.).max(0.).sqrt() / 2.; let k = 0.25 / s; let (a, b, c) = (y[2] - z[1], z[0] - x[2], x[1] - y[0]); let (d, e, f) = (x[1] + y[0], x[2] + z[0], y[2] + z[1]);
     match i { 0 => [s, d * k, e * k, a * k], 1 => [d * k, s, f * k, b * k], 2 => [e * k, f * k, s, c * k], _ => [a * k, b * k, c * k, s] }
 }
 
 pub fn run(game: &Path) -> Res<()> {
-    let _win = Window::new("dsf")?; let mut g = Game::load(game, 62, 0, 0)?; g.screen.look = render::Style::original(); g.screen.resize(1280, 720)?; println!("ok {}", g.whereabouts()); std::io::stdout().flush().map_err(|e| e.to_string())?;
+    gpu::start(None)?; let mut g = Game::load(game, 62, 0, 0)?; g.screen.look = render::Style::original(); g.screen.resize(1280, 720)?; println!("ok {}", g.whereabouts()); std::io::stdout().flush().map_err(|e| e.to_string())?;
     for line in std::io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?; let line = line.trim(); if line == "quit" { break; }
         match g.order(line) { Ok(s) => println!("ok {s}"), Err(e) => println!("error {}", e.replace('\n', " ")) } if std::io::stdout().flush().is_err() { break; }

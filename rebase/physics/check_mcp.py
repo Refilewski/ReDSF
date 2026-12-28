@@ -2,18 +2,16 @@
 import os, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
-import paths  # noqa: F401
 from stdio_mcp import Client
 
 with Client(HERE / "mcp_server.py", DSF_LOGS=str(HERE / "bin/obj/test/logs")) as c:
     def ok(name, **args):
         t, bad = c.tool(name, **args); print(f"== {name} {args or ''}\n{t[:700]}"); assert not bad, name; return t
-    assert len(c.tools) == 8 and ok("sessions") and ok("summary") and ok("fields")
+    assert len(c.tools) == 6 and ok("sessions") and ok("summary") and ok("fields")
     rows = [l.split("\t") for l in ok("series", fields=["speed", "x", "ctl_gas", "ctl:0xD8", "obj:0x13F0:I", "obj0:0x13F0:I"], every=200).splitlines() if l[0].isdigit()]
     assert rows and all(int(x[6]) == int(x[0]) + 1 and int(x[7]) == int(x[0]) for x in rows), "state before and after a step"
     assert "dsf_logger.dll" in ok("events"), "no event about the file"
     assert "p0 = 1724" in ok("params", numbers=[0, 1])
-    assert "call" in ok("refs", address="0x8C0DF0") and "0x8c4840" not in ok("disasm", address="0x8C0DF0", length="0x10")
     for name, args in (("series", {"fields": ["nonsense"]}), ("series", {"fields": ["obj:0x1400"]}), ("summary", {"session": "../../none"}), ("params", {"numbers": [608]}), ("none", {})):
         t, bad = c.tool(name, **args); print(f"== {name} {args}: {t}"); assert bad and t.startswith("Error: "), "a mistake must be reported"
 

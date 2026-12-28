@@ -23,7 +23,7 @@ shot from=3 to=6.5 speed=1,0.3,1 cam=side [angle=80,110 far=5 high=0.8 fov=40 ai
 change 4 fade 1.5 hour=night weather=rain   (from second 4 of the FILM; cut, fade or wipe; seconds it takes; then any settings: look=modern2|console|original hour=day|golden|sunset|dusk|night weather=dry|rain|storm|snow mood=ClearDay... quality=best|max|ultra|high dlss5=0 rays=0 grain=1. Everything of one moment goes in one line)
 key 3.5 x y z yaw pitch fov   (a point of the camera of the shot above, with cam=free; seconds of the take, metres, radians, degrees)
 Cameras: """ + ", ".join(CAMS) + ". angle: 0 in front of the car, 90 left of it, 180 behind. Lines between two styles: " + ", ".join(SPLITS) + ". Songs of the game are never recorded: they would bring a copyright claim."
-server = Server("dsf-film"); jobs = {}
+server = Server("dsf-film", "Films made with our engine from drives that were kept: choosing moments, cutting, recording to MP4."); jobs = {}
 
 
 def plain(name):

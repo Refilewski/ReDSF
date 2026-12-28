@@ -42,12 +42,12 @@ def stale():
 def state():
     changed = git("status", "--porcelain", "-unormal").splitlines(); ahead = git("rev-list", "--count", "@{u}..HEAD").strip()
     print(f"git       {git('branch', '--show-current').strip()}, last commit {git('log', '-1', '--format=%h %s (%cr)').strip()}\n          {len(changed)} files not committed, {ahead or '?'} commits not pushed")
-    on = processes(); print("running   " + (", ".join(n for n, p in (("game", "driver.exe"), ("our engine", "redsf.exe"), ("x32dbg", "x32dbg.exe"), ("mod's helper", "dsf-dlss5-helper.exe")) if p in on) or "nothing of ours"))
+    on = processes(); print("running   " + (", ".join(n for n, p in (("game", "driver.exe"), ("our engine", "redsf.exe"), ("mod's helper", "dsf-dlss5-helper.exe")) if p in on) or "nothing of ours"))
     print("mods      " + ("no game in " + str(GAME) if not GAME.is_dir() else "on in the game" if (GAME / "winmm.dll").exists() else "off: the clean game (how to switch: mod/STATUS.md)"))
     old = list(stale()); print("builds    " + ("\n          ".join(old) if old else "all newer than their sources"))
     logs = sorted((Path(tempfile.gettempdir()) / "redsf-test").glob("*.log"))
     if logs:
-        t = logs[-1].read_text("utf-8").split("\n\n=====")[0].splitlines(); bad = [l for l in t if re.search(r"\bFAILED\b", l)]; groups = dict.fromkeys(l.split()[0] for l in t[1:] if re.match(r"(rust|lua|compare|logger|x32dbg) ", l))
+        t = logs[-1].read_text("utf-8").split("\n\n=====")[0].splitlines(); bad = [l for l in t if re.search(r"\bFAILED\b", l)]; groups = dict.fromkeys(l.split()[0] for l in t[1:] if re.match(r"(rust|film|lua|code|compare|logger) ", l))
         print(f"tests     {', '.join(groups)}: " + ("; ".join(bad) if bad else "nothing failed") + f" ({ago(logs[-1].stat().st_mtime)})")
     else: print("tests     no log yet: python rebase/test.py")
     print("next      " + "\n          ".join(f"{where}: {t}" for where, t in steps()))
@@ -98,6 +98,7 @@ def script(f, text):
 POLISH = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(?:nie|jest|oraz|tylko|przez|albo|jesli|zeby|wszystkie|plik[ui]?|brak|sprawdz\w*|bledy|dziala|zapisz\w*|wczytaj)\b", re.I)
 CODE = (".py", ".rs", ".cpp", ".h", ".lua", ".ps1", ".bat", ".glsl", ".comp", ".vert", ".frag", ".java", ".inl", ".hlsl", ".toml", ".json")
 MAY = ("tools/dev.py", "rebase/compare/check_bridge.py", "rebase/engine/src/json.rs", "rebase/physics/dsflog.py")  # on purpose: letters in tests, old recordings
+ALLOWED = ("rebase/engine/third_party/SDL3/SDL3.dll",)  # the one binary of others that may be passed on: zlib licence beside it
 DATA = re.compile(r"\.(?:sp|dngc|fchunk|dds|dll|exe|asi|onnx|luac|dsflog|raw)$|^Driver San Francisco/|snoopii", re.I)
 
 
@@ -105,7 +106,7 @@ def check():
     global NAMES; everything = files(); NAMES = {Path(f).name for f in everything}; found = []; count = {"documents": 0, "scripts": 0, "code": 0}
     for f in everything:
         size = (ROOT / f).stat().st_size
-        if DATA.search(f) and not f.startswith(OTHERS): found.append(f"{f}: data of the game or a binary, must not be in git")
+        if DATA.search(f) and not f.startswith(OTHERS) and f not in ALLOWED: found.append(f"{f}: data of the game or a binary, must not be in git")
         if size > 5 * MB: found.append(f"{f}: {size / MB:.0f} MB, too large for git")
         if f.startswith(OTHERS): continue
         if f.endswith(CODE + (".md",)): text = (ROOT / f).read_text("utf-8", "replace")
@@ -117,13 +118,13 @@ def check():
     except ValueError as e: found.append(".mcp.json"); print(f".mcp.json: {e}"); servers = {}
     for n, s in servers.items():
         for a in s.get("args", []):
-            if a.endswith((".py", ".mjs")) and not (ROOT / a).exists(): found.append(n); print(f".mcp.json: the server {n} needs {a}, which is not there")
+            if a.endswith((".py", ".mjs")) and not (ROOT / os.path.expandvars(a)).exists(): found.append(n); print(f".mcp.json: the server {n} needs {a}, which is not there")
     print(f"{', '.join(f'{k} {v}' for k, v in count.items())}, all files {len(everything)}: {len(found)} found" if found else f"Good: {', '.join(f'{v} {k}' for k, v in count.items())}, {len(everything)} files in the repository"); return bool(found)
 
 
 # --- space
 
-PLACES = [("rebase/engine/DriverSF.exe", "ReDSF.exe --pack"), ("rebase/engine/target", "engine/build.ps1"), ("rebase/engine/hd", "engine/hd.py, hours of the card"), ("rebase/engine/nr", "downloaded OpenNR"), ("rebase/engine/nr-0.7.1", "the OpenNR before 0.8.2"), ("rebase/engine/films", "drives and films of the user: cannot be made again"), ("rebase/physics/logs", "recorded drives: cannot be made again"), ("rebase/physics/bin", "physics/build.py"),
+PLACES = [("rebase/engine/DriverSF.exe", "ReDSF.exe --pack"), ("rebase/engine/target", "engine/build.ps1"), ("rebase/engine/hd", "engine/hd.py, hours of the card"), ("rebase/engine/nr", "downloaded OpenNR"), ("rebase/engine/nr-0.7.1", "the OpenNR before 0.8.2"), ("rebase/engine/films", "drives and films of the user: cannot be made again"), ("rebase/engine/photos", "pictures of the user: cannot be made again"), ("rebase/physics/logs", "recorded drives: cannot be made again"), ("rebase/physics/bin", "physics/build.py"),
           ("rebase/missions/out", "missions/run.py"), ("rebase/compare/out", "working pictures"), ("mod/build", "mod/tools/build-mod.ps1"), ("mod/backups", "reports and old documents"), ("mod/opennr-test", "OpenNR, used by the game"), ("mod/dsf-enhanced/build", "do not delete"), ("mod/dsf-enhanced/dlss5", "do not delete"),
           ("Driver San Francisco/_backup", "copies of saves and files: do not delete"), ("Driver San Francisco/dsf_enhanced", "HD textures of the mod"), (".git", "")]
 

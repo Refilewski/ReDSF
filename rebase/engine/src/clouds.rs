@@ -18,7 +18,7 @@ impl Clouds {
     pub fn cut(&mut self) { self.whole = true; }
     /// Chooses the maps for this frame
     pub fn begin(&mut self, f: &mut Frame, eye: V3, key: usize) {
-        let now = f.time as f64; if key != self.key { self.key = key; self.whole = true; }
+        let eye = [eye[0], eye[1].min(600.), eye[2]]; let now = f.time as f64; if key != self.key { self.key = key; self.whole = true; }
         if self.whole { self.part = 0; self.maps[1].from = eye; self.maps[1].time = now; } else { if self.part == PARTS { self.maps.rotate_left(1); self.part = 0; self.hold = false; } if self.part == 0 { self.maps[2].from = eye; self.maps[2].time = now; } }
         for i in 0..2 { let m = &self.maps[i]; let t = now - m.time; f.veil[i] = Veil { map: m.sky.tex, shade: m.shade.tex, from: f3([m.from[0] + WIND[0] * t, m.from[1], m.from[2] + WIND[1] * t]) }; } // the wind moves the finished maps too
         f.veil_mix = if self.whole || self.hold { 1. } else { self.part as f32 / PARTS as f32 };

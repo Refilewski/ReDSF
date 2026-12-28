@@ -8,8 +8,9 @@ layout(push_constant,scalar) uniform Push { Frame f; uint to; };
 #include "surface.glsl"
 #include "trace.glsl"
 void main(){
-  ivec2 h=ivec2(gl_GlobalInvocationID.xy), p=h*2+quarter(f.frame); if(any(greaterThanEqual(h*2,ivec2(f.size)))) return; p=min(p,ivec2(f.size)-1);
+  ivec2 h=ivec2(gl_GlobalInvocationID.xy), p=h*2+QUARTER; if(any(greaterThanEqual(h*2,ivec2(f.size)))) return; p=min(p,ivec2(f.size)-1);
   float z=texelFetch(tex2[f.depth],p,0).r; if(z<=0.){ imageStore(img2[to],h,vec4(0.)); return; }
+  if(SKIPPED(h)){ imageStore(img2[to],h,vec4(0.,0.,0.,-1.)); return; }
   vec3 R=place(f,p,z); float far=length(R); vec4 q=texelFetch(tex2[f.normal],p,0); vec3 n=unoct(q.xy), g=unoct(q.zw); uint id=texelFetch(texu[f.id],p,0).r; bool car=(id&0x8000u)!=0, leaf=!car&&(Materials(f.materials).m[id].flags&LEAF)!=0;
   float gone=car?0.:smoothstep(500.,750.,far); vec3 c=vec3(0.); float t=1e3;
   if(gone<1.){

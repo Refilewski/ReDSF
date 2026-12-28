@@ -1,9 +1,9 @@
 //! The game's HUD. From the former web version. Digits, lettering (Agency FB), make and model plates and the player's arrow come from the game files (media.rs).
 //! Places, sizes and colours are measured on screenshots of the game at 1280x720 and scaled to the window.
 //! The streets on the minimap come from the collision data (surface 5 = asphalt), the garages from the game's scripts. North is -z.
-//! The yellow bar is the state of the car (full: there is no damage here yet), the grey one the abilities (always ready).
+//! The yellow bar is the state of the car, the grey one the boost.
 //! What does not move is painted once into textures; the map itself is drawn by a shader (sprite.frag).
-use crate::{canvas::*, collision::{cell_key, World}, gpu::*, jobs::Jobs, math::*, media::{Font, Media}, pack::Res, spv, win};
+use crate::{canvas::*, collision::{cell_key, World}, gpu::*, jobs::Jobs, math::*, media::{Font, Media}, pack::Res, spv, system};
 use std::{f64::consts::{PI, TAU}, sync::{mpsc::{channel, Receiver, Sender}, Arc}};
 
 const ROAD: i32 = 5; const SCALE: f64 = 1.75; // minimap: metres per pixel of the 1280x720 screen
@@ -18,7 +18,7 @@ fn upload(w: usize, h: usize, px: &[u8]) -> Res<Image> { Image::picture(w, h, px
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct Push { pub tex: u32, pub k: f32, pub screen: [f32; 2], pub at: [f32; 2], pub turn: [f32; 4], pub part: [f32; 4], pub place: [f32; 2], pub front: [f32; 2], pub zoom: f32, pub wide: u32, pub tint: [f32; 4] }
 pub fn put(p: &Push) { gpu().push(p); gpu().d.vkCmdDraw(gpu().cmd(), 4, 1, 0, 0); }
 /// Draws pictures onto a finished picture, one at a time. map: the round map
-pub fn flat(map: bool) -> Res<Pipe> { gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: if map { spv!("sprite.frag.map") } else { spv!("sprite.frag") }, colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, cover: true, ..Look::default() }) }
+pub fn flat(map: bool) -> Res<Pipe> { gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: if map { spv!("sprite.frag.map") } else { spv!("sprite.frag") }, colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, ..Look::default() }) }
 /// The same picture with its colours multiplied by how much of it is there
 pub fn premultiplied(px: &[u8]) -> Vec<u8> { let mut px = px.to_vec(); for p in px.chunks_exact_mut(4) { for k in 0..3 { p[k] = (p[k] as u32 * p[3] as u32 / 255) as u8; } } px }
 fn f<const N: usize>(v: [f64; N]) -> [f32; N] { v.map(|x| x as f32) }
@@ -26,13 +26,13 @@ fn f<const N: usize>(v: [f64; N]) -> [f32; N] { v.map(|x| x as f32) }
 const SHEET: i32 = 2048; const TILE: usize = 512; const AROUND: f64 = 520.; // streets of the cells around the car, a pixel per metre; the sheet repeats every 2048 m
 type Cell = (i32, i32);
 
-struct Ready { size: (i32, i32), car: u32, mph: bool, panel: Sprite, digits: Vec<Sprite>, key: Sprite, house: Sprite, drop: Sprite, north: Sprite }
+struct Ready { size: (i32, i32), car: u32, mph: bool, panel: Sprite, digits: Vec<Sprite>, /* gears by hand, not in the game: R, N, 1 and so on */ gears: Vec<Sprite>, /* full bars of the boost and of the car's state, drawn over the empty ones on the panel as far as they go */ bars: [Sprite; 2], key: Sprite, house: Sprite, drop: Sprite, north: Sprite, /* indicators, left and right: not in the game */ turns: [Sprite; 2] }
 pub struct Hud { plain: Pipe, map: Pipe, sheet: Image, tiles: [Option<Cell>; 16], world: Arc<World>, jobs: Arc<Jobs>, send: Sender<(Cell, Vec<u8>)>, back: Receiver<(Cell, Vec<u8>)>, waiting: usize, arrows: Image, ready: Option<Ready>, pub mph: bool, pub wide: bool }
 
 /// A letter as a shape, `px` high, its middle at x and the baseline at y
 fn letters(font: &str, weight: i32, sign: &str, px: f64, x: f64, y: f64) -> Path {
     let (mut at, mut out) = (0., Path::default());
-    for c in sign.chars() { let (l, step) = win::letter(font, weight, c); out.0.extend(Path(l).moved([px, 0., 0., px, at, 0.]).0); at += step * px; }
+    for c in sign.chars() { let (l, step) = system::letter(font, weight, c); out.0.extend(Path(l).moved([px, 0., 0., px, at, 0.]).0); at += step * px; }
     out.moved([1., 0., 0., 1., x - at / 2., y])
 }
 /// A key of the keyboard, 33x33
@@ -67,7 +67,7 @@ impl Hud {
     /// Paints what is new since the last frame: another car, another size of the window. Before `draw`, outside of drawing
     pub fn ready(&mut self, media: &Media, car: u32, w: i32, h: i32) -> Res<()> { if self.ready.as_ref().is_none_or(|r| (r.size, r.car, r.mph) != ((w, h), car, self.mph)) { self.ready = Some(self.prepare(media, car, w, h)?); gpu().wait(); } Ok(()) }
     /// pos: car position, dir: where the camera looks, front: where the car points. Draws on the current target, over the finished picture.
-    pub fn draw(&self, media: &Media, w: i32, h: i32, pos: V3, dir: V3, front: V3, kmh: f64) {
+    pub fn draw(&self, media: &Media, w: i32, h: i32, pos: V3, dir: V3, front: V3, kmh: f64, lamps: u8, much: [f64; 2], gear: Option<i32>) {
         let Some(r) = &self.ready else { return }; let k = (w as f64 / 1280.).min(h as f64 / 720.); let left = (w as f64 / 2. - 135. * k).round(); let screen = [w as f64, h as f64];
         let l = dir[0].hypot(dir[2]); let look = if l > 0. { [dir[0] / l, dir[2] / l] } else { [0., 1.] }; let zoom = SCALE * if self.wide { 3. } else { 1. };
         let g = gpu(); g.bind(&self.map); g.push(&Push { tex: self.sheet.tex, k: k as f32, screen: f(screen), at: f([left, 0.]), turn: f([270. * k, 0., 0., 180. * k]), part: f([0., 0., 270., 180.]), place: f([pos[0] + 256., pos[2] + 256.]), front: f(look), zoom: zoom as f32, wide: self.wide as u32, ..Push::default() }); g.d.vkCmdDraw(g.cmd(), 4, 1, 0, 0); g.bind(&self.plain);
@@ -86,8 +86,12 @@ impl Hud {
         self.sprite(screen, &self.arrows, [c, s, -s, c], [left + X * k - (c - s) / 2., ME * k - (s + c) / 2.], [29. * e, 103. / 128., 24. * e, 24. / 128.]);
         self.sprite(screen, &r.key.tex, [r.key.w, 0., 0., r.key.h], [left + r.key.x, r.key.y], [0., 0., 1., 1.]);
 
-        self.still(screen, &r.panel); let shown = if self.mph { kmh / 1.609344 } else { kmh }; let text = format!("{}", (shown + 0.5).floor().clamp(0., 999.));
+        for (t, bit) in r.turns.iter().zip([2, 4]) { if lamps & bit > 0 { self.still(screen, t); } }
+        self.still(screen, &r.panel);
+        for (s, part) in r.bars.iter().zip(much) { let part = clamp(part, 0., 1.); if part > 0. { self.sprite(screen, &s.tex, [s.w * part, 0., 0., s.h], [s.x, s.y], [0., 0., part, 1.]); } }
+        let shown = if self.mph { kmh / 1.609344 } else { kmh }; let text = format!("{}", (shown + 0.5).floor().clamp(0., 999.));
         for (i, c) in text.bytes().enumerate() { self.still(screen, &r.digits[(text.len() - i - 1) * 10 + (c - b'0') as usize]); }
+        if let Some(s) = gear.and_then(|g| r.gears.get((g + 1).max(0) as usize)) { self.still(screen, s); }
     }
 
     fn prepare(&self, media: &Media, car: u32, w: i32, h: i32) -> Res<Ready> {
@@ -100,8 +104,11 @@ impl Hud {
         d.fill(&Path::rect(0., 617.5, 400., 1.5), &Paint::across(0., 400., &[(0., hex("#ffffff1c")), (1., hex("#fff0"))]));
         key(&mut d, 127., 579., "~"); write(&media.letters, &mut d, "HINT", 166., 607., 22., 0., 1.);
         let stops = |s: &[(f64, &str)]| s.iter().map(|q| (q.0, hex(q.1))).collect::<Vec<_>>();
-        bar(&mut d, 132.5, 535., 629.2, &stops(&[(0., "#808080"), (0.1, "#9b9b9b"), (0.3, "#b2b2b2"), (0.5, "#bfbfbf"), (1., "#d6d6d6")]), "#00000048", [10.5, 19.4, 0.3], true);
-        bar(&mut d, right + 983.8, right + 1152., 629.2, &stops(&[(0., "#f98b10"), (0.12, "#fa9a10"), (0.5, "#faae11"), (1., "#f7c50f")]), "#00000045", [10.8, 19.5, 0.6], false);
+        let (grey, amber) = (stops(&[(0., "#808080"), (0.1, "#9b9b9b"), (0.3, "#b2b2b2"), (0.5, "#bfbfbf"), (1., "#d6d6d6")]), stops(&[(0., "#f98b10"), (0.12, "#fa9a10"), (0.5, "#faae11"), (1., "#f7c50f")])); let none = stops(&[(0., "#2b2b2b"), (1., "#363636")]);
+        let boost = |d: &mut Canvas, c: &[(f64, Rgba)], full: bool| bar(d, 132.5, 535., 629.2, c, "#00000048", [10.5, 19.4, 0.3], full); let state = |d: &mut Canvas, c: &[(f64, Rgba)]| bar(d, right + 983.8, right + 1152., 629.2, c, "#00000045", [10.8, 19.5, 0.6], false);
+        boost(&mut d, &none, false); state(&mut d, &none);
+        let alone = |a: f64, b: f64, paint: &dyn Fn(&mut Canvas)| { let (px, py) = (((a - 4.6) * k).floor(), (bottom - (720. - 628.) * k).floor()); let mut d = Canvas::new(((b - a + 4.6) * k).ceil() as usize + 1, (29. * k).ceil() as usize + 1, k, px / k, 720. - (bottom - py) / k); paint(&mut d); Sprite::new(&d, px, py) };
+        let bars = [alone(132.5, 535., &|d| boost(d, &grey, true))?, alone(right + 983.8, right + 1152., &|d| state(d, &amber))?];
         if let Some(l) = media.labels.get(&car) { for (g, bottom) in [(l.badge, 582.), (l.plate, 607.5 + l.plate.map_or(0., |g| g.from[3]) * 0.425)] {
             if let Some(g) = g { let [_, _, w, h] = g.from; d.image(&media.plates, g.from, [right + 1019. + (g.at[0] - 50.) * 0.85, bottom - h * 0.85, w * 0.85, h * 0.85], same); }
         } }
@@ -113,6 +120,7 @@ impl Hud {
             let x = right + 1147.5 - place as f64 * 27.5; let (px, py) = ((x * k).floor(), (bottom - (720. - 586.) * k).floor()); let mut d = Canvas::new((27.4 * k).ceil() as usize + 1, (38. * k).ceil() as usize + 1, k, px / k, 720. - (bottom - py) / k);
             d.alpha = 0.72; if let Some(q) = media.digits.glyphs.get(&(48 + c)) { d.image(&media.digits.sheet, q.from, [x, 586., 27.4, 38.], same); } digits.push(Sprite::new(&d, px, py)?);
         } }
+        let mut gears = vec![]; for c in ["R", "N", "1", "2", "3", "4", "5", "6", "7", "8"] { let (px, py) = (((right + 1150.) * k).floor(), (bottom - (720. - 580.) * k).floor()); let mut d = Canvas::new((26. * k).ceil() as usize + 1, (24. * k).ceil() as usize + 1, k, px / k, 720. - (bottom - py) / k); d.alpha = 0.9; write(&media.letters, &mut d, c, right + 1155., 600., 17., 0.2, 0.95); gears.push(Sprite::new(&d, px, py)?); }
         let (kx, ky) = ((2. * k).floor(), (36. * k).floor()); let mut d = Canvas::new((35. * k).ceil() as usize, (35. * k).ceil() as usize, k, kx / k, ky / k); key(&mut d, 2.5, 36.5, "TAB"); let key = Sprite::new(&d, kx, ky)?;
         // garage
         let mut d = small(30.); let ink = hex("#101214");
@@ -123,7 +131,8 @@ impl Hud {
         let mut d = small(32.); let ink = Paint::Flat(hex("#0b0b0c"));
         for (r, tip, c) in [(10.2, 14., "#0b0b0c"), (9., 12., "#fff")] { let mut p = Path::arc(0., 0., r, 0.7, TAU - 0.7); p.push((tip, 0.)); d.fill(&Path(vec![p]), &Paint::Flat(hex(c))); }
         let drop = Sprite::new(&d, 0., 0.)?; let mut d = small(18.); d.fill(&Path::disc(0., 0., 7.3), &ink); d.fill(&letters("Arial Black", 900, "N", 11., 0., 4.), &Paint::Flat([1.; 4])); let north = Sprite::new(&d, 0., 0.)?;
-        Ok(Ready { size: (w, h), car, mph: self.mph, panel, digits, key, house, drop, north })
+        let turn = |x: f64, s: f64| { let mut d = small(26.); for (grow, c) in [(1.18, "#0b0b0c"), (1., "#35d04a")] { d.fill(&Path::poly(&[(-11., 0.), (0., -9.), (0., -4.), (10., -4.), (10., 4.), (0., 4.), (0., 9.)].map(|(x, y): (f64, f64)| (x * s * grow, y * grow))), &Paint::Flat(hex(c))); } Sprite::new(&d, (x * k).round(), (bottom - 134. * k).round()) };
+        let turns = [turn(right + 1166., 1.)?, turn(right + 1196., -1.)?]; Ok(Ready { size: (w, h), car, mph: self.mph, panel, digits, gears, bars, key, house, drop, north, turns })
     }
 }
 

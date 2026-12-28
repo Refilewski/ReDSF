@@ -1,0 +1,137 @@
+# Systems and hardware: Linux, NVIDIA, ARM64, Android, weak and strong computers
+
+The user's wishes of 2026-12-28: the whole project on as many systems as possible, on the worst and the best hardware; Linux and NVIDIA built in so strongly that the picture equals the one on a Radeon; one choice between DirectX 12, Vulkan or something else, "so that it is best"; minimum and recommended requirements. Added the same day: processors of the kind ARM64, old devices, and perhaps help for Android through GameNative and Winlator.
+Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check before relying on it).
+
+## State (2026-12-28)
+
+| System | State |
+|---|---|
+| Windows x64 | everything is tried here (RX 9070, and the card inside the Ryzen) |
+| Linux x64 | runs in Debian 13 under WSL on Mesa's software driver (lavapipe): the tests, pictures of Original, Console and Modern with rays, 0 Vulkan errors, the window on Wayland (about 1.3 pictures a second, the processor draws). **Not tried:** a real graphics card, X11 (stopped here because `libxkbcommon-x11.so` is missing), sound, pads, folder window |
+| Windows ARM64 | `build.ps1 -Arm` makes the program; never started |
+| Linux ARM64 | the code is checked by the compiler; never started |
+| macOS | the code is checked by the compiler; never started. Needs MoltenVK. No rays there: spirv-cross cannot translate the 8 shaders that ask rays, so Original, and Modern with the light of Original |
+| GeForce | never tried. Nothing of a maker is needed any more; DLSS is written |
+| Intel | never tried. Its clock (36 bits), its rule for pictures beside buffers in memory and the missing 64-bit integers are taken care of |
+
+- **One picture on two drivers:** Original at 640x360 differs by 2.4 of 255 in the mean between the RX 9070 and lavapipe, Modern at 320x180 by 4.2. Seen: white dots on the road and a few on chrome, only on lavapipe. They are in the picture of marks on the asphalt (`m.marks`) as it is read, so the driver seems to unpack this compressed picture differently (a guess, not proven). Look for them on the first real GeForce or Intel.
+- **A mistake only Linux could show:** with a single kind of memory (cards inside processors, Macs, lavapipe) the engine wrote into a block that the processor cannot reach, and stopped (`Gpu::take`).
+- **How to try it here:** `wsl -d Debian`, Rust from rustup in the home folder, `CARGO_TARGET_DIR` outside `/mnt/c`, `cargo build --release --locked`; shaders come from `target/spv` when Windows built them before (Debian: package `glslc`). Reading the game through `/mnt/c` takes minutes: `ReDSF --pack FILE` once, then start that file. `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` chooses lavapipe.
+- **Without devices:** `.github/workflows/build.yml` builds all five on GitHub's machines and runs the tests without the game.
+- Needed on Linux: Vulkan 1.3 driver, `libsdl3` for pads and sound (without it neither), `libxkbcommon` (X11: also `libxkbcommon-x11`), the desktop portal for the folder window, zenity for questions (they are written to the console too).
+
+## Libraries of others
+
+| | For what | Licence | Where |
+|---|---|---|---|
+| winit 0.30 | window, keys, mouse on every system | Apache-2.0 | built in (`win.rs`) |
+| rfd 0.18 | questions and choosing a folder with the system's own windows | MIT | built in (`system.rs`) |
+| SDL3 | pads, wheels, Hall keyboards; sound outside Windows | zlib | `third_party/SDL3`, or the system's own |
+| NRD 4.18 | a denoiser to choose, off by default because ours is better (`PICTURE.md`) | NVIDIA RTX SDKs | `nr/NRD.dll`, never in the repository |
+| DLSS 310.9 | smooth edges and a larger picture on GeForce RTX | NVIDIA RTX SDKs | `nr/sdk/nvsdk_ngx_s.lib` is linked in when it is there (`build.rs`, `cfg(ngx)`); the network, `nvngx_dlss.dll` (59 MB, not downloaded), beside the program or in `nr/` |
+
+- **NVIDIA's licence was accepted by the user on 2026-12-28**, for both. It wants: no file of theirs in an open repository, their names on the loading screen and in About (`lent` in `menu.rs`), the licence text with the program, their written word before advertising with them, and a notice before anything is sold. `third_party/` is **not** ignored by git, `nr/` is.
+- **DLSS** (`dlss.rs`): in the menu only when a GeForce, the file and the driver say yes; Auto does not choose it, because nobody has seen it. On the RX 9070 it was only seen refusing (0xBAD00001, "not supported"), and TAA took over. `DSF_DLSS=1` asks on any card. Its structures were measured with the C++ compiler. To check on a GeForce: the direction of movement and jitter, the log lines `NGX:`.
+- **NRD** built here: `cmake` with `NRD_EMBEDS_SPIRV_SHADERS=ON`, without DXBC and DXIL, static runtime, `SHADERMAKE_FIND_DXC=OFF` with the `dxc` of the Vulkan SDK (else it downloads 74 MB by itself).
+- Looked at and left out: `ash` (our `vk.rs` is made from the headers), `serde_json`, `png` and sound decoders (ours are small and work), a physics engine (ours follows the game). Open Image Denoise would fit the photo mode only.
+
+## The choice: Vulkan stays
+
+| | Vulkan | DirectX 12 |
+|---|---|---|
+| Windows 10 and 11 | yes | yes |
+| Linux, Steam Deck | yes, by itself | only translated into Vulkan (vkd3d-proton) |
+| Radeon, GeForce, Intel | all three | all three |
+| what we have | the whole engine, all shaders, the checks | four small bridges for libraries of AMD and NVIDIA |
+| FSR 4 and AMD's frame generation | yes since the SDK 2.4 (`GRAPHICS.md`, "AMD") | yes |
+| AMD's Ray Regeneration | no | yes |
+
+- DirectX 12 would mean writing the picture again and would lose Linux; two of them at once would double every shader and every test. The others fall out earlier: OpenGL has no ray tracing, Metal is only for the Mac, where the game does not exist.
+- **The rule that makes the picture the same everywhere:** everything that decides how it looks is made by our own shaders in Vulkan. What belongs to a maker (FSR 4, DLSS, DLSS 5, Anti-Lag, Reflex, denoisers) comes only at the end of a frame, can be left out, and has a counterpart of ours. So a GeForce gets the picture of the Radeon and only the last step is another one.
+
+## What was measured (2026-12-28)
+
+One street in driving traffic, without DLSS 5 and frame generation; time of the card for a picture:
+
+| Card | Size | Original, Potato | Original, Low | Modern, Potato | Modern, High |
+|---|---|---|---|---|---|
+| the one inside a Ryzen 7 9800X3D (2 cores of RDNA 2, about the weakest with rays there is) | 1280x720 | **20.9 ms, 48 fps** | 30.5 | 56.2, 18 fps | |
+| RX 9070 | 1920x1080 | 1.2 | | 3.2 | 5.6 |
+| RX 9070 | 2560x1440 | 1.3 | | 3.3 | 4.9 to 6.8 |
+
+**Later on 2026-12-28, after `cull.rs`** (`README.md`, "What is not drawn"): the weakest card, Original Potato at 720p, needs 9 to 12 ms with 60 cars and 60 people, so 80 to 110 fps; Modern Potato 50 ms, Modern Lowest 37 ms (27 fps); Lowest is called Potato since later that day, the old Potato is gone. See "Weak computers" there.
+
+Memory of the computer 0.7 GB in use, 2 GB asked for; of the card 1.4 GB in Original, 2.4 GB in Modern at 720p (2.5 at 1440p). The program is 10 MB, the game 11 GB. Vulkan errors 0 on both cards. The processor: 6 s of work in a run of 3.5 s with 60 cars and 60 people, loading included; a slow processor was not tried.
+Try a card: `DSF_GPU="(TM) Graphics"` (a part of its name). `DSF_NO_RAYS=1`: a card without ray tracing. `DSF_NO_AMD=1`: without AMD's extensions.
+
+## Requirements, first version
+
+In the README of the repository too. Only the two cards above were measured.
+
+| | Minimum: Original, Potato or Low, 1280x720 to 1920x1080 | Recommended: Modern, High, 2560x1440 |
+|---|---|---|
+| System | Windows 10 64-bit (*estimated*; tried only on 11) | Windows 11 |
+| Processor | 4 cores (*estimated*) | 6 to 8 newer cores (*estimated*) |
+| Memory | 8 GB (*from the measured 2 GB*) | 16 GB |
+| Card | Vulkan 1.3, 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc or the one inside a newer processor (*estimated*, the last one measured) | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better (*estimated*); measured: RX 9070 |
+| Disk | 11 GB for the game's files | the same, more with the larger textures |
+
+To do before a release: a real GeForce, a real Intel, Windows 10, a computer with 8 GB and an old processor. Nobody here has them: a zip for testers with one command that takes the pictures of `shots.py`, the times and the log, and packs them.
+
+## ARM64, old devices, Android
+
+Looked up on 2026-12-28, nothing was tried on such a device; nobody here has one.
+
+**What the code still needs for phones and boards**
+
+| Obstacle | Where | What to do |
+|---|---|---|
+| BC textures are demanded | `gpu.rs`, features and the upload of a DDS | ask whether the card has them; otherwise unpack BC1 and BC3 while loading (4 to 8 times the memory, so smaller textures), later ETC2 or ASTC. Missing in 63 % of the Android reports on vulkan.gpuinfo.org, 2 % on Windows |
+
+Done on 2026-12-28: no 64-bit integers and no pictures read without a format in the shaders; a card that lacks something is named with what is missing (`lacks`); the list of functions after a crash is left out on ARM64.
+
+The reports count every device ever sent in, old ones too: they show what is missing, not how many people have it.
+
+**ARM64 computers** (Snapdragon with Windows 11; Linux boards, Macs with Asahi)
+- Today's x64 program should already start on Windows 11 for ARM, translated by the system; Qualcomm names Vulkan 1.3 for the Adreno X1. Not tried.
+- Our own build works since 2026-12-28 (`build.ps1 -Arm`; where the Windows SDK has no `dbghelp.lib` for ARM64, the script makes it). SDL3.dll for ARM64 is not here, so no pads there.
+- AMD's and NVIDIA's DLLs are x64 only (*from memory*): there the engine uses its own last step.
+- **Testing without a device:** GitHub's ARM64 machines, see "State". No real graphics card there, so nothing about speed or picture.
+
+**Android through GameNative and Winlator**
+- Both run the *Windows* program: Wine, with Box64 or FEX translating the processor. We need no Android app, only a Windows program that asks for little. GameNative takes games from outside the shops too ("custom games"). It is GPL-3.0 and Winlator LGPL-2.1: read, copy nothing.
+- **Snapdragon (Adreno) first:** BC textures in hardware, and the free driver Turnip has Vulkan 1.3 on the 600 series and 1.4 on the 700 series. **Mali, Xclipse, PowerVR second:** no BC textures; the two table rows above decide it, although some wrappers unpack them by themselves.
+- What we can do: a profile for them (Original, Potato, half the size with our own scaling, no rays, fewer cars and people, smaller textures, at most about 1 GB on the card), start without questions, find the game beside the program, big letters in the menu, everything playable with a pad (their controls on the screen become a pad or keys). The bridges to DirectX 12 stay silent under Wine, as for Proton.
+- Then a page of settings that work, and a request to testers: phone, chip, driver, the log. The game's 11 GB have to be copied to the device by its owner.
+- Honest expectation: the weakest card measured here needs 20.9 ms at 720p; a strong Snapdragon may reach 30 fps (*a guess*), old phones will not.
+
+**Old computers.** *From memory, check:* GeForce from the GTX 750 and 900 on, Radeon from the RX 400 on, Intel inside processors from the 6th generation on have Vulkan 1.3 on Windows; older Radeons (GCN) have it on Linux through Mesa. GeForce 600 and 700 (Kepler) stop at 1.2.
+Going down to Vulkan 1.2 with extensions would be a second way through `gpu.rs`: only when testers show that somebody needs it. No Windows 7 and 8 (Rust itself needs 10), no 32-bit systems. For those the original game remains.
+
+## Order
+
+1. **Window, devices and sound:** done. The window went to winit instead of SDL3 (the user's word, 2026-12-28), pads, wheels and the sound outside Windows to SDL3.
+2. **Linux:** done as far as it goes without a real one. Next: a tester, or a USB stick, with a real card: speed, sound, pads, full screen; then the Steam Deck.
+3. **NVIDIA:** written, needs a tester with a GeForce: `shots.py` there and here, side by side; DLSS; the dots from "State". Then DLSS frame generation, Ray Reconstruction (it needs the whole light with its noise, not only a part) and Reflex by `VK_NV_low_latency2` beside Anti-Lag 2.
+4. **FSR 4 through Vulkan** instead of DirectX 12 (SDK 2.4, `GRAPHICS.md`, "AMD"): it saves the way there and back and works on Linux.
+5. **Weak computers.** The goal of 60 fps at 720p in Original is reached on the card above (12 ms, 2026-12-28). Modern has the step Potato (at first called Lowest) since 2026-12-28: 37 instead of 50 ms, so 27 fps; the shapes (9.7 ms), reflections (4.8), rays (7.4), smoothing (8) and lens (4) are what is left. Where the time goes there: `--frames 60` with `DSF_GPU`. Ideas: a shorter view, fewer cars and people by the time of the processor, BC textures as they are; the first start asks for nothing and chooses the quality by a short measurement.
+6. **Strong computers.** Max and more: `GRAPHICS.md`, "Cinematic Ultra"; more than one generated picture; HDR is there; screens of 21:9 and 32:9, 4K and 8K were not tried.
+7. **ARM64, old devices, Android:** the section above. First its table (it helps old computers as well), then the ARM64 build with GitHub's machines, then the profile for them together with point 5, then testers with GameNative and Winlator. Pads and SDL3 (point 1) come before Android.
+8. **The mod** (`../../mod`). It sits on DXVK, so its base is Vulkan and works on Linux through Proton in principle. DLAA on every RTX and DLSS 5 on an RTX 50 come from its author; our own steps (facades, AO, GI, reflections) run in a helper with DirectX 12 and were tried only on a Radeon. To look at: the helper under vkd3d-proton, FSR 3 where FSR 4 is not, `opennr-test` only for a Radeon.
+
+## VR
+
+The user's wish of 2026-12-28. The headset is a Meta Quest 3. **Written, put aside at the user's word on 2026-12-28** (`src/xr.rs`, both eyes in `render.rs`). It works with a pretended headset only (`--vr pretend`, `--shot p.png --vr`): both eyes, the seat, the sheet with menu and instruments, no Vulkan errors, about 10 ms of the card's time for both eyes; never tried with a real one. Left: the cabin seen from the seat is nearly black in both styles (raising the baked shade and an even light for materials marked `inside` only gave bright patches, taken out again: most of the panels do not carry that mark); the structures of `xr.rs` are not compared with the official headers yet (`layouts()` there prints ours; the headers have to be downloaded: ask); a runtime has to be installed for the Quest 3 (Meta Horizon Link, or SteamVR with Steam Link). The plan, after reading our own code:
+
+- **Through OpenXR**, one interface for Quest (Link, Air Link), SteamVR, Index, Pico and so on. The runtime is a DLL of the headset's maker and can be asked directly (`xrNegotiateLoaderRuntimeInterface`), so nothing has to be downloaded.
+- **This computer:** SteamVR is not installed, only leftovers of its folder are there. The runtime set as active is Meta's, but its folder is gone (looked up on 2026-12-28), so an OpenXR program would find none until SteamVR or Meta's program sets itself. That is a system setting: the user's to change. No headset was connected.
+- **What has to change:**
+  1. `gpu.rs` (`start`): the runtime says which extensions of Vulkan it needs and which card; they go into the instance and the device.
+  2. A module `xr`: session, the two pictures of the headset, the time a picture will be shown, places of the head and the eyes.
+  3. `render.rs` (`begin`, `camera`): a view that is not symmetrical, from a matrix instead of "eye, at, angle". What is kept from the picture before (`Last`, smoothing, exposure) once for each eye: at first two `Screen`s.
+  4. The camera: the driver's eyes (seat and steering wheel are known, `Seat` in `cars.rs`), turned by the head; no tilt and shake of the chase camera. The level horizon can be switched on.
+  5. Menu, instruments and hints on a sheet in the room, not on the glass.
+  6. Shift: a dark frame while flying, and no quick flights, against sickness.
+- **Off in VR:** frame generation, motion blur, focus, DLSS 5, dark frame, film grain. Start with Original: 90 pictures a second for two eyes leave 11 ms for both; Original takes 1.3 to 9.9 ms for one picture at 2560 x 1440, Modern 3.3 to 11.5.
+- **Order:** both eyes standing in the car, then driving, then the menu, then Modern. **Tests** without a headset: SteamVR's null driver (from memory, check), and a picture of both eyes with `--shot`.

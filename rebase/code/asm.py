@@ -1,6 +1,6 @@
 """Assembly of a part of Driver.exe, read with Capstone: python asm.py 0x8C0DF0 [end or +length]
 
-Behind a ; stands what the code reads from the file: a constant (= 0.5) or a text (= "..."). "variable": the value is known only in the running game (x32dbg).
+Behind a ; stands what the code reads from the file: a constant (= 0.5) or a text (= "..."). "variable": the value is known only in the running game (live).
 """
 import functools, struct, sys
 from pathlib import Path

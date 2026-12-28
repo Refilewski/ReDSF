@@ -27,7 +27,7 @@ void main(){
   if(m.prog==3 && s.alpha<.02) discard; // g_hAlphaTestRefValue from the GLOBAL_props material
 #ifdef TRACE
   vec3 P=R+f.eye, g=normalize(cross(dFdx(R),dFdy(R))); if(dot(g,E)<0.) g=-g; ivec2 p=ivec2(gl_FragCoord.xy); vec3 about=ao*ambient(n), env=vec3(0.); float sun;
-  if(m.prog==3){ sun=texelFetch(tex2[f.shadow],p,0).r; about=texelFetch(tex2[f.bounce],p/2,0).rgb*f.set0.y; } else sun=blocked(P+g*.004,SUNDIR,.01,1500.,CITY|CAR)<0.?1.:0.; // a decal lies on the car: what was found for the car is good for it too
+  if(m.prog==3){ sun=texelFetch(tex2[f.shadow],p,0).r; about=texelFetch(tex2[f.bounce],p/2,0).rgb*f.set0.y; } else sun=THRIFT?dir:blocked(P+g*.004,SUNDIR,.01,1500.,CITY|CAR)<0.?1.:0.; // a decal lies on the car: what was found for the car is good for it too
   if(m.prog==1||m.reflect_.x*s.back>.01) env=mirror(P,g,reflect(-E,n),length(R),clamp(2.*max(length(dFdx(n)),length(dFdy(n))),.002,.3),CITY|CAR);
   vec3 light=about+max(dot(n,SUNDIR),0.)*SUN*sun; o=vec4(carLight(f,m,s,n,E,ao,sun,light,env,about),s.alpha);
 #else

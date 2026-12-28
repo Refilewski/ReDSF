@@ -1,11 +1,15 @@
 [package]
 name = "dsf"
-version = "0.1.1"
+version = "0.1.2-alpha.1"
 edition = "2021"
 publish = false
 
-# No dependencies on purpose: nothing to download, one small exe. Window, Vulkan calls, PNG and JSON are in src/.
+# winit (Apache-2.0): the window, keys and mouse on every system. SDL3 is not a crate: it is loaded while running, for pads, and for the sound outside Windows (src/system.rs, third_party/SDL3).
+# Without "wayland-csd-adwaita": GNOME gets the window through X11 instead (src/win.rs).
 [dependencies]
+# rfd (MIT): questions of the system and the choice of a folder.
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 
 # The program is ReDSF.exe; the library keeps the short name dsf
 [[bin]]

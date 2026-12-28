@@ -36,7 +36,7 @@ impl Pilot {
         if self.beat % THINK == 0 { let t = std::time::Instant::now(); self.think(r, land, c, traffic, walkers); self.spent += t.elapsed().as_secs_f64(); } self.beat += 1; let input = act(&self.way, 0, &self.plan, c, self.since, self.top()); self.since += 1;
         // how many corners, how many of them sideways
         let go = c.vel[0].hypot(c.vel[2]); let slip = if go > 5. { dot(c.vel, c.x).atan2(dot(c.vel, c.z)).abs() } else { 0. }; if self.way.bend(0, 7).abs() > 0.3 { self.corner = (true, self.corner.1.max(slip)); } else if self.corner.0 { if self.way.bend(0, 3).abs() < 0.1 { self.corners[0] += 1; if self.corner.1.max(slip) > 0.3 { self.corners[1] += 1; } self.corner = (false, 0.); } else { self.corner.1 = self.corner.1.max(slip); } }
-        if len(c.vel) < 1. { self.stuck += DT; } else { self.stuck = 0.; } if self.stuck > 3. { self.back = 1.4; self.stuck = 0.; } if self.back > 0. { self.back -= DT; return Input { gas: 0., brake: 1., steer: -input.steer, hand: false }; } input
+        if len(c.vel) < 1. { self.stuck += DT; } else { self.stuck = 0.; } if self.stuck > 3. { self.back = 1.4; self.stuck = 0.; } if self.back > 0. { self.back -= DT; return Input { gas: 0., brake: 1., steer: -input.steer, hand: false, boost: false, ram: false }; } input
     }
     /// Drops what lies behind and finds out how it goes on
     fn follow(&mut self, r: &Roads, pos: V3, flat: V3, dt: f64) {
@@ -70,9 +70,9 @@ impl Pilot {
 fn act(way: &Way, i: usize, p: &Plan, c: &Vehicle, t: usize, top: f64) -> Input {
     let t = t as f64 / 60.; let go = c.vel[0].hypot(c.vel[2]); let (ahead, dir) = way.at(i, 5. + go * 0.45); let far = 5. + go * 0.45; let goal = sub(add(ahead, right(dir), blend(way.off(i, c.pos), p.side, far, go)), c.pos); let to = dot(goal, c.x).atan2(dot(goal, c.z));
     let slip = if go > 3. { dot(c.vel, c.x).atan2(dot(c.vel, c.z)) } else { 0. }; let sliding = p.to != 0. && t >= p.start && t < p.end; let most = way.most(i, p.grip, if way.off(i, c.pos).abs() > 9. { 11. } else { top });
-    if sliding { let course = (to - slip + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI; let steer = clamp(p.firm * (slip + p.to * p.angle) + 0.8 * course - c.ang[1] * 0.1, -1., 1.); return Input { gas: if go < most + 5. { p.gas } else { 0.15 }, brake: 0., steer, hand: t < p.hand }; }
+    if sliding { let course = (to - slip + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI; let steer = clamp(p.firm * (slip + p.to * p.angle) + 0.8 * course - c.ang[1] * 0.1, -1., 1.); return Input { gas: if go < most + 5. { p.gas } else { 0.15 }, brake: 0., steer, hand: t < p.hand, boost: false, ram: false }; }
     let v = c.speed(); let steer = clamp(to * 3. - c.ang[1] * 0.12, -1., 1.); let brake = if p.pace == 2 { if v > 0.5 { 1. } else { 0. } } else if v > most + 3. { clamp((v - most) / 8., 0.3, 1.) } else if p.pace == 1 && v > 4. { 0.12 } else { 0. };
-    Input { gas: if brake > 0. || p.pace > 0 { 0. } else if v < most { 1. } else { 0.2 }, brake, steer, hand: false }
+    Input { gas: if brake > 0. || p.pace > 0 { 0. } else if v < most { 1. } else { 0.2 }, brake, steer, hand: false, boost: false, ram: false }
 }
 
 /// Drives a plan in the head: how good is it

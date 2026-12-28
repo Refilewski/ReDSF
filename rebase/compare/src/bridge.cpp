@@ -1,9 +1,10 @@
 // dsf_bridge.dll: a bridge to the running Driver.exe 1.04 (PC). attach.exe loads it, also a new version in place of an old one without restarting the game; it writes nothing to the game's folder.
-// Four things, all through the pipe \\.\pipe\dsf-bridge (this computer only):
+// Five things, all through the pipe \\.\pipe\dsf-bridge (this computer only):
 //   1. Lua: a text run in the game's Lua, in the game's thread, between its own calls.
 //   2. Picture: a list of the drawing passes of a frame, and any of them or the finished frame saved to a file.
 //   3. Driving: throttle, brake and steering of the player's car put in before the physics step (on request).
 //   4. Menu: straight into the game, and an answer to the message about Ubisoft's server.
+//   5. Which functions of the game run for the first time (code/live.py).
 // Message: u32 kind, u32 length, content. Answer: u32 state (0 = good), u32 length, content.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -12,6 +13,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
+#include <intrin.h>
 #include <string>
 #include <vector>
 
@@ -354,9 +357,37 @@ uint32_t __fastcall hookMessage(uint32_t self, void*, uint32_t input) {
   closed_++; answer(rd(self + 4), self + 8, 1, self); return 3;
 }
 
+// ---- Which functions run: INT3 in place of the first byte of each. Its first call puts the byte back, so every function stops the game once, for microseconds ----
+constexpr uint32_t kCode = 0x00401000, kCodeSize = 0x9C7200;          // .text
+std::vector<uint8_t> first_, waits_;                                 // the byte that belongs there; 1 waits for the first call, 2 was called or given back
+uint32_t called_[1 << 20]; volatile LONG ncalled_; LONG told_;       // in the order of the calls; how many the last answer has already told
+LONG CALLBACK firstCall(EXCEPTION_POINTERS* e) {
+  uint32_t a = (uint32_t)e->ExceptionRecord->ExceptionAddress - kCode;
+  if (e->ExceptionRecord->ExceptionCode != EXCEPTION_BREAKPOINT || a >= kCodeSize || !waits_[a]) return EXCEPTION_CONTINUE_SEARCH;
+  if (_InterlockedExchange8((char*)&waits_[a], 2) == 1) {            // another thread may stand at the same byte: it only tries again
+    *(volatile uint8_t*)(kCode + a) = first_[a]; LONG n = InterlockedIncrement(&ncalled_); if (n <= (LONG)std::size(called_)) called_[n - 1] = kCode + a;
+  }
+  e->ContextRecord->Eip = kCode + a; return EXCEPTION_CONTINUE_EXECUTION;
+}
+void uncover() { for (uint32_t a = 0; a < waits_.size(); a++) if (waits_[a] == 1 && _InterlockedExchange8((char*)&waits_[a], 2) == 1) *(volatile uint8_t*)(kCode + a) = first_[a]; }
+int cover(const uint32_t* at, size_t n) {                            // how many wait now; the handler and the right to write stay, because a thread may still be on its way
+  if (DWORD p; waits_.empty()) {
+    if (!VirtualProtect((void*)kCode, kCodeSize, PAGE_EXECUTE_READWRITE, &p)) return -1;
+    first_.resize(kCodeSize); waits_.resize(kCodeSize); AddVectoredExceptionHandler(1, firstCall);
+  }
+  int armed = 0;
+  for (size_t i = 0; i < n; i++) {
+    uint32_t a = at[i] - kCode; if (a >= kCodeSize) continue;
+    auto b = (volatile uint8_t*)at[i]; if (*b == 0xCC) continue;
+    first_[a] = *b; waits_[a] = 1; MemoryBarrier(); *b = 0xCC; armed++;
+  }
+  return armed;
+}
+
 // ---- Writing a jump: threads stopped, none of them stands in the changed bytes. Every change is remembered, undo() gives the game its code back. ----
 struct Patch { uint32_t at; uint8_t was[5]; }; std::vector<Patch> patches_;
 bool write(uint32_t at, const uint8_t* b) {
+  uncover();
   DWORD p; if (!VirtualProtect((void*)at, 5, PAGE_EXECUTE_READWRITE, &p)) return false;
   static HANDLE th[1024]; bool done = false;
   for (int k = 0; k < 200 && !done; k++) {
@@ -428,6 +459,16 @@ bool serve(uint32_t kind, std::string& in, std::string& out) {
   if (kind == 9) {                                                   // the console picture in the next photos (Film), empty = the end
     if (phase_ || (!in.empty() && in.size() < sizeof(Film) + kLut + kGrain + 8)) { out = "bad shader of the picture, or a photo is being taken"; return false; }
     film_ = in; return true;
+  }
+  if (kind == 10) {                                                  // which functions run: addresses = wait for their first calls, empty = those called since the last question, "end" = no more waiting
+    if (in == "end") { uncover(); return true; }
+    if (in.empty()) {
+      if (waits_.empty()) { out = "nothing waits"; return false; }
+      LONG n = ncalled_; if (n > (LONG)std::size(called_)) n = (LONG)std::size(called_);
+      for (; told_ < n; told_++) { while (!called_[told_]) Sleep(0); out.append((char*)&called_[told_], 4); }
+      return true;
+    }
+    int n = in.size() % 4 ? -1 : cover((uint32_t*)in.data(), in.size() / 4); out = n < 0 ? "bad addresses, or the code cannot be written to" : std::to_string(n); return n >= 0;
   }
   if (kind == 7) {                                                   // a new version of the bridge waits: give the game its code back and close the pipe. This library stays in memory, because a thread of the game may be in it right now
     at_ = -1; gone_ = true; WaitForSingleObject(watch_, 2000); undo();

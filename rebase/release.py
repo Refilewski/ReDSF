@@ -1,35 +1,90 @@
-"""Makes the file for a release on GitHub: python rebase/release.py -> rebase/engine/target/ReDSF-<version>-windows.zip
+"""Makes the files for a release on GitHub: python rebase/release.py -> rebase/engine/target/ReDSF-<version>-windows-x64.zip
 
-One exe with a note and the licences. The version is in engine/Cargo.toml. It stops when anything of the game or of this computer would get inside.
+The program, SDL3.dll for pads, NRD.dll with NVIDIA's licence, a note and the licences. The version is in engine/Cargo.toml.
+--others FOLDER: also packs the programs for other systems that GitHub built (gh run download RUN -D FOLDER; see .github/workflows/build.yml).
+It stops when anything of the game or of this computer would get inside.
 """
-import re, subprocess, sys, zipfile
+import argparse, io, json, re, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/release/ReDSF.exe"
-NOTE = """ReDSF {v} (ReDriver San Francisco)
+HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/release/ReDSF.exe"; SDL = ENGINE / "third_party/SDL3"; NRD = ENGINE / "nr/NRD.dll"; NVIDIA = [ENGINE / f"nr/sdk/{n} licence.txt" for n in ("DLSS", "NRD")]
+NOTE = """ReDSF {v} (ReDriver San Francisco), {system}
 A fan-made engine for the PC version of Driver: San Francisco (1.04). Not connected with Ubisoft.
 
+This is a test version (alpha). {state}
+
 You need your own copy of the game: none of it is in this file.
-1. Put ReDSF.exe in a folder of its own, for example C:\\Games\\ReDSF. It keeps its settings there.
-2. Start it. If it does not find the game, choose the folder with Driver.exe. ReDSF only reads it and changes nothing in it.
-3. Enter: drive. Esc: menu (style, quality, cars, places, keys).
+{steps}
 Another folder later: Esc, About, "Choose the folder of the game".
 
-Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver. The Modern style also needs ray tracing.
-Windows may warn that it does not know the program: it is not signed.
+{needs} The Modern style also needs ray tracing.
 There are no missions yet.
+When something is wrong: the folder "logs" beside the program has a file for every start.
 """
+STEPS = """1. Put all files in a folder of their own, for example {place}. ReDSF keeps its settings there.
+2. Start {name}. If it does not find the game, choose the folder with Driver.exe{by}. ReDSF only reads it and changes nothing in it.
+3. Enter: drive. Esc: menu (style, quality, cars, places, keys)."""
+WINDOWS = "Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver.{more}\nWindows may warn that it does not know the program: it is not signed."
+LINUX = "Needs a driver with Vulkan 1.3 and libxkbcommon (X11: also libxkbcommon-x11). Pads and sound need SDL3 (libsdl3), the window for choosing a folder needs a desktop portal."
+SYSTEMS = { # folder of GitHub: system, Rust's name of it, what is known, how to start, what it needs
+    "windows-x64": ("Windows x64", "x86_64-pc-windows-msvc", "It was made and tried on a Radeon RX 9070. GeForce and Intel cards were never tried.", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="""
+
+DLSS (GeForce RTX, never tried on one): put nvngx_dlss.dll beside ReDSF.exe (github.com/NVIDIA/DLSS, lib/Windows_x86_64/rel), then choose DLSS under Graphics, Anti-aliasing.
+NRD.dll is NVIDIA's denoiser, for Custom, Advanced. It is off, and ReDSF runs without the file too. This software contains NVIDIA DLSS and NVIDIA RTX NRD; the licence is in NVIDIA-LICENCE.txt.""")),
+    "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "Nobody has started this build yet: it was only built, on GitHub's machines. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
+    "linux-x64": ("Linux x64", "x86_64-unknown-linux-gnu", "It was tried only in Debian under WSL, where the processor draws: never on a real graphics card. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX),
+    "linux-arm64": ("Linux ARM64", "aarch64-unknown-linux-gnu", "Nobody has started this build yet: it was only built, on GitHub's machines. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX)}
+
+
+def version(): return re.search(r'(?m)^version = "([^"]+)"', (ENGINE / "Cargo.toml").read_text("utf8"))[1]
+
+
+def crates(target):
+    """The licences of everything from crates.io that is built in, each text once"""
+    tree = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target], cwd=ENGINE, check=True, capture_output=True, text=True, encoding="utf8").stdout); texts, names = {}, []
+    kinds = {n["id"]: [d["pkg"] for d in n["deps"] if any(k["kind"] is None for k in d["dep_kinds"])] for n in tree["resolve"]["nodes"]}; root = tree["resolve"]["root"]; used, todo = set(), [root]
+    while todo:
+        if (p := todo.pop()) not in used: used.add(p); todo += kinds[p]
+    for p in sorted((p for p in tree["packages"] if p["id"] in used and p["id"] != root), key=lambda p: p["name"]):
+        name = f"{p['name']} {p['version']}"; names.append(f"{name} ({p['license']})")
+        for f in sorted(Path(p["manifest_path"]).parent.glob("*")):
+            if f.is_file() and re.match(r"(?i)(licen[cs]e|copying|copyright|notice)", f.name): texts.setdefault(f.read_text("utf8", "replace").replace("\r", "").strip(), []).append(name)
+    return "Libraries from crates.io, built in\n\n" + "\n".join(names) + "".join(f"\n\n---- {', '.join(dict.fromkeys(n))}\n\n{t}" for t, n in texts.items())
+
+
+def licences(target, sdl):
+    own = "\n\n".join(f"{n}\nused for {w}\n\n{(HERE / 'lib' / d / 'LICENSE').read_text('utf8').strip()}" for n, w, d in (("driversf-forza, github.com/xob0t/driversf-forza", "reading the cars", "driversf-forza"), ("worldlod from dsf-enhanced, github.com/xob0t/dsf-enhanced", "reading the city", "worldlod")))
+    return (own + ("\n\nSDL3, github.com/libsdl-org/SDL\nused for pads\n\n" + (SDL / "LICENSE.txt").read_text("utf8").strip() if sdl else "") + "\n\n" + crates(target) + "\n").replace("\r", "")
+
+
+def checked(f):
+    data = f.read_bytes()
+    for what in (Path.home().name.encode(), str(HERE.parents[1].name).encode()):
+        if what in data or what.decode().encode("utf-16-le") in data: sys.exit(f"{f} has a trace of this computer in it: {what.decode()}")
+    if len(data) > 60 << 20: sys.exit(f"{f} is too large ({len(data) >> 20} MB): are files of the game inside?")
+    return data
+
+
+def pack(key, files):
+    """files: name in the package, content"""
+    system, target, state, steps, needs = SYSTEMS[key]; v = version(); files = [*files, ("README.txt", NOTE.format(v=v, system=system, state=state, steps=steps, needs=needs).encode()), ("LICENCES.txt", licences(target, any(n == "SDL3.dll" for n, _ in files)).encode())]
+    if key.startswith("windows"):
+        out = ENGINE / f"target/ReDSF-{v}-{key}.zip"
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for n, d in files: z.writestr(n, d.replace(b"\r", b"").replace(b"\n", b"\r\n") if n.endswith(".txt") else d)
+    else:
+        out = ENGINE / f"target/ReDSF-{v}-{key}.tar.gz"
+        with tarfile.open(out, "w:gz") as z:
+            for n, d in files: i = tarfile.TarInfo(f"ReDSF/{n}"); i.size = len(d); i.mode = 0o755 if n == "ReDSF" else 0o644; z.addfile(i, io.BytesIO(d))
+    print(f"{out}\n  {out.stat().st_size / 1e6:.1f} MB: {', '.join(n for n, _ in files)}")
 
 
 def main():
-    subprocess.run(["pwsh", "-NoProfile", "-File", str(ENGINE / "build.ps1")], check=True); exe = EXE.read_bytes(); v = re.search(r'(?m)^version = "([\d.]+)"', (ENGINE / "Cargo.toml").read_text("utf8"))[1]
-    for what in (Path.home().name.encode(), str(HERE.parents[1].name).encode()):
-        if what in exe or what.decode().encode("utf-16-le") in exe: sys.exit(f"The program has a trace of this computer in it: {what.decode()}")
-    if len(exe) > 20 << 20: sys.exit(f"The program is too large ({len(exe) >> 20} MB): are files of the game inside?")
-    licences = "\n\n".join(f"{n}\nused for {w}\n\n{(HERE / 'lib' / d / 'LICENSE').read_text('utf8').strip()}" for n, w, d in (("driversf-forza, github.com/xob0t/driversf-forza", "reading the cars", "driversf-forza"), ("worldlod from dsf-enhanced, github.com/xob0t/dsf-enhanced", "reading the city", "worldlod")))
-    out = ENGINE / f"target/ReDSF-{v}-windows.zip"
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z: z.write(EXE, "ReDSF.exe"); z.writestr("README.txt", NOTE.format(v=v).replace("\n", "\r\n")); z.writestr("LICENCES.txt", licences.replace("\r", "").replace("\n", "\r\n"))
-    print(f"{out}\n{out.stat().st_size / 1e6:.1f} MB: {', '.join(i.filename for i in zipfile.ZipFile(out).infolist())}")
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--others", type=Path); a = a.parse_args()
+    subprocess.run(["pwsh", "-NoProfile", "-File", str(ENGINE / "build.ps1")], check=True)
+    pack("windows-x64", [("ReDSF.exe", checked(EXE)), ("SDL3.dll", (SDL / "SDL3.dll").read_bytes()), ("NRD.dll", checked(NRD)), ("NVIDIA-LICENCE.txt", b"\n\n\n".join(f.stem.encode() + b"\n\n" + f.read_bytes() for f in NVIDIA))])
+    for key in SYSTEMS:
+        if a.others and key != "windows-x64" and (d := a.others / key).is_dir(): f = d / ("ReDSF.exe" if key.startswith("windows") else "ReDSF"); pack(key, [(f.name, checked(f))])
 
 
 if __name__ == "__main__": main()

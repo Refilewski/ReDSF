@@ -1,0 +1,166 @@
+# Names for functions of the car, guessed by three Haiku agents from the pseudo-C on 2026-12-27; gamecode.py shows them as guesses.
+# About one in five is wrong (README.md, "Names from cheap agents"). Checked in the code or with live: move the line to names.txt. Wrong: delete it.
+# address, name, what it does; between them a tab
+0x4155f0	vehicle.5b4.pairDelta	Returns the difference of two stored four-float records at index a2, minus an optional correction, passed to a vector routine.
+0x534e00	car.a54.setup	Stores three inputs, measures four corners of the vehicle's helper object, sets extents, then calls car.a54.532c20.
+0x567580	vehicle.partMatrix	If a linked part is present and active, computes its transform and copies the 4x4 matrix into the vehicle at +0x84.
+0x5b37c0	car.historyAverage	Averages successive differences of the stored four-float list, that is last minus first over count minus one.
+0x5b3ae0	list.erase	Takes one four-float entry out of a list of the camera and moves the later ones down.
+0x5b3bf0	list.push	Adds a four-float entry to a list of the camera; when five are stored, drops the oldest first.
+0x871ca0	physicsCar.setMode2	Requests state 2 on the car's sub-object at 1150 and returns true; with an extra handle set, also tests a value.
+0x871ce0	physicsCar.setMode0	Requests state 0 on the car's sub-object at 1150 and returns true; with an extra handle set, also tests a value.
+0x871d20	physicsCar.setMode1	Requests state 1 on the car's sub-object at 1150 and returns true; with an extra handle set, also tests a value.
+0x871ec0	physicsCar.activateParts	Loops over the car's table of part entries, activates those of four kinds, then refreshes the controller state.
+0x873030	physicsCar.setMode	Switches the car to mode 0 to 3 through its mode helpers, stores the mode when accepted and returns success.
+0x874a10	physicsCar.paintColour	Sets the car's RGBA colour to grey by default, then to a table entry matching its key when one exists.
+0x875800	physicsCar.listHandles	Writes up to a2 handles for the car's parts, or stored ones, into the array and returns how many.
+0x8758b0	physicsCar.setAppearance	Stores two ids from the input, updates the sub-object with them and refreshes the car's paint colour.
+0x876530	physicsCar.setLevel	Stores a level index, capped at 7 when a flag is set, and applies two table values taken from it.
+0x8766a0	physicsCar.detach	Clears the partner link and flags, zeroes the input and resets the car's sub-object.
+0x8788f0	physicsCar.updateEffects	Runs the car's effect list: triggers or stops each effect by its state, then clears flags when all are idle.
+0x8796b0	physicsCar.applyUpdate	Applies a received update block to the car: flags, bounds, two stored matrices and an optional sub-object.
+0x8797a0	physicsCar.applyUpdateAttached	Applies an update block like car.applyUpdate; for an attached car it also sets joint angles from relative orientation.
+0x87bc00	physicsCar.updateAttachment	Updates the attachment on this car when it is the attached end, otherwise on its partner.
+0x87e040	physicsCar.setProfile	Stores a profile pointer, loads its values into the car and runs a setup pass when the car has parts.
+0x87e0c0	physicsCar.collisionPair	Passes a two-car event to whichever car has its flag set, so only one of them handles it.
+0x880200	physicsCar.applyForce	Forwards two float vectors to the car's controller to apply them to the body, then returns true.
+0x884bf0	physicsCar.wreck	When a damage value is set, disables the car, plays effects, resets parts and applies a computed vector to its body.
+0x88c650	vehicle.5a4.resize	Sets the element count to a1, filling any newly added bytes with the value at a2.
+0x88c920	vehicle.5b4.fillRecord	Fills an output record from a table entry: a type, an index and two groups of four floats.
+0x88d2b0	vehicle.5b4.collectEntries	Writes up to a4 records whose two keys match a1 and a2 into the array a3; returns the count.
+0x88d3b0	vehicle.5b4.findNormal	Finds the entry matching two keys and writes its stored four-float value, normalised, to the output.
+0x88df80	vehicle.5b4.getPoint	Writes one of about eight named vehicle points, chosen by selector; other selectors copy a stored value.
+0x88e230	vehicle.5b4.getPosition	For three selectors writes a point with w set to one from stored fields; for other selectors writes zeros.
+0x89af70	vehicle.558.30.clear	Zeroes the object's flag byte and clears its two byte tables.
+0x89e0d0	car.c04.updateSlots	Loops over the car's slots and calls the update routine F_89d950 on those in a valid state.
+0x8a7800	vehicle.55c.anyFlagSet	Returns 1 if any of four stored flag or state fields is nonzero, otherwise 0.
+0x8abe00	car.contactForce	For a wheel touching a surface of type 0x65 or 0x78, computes a force and applies it to the other body.
+0x8ac930	car.contactPatch	Builds the car's four-corner ground contact patch from its wheels and returns the normal of that patch.
+0x8ad730	car.avgWheelSpin	Averages a per-wheel value over the wheels flagged active; returns zero when none is active.
+0x8adcd0	car.groundNormal	Sums the contact normals of wheels touching the ground and returns their unit vector, or up when none touch.
+0x8b1620	car.sleepTimer	Counts how long the car is stationary and switches its state after about one second; also handles a contact state.
+0x8b1e20	car.respawn	Returns the car to its last saved position when it falls below -50 or leaves the road; otherwise clamps its pitch.
+0x8b2300	car.update	Per-step update: when a1 is set, runs the respawn check and each wheel's update, then the sleep timer.
+0x8b2370	car.audioState	Fills the output record with speed, wheel slip and wobble values used by the sound system.
+0x8bc190	car.wheelContacts	Counts wheels touching the ground, sets a contact flag mask, and runs a debounce counter.
+0x8bc4d0	car.speedGovernor	Scales engine force by forward speed relative to a top speed, adding opposing drag above it.
+0x8bd170	car.wheelForces	Sums per-wheel contact forces and speeds into the car's along-track totals and applies them.
+0x8bee70	car.drivetrain	Sums wheel drive and drag forces, calls the drivetrain step, and adds a steering-side force.
+0x8bf3e0	car.suspension	For each wheel, finds spring travel from the contact and applies the suspension step.
+0x8bf7b0	car.collision	Resolves wheel contacts against surfaces and other bodies, applying impulses and friction.
+0x8cd4e0	vehicle.contact	Copies the contact pointer, field 0x574, into the caller's output slot.
+0x8cdf50	vehicle.setSurface	If the physics car exists, stores the argument in its field 0x2bc.
+0x8cdf70	vehicle.clearLock	Clears mask bits in the lock byte 0x5d7, on this vehicle and on its contact partner.
+0x8cdfb0	vehicle.touchingGround	Returns whether the physics car reports a nonzero ground-contact count; true without physics.
+0x8ce360	vehicle.physicsWheels	For simulated cars writes the physics car's wheel-set pointer, field 0x1150, to the output.
+0x8ce390	vehicle.physicsWheels	For simulated cars writes the physics car's wheel-set pointer, field 0x1150, to the output.
+0x8ce630	vehicle.transform	Writes a 4x4 matrix to the output, taken from the contact partner, the physics car or a stored pose.
+0x8cecd0	vehicle.setFlags	Sets or clears mask bits in field 0x530 and passes them on to the 0x55c sub-object.
+0x8ceec0	vehicle.contactPartner	Writes the other vehicle of this one's contact pair to the output, when this one is the first car.
+0x8ceef0	vehicle.contactPartner	Writes the other vehicle of this one's contact pair to the output, when this one is the second car.
+0x8cf3d0	vehicle.isFirstOfPair	Returns 1 when this vehicle is the first of the pair in +0x574; otherwise 0.
+0x8cf3f0	vehicle.isSecondOfPair	Returns 1 when this vehicle is the second of the pair in +0x574; otherwise 0.
+0x8cf4b0	vehicle.isSliding	Returns 1 if the physics car's sliding value is above a tiny threshold; zero without physics.
+0x8cf520	vehicle.setSliding	If the physics car exists, passes the float and int arguments to its sliding setter.
+0x8cf920	vehicle.setPlacement	Stores a 2-word value in field 0x5a4, updates helpers, and moves the physics car to it.
+0x8cfa30	vehicle.setMode	Stores the argument in field 0x5c0 of this vehicle and its contact partner, and sets physics modes.
+0x8d00d0	vehicle.addDamage	Records a damage event (strength and side bits) for the vehicle, or passes it to the physics car when simulated.
+0x8d01c0	vehicle.applyDamage	Applies the recorded damage events to the physics car, then sets its damage value from field 0x508.
+0x8d0470	vehicle.setFlagsWithPartner	Sets or clears mask bits in field 0x530 and in the 0x55c sub-object, also on the partner for kinds 2 and 3.
+0x8d0860	vehicle.attachMatrix	Builds the transform of an attached vehicle relative to its parent, or identity when unattached.
+0x8d0db0	vehicle.position	Copies the vehicle's stored position into a four-float vector with the fourth value set to one.
+0x8d11c0	vehicle.gasLimit	Stores the smaller of a value and a cap in one field, and passes it to physics when present.
+0x8d1d00	vehicle.setMode	Switches the vehicle's state mode, releasing the old mode's data and initialising the new one.
+0x8d2290	vehicle.worldMatrix	Refreshes the cached 4x4 matrix at offset 0x44 from the mode or attachment and returns it.
+0x8d2570	vehicle.velocityInto	Writes the vehicle's velocity into a vector, following the attached parent, or writes zero.
+0x8d2ec0	vehicle.sirenUpdate	Starts or stops the vehicle's siren object according to the flag and the current state.
+0x8d2f50	vehicle.sirenSet	Sets the siren state from the flag and a vehicle type table, then informs the siren object.
+0x8d3540	vehicle.setSlot	Stores a short value in slot a1, releases the old value, updates bit flags and notifies listeners.
+0x8d4290	vehicle.detach	Detaches the attached part: copies its matrix, clears both back-references and frees it.
+0x8d4470	vehicle.velocity	Returns a cached four-float velocity at offset 0x84, recomputed when the game time changes.
+0x8d4680	vehicle.velocityMaxAge	Returns the cached velocity if it is younger than the given age, otherwise recomputes it.
+0x8d46e0	vehicle.velocityCopy	Copies the cached velocity into a vector, or reads it from a sub-object in mode two.
+0x8d49f0	vehicle.setVelocity	Stores four floats as the velocity source, stamps the time, and sends them to physics when present.
+0x8d4fa0	vehicle.setController	Replaces the vehicle's current controller object, calling its release hook and resetting values.
+0x8d5030	vehicle.speed	Returns the magnitude of the cached velocity, cached per game time.
+0x8d5100	vehicle.matrix	Returns the cached world matrix at offset 0x44, recomputing it only when the game time changes.
+0x8d5150	vehicle.matrixMaxAge	Returns the cached matrix if it is younger than the given age, otherwise recomputes it.
+0x8d51b0	vehicle.matrixCopy	Copies the world matrix into the output and shifts its translation by the attachment offset.
+0x8d52d0	vehicle.heading	Returns the vehicle's heading angle from its matrix, or from the physics part for kind three.
+0x8d5330	vehicle.predictMatrix	Copies the world matrix and moves its translation ahead by velocity times a fixed factor.
+0x8d5430	vehicle.reset	Resets the limit and state fields, clears two sub-states and resets the attached part.
+0x8d56a0	vehicle.step	Per-frame update: computes the vehicle's transform and calls a solver with its parameters.
+0x8d5a60	vehicle.detachIfBelow	For kind three, detaches the part when the physics value is at or below the argument.
+0x8d5a90	vehicle.damage	Walks to the root of the attached chain and forwards an impact to its damage sub-object.
+0x8d5b20	vehicle.sweep	Steps the vehicle forward in 0.05 s increments until a collision check fails; outputs position and time.
+0x8d62b0	vehicle.extrapolate	Predicts the vehicle's transform and velocity a given time ahead using the integrator.
+0x8d69d0	vehicle.setVelocityChain	Calls the velocity setter on this vehicle and on its attached parent or child parts.
+0x8d6cc0	vehicle.setTransform	Sets the vehicle's matrix, clears its motion fields, and forwards the matrix to physics when simulated.
+0x8d6e90	vehicle.setMotion	Sets the matrix, velocity and angular terms, then forwards them to the physics car when simulated.
+0x8d70e0	vehicle.applyForce	Applies a force vector: to the physics car when simulated, otherwise recorded as an impact event.
+0x8d75c0	vehicle.setForPair	Applies the same placement to the contact partner first, if any, then to this vehicle.
+0x8d7640	vehicle.moveAsPair	Moves the vehicle along with its contact pair, detaching and re-attaching the pair when needed.
+0x8d85c0	vehicle.changeKind	Changes kind to a1 with registry updates in the vehicle lists, then applies setKind and updates the pair.
+0x8d88e0	vehicle.setModel	Sets the car model id, loads its spec, and resets most vehicle fields to start values.
+0x8d8f30	vehicle.setModelNoReset	Calls setModel with the argument and a zero flag.
+0x8d8f60	vehicle.claimLock	Sets lock bits in b5d7 for kind a1 when the current lock level allows it.
+0x8d8fa0	vehicle.setModelKeepMotion	Saves the matrix and velocity, sets the model, then restores the matrix and velocity.
+0x8d9060	vehicle.claimLockPair	Sets lock bits for kind a1 on the vehicle or its contact partner when the lock level allows.
+0x8d9140	vehicle.createContact	Creates a contact pair with the argument vehicle and configures both sides, sounds and physics.
+0x8d93a0	vehicle.checkContact	Checks distance, speed and orientation of a nearby vehicle and, if close enough, creates a contact.
+0x8d98e0	vehicle.findContact	Finds a nearby vehicle in a list and tries to create a contact with it; returns success.
+0x8d9a90	vehicle.onCollision	Handles a collision: notifies game and scoring systems, wakes physics, then checks for contact.
+0x8db1a0	vehicle.physics.setMode	Passes the argument to the physics car's mode setter.
+0x8db290	vehicle.physics.car	Writes the physics car pointer to the output slot.
+0x8db2a0	vehicle.physics.wheels	Writes the physics car's wheel-set pointer, field 0x1150, to the output slot.
+0x8db2c0	vehicle.physics.wheels	Writes the physics car's wheel-set pointer, field 0x1150, to the output slot.
+0x8db300	vehicle.physics.damage	Returns the physics car's damage value.
+0x8db310	vehicle.physics.setDamage	Sets the physics car's damage value to the float argument.
+0x8db450	vehicle.physics.groundWheels	Returns wheel-set field idb0 of the physics car, or a spec value without physics.
+0x8db930	vehicle.physics.velocity	Calls the physics car's virtual function 7 with the argument and returns it.
+0x8dbc40	vehicle.physics.setTransform	Sets the physics car's transform from a matrix, with the partner offset and trailer data, then places it.
+0x8dbf60	vehicle.physics.setMotion	Sets the physics car's transform, velocity and angular values from the arguments, then places it.
+0x8dc1b0	vehicle.physics.setRotation	Builds a rotation from four floats and sets it on the physics car together with a magnitude.
+0x8dc450	vehicle.physics.update	Per-step physics update: computes sideways and sliding values, speed terms, and updates state.
+0x8dc760	vehicle.physics.velocity	Calls the physics car's virtual function 7 into the output and returns it.
+0x8dc7c0	vehicle.physics.stop	Zeroes the physics car's motion values, sets its state flags, and sets its mode to 7.
+0x8dc930	vehicle.physics.isSliding	Returns 1 if the sliding value f5c is above 1e-5, else 0.
+0x8dc960	vehicle.physics.setSliding	Sets the sliding value from the float argument, or derives it from the surface table when not positive.
+0x8dd6c0	vehicle.physics.readState	Copies the physics car's motion, surface and contact state into vehicle fields each step.
+0x8ddef0	vehicle.physics.transformAt	Returns the car's transform at the given time: the current one, or one offset by a time difference.
+0x8ddf50	vehicle.physics.setWheelSound	Stops the sound in slot a1 and starts a new sound for that wheel from a table, muted when flagged.
+0x8de070	vehicle.physics.setAllSounds	Calls setWheelSound for all four slots with the same arguments.
+0x8de5f0	vehicle.physics.probe	Runs a physics probe from the car with a callback, and returns its hit flag.
+0x8e3f70	vehicle.540.setPathTarget	Sets a path target for the 540 follower: pose, timing, and a speed-based duration.
+0x8e4170	vehicle.540.updateTarget	If time remains on the path, re-targets the pose from the current path point and keeps it timed.
+0x8e42a0	vehicle.540.interpolate	Writes a pose interpolated between the stored start and target poses at the given time, clamped to 0-1.
+0x8e4640	vehicle.540.start	Starts path following from the given pose, optionally aiming it at a target pose.
+0x8e46f0	vehicle.540.step	Per-step path follower: when a target exists, advances the pose and counts down the remaining time.
+0x8e47b0	vehicle.540.pose	Gets the follower pose at the current time, updating it when a target exists, and writes it to the output.
+0x8e4c50	vehicle.550.positionAt	Writes a point on the 550 track at the given time, interpolated between track samples, to the output.
+0x8e4ff0	vehicle.550.positionClamped	Clamps the time to the track's range and writes the track point at that time.
+0x8e5f40	vehicle.558.setState	Sets or clears bits in the 558 bitset selected by the argument and the mode.
+0x8e63e0	vehicle.558.setSlot	Selects table entry a2 for slot a1 and resets the 558 state fields.
+0x8e7ad0	vehicle.55c.setFlags	Sets or clears mask bits in the 55c state and applies them to each entry that uses them.
+0x8e7bc0	vehicle.55c.setAllFlags	Applies setFlags to every bit of the 55c mask, with the argument as the value.
+0x8e7da0	vehicle.55c.setMask	Sets each mask bit through setFlags and stores the byte argument in byte field 0x2bf.
+0x8e82b0	vehicle.55c.load	Loads a 55c state from a part table of the car spec, setting indices, limits and mask values.
+0x8e9ad0	vehicle.574.relativeMatrix	Computes the relative pose of the pair's second car to the first and writes the result to the output.
+0x8e9d10	vehicle.574.impulse	Computes a four-float impulse from the contact normal, contact point and inputs, and writes it out.
+0x8e9ed0	vehicle.574.setPair	Stores the two cars of the pair and computes their relative positions, sizes and extents.
+0x8ea340	vehicle.574.updatePose	Updates the pair's pose from the first car's pose, or from its own cached values for other kinds.
+0x8ea6f0	vehicle.574.runScriptHook	Calls the Lua hooks registered for each car of the pair with both cars as arguments, then plays a sound.
+0x8ea820	vehicle.574.simulate	Steps the contact pair forward in sub-steps, computing its pose and positions from both cars.
+0x8eb7f0	vehicle.574.scriptAllows	Asks the Lua hooks of both cars whether the pair may proceed; returns false if one refuses.
+0x8ed7b0	vehicle.578.updateRoad	When the object moved at least 0.1 m, updates its road segment, position and offsets.
+0x8f1920	vehicle.550.0.curvature	Returns the change between two neighbouring path segment vectors at index a2, scaled by f1c.
+0x8f2620	vehicle.550.0.angularStep	Returns the rotation between two path orientations at index a2 as axis times angle, scaled by f1c.
+0x8f2870	vehicle.550.0.extendPath	Extends the path ahead of the vehicle with sampled points spaced 0.3 to 2.7 m apart; flags the path when far.
+0x8f3a40	vehicle.550.0.tangentAt	Returns the scaled direction of the path at distance a2, from the difference between neighbouring points.
+0x8f3b10	vehicle.550.0.rotationAt	Returns the rotation of the path at distance a2, computed from the path index found for that distance.
+0x8f3b60	vehicle.550.0.curvatureAt	Returns the curvature of the path at distance a2, computed from the path index found for that distance.
+0x8f3bb0	vehicle.550.0.entryAt	Returns the address of the path entry at distance a1, or null when the path is empty.
+0x8f3bf0	vehicle.550.0.interpolate	Interpolates a path point between entries a2 and a2+1 by fraction a3, using one of two methods chosen by a flag.
+0x8f3c90	vehicle.550.0.pointAt	Returns the path point at distance a2, extrapolating past either end and interpolating inside the path.
+0x8f3f70	vehicle.550.0.sampleAt	Finds the path segment containing distance a2 by binary search and returns the interpolated point there.
+0x8f41c0	vehicle.550.0.followPath	Blends a position and an orientation toward the path point at distance a1 by factor a4, then rotates the second vector.

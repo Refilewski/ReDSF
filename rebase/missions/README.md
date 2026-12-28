@@ -13,6 +13,10 @@ The first run also makes what it needs in `out/`: Lua (`lua32.exe`), the unpacke
 After each run `out/used.tsv` lists the engine functions used, how often, and whether each one works or is an empty stand-in.
 `out/` is in `.gitignore`: it holds the game's bytecode.
 
+**Reading the scripts:** `python luaread.py` writes all of them as readable Lua to `out/lua` (1597 files, 5 s); the tool `find` of MCP `dsf-code` searches them. `--check` compiles them again and compares: 9996 of 10 006 functions give the same bytecode, one is not decompiled. They are Ubisoft's: never publish them.
+
+**The save:** `python save.py` reads the user's `autosave.dat` (money, chapter, cars, missions, statistics, settings), `save.py <file> <file>` says what differs between two. It never writes. The layout: `../FORMATS.md`, "The save". Useful for the engine later: `ProfileSettings` of the scripts are exactly these fields.
+
 ## Result
 
 The scripts go all the way from a new save to the end of the first mission ("Exposition 01 Forty Adam Thirty") without a Lua error:

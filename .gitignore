@@ -44,3 +44,8 @@ __pycache__/
 
 # Films and takes made with the engine (studio.rs)
 /rebase/engine/films/
+# Pictures of the photo mode
+/rebase/engine/photos/
+
+# Other people's mods, downloaded by the user to be read: never publish them
+/mods-inbox/

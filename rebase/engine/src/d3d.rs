@@ -1,10 +1,9 @@
 //! AMD's networks of the FSR SDK run only in Direct3D 12, so there is a small Direct3D 12 device beside Vulkan in this program: pictures and fences are shared on the graphics card. Used by regen.rs (denoiser) and fsr.rs (upscaler, frame generation).
 //! The libraries are AMD's own signed ones. They do not belong to the engine or its repository: they are taken from the folder "nr" (they come with OptiScaler).
-use crate::{gpu::*, nr, pack::Res, vk::*};
-use std::{ffi::{c_char, c_void, CStr}, mem::transmute, os::windows::ffi::OsStrExt, path::PathBuf, ptr::{null, null_mut}};
+use crate::{gpu::*, nr, pack::Res, system::{Library, Reach}, vk::*};
+use std::{ffi::{c_char, c_void, CStr}, mem::transmute, path::PathBuf, ptr::{null, null_mut}};
 
 pub type P = *mut c_void; type Id = [u8; 16];
-#[link(name = "kernel32")] extern "system" { fn LoadLibraryExW(n: *const u16, none: P, how: u32) -> P; fn GetProcAddress(m: P, n: *const c_char) -> *const c_void; }
 const fn id(a: u32, b: u16, c: u16, d: [u8; 8]) -> Id { let (a, b, c) = (a.to_le_bytes(), b.to_le_bytes(), c.to_le_bytes()); [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]] }
 const FACTORY: Id = id(0x1bc6ea02, 0xef36, 0x464f, [0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a]); const ADAPTER: Id = id(0x29038f61, 0x3839, 0x4626, [0x91, 0xfd, 0x08, 0x68, 0x79, 0x01, 0x1a, 0x05]);
 const DEVICE: Id = id(0x189819f1, 0x1db6, 0x4b57, [0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7]); const QUEUE: Id = id(0x0ec870a6, 0x5d7e, 0x4c22, [0x8c, 0xfc, 0x5b, 0xaa, 0xe0, 0x76, 0x16, 0xed]); const ALLOCATOR: Id = id(0x6102dee4, 0xaf59, 0x4b09, [0xb9, 0x99, 0xb4, 0x4d, 0x73, 0xf0, 0x9b, 0x24]);
@@ -29,8 +28,7 @@ const READ: u32 = 0xC0; const WRITE: u32 = 0x8;
 type Make = extern "C" fn(*mut P, *const c_void, *const c_void) -> u32; type Do = extern "C" fn(*mut P, *const c_void) -> u32;
 #[derive(Clone, Copy)] struct Lib { make: Make, end: Do, set: Do, ask: Do, go: Do }
 pub fn file(name: &str) -> Option<PathBuf> { let d = nr::folder()?; [d.join("OptiScaler"), d].into_iter().map(|d| d.join(name)).find(|f| f.is_file()) }
-fn load(name: &std::ffi::OsStr, how: u32) -> Res<P> { let w: Vec<u16> = name.encode_wide().chain([0]).collect(); let m = unsafe { LoadLibraryExW(w.as_ptr(), null_mut(), how) }; if m.is_null() { Err(format!("{} does not load", name.to_string_lossy())) } else { Ok(m) } }
-fn find(m: P, n: &CStr) -> Res<*const c_void> { let f = unsafe { GetProcAddress(m, n.as_ptr()) }; if f.is_null() { Err(format!("no {}", n.to_string_lossy())) } else { Ok(f) } }
+fn find(m: Library, n: &CStr) -> Res<*const c_void> { let f = m.get(n); if f.is_null() { Err(format!("no {}", n.to_string_lossy())) } else { Ok(f) } }
 
 /// Formats of shared pictures: Vulkan's, Direct3D's, AMD's
 #[derive(Clone, Copy, PartialEq)] pub enum Kind { Half, Ten, Two, One }
@@ -42,8 +40,8 @@ const RING: usize = 4;
 pub struct Side { shared: Vec<Shared>, gates: [Gate; 2], pub own: Vec<Image>, want: Vec<Want>, lib: Lib, context: P, pics: Vec<Com>, fences: [Com; 2], lists: Vec<(Com, Com)>, queue: Com, device: Com, n: u64, name: &'static str, bad: bool }
 impl Side {
     pub fn new(name: &'static str, dll: &str, want: &[Want]) -> Res<Side> {
-        let g = gpu(); if !g.share { return Err("this graphics card cannot share pictures".into()); } let f = file(dll).ok_or(format!("no {dll} in the folder \"nr\""))?; let system = 0x800; // only from Windows' own folder
-        let (dxgi, d3d, ffx) = (load("dxgi.dll".as_ref(), system)?, load("d3d12.dll".as_ref(), system)?, load(f.as_os_str(), 0x1100)?); let of = |n| -> Res<Do> { Ok(unsafe { transmute::<*const c_void, Do>(find(ffx, n)?) }) };
+        let g = gpu(); if !g.share { return Err("this graphics card cannot share pictures".into()); } let f = file(dll).ok_or(format!("no {dll} in the folder \"nr\""))?; 
+        let (dxgi, d3d, ffx) = (Library::open("dxgi.dll".as_ref(), Reach::System)?, Library::open("d3d12.dll".as_ref(), Reach::System)?, Library::open(f.as_os_str(), Reach::Beside)?); let of = |n| -> Res<Do> { Ok(unsafe { transmute::<*const c_void, Do>(find(ffx, n)?) }) };
         let lib = Lib { make: unsafe { transmute::<*const c_void, Make>(find(ffx, c"ffxCreateContext")?) }, end: of(c"ffxDestroyContext")?, set: of(c"ffxConfigure")?, ask: of(c"ffxQuery")?, go: of(c"ffxDispatch")? };
         let factory = made("DXGI", |p| unsafe { transmute::<*const c_void, extern "system" fn(u32, *const Id, *mut P) -> i32>(find(dxgi, c"CreateDXGIFactory2").unwrap_or(null()))(0, &FACTORY, p) })?;
         let card = made("the same card in Direct3D", |p| call!(factory, 26, (u64, *const Id, *mut P) -> i32, u64::from_le_bytes(g.luid), &ADAPTER, p))?; let create = find(d3d, c"D3D12CreateDevice")?;

@@ -5,7 +5,7 @@ The user's wish of 2026-12-27: a list of ten subjects and a preset "Cinematic Ul
 
 ## Order
 
-Step 1 is the user's plan for 2026-12-28 (`README.md`, "Next"). **Between steps 1 and 2 comes sound** (the user, 2026-12-27; point 8 there). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
+**Finished since this was written** (2026-12-27, state in `PICTURE.md`): steps 1, 4 (edges and frame generation of FSR 4; the network for noise measured worse than ours and is off) and 5 (not seen on a HDR screen), wind-blown leaves, wet paint, a part of the life in the city. **Between steps 1 and 2 comes sound** (the user, 2026-12-27; `README.md`, "Next", 4). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
 
 | | Step | First thing to do | Size |
 |---|---|---|---|
@@ -52,16 +52,16 @@ Life in the city (traffic, pedestrians, a driver, things that break, moving sign
 | Frame generation 4.0.2 | **yes**, the same | RX 9000, Windows 11. Frames paced by the driver: Adrenalin 26.10.1, with the scheduling of the graphics card by hardware turned on |
 | Ray Regeneration 1.2.1, the counterpart of Ray Reconstruction | **no**, DirectX 12 only | RX 9000, Windows 11. New: it can clean ambient occlusion and occlusion of reflections by themselves |
 
-- **What it means for step 4:** the upscaler first, straight in the engine. Then frame generation beside our own, compared with true frames as in `README.md`. The denoiser stays ours; Ray Regeneration only in a separate DirectX 12 program, as `nr.rs` does with DLSS 5 (that costs a transfer, about 3 ms there), or when AMD brings it to Vulkan.
+- **What it means for step 4:** the upscaler first, straight in the engine. Then frame generation beside our own, compared with true frames as in `PICTURE.md`. The denoiser stays ours; Ray Regeneration only in a separate DirectX 12 program, as `nr.rs` does with DLSS 5 (that costs a transfer, about 3 ms there), or when AMD brings it to Vulkan.
 - **Files:** only AMD's ready, signed DLLs may be used: `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll`, and one for frame generation.
 - **Not known:** whether the upscaler needs Adrenalin 26.10.1 (AMD's pages say both yes and no); the licence and whether the DLLs may go into our zip; which extensions of Vulkan it wants; whether it makes more than one extra frame.
 - NVIDIA's Ray Reconstruction does not work on a Radeon.
 - Sources: [the announcement](https://gpuopen.com/learn/amd-fsr-sdk-2-4-rx-6000-ryzen-apus/) (sent by the user), [the SDK](https://gpuopen.com/amd-fsr-sdk/), [its manual](https://gpuopen.com/manuals/fsr_sdk/), [frame generation](https://gpuopen.com/amd-fsr-framegeneration/).
-- **To decide by the user:** the SDK is somebody else's library, and the engine was to be without them (decision of 2026-12-26). It could be an extra like the folder `nr`: used when it is there. The download needs consent too.
+- **Allowed** since 2026-12-28: the user lets the engine use other people's libraries. Before the download: say its size and read the licence. When its DLLs may not be passed on, it becomes an extra like the folder `nr`: used when it is there.
 
 ## Preset "Cinematic Ultra"
 
-A seventh level above Max (`QUALITY` and `with_quality` in `render.rs`), for pictures and films rather than for driving. Add it when steps 1 to 3 are done; before that it would hardly differ from Max.
+A level above Max (`QUALITY` and `with_quality` in `render.rs`), for pictures and films rather than for driving. Add it when steps 1 to 3 are done; before that it would hardly differ from Max.
 
 | | Max now | The wish | Remarks |
 |---|---|---|---|
@@ -75,7 +75,7 @@ A seventh level above Max (`QUALITY` and `with_quality` in `render.rs`), for pic
 | Edges | own TAA | a network | step 4 |
 | Frame generation | 1 extra frame | several | each extra one is a guess: now 0.5-2.9 % of pixels are clearly wrong |
 | Distance | full detail to 900 m, simple blocks beyond | the whole map | memory; not measured |
-| Scale | 1.25 | 1.5 | it was 1.5 before; smaller scale was a part of going from 17.7 to 11.5 ms |
+| Scale | 1.5 (since 2026-12-28) | 1.5 | it was 1.25 for a day; smaller scale was a part of going from 17.7 to 11.5 ms |
 
 ## For every step
 

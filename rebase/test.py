@@ -1,7 +1,7 @@
 """All tests of rebase with one command, without starting the game.
 
-    python rebase/test.py                     every group: rust, film, lua, compare, logger
-    python rebase/test.py rust lua            chosen groups; x32dbg only when named (60 s, opens a window)
+    python rebase/test.py                     every group: rust, film, lua, code, compare, logger
+    python rebase/test.py rust lua            chosen groups
     python rebase/test.py --changed           groups whose files changed since they last passed
     python rebase/test.py --save              remembers the numbers in test.json; later runs are compared with them
 
@@ -29,7 +29,7 @@ PASSED = RESULTS / "passed.json"  # {group: when it last passed}
 LIMIT = 180  # seconds for a test
 LESS, MORE, INFO = "less", "more", "info"  # what is better; INFO: a change matters, but it is not known whether it is good
 SLACK = {"cost of a step [us]": 0.3}  # a measured time varies; all other numbers repeat to the last digit
-FILES = {"rust": ("engine", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "x32dbg": ("physics/x32dbg", "common")}
+FILES = {"rust": ("engine", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "code": ("code", "common", "missions/luaread.py", "physics/dsflog.py")}
 MADE = {"target", "bin", "out", "logs", "hd", "nr", "__pycache__", "images"}  # folders with results, not with sources
 
 
@@ -107,7 +107,7 @@ def tests():
         Test("rust", "build", "engine", [shutil.which("pwsh") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"], r"^\s*Finished"),
         rust("game", data=maps + logs, good=r"^Agrees with the recordings of the game", numbers=recordings), rust("track", "62", numbers=track), rust("city", "62", "1", numbers=city), rust("turn", "62", "171", numbers=turns),
         rust("kerb", "62", good=r"^made up .*rocking: 0$", numbers=kerbs), rust("cars", good=r"^cars: 150 of 150 drive"), rust("looks", good=r"^looks: written and read back the same"),
-        rust("roads", good=r"^roads: cars and people get along"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
+        rust("roads", good=r"^roads: cars and people get along"), rust("shift", good=r"^shift: the eye stays outside, cars change hands"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
         Test("rust", "parts", "engine", ["cargo", "test", "--release", "--lib"], r"^test result: ok\. [1-9]"),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),
@@ -116,9 +116,11 @@ def tests():
         Test("film", "DaVinci Resolve", "film", [py, "check_resolve.py"], r"^OK\s*\Z", data=[Path("C:/Program Files/Blackmagic Design/DaVinci Resolve/fuscript.exe")]),
         # "drives" last, so that out/used.tsv stays from the finished mission
         Test("lua", "mission 1: stands", "missions", [py, "run.py", "150", "stands"], r"^MISSION 1 NOT FINISHED", data=scripts), Test("lua", "mission 1: drives", "missions", [py, "run.py", "150", "drives"], r"^MISSION 1 FINISHED", mission, scripts),
+        Test("lua", "the save", "missions", [py, "save.py", "--check"], r"^made-up save: OK\s*\Z"),
+        Test("lua", "readable scripts", "missions", [py, "luaread.py", "--check"], r"the same bytecode \d+ \(99\.9 %\), not decompiled [01]\s*\Z", data=scripts),
+        Test("code", "database, live, MCP", "code", [py, "check.py"], r"^OK\s*\Z"),
         Test("compare", "bridge and MCP", "compare", [py, "build.py"], r"^OK\s*\Z", data=[EXE, *maps]),
         Test("logger", "build", "physics", [py, "build.py"], r"^Built and tested\.", cost, [EXE]), Test("logger", "MCP", "physics", [py, "check_mcp.py"], r"^OK\s*\Z", data=[EXE]), Test("logger", "record", "physics", [py, "check_record.py"], r"^OK\s*\Z", data=[EXE]),
-        Test("x32dbg", "build", "physics/x32dbg", [py, "build.py"], r"^Done: "), Test("x32dbg", "breakpoints", "physics/x32dbg", [py, "test.py"], r"^Everything passed"),
     ]
 
 
@@ -178,9 +180,8 @@ def run_all(groups):
                 for t in logger[1:]: t.result, t.why = "left out", "needs what build makes"
             else: chain(logger[1:], True)
             built.result(); chain(compare)
-        jobs = [pool.submit(chain, groups["lua"], True), pool.submit(drivers)]
+        jobs = [pool.submit(chain, groups["lua"], True), pool.submit(chain, groups["code"], True), pool.submit(drivers)]
         for j in engine() + jobs: j.result()
-    chain(groups["x32dbg"])
     if logger and logger[-1].result == "passed":  # made-up recordings of this run, about 30 MB
         for p in set((HERE / "physics/bin/obj").rglob("*.dsflog")) - old: p.unlink()
 
@@ -191,14 +192,14 @@ def newest(group):
     times = [0.0]
     for f in FILES[group]:
         for folder, folders, files in os.walk(HERE / f) if (HERE / f).is_dir() else [(HERE, [], [HERE / f])]:
-            folders[:] = [d for d in folders if d not in MADE and not (group == "logger" and d == "x32dbg")]; times += [os.path.getmtime(os.path.join(folder, x)) for x in files if not str(x).endswith(".md")]
+            folders[:] = [d for d in folders if d not in MADE]; times += [os.path.getmtime(os.path.join(folder, x)) for x in files if not str(x).endswith(".md")]
     return max(times)
 
 
 def read_json(p): return json.loads(p.read_text("utf-8")) if p.exists() else {}
 def changed():
     """Groups with files newer than the last time they passed"""
-    when = read_json(PASSED); return [g for g in FILES if g != "x32dbg" and newest(g) > when.get(g, 0)]
+    when = read_json(PASSED); return [g for g in FILES if newest(g) > when.get(g, 0)]
 
 
 # --- comparison and saving
@@ -240,7 +241,7 @@ def main():
     a.add_argument("groups", nargs="*", metavar="group", help=", ".join(FILES)); a.add_argument("--changed", action="store_true", help="only groups changed since they last passed"); a.add_argument("--save", action="store_true", help="remember the numbers of this run")
     a = a.parse_args(); began, start = time.time(), time.perf_counter()
     if wrong := [g for g in a.groups if g not in FILES]: sys.exit(f"No group {', '.join(wrong)}. There are: {', '.join(FILES)}.")
-    chosen = a.groups or (changed() if a.changed else [g for g in FILES if g != "x32dbg"])
+    chosen = a.groups or (changed() if a.changed else list(FILES))
     if not chosen: print("Nothing has changed since the tests last passed."); return 0
     found = [t for t in tests() if t.group in chosen]; RESULTS.mkdir(exist_ok=True); run_all({g: [t for t in found if t.group == g] for g in FILES})
     for t in found:

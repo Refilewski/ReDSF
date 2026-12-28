@@ -12,20 +12,27 @@ void main(){
   if(z<=0.){ imageStore(img2[to],h,now); if(WHAT==0){ imageStore(img2[keep],h,vec4(now.rgb,0.)); if(HALF_!=0) imageStore(img2[sums],h,vec4(0.)); } return; }
   vec3 R=place(f,p,z), S=R, g=unoct(texelFetch(tex2[f.normal],p,0).zw); float far=length(R);
   if(WHAT==0){
-    vec2 m=moved(f,p,texelFetch(tex2[f.depth],p,0).r), at=((vec2(p)+.5)/f.size-vec2(m.x,-m.y))*vec2(size)-.5; ivec2 a=ivec2(floor(at)); vec2 r=at-vec2(a); vec4 past_=vec4(0.); vec2 sum=vec2(0.); float all=0.; bool car=(texelFetch(texu[f.id],p,0).r&0x8000u)!=0;
-    if(LAMP==0 && HALF_!=2 && !car && !PLAIN && dot(f.carGo.xyz,f.carGo.xyz)>1e-6 && (HALF_==0?byCar(f,R,.5):length(max(abs(vec2(dot((R+f.eye-f.carAt.xyz).xz,vec2(f.carFwd.y,-f.carFwd.x)),dot((R+f.eye-f.carAt.xyz).xz,f.carFwd.xy)))-f.carFwd.wz,0.))<1.)){ S=R-f.carGo.xyz; vec2 u=spot(f.old,S+f.eye-f.eyeOld)+vec2(f.jitterOld.x,-f.jitterOld.y)*.5; at=u*vec2(size)-.5; a=ivec2(floor(at)); r=at-vec2(a); } // the shadow of the car and the dark under it come along with it
+    bool skip=THRIFT&&HALF_!=2&&LAMP==0&&(HALF_==0?now.r<0.:now.a<0.); ivec2 H=h; // no ray in this frame: a neighbour's, best one on the same surface. They all have one, and so have those two pixels away from them
+    if(skip){ H=ivec2(h.x>0?h.x-1:h.x+1,h.y); for(int i=0;i<4;i++){ ivec2 q=h+ivec2[4](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1))[i]; if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,size))) continue; ivec2 u=whole(q,f.frame); float e=depth_(f.depth,u); if(e>0.&&abs(dot(place(f,u,e)-R,g))<.02+far*.006){ H=q; break; } } now=texelFetch(tex2[src],H,0); if(any(isnan(now))||any(isinf(now))) now=vec4(0.); now=max(now,0.); }
+    vec2 m=moved(f,p,texelFetch(tex2[f.depth],p,0).r), at=((vec2(p)+.5)/f.size-vec2(m.x,-m.y))*vec2(size)-.5; ivec2 a=ivec2(floor(at)); vec2 r=at-vec2(a); vec4 past_=vec4(0.); vec2 sum=vec2(0.); float all=0.; bool car=(texelFetch(texu[f.id],p,0).r&0x8000u)!=0, along=car; // along: its past comes with a car
+    if(LAMP==0 && HALF_!=2 && !car && !PLAIN && dot(f.carGo.xyz,f.carGo.xyz)>1e-6 && (HALF_==0?byCar(f,R,.5):length(max(abs(vec2(dot((R+f.eye-f.carAt.xyz).xz,vec2(f.carFwd.y,-f.carFwd.x)),dot((R+f.eye-f.carAt.xyz).xz,f.carFwd.xy)))-f.carFwd.wz,0.))<1.)){ S=R-f.carGo.xyz; vec2 u=spot(f.old,S+f.eye-f.eyeOld)+vec2(f.jitterOld.x,-f.jitterOld.y)*.5; at=u*vec2(size)-.5; a=ivec2(floor(at)); r=at-vec2(a); along=true; } // the shadow of the car and the dark under it come along with it
     for(int i=0;i<4;i++){
       ivec2 q=a+ivec2(i&1,i>>1); if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,size))) continue; ivec2 o=whole(q,f.frame-1u); float y=depth_(f.depthOld,o); if(y<=0.) continue;
       vec3 Q=placeOld(f,o,y), k=unoct(texelFetch(tex2[f.normalOld],o,0).zw); if(HALF_==2?abs(length(Q)-far)>.3*far:car?abs(length(Q)-far)>.15*far:abs(dot(Q-S,g))>.02+far*.006||dot(k,g)<.8) continue;
       float w=((i&1)!=0?r.x:1.-r.x)*((i>>1)!=0?r.y:1.-r.y)+1e-4; past_+=w*texelFetch(tex2[past],q,0); if(HALF_!=0) sum+=w*texelFetch(tex2[was],q,0).xy; all+=w;
     }
     float age=0., edge=0.; if(all>.01){ past_/=all; sum/=all; age=past_.a; }
+    if(HALF_==1&&along&&age>0.){ // a car drives under a bridge: the past keeps its shape, the dark under the car, but takes the level of what is around it now. Otherwise a square of the old light went along with the car
+      float a_=0., b_=0., c_=0., k=0.; for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++){ ivec2 d=ivec2(x,y)*2, q=h+d, o=a+d; if(any(lessThan(min(q,o),ivec2(0)))||any(greaterThanEqual(max(q,o),size))) continue; ivec2 u=whole(q,f.frame); float e=depth_(f.depth,u); if(e<=0.) continue;
+        vec3 Q=place(f,u,e); if(car?abs(length(Q)-far)>.05*far:abs(dot(Q-R,g))>.02+far*.006||dot(unoct(texelFetch(tex2[f.normal],u,0).zw),g)<.8) continue; float s=luma(texelFetch(tex2[src],clamp(q+H-h,ivec2(0),size-1),0).rgb); if(isnan(s)||isinf(s)) continue; a_+=s; b_+=s*s; c_+=luma(texelFetch(tex2[past],o,0).rgb); k+=1.; }
+      if(k>8.){ a_/=k; b_/=k; c_/=k; float err=.75*sqrt(max(b_-a_*a_,0.)/k), to_=clamp(c_,a_-err,a_+err)/max(c_,1e-4); past_.rgb*=to_; sum*=vec2(to_,to_*to_); }
+    }
     if(HALF_==0&&most<1e5){ // shadows move with the car: the past may not differ from what is around now
-      float mid=0.; for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) mid+=texelFetch(tex2[src],clamp(h+ivec2(x,y)*2,ivec2(0),size-1),0).r/25.; mid=clamp(mid,0.,1.); edge=sqrt(mid*(1.-mid)); float c=clamp(past_.r,mid-edge,mid+edge); if(c!=past_.r) age=min(age,4.); past_.r=c;
+      float mid=0.; for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) mid+=max(texelFetch(tex2[src],clamp(H+ivec2(x,y)*2,ivec2(0),size-1),0).r,0.)/25.; mid=clamp(mid,0.,1.); edge=sqrt(mid*(1.-mid)); float c=clamp(past_.r,mid-edge,mid+edge); if(c!=past_.r) age=min(age,4.); past_.r=c;
       edge=mid*(1.-mid);
     }
-    age=min(age+1.,most); vec4 o=mix(past_,now,1./age); float l=luma(now.rgb), v;
-    if(HALF_!=0){ sum=mix(sum,vec2(l,l*l),1./age); imageStore(img2[sums],h,vec4(sum,0.,0.)); v=max(sum.y-sum.x*sum.x,0.)/age*(age<6.?8.:1.)+(age<4.?.2:0.); } else v=max(o.r*(1.-o.r),edge)/sqrt(age);
+    bool kept=skip&&age>=1.; age=kept?age:min(age+1.,most); vec4 o=kept?past_:mix(past_,now,1./age); float l=luma(now.rgb), v;
+    if(HALF_!=0){ if(!kept) sum=mix(sum,vec2(l,l*l),1./age); imageStore(img2[sums],h,vec4(sum,0.,0.)); v=max(sum.y-sum.x*sum.x,0.)/age*(age<6.?8.:1.)+(age<4.?.2:0.); } else v=max(o.r*(1.-o.r),edge)/sqrt(age);
     imageStore(img2[keep],h,vec4(o.rgb,age)); imageStore(img2[to],h,vec4(HALF_!=0?o.rgb:o.rgg,v)); return;
   }
   float wide=2.*(LAMP!=0?.02:f.sunSize)*f.size.y/(2.*length(f.ry)*far); // how many pixels the edge of a shadow is wide when the thing that throws it is 1 m away

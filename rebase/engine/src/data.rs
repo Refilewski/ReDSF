@@ -8,7 +8,7 @@ pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: 
 
 const NEEDED: [&str; 10] = ["Install/MegaMesh.sp", "Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
 /// The first file of the game that is not there
-pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !p.is_file() }) }
+pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !crate::system::real(&p).is_file() }) }
 /// Next to the program: the folder chosen by the user
 fn note() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("game-folder.txt")) }
 pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, game.to_string_lossy().as_bytes()); } }
@@ -16,13 +16,23 @@ pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, ga
 /// Settings of the picture, next to the program
 pub fn style() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("graphics.txt")) }
 
+/// How the window stands on the screen, next to the program
+pub fn window() -> crate::win::Show { env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("window.txt")).ok()).map_or(Default::default(), |t| crate::win::Show::read(&t)) }
+pub fn keep_window(s: crate::win::Show) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("window.txt"), s.text()); } }
+
 /// The settings the user has kept as the best ones
 pub fn best() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("best.txt")) }
 /// Films and the drives they are cut from: engine/films of the project, the folder that DSF_FILMS names, or a folder next to the program
 pub fn films() -> PathBuf { if let Some(d) = env::var_os("DSF_FILMS") { return d.into(); } let exe = env::current_exe().unwrap_or_default(); for d in exe.ancestors() { let f = d.join("rebase/engine/films"); if d.join("rebase/engine/src").is_dir() { return f; } } exe.with_file_name("films") }
+/// Pictures of the photo mode: engine/photos of the project, the folder that DSF_PHOTOS names, or a folder next to the program
+pub fn photos() -> PathBuf { env::var_os("DSF_PHOTOS").map_or_else(|| films().with_file_name("photos"), PathBuf::from) }
 /// How loud everything is, how loud the music is, how many cars and how many people there are, 0-1, next to the program
-pub fn loudness() -> [f64; 4] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("sound.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0.7, 0.5, 0.6, 0.6].map(|d| v.next().unwrap_or(d)) }
-pub fn keep_loudness(v: [f64; 4]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("sound.txt"), v.map(|x| x.to_string()).join(" ")); } }
+/// Sound, music, traffic, people, how strongly a pad shakes
+pub fn loudness() -> [f64; 5] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("sound.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0.7, 0.5, 0.6, 0.6, 0.7].map(|d| v.next().unwrap_or(d)) }
+/// Settings of the controls: gears by hand (0 or 1), strength of the wheel's force, does the depth of a key count (0 or 1)
+pub fn hands() -> [f64; 3] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("controls.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0., 0.6, 1.].map(|d| v.next().unwrap_or(d)) }
+pub fn keep_hands(v: [f64; 3]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("controls.txt"), v.map(|x| x.to_string()).join(" ")); } }
+pub fn keep_loudness(v: [f64; 5]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("sound.txt"), v.map(|x| x.to_string()).join(" ")); } }
 
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
 pub fn find_game() -> Option<PathBuf> {
@@ -32,15 +42,15 @@ pub fn find_game() -> Option<PathBuf> {
 }
 /// Where shops usually install the game: the libraries of Steam and the folder of Ubisoft Connect
 pub fn installed() -> Option<PathBuf> {
-    let shops = PathBuf::from(env::var_os("ProgramFiles(x86)")?); let steam = shops.join("Steam"); let list = fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
-    let mut all: Vec<PathBuf> = list.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).map(|l| PathBuf::from(l.trim().trim_matches('"').replace("\\\\", "\\"))).collect(); all.push(steam);
-    let mut all: Vec<PathBuf> = all.into_iter().map(|d| d.join("steamapps/common")).collect(); all.push(shops.join("Ubisoft/Ubisoft Game Launcher/games")); all.into_iter().map(|d| d.join("Driver San Francisco")).find(|d| missing(d).is_none())
+    let (steam, mut all) = crate::system::shops();
+    for s in steam { let list = fs::read_to_string(s.join("steamapps/libraryfolders.vdf")).unwrap_or_default(); all.extend(list.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).map(|l| PathBuf::from(l.trim().trim_matches('"').replace("\\\\", "\\"))).chain([s.clone()]).map(|d| d.join("steamapps/common"))); }
+    all.into_iter().map(|d| crate::system::real(&d.join("Driver San Francisco"))).find(|d| missing(d).is_none())
 }
 /// The folder the user points at, until it is the right one. None: they gave up
 pub fn choose_game() -> Option<PathBuf> {
     loop {
-        let d = crate::win::folder("Choose the folder of your copy of Driver: San Francisco, the one with Driver.exe")?; let inside = d.join("Driver San Francisco"); let d = if missing(&d).is_some() && missing(&inside).is_none() { inside } else { d };
-        let Some(f) = missing(&d) else { remember(&d); return Some(d) }; if !crate::win::ask(&format!("This is not the folder of the game, or the copy is not complete:\n{}\nis not there.\n\nChoose again?", d.join(f.replace("/", "\\")).display())) { return None; }
+        let d = crate::system::folder("Choose the folder of your copy of Driver: San Francisco, the one with Driver.exe")?; let inside = d.join("Driver San Francisco"); let d = if missing(&d).is_some() && missing(&inside).is_none() { inside } else { d };
+        let Some(f) = missing(&d) else { remember(&d); return Some(d) }; if !crate::system::ask(&format!("This is not the folder of the game, or the copy is not complete:\n{}\nis not there.\n\nChoose again?", d.join(f).components().collect::<PathBuf>().display())) { return None; }
     }
 }
 pub fn need_game() -> Res<PathBuf> { find_game().ok_or_else(|| "The game was not found. Set DSF_GAME_DIR to the folder of Driver: San Francisco (the one with Driver.exe).".into()) }

@@ -8,6 +8,7 @@
 //!   check kerb 62             rocking on kerbs
 //!   check cars                every car of the game: does it drive
 //!   check roads [picture.png]  the game's roads, and two minutes of traffic in five places without a picture
+//!   check shift               Shift in the whole city without a picture: the eye among the houses, the car that is left, cars that change hands
 //!   check sounds [car.wav]    the sounds of all cars and what car 62 sounds like: loudness in each situation, optionally a recording
 //!   check textures FOLDER [part of the path]  every texture of the city and the cars, with a list of what uses them, for hd.py
 //!   check walls FOLDER [drives]  when the car is inside a wall during kept drives, for films
@@ -41,7 +42,7 @@ impl Land for Kerb {
 fn run(c: &mut Vehicle, land: &dyn Land, s: f64, mut input: impl FnMut(f64) -> Input, mut see: impl FnMut(f64, &mut Vehicle)) {
     let mut i = 0.; while i < s / STEP { let t = i * STEP; c.step(land, input(t)); see(t, c); i += 1.; }
 }
-const NONE: Input = Input { gas: 0., brake: 0., steer: 0., hand: false };
+const NONE: Input = Input { gas: 0., brake: 0., steer: 0., hand: false, boost: false, ram: false };
 fn slide(c: &Vehicle) -> f64 { (c.vel[0] * c.x[0] + c.vel[2] * c.x[2]).atan2(c.speed()).abs() }
 
 fn track(d: &Drive) -> Res {
@@ -88,9 +89,11 @@ fn city(d: &Drive, w: &World, seed: u64) -> Res {
     let (mut in_wall, mut in_box, mut bad, mut dist, mut top, mut hits, mut roof, mut stuck, mut air) = (0, 0, 0, 0., 0f64, 0, 0, 0, 0.); let mut back = vec![]; const N: usize = 15; let cpu = Instant::now();
     for _ in 0..N {
         let mut c = Vehicle::new(d, w); let at = start(&mut r); c.place(w, at, r.rnd() * 360.); let (mut input, mut until, mut prev, mut still) = (Input { gas: 1., ..NONE }, 0., c.pos, 0.);
-        let mut i = 0.; while i < 60. / STEP {
+        let (mut tries, mut spot) = (0, c.pos); let mut i = 0.; while i < 60. / STEP {
             let t = i * STEP; i += 1.;
-            if t > until { until = t + 0.3 + r.rnd() * 1.5; let q = r.rnd(); input = Input { gas: (q < 0.85) as i32 as f64, brake: (q > 0.92) as i32 as f64, steer: if r.rnd() < 0.5 { 0. } else { r.rnd() * 2. - 1. }, hand: r.rnd() < 0.08 }; }
+            if t > until { until = t + 0.3 + r.rnd() * 1.5; let q = r.rnd(); input = Input { gas: (q < 0.85) as i32 as f64, brake: (q > 0.92) as i32 as f64, steer: if r.rnd() < 0.5 { 0. } else { r.rnd() * 2. - 1. }, hand: r.rnd() < 0.08, boost: false, ram: false }; }
+            // whoever stands tries back and forth like a person would; only a car that comes out neither way is stuck
+            if still > 0.8 { input = if tries % 2 == 0 { Input { brake: 1., steer: input.steer, ..NONE } } else { Input { gas: 1., steer: -input.steer, ..NONE } }; until = t + 2.; still = 0.; tries += 1; if tries == 1 { spot = c.pos; } } else if tries > 0 && len(sub(c.pos, spot)) > 2.5 { tries = 0; }
             c.step(w, input);
             let l = (c.pos[0] - prev[0]).hypot(c.pos[2] - prev[2]); if l < 2. { dist += l; } prev = c.pos; top = top.max(c.speed() * 3.6); let [x, y, z] = c.pos;
             if w.wall(x, y, z).is_some_and(|q| q.solid || q.depth < 0.8) { in_wall += 1; }
@@ -100,7 +103,7 @@ fn city(d: &Drive, w: &World, seed: u64) -> Res {
             let mut again = |c: &mut Vehicle| { let at = start(&mut r); c.place(w, at, r.rnd() * 360.); c.pos };
             if c.rescues > 0 { c.rescues = 0; back.push(c.pos.map(|v| f(v, 0)).join(",")); prev = again(&mut c); }
             still = if c.speed().abs() < 1. { still + STEP } else { 0. };
-            if still > 2. { if c.y[1] < 0.5 { roof += 1; } else { stuck += 1; } still = 0.; hits += c.hits; prev = again(&mut c); }
+            if tries > 6 { if c.y[1] < 0.5 { roof += 1; } else { stuck += 1; } (still, tries) = (0., 0); hits += c.hits; prev = again(&mut c); }
         }
         hits += c.hits;
     }
@@ -203,7 +206,7 @@ fn blows(d: &Drive, m: &Map, files: &[String]) -> Res {
     let (mut all, mut n) = ([0.; 3], 0.);
     for name in files {
         let file = std::fs::read(name).map_err(|e| format!("{name}: {e}"))?; let r = beats(&file)?; let near: std::collections::HashSet<_> = r.iter().flat_map(|q| { let p = v3(q.a, 0x30); let (x, z) = cell_key(p[0], p[2]); (-1..2).flat_map(move |i| (-1..2).map(move |j| (x + i, z + j))) }).collect();
-        let w = World::new(m.collision(|c| near.contains(&cell_key(c.min[0] + 1., c.min[1] + 1.)))?); let mut c = Vehicle::new(d, &Flat); let mine = pairs(&c, r[0].a); let input = |i: usize| Input { gas: fl(r[i].a, 0xC8).max(0.), brake: fl(r[i].a, 0xCC).max(0.), steer: -fl(r[i].a, 0xDC), hand: r[i].b[0xD0] != 0 };
+        let w = World::new(m.collision(|c| near.contains(&cell_key(c.min[0] + 1., c.min[1] + 1.)))?); let mut c = Vehicle::new(d, &Flat); let mine = pairs(&c, r[0].a); let input = |i: usize| Input { gas: fl(r[i].a, 0xC8).max(0.), brake: fl(r[i].a, 0xCC).max(0.), steer: -fl(r[i].a, 0xDC), hand: r[i].b[0xD0] != 0, boost: false, ram: false };
         println!("{}", name.rsplit(['/', '\\']).next().unwrap_or("")); let mut i = 1; let mut last = 0;
         while i + 5 < r.len() {
             let (a, next) = (r[i].a, r[i + 1].a); if len(v3(a, 0x40)) < 0.5 { i += 1; continue; } recall(&mut c, a, r[i].b, &mine); c.forces(input(i)); let own = |v: V3| [dot(v, c.x), dot(v, c.y), dot(v, c.z)];
@@ -234,7 +237,7 @@ fn beat_by_beat(name: &str, d: &Drive, r: &[Beat], bad: &mut Vec<String>, show: 
         let (a, b, next) = (r[i].a, r[i].b, r[i + 1].a); let vel = v3(a, 0x40); if vel[0] == 0. && vel[2] == 0. { continue; }
         let mut err = |k: String, ours: f64, game: f64| e.entry(k).or_default().push(((ours - game).abs(), game.abs()));
         recall(&mut c, a, b, &mine);
-        c.forces(Input { gas: fl(a, 0xC8).max(0.), brake: fl(a, 0xCC).max(0.), steer: -fl(a, 0xDC), hand: b[0xD0] != 0 });
+        c.forces(Input { gas: fl(a, 0xC8).max(0.), brake: fl(a, 0xCC).max(0.), steer: -fl(a, 0xDC), hand: b[0xD0] != 0, boost: false, ram: false });
         err("balance".into(), c.bal, fl(b, 0xD20)); err("sides".into(), c.side, fl(b, 0xD24)); err("engine".into(), c.rpm, fl(b, 0x174)); err("shaft".into(), c.shaft, fl(b, 0x17C)); err("clutch".into(), c.clutch, fl(b, 0x170)); err("gear".into(), c.gear as f64, gear(b) as f64);
         for (w, &k) in c.wheels.iter().zip(&mine) {
             let end = if w.front { "front" } else { "rear" }; let v = |o| v3(b, at(k, o)); err(format!("wheel speed {end}"), w.rim, fl(b, at(k, 0x134))); err(format!("lock {end}"), w.lock, fl(b, at(k, 0x158))); if !w.touch { continue; }
@@ -299,7 +302,7 @@ fn stretches(name: &str, d: &Drive, r: &[Beat]) {
         }
         let (mut game, mut ours) = (0f64, 0f64);
         for i in s..s + N {
-            tilt(&mut road, i, Some(c.pos)); track(&mut c, i); let stick = -fl(r[i + 1].a, 0xDC); c.stick = stick; c.beat(&road, Input { gas: gas(i), brake: fl(r[i].b, 0xCC), steer: stick, hand: r[i].b[0xD0] != 0 });
+            tilt(&mut road, i, Some(c.pos)); track(&mut c, i); let stick = -fl(r[i + 1].a, 0xDC); c.stick = stick; c.beat(&road, Input { gas: gas(i), brake: fl(r[i].b, 0xCC), steer: stick, hand: r[i].b[0xD0] != 0, boost: false, ram: false });
             let go = if len(sub(v3(r[i + 1].a, 0x30), v3(r[i].a, 0x30))) / len(vel(i + 1)).max(0.5) < 0.0375 { 1. / 30. } else { 1. / 24. }; for _ in 0..10 { c.go(&road, go / 10.); } // the game shares its frames out like this
             let (g, o) = (slip(vel(i + 1), v3(r[i + 1].a, 0), z(i + 1)), slip(c.vel, c.x, c.z)); if g.abs() > game.abs() { game = g; } if o.abs() > ours.abs() { ours = o; }
         }
@@ -398,9 +401,18 @@ fn sheets(g: &dsf::cars::Garage, m: &Map, dir: &str, only: &str) -> Res {
 
 /// The file with the two looks: read back as written, and one from before them is all modern
 fn looks() -> bool {
-    use dsf::render::{Looks, Style}; let mut a = Looks::new(); a.change(Style { edges: 0, sync: 2, lag: false, ..a.style() }); a.now = 0; a.change(Style { film: 1, ..a.style() }); let mut b = Looks::new(); b.read(&a.text());
+    use dsf::render::{Looks, Style}; let mut a = Looks::new(); a.change(Style { auto: false, edges: 0, sync: 2, lag: false, ..a.style() }); a.now = 0; a.change(Style { film: 1, ..a.style() }); let mut b = Looks::new(); b.read(&a.text());
     let mut old = Looks::new(); old.read(&Style { paths: true, mood: 3, ..Style::new() }.text()); let new = Looks::new();
     let ok = [a == b, a.all[2].edges == 0 && a.all[0].edges == 1, a.all[2].sync == 2 && a.all[0].sync == 2, old.now == 2 && old.style().paths && old.all[0] == new.all[0]]; println!("looks: {}", if ok.iter().all(|x| *x) { "written and read back the same".into() } else { format!("{ok:?}") }); ok.iter().all(|x| *x)
+}
+/// Into the barriers of the motorways from every lane at 108 km/h: they must stop the car, not lift it onto themselves. How often it comes higher than 0.9 m above the road
+fn barriers(d: &Drive, w: &World, r: &dsf::roads::Roads) -> bool {
+    let (mut hits, mut high) = (0, 0);
+    for (i, q) in r.roads.iter().enumerate().filter(|q| q.1.name.contains("highway") && r.drives(q.0 as u32)) { let mut s = 20.; while s < q.long - 20. { for l in r.lanes(i as u32, s).iter().filter(|l| matches!(l.way, 1 | 2)) { for a in [-30f64, -10., 10., 30.] {
+        let (p, t) = r.beside(i as u32, s, l.mid); let mut c = Vehicle::new(d, w); c.place(w, p, t[0].atan2(t[2]) * D + a + if l.way == 1 { 0. } else { 180. }); if (c.pos[1] - p[1]).abs() > 1.2 { continue; } c.vel = mulk(c.z, 30.); let (mut hit, mut top) = (false, 0f64);
+        for _ in 0..360 { c.step(w, Input { gas: 1., ..NONE }); hit |= !c.blows.is_empty(); if hit { let mut g = 99f64; w.surfaces(c.pos[0], c.pos[2], |q| if q.kind != 64 && q.h < c.pos[1] + 0.3 { g = g.min(c.pos[1] - q.h); }); if g < 5. { top = top.max(g); } } if c.rescues > 0 { break; } } hits += hit as usize; high += (top > 0.9) as usize;
+    } } s += 200.; } }
+    println!("barriers: {hits} hits, {high} times lifted"); hits > 1000 && high * 50 < hits
 }
 /// Do the roads fit together, do they lie on the ground, and does the traffic flow: nobody may stand for ever, leave the ground or drive through another
 fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) -> Res {
@@ -412,13 +424,26 @@ fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) 
     let mut kinds: std::collections::BTreeMap<i32, usize> = Default::default(); for i in 0..n { let s = r.roads[i as usize].long / 2.; for l in r.lanes(i, s).iter().filter(|l| l.way == 3) { let p = r.beside(i, s, l.mid).0; *kinds.entry(world.ground(p[0], p[2], p[1] + 2.).map_or(-1, |g| g.kind)).or_default() += 1; } } println!("ground under the lanes for people (kind: how many): {kinds:?}; how wide: {:?}", { let mut w: std::collections::BTreeMap<i32, usize> = Default::default(); for i in 0..n { for l in r.lanes(i, 1.).iter().filter(|l| l.way == 3) { *w.entry((l.wide * 10.).round() as i32).or_default() += 1; } } w });
     println!("{n} roads read in {read:.2} s, {:.0} km for cars; gap to the next road: median {:.2} m, 95 % {:.1} m; ends without a way on: {dead}", long / 1000., gaps[gaps.len() / 2], gaps[gaps.len() * 95 / 100]); println!("lanes above the ground: median {:.3} m, 95 % {:.2} m, on asphalt {:.1} %", off[off.len() / 2], off[off.len() * 95 / 100], asphalt as f64 * 100. / off.len() as f64);
     let sizes: Vec<Size> = MODELS.iter().map(|m| Ok(size(&g.load(*m, 0)?.drive))).collect::<Result<_, String>>()?; let mut good = true; let mut dots = vec![];
-    for (name, x, z) in [("downtown", -432., 2009.), ("freeway", -1706., -4090.), ("Golden Gate", -3045., -978.), ("hills", -4264., 1248.), ("ramp", -972., 1324.)] {
+    let mut changes = [0; 2]; for (name, x, z) in [("downtown", -432., 2009.), ("freeway", -1706., -4090.), ("Golden Gate", -3045., -978.), ("hills", -4264., 1248.), ("ramp", -972., 1324.)] {
         let h = world.ground(x, z, 1e4).map_or(0., |g| g.h); let far = Thing { at: [x, h + 15., z], long: 2., wide: 1., z: [0., 0., 1.], vel: [0.; 3] }; let mut t = Traffic::new(sizes.clone(), vec![1; sizes.len()], 40); t.fill(&r, &world, far); let begun = t.cars.len(); let clock = Instant::now(); let mut stood = std::collections::HashMap::new(); let (mut longest, mut inside, mut loose, mut speed, mut count) = (0f64, 0, 0, 0., 0.);
         for k in 0..120 * 60 { t.step(&r, &world, far, &[], &|_| false, 1. / 60.); for c in &t.cars { let q = stood.entry(c.id).or_insert(0f64); if c.speed < 0.3 { *q += 1. / 60.; longest = longest.max(*q); } else { *q = 0.; } speed += c.speed; count += 1.; }
-            if k % 60 == 0 { loose = loose.max(t.cars.iter().filter(|c| c.loose()).count()); for i in 0..t.cars.len() { for j in 0..i { let (a, b) = (&t.cars[i], &t.cars[j]); if len(sub(a.pos, b.pos)) < 8. && (a.pos[1] - b.pos[1]).abs() < 2. && overlap(&a.hull(), &b.hull()).is_some_and(|o| o.depth > 0.25) { inside += 1; } } } if name == "downtown" { dots.extend(t.cars.iter().map(|c| c.pos)); } } }
+            if k % 6 == 0 { loose = loose.max(t.cars.iter().filter(|c| c.loose()).count()); for i in 0..t.cars.len() { for j in 0..i { let (a, b) = (&t.cars[i], &t.cars[j]); if len(sub(a.pos, b.pos)) < 8. && (a.pos[1] - b.pos[1]).abs() < 2. && overlap(&a.hull(), &b.hull()).is_some_and(|o| o.depth > 0.25) { inside += 1; } } } if name == "downtown" { dots.extend(t.cars.iter().map(|c| c.pos)); } } }
         for c in &t.cars { if stood.get(&c.id).is_some_and(|s| *s > 45.) { println!("  stands: {}", c.tell()); for q in t.cars.iter().filter(|q| q.id != c.id && len(sub(q.pos, c.pos)) < 25.) { println!("      near: {}", q.tell()); } } }
-        let ms = clock.elapsed().as_secs_f64() * 1e3 / 7200.; println!("{name:12} {begun:2} -> {:2} cars, mean {:4.1} km/h, longest stop {longest:5.1} s, into one another {inside}, pushed off {loose}, {ms:.3} ms a step", t.cars.len(), speed / count * 3.6); good &= t.cars.len() > 15 && speed / count > 2.5 && longest < 100. && inside < 60;
+        // every car is thrown across the road at 108 km/h: how often is the middle of one inside a building or a wall. Deeper than 1 m is the place behind a wall, which leans over it
+        let ms = clock.elapsed().as_secs_f64() * 1e3 / 7200.; let (mut through, mut fell) = (0, 0); for (i, c) in t.cars.iter_mut().enumerate() { let j = mulk(c.x, if i % 2 == 0 { 30. } else { -30. } * c.size.mass); let at = add(c.pos, c.z, 0.5); c.push(at, j); }
+        for _ in 0..180 { t.step(&r, &world, far, &[], &|_| true, 1. / 60.); for c in t.cars.iter().filter(|c| c.loose()) { let (p, y) = (c.pos, c.pos[1] + 0.5); through += (world.wall(p[0], y, p[2]).is_some_and(|w| w.solid || w.depth < 1.) || world.solids(p[0], p[2], 1.).iter().any(|b| b.column(p[0], p[2]).is_some_and(|(lo, hi)| hi > y && lo < y + 0.5))) as usize; fell += world.ground(p[0], p[2], y + 1.).is_none() as usize; } }
+        for k in 0..2 { changes[k] += t.changes[k]; } println!("{name:12} lanes changed {}, to overtake {}", t.changes[0], t.changes[1]); println!("{name:12} thrown at the walls: moments inside one {through}, without ground {fell}"); good &= through + fell == 0;
+        println!("{name:12} {begun:2} -> {:2} cars, mean {:4.1} km/h, longest stop {longest:5.1} s, into one another {inside}, pushed off {loose}, {ms:.3} ms a step", t.cars.len(), speed / count * 3.6); good &= t.cars.len() > 15 && speed / count > 2.5 && longest < 45. && inside < 60;
     }
+    good &= changes[1] > 20;
+    // the player stands in the way: the others go round and do not touch
+    let (mut round, mut touched, mut held, mut tried) = (0, 0, 0f64, 0); for i in (0..n).filter(|i| { let q = &r.roads[*i as usize]; let p = r.at(*i, q.long / 2.).0; q.long > 200. && (p[0] + 400.).hypot(p[2] - 2000.) < 900. && r.lanes(*i, q.long / 2.).iter().filter(|l| l.way == 1 && l.wide > 2.4).count() > 1 }).take(8) {
+        let s = r.roads[i as usize].long / 2.; let l = *r.lanes(i, s).iter().find(|l| l.way == 1 && l.wide > 2.4).unwrap(); let (p, z) = r.beside(i, s, l.mid); let me = Thing { at: p, long: 2.4, wide: 0.95, z, vel: [0.; 3] }; let mut t = Traffic::new(sizes.clone(), vec![1; sizes.len()], 40); t.fill(&r, &world, me); tried += 1; let x = right(z); let c = |a: f64, b: f64| { let q = add(add(p, x, a), z, b); [q[0], q[2]] }; let own = hull(vec![c(-0.95, -2.4), c(0.95, -2.4), c(0.95, 2.4), c(-0.95, 2.4)]);
+        let mut behind = std::collections::HashSet::new(); for _ in 0..60 * 60 { t.step(&r, &world, me, &[], &|_| false, 1. / 60.); for c in t.cars.iter().filter(|c| (c.pos[1] - p[1]).abs() < 3. && dot(c.z, z) > 0.8) { let (a, b) = r.along(i, s, c.pos); if (b - l.mid).abs() < 1. && a > s - 60. && a < s - 4. { behind.insert(c.id); if a > s - 16. { held = held.max(c.tell().split("hold ").nth(1).and_then(|h| h.split(' ').next()).and_then(|h| h.parse().ok()).unwrap_or(0.)); } } if a > s + 6. && a < s + 60. && behind.remove(&c.id) { round += 1; } touched += overlap(&c.hull(), &own).is_some_and(|o| o.depth > 0.1) as usize; } } }
+    println!("standing in the way on {tried} streets: {round} went round, touched in {touched} moments, longest wait behind {held:.0} s"); good &= round > 5 && touched == 0;
+    // nothing may stand across a lane
+    let mut shut: Vec<(String, V3)> = vec![]; for i in 0..n { let mut s = 1.; while s < r.roads[i as usize].long { for l in r.lanes(i, s).iter().filter(|l| matches!(l.way, 1 | 2)) { let (p, t) = r.beside(i, s, l.mid); let Some(g) = world.ground(p[0], p[2], p[1] + 1.).filter(|g| (g.h - p[1]).abs() < 1.) else { continue }; let bad = world.wall(p[0], g.h + 0.5, p[2]).is_some_and(|w| w.solid || w.depth < 1.) || world.solids(p[0], p[2], 1.).iter().any(|b| dsf::collision::inside(&b.hull, p[0], p[2]) && b.blocks(p[0], p[2], g.h + 0.35 + 2. * t[1].abs(), g.h + 1.4)); if bad && !shut.last().is_some_and(|q| len(sub(q.1, p)) < 25.) { shut.push((r.roads[i as usize].name.clone(), p)); } } s += 1.; } }
+    println!("lanes with something across them: {} {:.0?}", shut.len(), shut.iter().take(6).collect::<Vec<_>>()); good &= shut.is_empty();
     // people: a car goes along their pavement at 54 km/h for a minute. Nobody may be under it, and nobody may sink or float
     let folk = dsf::people::figures(game, 99)?; let mut crowd = dsf::people::Crowd::new(&r, folk.iter().map(|f| f.leg).collect(), 60); let (mut under, mut ran, mut high, mut many) = (0, 0, 0f64, 0); let ends: Vec<u32> = (0..n).filter(|i| r.roads[*i as usize].long > 120. && r.lane(*i, 60., 3, 9.).is_some() && { let p = r.at(*i, 60.).0; (p[0] + 400.).hypot(p[2] - 2000.) < 700. }).take(6).collect();
     for i in &ends { let x = r.lane(*i, 60., 3, 9.).unwrap().mid; let at = |s: f64| { let (p, t) = r.beside(*i, s, x); Thing { at: add(p, [0., 0.5, 0.], 1.), long: 2.4, wide: 1., z: t, vel: mulk(t, 15.) } }; crowd.fill(&r, &world, at(0.)); let mut s = 0.; while s < r.roads[*i as usize].long { s += 0.25; let me = at(s); crowd.step(&r, &world, me, &[], &|_| true, 1. / 60.); many = many.max(crowd.all.len()); for w in &crowd.all { let q = sub(w.pos, me.at); let (a, b) = (dot(q, me.z), dot(q, right(me.z))); under += (a.abs() < 2.3 && b.abs() < 0.8 && q[1].abs() < 2.) as usize; ran += (w.fast > 3.) as usize; if let Some(g) = world.ground(w.pos[0], w.pos[2], w.pos[1] + 0.8) { high = high.max((w.pos[1] - g.h).abs()); } } } }
@@ -429,7 +454,40 @@ fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) 
     if let Some((at, j, fast)) = c.bump(&o.hull(), 0.2, 1.5, still, o.size.mass) { o.push(at, j); met = fast; } let after = c.vel[2] * c.mass + o.vel()[2] * o.size.mass; println!("a blow at {met:.1} m/s: push {before:.0} -> {after:.0} N s, ours {:.1} m/s, theirs {:.1} m/s", c.vel[2], o.vel()[2]); good &= met > 14. && (after / before - 1.).abs() < 0.01 && o.loose() && c.vel[2] < o.vel()[2] + 0.1;
     if !file.is_empty() { let w = 1200usize; let (x0, z0) = (-1032., 1409.); let mut px = vec![24u8; w * w * 4]; let mut dot = |x: f64, z: f64, c: [u8; 3]| { let (i, j) = ((x - x0) as i64, (z - z0) as i64); if (0..w as i64).contains(&i) && (0..w as i64).contains(&j) { let o = (j as usize * w + i as usize) * 4; px[o..o + 3].copy_from_slice(&c); } };
         for i in 0..n { let mut s = 0.; while s < r.roads[i as usize].long { for l in r.lanes(i, s) { let p = r.beside(i, s, l.mid).0; if l.way > 0 { dot(p[0], p[2], [[0; 3], [60, 160, 255], [255, 120, 60], [90, 220, 90]][l.way as usize & 3]); } } s += 1.; } } for p in dots { dot(p[0], p[2], [255; 3]); } for p in px.chunks_exact_mut(4) { p[3] = 255; } std::fs::write(file, dsf::png::write(&dsf::png::Image { w, h: w, px })).map_err(|e| e.to_string())?; }
+    good &= barriers(&g.load(62, 0)?.drive, &world, &r);
     let good = good && dead < 60 && side(1.) > side(-1.) + 20.; println!("roads: {}", if good { "cars and people get along" } else { "something is wrong" }); Ok(good)
+}
+/// Shift in the real city: the eye at its lowest height stays out of the houses and above the ground, the car that was left keeps to its lane, a car that joins the traffic drives on
+fn shift(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map) -> Res {
+    use dsf::{roads::*, shift::*, traffic::*}; let r = Roads::read(game)?; let world = World::new(map.collision(|_| true)?); let n = r.roads.len() as u32; let streets: Vec<u32> = (0..n).filter(|i| r.drives(*i) && r.roads[*i as usize].long > 60.).collect(); let mut good = true;
+    // the eye: from the middle of a street in six directions, three seconds as fast as it goes. Looked at every 0.1 m of its way, finer than it looks itself
+    let clock = Instant::now(); let (mut flights, mut moments, mut void, mut house, mut low, mut stuck, mut far, mut high, mut frames, mut tight) = (0, 0, 0, 0, 0, 0, 0., 0f64, 0, 0); let mut bad: Vec<(V3, f64, V3, &str)> = vec![];
+    for i in (0..streets.len()).step_by((streets.len() / 120).max(1)) { let (p, _) = r.at(streets[i], r.roads[streets[i] as usize].long / 2.); for k in 0..6 {
+        let yaw = 0.3 + k as f64 * PI / 3.; let d = [yaw.sin(), 0., yaw.cos()]; let up = |h: f64| add(p, [0., 1., 0.], h); let mut s = Shift::new((add(up(2.), d, -6.), up(1.), 45.), up(0.4), &world); for _ in 0..60 { s.step(1. / 60., 0., 0., &world); }
+        let mut was = s.eye; let (begun, mut path, mut wrong) = (was, 0., 0); let (mut a, mut b) = (0, 0); for _ in 0..180 { s.step(1. / 60., 1., 0., &world); frames += 1; if let Some(g) = world.ground(s.eye[0], s.eye[2], s.eye[1]) { tight += (0..12).any(|i| { let a = i as f64 * PI / 6.; blocked(&world, [s.eye[0] + 0.9 * a.sin(), s.eye[1], s.eye[2] + 0.9 * a.cos()], g.h) }) as usize; } let way = sub(s.eye, was); let l = way[0].hypot(way[2]); path += l; let m = (l / 0.1).ceil().max(1.) as usize;
+            for j in 1..=m { let e = add(was, way, j as f64 / m as f64); moments += 1; match world.ground(e[0], e[2], e[1]) { None => { b = 0; a = if world.wet(e[0], e[2]) || [(0.7, 0.), (-0.7, 0.), (0., 0.7), (0., -0.7)].iter().any(|d| world.ground(e[0] + d.0, e[2] + d.1, e[1]).is_some()) { 0 } else { a + 1 }; if a > 4 { void += 1; wrong += 1; if wrong == 1 { bad.push((begun, yaw, e, "no ground")); } } } Some(g) => { a = 0; low += (e[1] - g.h < 1.5) as usize; high = high.max(e[1] - g.h); b = if world.wall(e[0], g.h + 1., e[2]).is_some_and(|w| w.solid) { b + 1 } else { 0 }; if b > 4 { house += 1; wrong += 1; if wrong == 1 { bad.push((begun, yaw, e, "in a wall")); } } } } } was = s.eye; }
+        flights += 1; far += path; stuck += (path < 10.) as usize;
+    } }
+    println!("the eye: {flights} flights of 3 s, {:.0} m each; moments {moments}: without ground {void}, in a house {house}, lower than 1.5 m {low}; at most {high:.0} m above the ground; {stuck} came less than 10 m; closer than 0.9 m to a house in {:.1} % of the pictures; {:.3} ms a frame", far / flights as f64, tight as f64 * 100. / frames as f64, clock.elapsed().as_secs_f64() * 1e3 / frames as f64);
+    if !bad.is_empty() { println!("  wrong in {} flights", bad.len()); for (from, yaw, at, what) in bad.iter().take(8) { let q = [-1.2, -0.8, -0.4, 0., 0.4, 0.8].map(|d| { let (x, z) = (at[0] + yaw.sin() * d, at[2] + yaw.cos() * d); let g = world.ground(x, z, at[1]); format!("{}{}", g.map_or("-".into(), |g| format!("{:.1}", at[1] - g.h)), if world.wall(x, at[1] - 4.4, z).is_some() { "w" } else { "" }) }); println!("    from {from:.0?} towards {yaw:.1}: {what} at {at:.1?}; depth of the ground on the way {q:?}, highest ground {:.1?}, known {}", world.ground(at[0], at[2], 1e4).map(|g| g.h), world.known(at[0], at[2])); } } good &= flights > 500 && void + house == 0 && tight * 5 < frames && low * 10_000 < moments && stuck * 20 < flights && far / flights as f64 > 60.;
+    // the car that was left: 25 s from the middle of a lane
+    let drive = g.load(62, 0)?.drive; let (mut tried, mut off, mut hits, mut stood, mut run, mut wide, mut all) = (0, 0, 0, 0, 0., vec![], 0); let mut why: Vec<(String, V3)> = vec![]; let mut idle = 0;
+    for i in (0..streets.len()).step_by((streets.len() / 60).max(1)) { let q = streets[i]; let s = r.roads[q as usize].long / 2.; let Some(l) = r.lanes(q, s).iter().find(|l| matches!(l.way, 1 | 2) && l.wide > 2.4).copied() else { continue }; let (p, t) = r.beside(q, s, l.mid); let z = mulk(t, if l.way == 1 { 1. } else { -1. });
+        let mut c = Vehicle::new(&drive, &world); c.place(&world, p, z[0].atan2(z[2]) * 180. / PI); c.vel = mulk(c.z, 15.); c.settle(&world); let mut hands = Hands::default(); let mut input = NONE; let (mut was, mut long) = (c.pos, 0.); tried += 1;
+        for k in 0..(25. / STEP) as usize { if k % 4 == 0 { input = hands.drive(&r, &c, &[], k as f64 * STEP); } c.step(&world, input); let l = len(sub(c.pos, was)); long += l; was = c.pos; if k % 24 != 0 { continue; } all += 1; if c.speed() < 0.5 { stood += 1; let now = k as f64 * STEP; let red = r.around(c.pos[0], c.pos[2], 25.).into_iter().filter(|q| r.drives(q.0)).any(|(i, s)| { let (a, _) = r.along(i, s, c.pos); let long = r.roads[i as usize].long; (r.lights(i, 1) && !r.green(i, 1, now) && long - a < 14.) || (r.lights(i, 0) && !r.green(i, 0, now) && a < 14.) }); if !red { idle += 1; if why.last().is_none_or(|w| len(sub(w.1, c.pos)) > 3.) { why.push((format!("{} {}", r.roads[q as usize].name, hands.tell(&r, &c, now)), c.pos)); } } } off += world.ground(c.pos[0], c.pos[2], c.pos[1] + 0.5).is_none_or(|g| g.kind != 5) as usize;
+            if let Some(d) = r.around(c.pos[0], c.pos[2], 25.).into_iter().filter(|q| r.drives(q.0)).filter_map(|(i, s)| { let (a, x) = r.along(i, s, c.pos); let (p, t) = r.at(i, a); if (p[1] - c.pos[1]).abs() > 4. { return None; } r.lane(i, clamp(a, 0., r.roads[i as usize].long), if dot(t, c.z) > 0. { 1 } else { 2 }, x).map(|l| (l.mid - x).abs()) }).min_by(f64::total_cmp) { wide.push(d); } }
+        hits += c.hits; run += long;
+    }
+    wide.sort_by(f64::total_cmp); println!("the car that was left: {tried} streets, 25 s each, {:.0} m on average; from the middle of its lane: median {:.2} m, 95 % {:.2} m; off the asphalt {:.1} %, standing {:.1} %, without a red light {:.1} %, hard hits {hits}", run / tried as f64, wide[wide.len() / 2], wide[wide.len() * 95 / 100], off as f64 * 100. / all as f64, stood as f64 * 100. / all as f64, idle as f64 * 100. / all as f64); if !why.is_empty() { println!("  stands without a red light at {} places: {:.0?}", why.len(), why.iter().take(8).collect::<Vec<_>>()); }
+    good &= tried > 40 && run / tried as f64 > 200. && wide[wide.len() * 95 / 100] < 1.5 && idle * 50 < all && hits * 20 < tried;
+    // cars change hands: one leaves the traffic, another one joins it, turned a little and beside its lane, as a player leaves it
+    let sizes: Vec<Size> = MODELS.iter().map(|m| Ok(size(&g.load(*m, 0)?.drive))).collect::<Result<_, String>>()?; let me = Thing { at: [-432., 60., 2009.], long: 2., wide: 1., z: [0., 0., 1.], vel: [0.; 3] }; let (mut joined, mut gone, mut jump, mut lazy, mut lanes, mut usual) = (0, 0, 0f64, 0, 0, [0; 2]); let keeps = |p: V3| r.around(p[0], p[2], 25.).into_iter().any(|(i, s)| { let (a, x) = r.along(i, s, p); let a = clamp(a, 0., r.roads[i as usize].long); [1, 2].iter().any(|w| r.lane(i, a, *w, x).is_some_and(|l| (l.mid - x).abs() < 1.2)) });
+    for k in 0..24 { let mut t = Traffic::new(sizes.clone(), vec![1; sizes.len()], 40); t.fill(&r, &world, me); let mut near: Vec<(f64, u64)> = t.cars.iter().map(|c| (len(sub(c.pos, me.at)), c.id)).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0)); let id = near[k % 12.min(near.len())].1; /* not the far ones: they leave the picture */ let o = t.release(id).ok_or("no car to take")?; gone += t.cars.iter().all(|c| c.id != id) as usize; let turn = (k as f64 - 11.5) * 0.05; let z = add(mulk(o.z, turn.cos()), o.x, turn.sin());
+        let new = t.adopt(&r, &world, (o.model, o.paint, sizes[o.model]), add(o.pos, o.x, (k % 5) as f64 * 0.4 - 0.8), z, mulk(z, 12.), vec![], false); let begun = t.cars.iter().find(|c| c.id == new).map(|c| c.pos); let mut was = begun; let mut long = 0.;
+        for _ in 0..600 { t.step(&r, &world, me, &[], &|_| true, 1. / 60.); let now = t.cars.iter().find(|c| c.id == new); if let (Some(a), Some(c)) = (was, now) { let l = len(sub(c.pos, a)); long += l; jump = jump.max(l - c.speed.abs() / 60.); } was = now.map(|c| c.pos); }
+        joined += was.is_some() as usize; lazy += (long < 8.) as usize; if let Some(c) = t.cars.iter().find(|c| c.id == new) { lanes += keeps(c.pos) as usize; } for c in t.cars.iter().filter(|c| c.id != new) { usual[0] += keeps(c.pos) as usize; usual[1] += 1; } }
+    println!("cars that change hands: 24 left the traffic ({gone}) and joined it ({joined}); in a lane again after 10 s: {lanes} (of the other cars {:.0} %); largest jump in a step {jump:.2} m; {lazy} came less than 8 m", usual[0] as f64 * 100. / usual[1] as f64); good &= gone == 24 && joined == 24 && jump < 0.6 && lazy < 4 && lanes > 21;
+    println!("shift: {}", if good { "the eye stays outside, cars change hands" } else { "something is wrong" }); Ok(good)
 }
 /// Every bank is read, then a car goes through situations of 3 s each. Something must be heard in each, and the right things must be louder than others
 fn sounds(game: &std::path::Path, g: &dsf::cars::Garage, file: &str, car: u32, city: bool) -> Res {
@@ -477,7 +535,7 @@ fn main() {
             "beat" => { let file = std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?; beat_by_beat("beat", &drive(id(2))?, &beats(&file)?, &mut vec![], true); Ok(true) }
             "hits" => blows(&drive(id(1))?, &data::map(&game)?, &a[2..]),
             "walls" => in_walls(&garage, &World::new(data::map(&game)?.collision(|_| true)?), arg(1), &a[2.min(a.len())..]),
-            "game" => recorded(&drive, &data::map(&game)?),
+            "game" => recorded(&drive, &data::map(&game)?), "shift" => shift(&game, &garage, &data::map(&game)?),
             _ => Err("check game | beat FILE [car] | hits CAR FILES | walls FOLDER [drives] | track [car] | city [car] [seed] | turn [cars] | kerb [car] | cars | looks | roads [PNG] | sounds [WAV] [car] [city] | textures FOLDER [PART] | dump FOLDER [n]".into()),
         }
     };

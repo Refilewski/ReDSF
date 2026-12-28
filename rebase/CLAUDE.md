@@ -5,61 +5,49 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 
 | Folder | What is there | State |
 |---|---|---|
-| `engine/` | **the engine**: Rust and Vulkan, an ordinary program (`play.bat`) | the whole city, 150 cars, three styles (F2), six levels of quality, a menu (Esc), a free camera, night, rain and snow in every style, storm, sea, damage, the game's sounds and music, traffic and people. Resume from `engine/README.md` |
+| `engine/` | **the engine**: Rust and Vulkan, an ordinary program for Windows and Linux (`play.bat`) | the whole city, 150 cars, three styles, six levels of quality and Custom, a menu (Esc), a free camera, night, rain and snow in every style, storm, sea, damage, the game's sounds and music, traffic, people, the ram, Shift (2026-12-28). Resume from `engine/README.md` (its "Next" is the plan); then only the one file of the subject beside it: `CONTROLS.md`, `SYSTEMS.md`, `PICTURE.md` or `WORLD.md` |
 | `compare/` | the real game and our engine side by side, MCP `dsf-pair`; `shots.py` guards the engine's picture without the game | picture finished, driving next: `compare/README.md` |
-| `film/` | replays, a film editor in the engine (keys G and J), recording for YouTube and TikTok, Original beside Modern; MCP `dsf-film`; editing in the free DaVinci Resolve through its Console, own MCP `dsf-resolve`, how to: the skill `davinci-resolve` | written 2026-12-27, not judged: `film/README.md` |
+| `film/` | replays, a film editor in the engine (from the menu), recording for YouTube and TikTok, Original beside Modern; MCP `dsf-film`; editing in the free DaVinci Resolve through its Console, own MCP `dsf-resolve`, how to: the skill `davinci-resolve` | written 2026-12-27, not judged: `film/README.md` |
+| `code/` | **how the game's program does it**: `Driver.exe` as a searchable database with names, the running game under the same names, Ghidra; MCP `dsf-code`, `ghidra` | works since 2026-12-27; `lua_map` read the whole Lua of the running game (72 710 values, 1895 functions with the makers' names), `live` and `first_calls` work with it too. To do: `code/README.md`, "Next". Naming with Haiku agents was tried on 2026-12-27: one guess in five is wrong. Since 2026-12-28 `others.py` searches what other people wrote (documents, mods, the forum) under the same addresses |
 | `physics/` | a logger of the game's physics, MCP `dsf-physics`, how the game drives | works; `record.bat` not yet tried with the game |
-| `missions/` | the original Lua scripts on stand-ins | mission 1 runs to its end |
-| `release.py` | the zip for a release on GitHub | 0.1.1 of 2026-12-27; Discord waits for the number of an application |
+| `missions/` | the original Lua scripts on stand-ins; `luaread.py` writes them as readable text; `save.py` reads the user's save | mission 1 runs to its end |
+| `release.py` | the packages for a release on GitHub; the other systems are built there (`.github/workflows/build.yml`) | 0.1.2-alpha.1 of 2026-12-28; Discord waits for the number of an application |
 | `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
 | `FORMATS.md` | everything known about the game's files | |
 | `lib/` | copies of other people's code (driversf-forza, only the part that is used; worldlod from dsf-enhanced; Lua 5.1.2; all MIT) | |
 
-**The user's order:** picture 1:1 (finished), driving 1:1, Modern "that looks as it should in 2026" (written 2026-12-26 and 27), then traffic. The user has not judged the finished Original and the whole of the new Modern yet.
+**The user's order:** picture 1:1 (finished), driving 1:1, Modern "that looks as it should in 2026" (written 2026-12-26 and 27), then traffic. **New on 2026-12-28:** keys, mouse and pads (written, pads not judged), VR (put aside, works with a pretended headset; `engine/SYSTEMS.md`), wheels, gears by hand and Hall keyboards (written, not judged, no real wheel or such keyboard tried) and a photo mode (written, not judged; `engine/CONTROLS.md`), the menu in a new order (written, not judged; `engine/README.md`), Linux, macOS, ARM64, NVIDIA and Intel (written on 2026-12-28, tried only on this computer; `engine/SYSTEMS.md`, "State"), then what LARecomp has and we have not (`engine/README.md`, "Next", 3), Android through GameNative and Winlator. The user has not judged the finished Original and the whole of the new Modern yet.
 
-**Tests:** `python rebase/test.py [rust|film|lua|compare|logger|x32dbg] [--changed] [--save]`, all but x32dbg in about 50 s. The numbers to compare with are in `test.json`.
+**Tests:** `python rebase/test.py [rust|film|lua|code|compare|logger] [--changed] [--save]`, everything in about 50 s. The numbers to compare with are in `test.json`.
 A new script uses `common/`: no own paths, no own process or pipe code, no own MCP protocol. Python packages: `requirements.txt`.
 
 ## Rules
 
 - The game's folder is read only. Data from the game is in `.gitignore` and never goes to the repository. Exception at the user's request: finished comparison pictures in `compare/images/`.
-- Do not publish decompiled code or Ubisoft's scripts. Do not use prototypes from X360 devkits or their symbols.
+- Do not publish decompiled code or Ubisoft's scripts, not a line of them, also not in documents. Do not use prototypes from X360 devkits or their symbols.
 - Before using someone else's code check its licence and write down the source.
 - Mark every finding about a format: confirmed on files / from someone else's documentation / guess.
 - Only the Rust engine is developed. The HTML version is gone for good (user, 2026-12-27); it is in the git history up to `c7cefd9`.
-
-## Tools for the game's code
-
-| Question | Tool |
-|---|---|
-| read or name a function in `Driver.exe` | MCP `ghidra` (below) |
-| who writes to this address in the running game | MCP `x32dbg` (`physics/x32dbg`, how to: the skill `driver-sf`). Its test without the game passes; **not tried with the game** |
-| measure driving | logger, MCP `dsf-physics` |
-| any other binary | MCP `rea` (analyses the file from scratch each time) |
-
-**x32dbg first, then Ghidra** (user, 2026-12-27) when the question is what writes a value or which code runs: find it in the running game, then read that function in Ghidra. First tasks: scraping along a wall, the wheel after a hard front hit (`engine/README.md`, "Next").
-
-**Ghidra** (bethington/ghidra-mcp 7.2.0, Apache-2.0, project `dsf`): first `physics/ghidra/server.ps1` (about 5 s, no window, 127.0.0.1 only), then `connect_instance project=dsf` and `get_functions function=0x… fields=decompiled_code,callers`.
-The end: `server.ps1 -Stop` (saves) or `-Stop -Discard`. While it runs, `decompile.ps1` cannot open the project.
-**Do not use `--expose facade`**: it turns an unknown tool name into a similar one, and that is how `decompile_function` deleted a function (`delete_function`). A copy of the project from before: `%USERPROFILE%\ghidra\dsf-kopia-2026-12-25`.
+- **How the game does something is looked up, not guessed**: `code/README.md`, "Which tool for which question". What is understood goes into `code/names.txt` at once.
 
 ## Decisions and findings
 
-- The engine is in Rust and Vulkan 1.3 without other people's libraries (2026-12-26). Shaders need the Vulkan SDK (`%USERPROFILE%\VulkanSDK`, installed without registry entries).
+- **Other people's libraries are allowed in the engine, all of them** (the user, 2026-12-28). Until then there were none; the reason in the first commit of the engine (2026-12-25) was "nothing to download, one small exe", and nothing shows that the user had asked for it. SDL3 (pads, wheels, sound outside Windows), winit (window, keys, mouse), rfd (the system's questions and folder windows), NRD and DLSS: `engine/SYSTEMS.md`, "Libraries".
+  **NVIDIA's licence "RTX SDKs" was accepted by the user on 2026-12-28** for NRD and DLSS. Their files never go to the repository; `NRD.dll` with the licence text goes into the released package (the user's word).
+  What stays: read the licence first and write down the source; it must fit a public repository (no GPL code in ours); name every other download before it (what, from where, how big); files that may not be passed on (NVIDIA, AMD) stay out of the repository.
+- The engine is in Rust and Vulkan 1.3 (2026-12-26). Vulkan is recommended to stay (`engine/SYSTEMS.md`). Shaders need the Vulkan SDK (`%USERPROFILE%\VulkanSDK`, installed without registry entries).
 - The Windows SDK 10.0.26100 is installed since 2026-12-27 (the user's wish: no Windhawk any more). C++ is built with Visual Studio 18 (`common/cpp.py`), Rust through `engine/build.ps1`.
-- Installed on 2026-12-27 with the user's consent: `flip-evaluator` 1.7 (NVIDIA FLIP, BSD-3: what of a difference the eye notices; the fourth column of `compare/` and `shots.py`) and `capstone` 5.0.9 (BSD: `physics/asm.py`, instead of dumpbin; writes the game's constants beside the code).
+- Installed on 2026-12-27 with the user's consent: `flip-evaluator` 1.7 (NVIDIA FLIP, BSD-3: what of a difference the eye notices; the fourth column of `compare/` and `shots.py`) and `capstone` 5.0.9 (BSD: `code/asm.py`).
 - Looked at, not installed, each needs the user's consent: `etcpak` or `ispc_texcomp` (texture compression for `engine/hd.py`; licences not checked), Tracy and Radeon GPU Profiler (where a frame's time goes).
-  Not worth it: the official MCP SDK (`common/stdio_mcp.py` is small and has no dependencies), `ash` (against the decision above).
+  Not worth it: the official MCP SDK (`common/stdio_mcp.py` is small and has no dependencies), `ash` (`vk.rs` is made from the headers and works).
 - Console versions (descriptions and code read on 2026-12-25, nothing was run): BallisticOK/DriverSFRecomp and YottaImoto/DRVSF-NX are recompilations of the X360 version (machine code rewritten as C++, without names), not readable sources. They need an X360 copy.
-  DRVSF-NX (GPL-3.0, do not copy code) describes functions of roads and collisions (BSP) and of planning AI driving in `app/src/cpu/dsf_native_hooks.cpp`. For physics the first choice is the PC `Driver.exe` in Ghidra.
+  DRVSF-NX (GPL-3.0, do not copy code) describes functions of roads and collisions (BSP) and of planning AI driving in `app/src/cpu/dsf_native_hooks.cpp`. For physics the first choice is the PC `Driver.exe` (`code/`).
+  **Are the PS3 and X360 versions of use for reverse engineering?** (the user's question, 2026-12-28) Hardly: the PC program is the whole game, runs beside our tools, and its own classes have no names left (the 800 names in it belong to the network, sound and menu libraries); the X360 one has none either, as the two projects show. The PS3 program was not looked at. One real use: a picture to measure our style Console against, which now follows only a mod. Only from discs of the user's own.
+- Removed on 2026-12-27 at the user's word, because nothing used them: MCP `rea` and x64dbg with our server for it (in the git history up to `937f2e2`, `rebase/physics/x32dbg`). Who writes a field: `uses` of `dsf-code`.
 - dsf-linux cannot be forked: no licence, the engine exists only as binaries (2026-12-25).
 
-## Tidying of 2026-12-27
+## Not tried with the running game yet
 
-Done: English everywhere, folders with clear names, no web version, shared code in `common/`, `test.py` in parallel, `tools/dev.py`, `compare/shots.py`. Everything passes without the game.
-`compare/` was tried with the running game on 2026-12-27 (`check_mcp.py game`, 24 s: OK; pictures of seven places).
-The x32dbg test passes with the MSVC build (2026-12-27); once, with other tests running beside it, attaching failed in try 8 of 8. Run it alone.
-**Not tried with the running game since then:** F12, `physics/record.py`, `physics/x32dbg`.
-Names of MCP servers changed (`dsf-fizyka` → `dsf-physics`, `dsf-para` → `dsf-pair`) and the tools of `x32dbg` too: they appear after a new session, and the app may ask to allow them again.
+"The same place in the real game" in the engine's menu, `physics/record.py`. `compare/` and `code/` were tried on 2026-12-27.
 
-`snoopiiModMenu_1.0.0.zip` in the main folder is the user's (a Lua mod menu by someone else): never commit it, ask before moving it.
+The user's collection of 2026-12-28 (60 mods, tools, patches and trainers, the forum of drivermadness.net) was read and moved to the Recycle Bin at the user's word; its texts are whole in `others.db` (`code/README.md`), the list with what is safe: `python code/others.py read small-mods COLLECTION.md`. New downloads go to `mods-inbox/` in the main folder, which is not in the repository: **never run anything from it**, and never copy code without a licence.

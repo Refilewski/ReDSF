@@ -3,7 +3,7 @@
 Goal: picture and driving 1:1 with the game. The reference is the clean game without mods (how to switch them off and back on: `mod/STATUS.md`).
 
 - **For Claude:** MCP `dsf-pair` (`mcp_server.py`): `start_game`, `state`, `cars`, `car`, `teleport`, `photos`, `drive`, `traffic`, `engine` (an order for our engine), `lua` (Lua in the game), `stop_game`.
-- **For the user:** F12 in the engine's window takes the real game to the same place and car. If the game is not running, it is started (about 1 min).
+- **For the user:** "The same place in the real game" in the engine's menu takes the real game to the same place and car. If the game is not running, it is started (about 1 min).
 - **After a change in the engine, without the game:** `python shots.py --save` before and `python shots.py` after it: 17 pictures of both looks, day, night, rain, snow, storm and the bay, about 7 s. The same program gives the same pictures to the pixel, so any difference comes from the change.
 - **Pictures for the main `README.md`:** `python gallery.py` takes the scenes of `gallery.txt` again, signs them (style, quality and weather in the upper left corner, ReDSF in the lower right; the user's wish) and makes `images/` and `slider.html`, 45 s. Since 2026-12-27 fewer of them: no arrows, no DLSS 5, the game beside Original and Modern (`looks.jpg`), one picture taken apart (`layers.jpg`), `weather.jpg`, `modern.jpg`. Pictures of the real game are not signed ReDSF. Every new picture goes through it; a finished one: `--stamp FILE`. The game's side: `out/gallery/game-*.png`, taken with `photos`.
 - Without MCP: `python pair.py picture shadows ao`. Pictures go to `out/` (not in the repository, they are from the game). Finished comparisons for the main `README.md` are in `images/`, at the user's request.
@@ -44,13 +44,13 @@ Hits against walls (`impulse`, `collide`) are fitted to 101 hits recorded in the
 
 After every change run `check game` and the same tests again.
 1. In hits at more than about 55° from the perpendicular the game often adds 0.35 rad/s twice, ours once: its rotation is then 43-50 °/s, ours 25. The same for moving on along a wall with the throttle on: the game keeps turning, our car stops (test `handbrake`, 6 s: heading -33° and 0°).
-2. The game knocks over bollards, bins and lamp posts, and each takes 3-6 km/h. Ours has no such hits.
-3. `test.py rust` shows more times stuck (39 → 54): the car does not bounce off a wall and the random driver cannot back out. Falls into nothing in 10 drives: 2 → 5, too few to judge.
+2. The game knocks over bollards, bins and lamp posts, and each takes 3-6 km/h. Ours does so since 2026-12-27 (`engine/src/props.rs`), with its own masses; not compared with the game yet.
+3. Falls into nothing in 10 drives: 2 → 5, too few to judge. (Being stuck was a mistake of the test, corrected 2026-12-27.)
 
 How to look: `Pair.drive` leaves the whole state of the game's car before and after each beat in `Pair.whole`. Saved as `.dsflog` it is read by `check beat FILE 62`: a line for each beat, the game next to ours. `check hits 62 FILES` does the same for hits.
 To record the hits again: full throttle for 3.6 s from (-432.7, 2009.1), headings 25-220.
 
-Not checked: driving in cars other than 62 and 173, the picture while moving, F12 with the game off, switching off pursuits during one, Original on a card without ray tracing, a real console.
+Not checked: driving in cars other than 62 and 173, the picture while moving, "The same place in the real game" with the game off, switching off pursuits during one, Original on a card without ray tracing, a real console.
 
 ## What it can do
 
@@ -70,7 +70,7 @@ Mood in the game: `lua` with `moodSystem.applyMood('Fog',0)`, back with `moodSys
 - `src/bridge.cpp` (`dsf_bridge.dll`) sits in the memory of the game: it runs Lua, saves any drawing pass, puts in the controls and skips the menu. It talks through the pipe `\\.\pipe\dsf-bridge` and writes nothing to the game's folder.
   `attach.exe` loads a copy of it from `%TEMP%\dsf-bridge`. An older version gives the original code back to the game and stays idle.
 - `game.lua`: commands on the game's side. `pair.py`: both programs together. `engine/src/remote.rs`: our engine without a window (`ReDSF.exe --remote`).
-- Tests without the game: `build.py`. With the game in the city: `python check_mcp.py game` (about 1 min). **Run with the game on 2026-12-27 after the tidying: pictures, teleports, moods of the camera and drives work.** One name left in Polish in `game.lua` broke every command; the test without the game now looks for such names. F12 was not tried.
+- Tests without the game: `build.py`. With the game in the city: `python check_mcp.py game` (about 1 min). **Run with the game on 2026-12-27 after the tidying: pictures, teleports, moods of the camera and drives work.** One name left in Polish in `game.lua` broke every command; the test without the game now looks for such names. "The same place in the real game" (in the engine's menu) was not tried.
 - The same day new places were compared, with the free camera of both programs (`Pair.shoot(eye=…)`): the bay from 12 and 70 m 0.011-0.012, the city from the air 0.012, postcard view 0.006, two garages 0.004-0.006. The view from the postcard place towards the bay has 0.030: leaves of a tree close by.
 
 Found in the running game:

@@ -9,14 +9,10 @@ The engine that uses them is `../engine` (`src/vehicle.rs`); its test on recordi
 |---|---|
 | `..\record.bat` (`record.py`) | the user starts it: copies the saves to `_backup\saves-*`, starts the game and the logger, prints a summary after the game ends. **Not yet tried with the game.** |
 | `build.py` | builds `bin/dsf_logger.dll` and `bin/attach.exe` and runs two tests without the game. About 7 us for each step of the player's car |
-| MCP `dsf-physics` (`mcp_server.py`) | `sessions`, `summary`, `fields`, `series`, `events`, `params`, `disasm`, `refs`. Test: `python check_mcp.py` after `build.py`. The same in a console: `python dsflog.py [session [field,field]]`, `python asm.py 0x8C0DF0` |
+| MCP `dsf-physics` (`mcp_server.py`) | `sessions`, `summary`, `fields`, `series`, `events`, `params`. Test: `python check_mcp.py` after `build.py`. The same in a console: `python dsflog.py [session [field,field]]` |
 | `compare_drive.py` | compares a drive recorded in the engine (key N) with the recordings of the game |
-| `ghidra\server.ps1` | the MCP server `ghidra` for reading and naming the game's code, see `../CLAUDE.md` |
-| `ghidra\decompile.ps1 0x8BD9B0 0x8C0DF0` | pseudo-C of functions in about 6 s, written to `%USERPROFILE%\ghidra\dsf\c` |
-| `x32dbg/` | the MCP server `x32dbg`: who writes to this address. Description in the `driver-sf` skill |
-| MCP `rea` | opens any binary, but analyses the file from scratch in each session (4.5 min for `Driver.exe`) |
 
-Pseudo-C is the game's code: keep it outside the project, never publish it, write your own code for the engine.
+Finding a formula in `Driver.exe`, names of its functions: `../code/README.md`.
 In the game's folder the logger changes nothing apart from that copy of the saves.
 
 **Recordings** in `logs/` (only on the disk): `20261225-013610` (98 s, ambulance, id 276), `20261225-014342` (125 s) and `20261225-022952` (over 200 s, Challenger, id 62), `20261225-022737` (14 s, another car).
@@ -73,10 +69,8 @@ Open: `test.py` gives 0-100 km/h 4.40 s and braking from 60 mph 20.8 m, while th
 From the assembly; "confirmed" means seen in recordings.
 - Physics step `0x8C0DF0`: thiscall, ecx = car, arguments: specification, controls; `ret 8`. The first 5 bytes (`83 EC 38 53 55`) are whole instructions, so a jump fits. Called by `0x8C4840`.
 - Confirmed: 25 steps a second on average, but the position moves with a step of 1/24 or 1/30 s at 60 fps. Speed and rotation do not change inside `0x8C0DF0`: it only works out forces.
-- Car: +0x00 4×4 matrix (position +0x30), +0x40 speed, +0x54 rotation about the vertical [rad/s], +0xBC angle of the wheels, +0xC8 throttle, +0xCC brake, +0xD0 flags in bytes (seen 1 and 256, not zero while the handbrake works), +0xDC steering wheel, +0xE0 engine,
-  +0x1AC wheels every 0x164, +0xD20 balance front/rear, +0xD24 balance left/right = 0.5 + p496*(+0xD54), +0xD34 previous speed, +0xD44 acceleration (difference * 25), +0xD54 the same smoothed (0.25 a step), +0xD80 number of wheels.
-- Wheel (from driversf-forza): +0x128 speed of the ground, +0x130 slip angle, +0x134 wheel speed, +0x13C lengthwise slip.
-- Specification: parameter pN is at `0x2960 + 4*N`. Controls: +0xB4/+0xB8 scale front/rear, +0xBC/+0xC0 sides, +0xD8 throttle.
+- Fields of the car, its wheels and the controls: `../code/names.txt` and `FIELDS` in `dsflog.py`; all of them with values from the running game: `live car` (`../code/README.md`).
+- Specification: parameter pN is at `0x2960 + 4*N`. Which functions use it: `uses pN`.
 - The player's car: `m = *(*0xFE7228 + 0x684)`; when `*(m+0x688) == 0`, the object is `*(m+0x678)`, its matrix is at +0x44. Its link to the physics object (`*(*(object+0x53C)+8)`) is a guess, so the logger can also match by position.
 
 ## Camera (`../engine/src/camera.rs`)
@@ -86,7 +80,8 @@ Step `0x5B0AD0`, start `0x5B0400`, field of view `0x5AF940`, mounts `0x88DF80`. 
 - **Field of view**, horizontal at 16:9: p308 = 60° standing, up to p309 = 105° at p311 = 75 m/s (curve p602, p603). At 100 km/h about 83°. The camera then comes closer by p600 = 1 m * speed / p311.
 - **Direction** follows the front of the car (0.0328 a step, about 0.25 s), in a slide 0.3 of the slip angle is added, in the air and in a spin the camera is pulled as if on a string.
 - **Tilt** comes from the path of the last 5 m, not from the body, so braking does not rock it. Shaking comes from vertical acceleration and noise.
-- C: chase, bonnet (p535-p537), bumper (p327-p329, car hidden). The field of view of the last two and how far forward the bumper camera is are approximate. Missing: the view from the cabin, shocks +0x4F0, looking back, camera from a stick. Mine: stopping at walls.
+- C: chase, bonnet (p535-p537), bumper (p327-p329, car hidden). The field of view of the last two and how far forward the bumper camera is are approximate. Missing: the view from the cabin, shocks +0x4F0, looking back, camera from a stick.
+  Its numbers (driversf-forza, MIT, `handling.md` and `cockpit.md`; not checked): eye p430-p432 from the steering wheel (marker 47), looking at p433-p435, 70° (p436) up to 100° (p540), roll p438 and p443, back p451-p456, to the sides p458, p583, p584; bonnet back p545-p547; the game's modes: 1 chase, 3 bumper, 4 eye of the driver, 9 bonnet. Mine: stopping at walls.
 
 ## Instruments
 

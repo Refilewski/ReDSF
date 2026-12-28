@@ -63,9 +63,9 @@ void main(){
   if(!PLAIN&&(m.flags&(ATLAS|WINDOW))!=0){ vec3 a=normalize(N); if(dot(a,g)>.999) g=a; } // a flat wall: the same direction in every pixel, or the rooms behind its windows fall apart, see room()
   float shade=s.pane; if(!PLAIN&&!deep&&(m.flags&(LEAF|WATER|WINDOW))==0&&m.light!=4) s.n=uneven(m,P,T.xy,s.n,distance(P,f.eye)); if(deep){ s.n=w.n; shade=w.shade; s.extra=w.open; }
   if(PLAIN&&(m.flags&(WINDOW|LEAF))==0) s.extra=clamp((deep_-is.w)/HAZED,0.,1.);
-  if(!PLAIN&&(m.flags&SIGNAL)!=0&&f.signsN>0u){ // which lamp of the traffic light is on: strips of the picture are red, yellow, green
-    float near=3600.; uint k=~0u; for(uint i=0u;i<f.signsN;i++){ vec2 d=P.xz-vec2(word(f.signs,i*6u),word(f.signs,i*6u+1u)); if(dot(d,d)<near){ near=dot(d,d); k=i*6u; } }
-    if(k!=~0u){ uint which=fract(T.x)<.344?0u:fract(T.x)<.75?2u:1u, shows=uint(word(f.signs,k+(abs(dot(normalize(g.xz+1e-5),vec2(word(f.signs,k+2u),word(f.signs,k+3u))))>.7?4u:5u))); s.albedo*=which==shows?6.:.06; } }
+  if((m.flags&SIGNAL)!=0&&f.signsN>0u){ // which lamp of the traffic light is on: strips of the picture are red, yellow, green
+    float near=5600.; uint k=~0u; for(uint i=0u;i<f.signsN;i++){ vec2 d=P.xz-vec2(word(f.signs,i*6u),word(f.signs,i*6u+1u)); if(dot(d,d)<near){ near=dot(d,d); k=i*6u; } }
+    if(k!=~0u){ uint which=fract(T.x)<.344?0u:fract(T.x)<.75?2u:1u, shows=uint(word(f.signs,k+(abs(dot(normalize(g.xz+1e-5),vec2(word(f.signs,k+2u),word(f.signs,k+3u))))>.7?4u:5u))); s.albedo*=which==shows?(PLAIN?1.6:6.):.06; } }
   if((f.mode&SNOW)!=0&&ASPHALT){ // where wheels go, for snowed() in light.comp: the second pair of coordinates runs across the lanes
 vec3 x=dFdx(P-f.eye), y=dFdy(P-f.eye), a=cross(x,y); vec3 grad=(cross(y,a)*dFdx(T3.x)+cross(a,x)*dFdy(T3.x))/max(dot(a,a),1e-14); float wide=1./max(length(grad),1e-3), lanes=wide>5.4?2.:1., u=(abs(fract(T3.x*lanes)-.5)*wide/lanes-.78)/.30; /* the wheels are 1.56 m apart */ shade=.02+.98*exp(-u*u); }
   float rough=0.; if(!PLAIN&&(f.mode&MAPS)!=0&&m.light!=4&&(m.flags&(LEAF|WATER|WINDOW))==0&&!((m.flags&ATLAS)!=0&&s.gloss>.25)) rough=real(m,P,g,s.n);

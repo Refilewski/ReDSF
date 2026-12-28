@@ -11,7 +11,7 @@ pub type Next = (u32, u8);
 /// parts: from which metre which lanes. plain: roads that simply go on; met: roads behind a crossing
 pub struct Road { pub name: String, pub long: f64, knots: Vec<Knot>, parts: Vec<(f64, u32)>, pub plain: [Vec<Next>; 2], pub met: [Vec<Next>; 2], pub tunnel: bool }
 /// corner: for each end of each road the number of the crossing and which of its two directions it belongs to; none: no lights
-pub struct Roads { pub roads: Vec<Road>, sets: Vec<Vec<Lane>>, corner: HashMap<(u32, u8), (u32, u8)>, /* the crossings with lights: number, middle, first direction */ signs: Vec<(u32, V3, V3)>, near: HashMap<(i32, i32), Vec<(u32, f32)>> }
+#[derive(Default)] pub struct Roads { pub roads: Vec<Road>, sets: Vec<Vec<Lane>>, corner: HashMap<(u32, u8), (u32, u8)>, /* the crossings with lights: number, middle, first direction */ signs: Vec<(u32, V3, V3)>, near: HashMap<(i32, i32), Vec<(u32, f32)>> }
 const FIELD: f64 = 60.;
 
 impl Roads {
@@ -49,6 +49,8 @@ impl Roads {
     }
     /// The same, so many metres to the right of the middle line
     pub fn beside(&self, r: u32, s: f64, x: f64) -> (V3, V3) { let (p, t) = self.at(r, s); (add(p, right(t), x), t) }
+    /// How far along a road a place is and how far to the right, near s. Before the beginning it is less than 0
+    pub fn along(&self, r: u32, s: f64, p: V3) -> (f64, f64) { let long = self.roads[r as usize].long; let mut s = clamp(s, 0., long); let mut out = (s, 0.); for _ in 0..4 { let (q, t) = self.at(r, s); let d = sub(p, q); out = (s + dot(d, t), dot(d, right(t))); s = clamp(out.0, 0., long); } out }
     pub fn lanes(&self, r: u32, s: f64) -> &[Lane] { let p = &self.roads[r as usize].parts; &self.sets[p[p.partition_point(|q| q.0 <= s).max(1) - 1].1 as usize] }
     /// The lane of this kind closest to a place across the road
     pub fn lane(&self, r: u32, s: f64, way: u8, x: f64) -> Option<Lane> { self.lanes(r, s).iter().filter(|l| l.way == way && l.wide > 1.2).min_by(|a, b| (a.mid - x).abs().total_cmp(&(b.mid - x).abs())).copied() }
