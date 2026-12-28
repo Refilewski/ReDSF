@@ -7,7 +7,7 @@ pub mod jobs;
 pub mod bundle; pub mod pack;
 pub mod map; pub mod maps;
 pub mod cars;
-pub mod media; pub mod scenes;
+pub mod lang; pub mod media; pub mod scenes;
 pub mod data;
 pub mod collision;
 pub mod vehicle; pub mod damage; pub mod boost;

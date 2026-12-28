@@ -31,9 +31,16 @@ fn fonts(game: &Path) -> Res<HashMap<String, Font>> {
 }
 /// Only the letters of the menu: for the picture that is shown while everything else is read
 pub fn letters(game: &Path) -> Res<Font> { let mut f = fonts(game)?; let k = f.keys().find(|k| k.starts_with("Agency")).cloned().ok_or("no font Agency")?; f.remove(&k).ok_or("no font Agency".into()) }
-/// Texts of the game in English, by number
-pub fn strings(game: &Path) -> Res<HashMap<u32, String>> {
-    let s = Pack::open(&game.join("Locale/English/global.fchunk"))?; let r = root(&s)?[0].down(&s, &["NONR", "SLRR"])?; let (list, all) = (r.down(&s, &["SLRC"])?, r.down(&s, &["SLRS"])?); let (list, all) = (list.read(&s)?, all.read(&s)?);
+/// Where the game keeps its texts in a language (lang::ALL)
+pub fn locale(l: usize) -> String { format!("Locale/{}/global.fchunk", crate::lang::ALL[l].0) }
+/// Can the game itself speak this language: its files are there
+pub fn speaks(game: &Path, l: usize) -> bool { let p = game.join(locale(l)); crate::bundle::has(&p) || crate::system::real(&p).is_file() }
+/// Texts of the game by number, in a language of lang::ALL. What it has not is English
+pub fn strings(game: &Path, l: usize) -> Res<HashMap<u32, String>> {
+    let mut all = tongue(game, 0)?; if l > 0 && speaks(game, l) { match tongue(game, l) { Ok(t) => all.extend(t), Err(e) => crate::log::note(&format!("{}: {e}", locale(l))) } } Ok(all)
+}
+fn tongue(game: &Path, l: usize) -> Res<HashMap<u32, String>> {
+    let s = Pack::open(&game.join(locale(l)))?; let r = root(&s)?[0].down(&s, &["NONR", "SLRR"])?; let (list, all) = (r.down(&s, &["SLRC"])?, r.down(&s, &["SLRS"])?); let (list, all) = (list.read(&s)?, all.read(&s)?);
     Ok(list.chunks_exact(8).map(|q| (u32_(q, 4), char::decode_utf16(all[u32_(q, 0) as usize..].chunks_exact(2).map(|c| u16_(c, 0)).take_while(|c| *c != 0)).map(|c| c.unwrap_or('?')).collect())).collect())
 }
 
@@ -160,7 +167,7 @@ impl Media {
         let puffs = file("SfxParticles.fchunk")?; let smoke = Dds::after(&puffs, find(&puffs, b"TemplateFrame4x1burnout", 0).ok_or("no smoke")?)?.rgba()?;
         let scripts = file("ScriptsLuaScripts.fchunk")?; let part = |name: &str| -> Res<&[u8]> { let mut o = 0; loop { let q = find(&scripts, format!("{name}\0").as_bytes(), o).ok_or(format!("no {name} in the scripts"))?; if let Some(h) = scripts[q.saturating_sub(400)..q].windows(5).rposition(|w| w == b"\x1bLuaQ") { return Ok(&scripts[q.saturating_sub(400) + h..]); } o = q + 4; } };
         let stats = table(part("vehiclestats\\vehiclestats.lua")?, "vehicleStats")?; let made = script(part("moods\\data\\moods.lua")?)?; let moods = MOODS.iter().map(|m| { let (air, i) = mood(&made, m.0)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>()?;
-        let (plates, texts, skies) = (font("vehicles_font")?, strings(game)?, skies(game).map_err(|e| format!("skies.sp: {e}"))?);
+        let (plates, texts, skies) = (font("vehicles_font")?, strings(game, 0)?, /* the names of cars stay English: their order is the one of the small pictures (icons.rs) */ skies(game).map_err(|e| format!("skies.sp: {e}"))?);
         let or = |what: &str, e: String| crate::log::note(&format!("{what}: {e}")); let tokens = part("collectableprogression.lua").and_then(tokens).unwrap_or_else(|e| { or("tokens", e); vec![] }); let depots = part("garages\\data\\data.lua").and_then(depots).unwrap_or_else(|e| { or("garages", e); vec![] });
         let mut offers: Vec<Offer> = stats.iter().filter_map(|(id, s)| { let n = |k: &str| s.get(k)?.parse::<f64>().ok(); (s.get("Selectable").is_some_and(|v| v == "true")).then_some(())?; Some(Offer { car: *id, price: n("Price").filter(|p| *p > 0.)? as u32, garage: n("UnlockedInGarage").unwrap_or(0.) as u32 }) }).collect(); offers.sort_by_key(|o| (o.price, o.car)); let token = clapper(&gui)?;
         let labels = stats.into_iter().map(|(id, s)| {

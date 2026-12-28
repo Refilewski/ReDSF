@@ -42,12 +42,12 @@ fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let
 // ---- questions of the system, through rfd. On Linux they need the desktop portal (folders) and zenity (texts); a text is written to the console too, in case there is no window for it
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 /// A question with Yes and No
-pub fn ask(text: &str) -> bool { crate::log::asking(text, || MessageDialog::new().set_title("ReDSF").set_description(text).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes) }
-pub fn complain(text: &str) { eprintln!("{text}"); crate::log::asking(text, || MessageDialog::new().set_level(MessageLevel::Error).set_title("ReDSF").set_description(text).show()); }
+pub fn ask(text: &str) -> bool { crate::log::asking(text, || MessageDialog::new().set_title("ReDSF").set_description(crate::lang::say(text)).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes) }
+pub fn complain(text: &str) { eprintln!("{text}"); crate::log::asking(text, || MessageDialog::new().set_level(MessageLevel::Error).set_title("ReDSF").set_description(crate::lang::say(text)).show()); }
 /// A text that belongs to a window: it stays in front of it
-pub fn say(of: &winit::window::Window, title: &str, text: &str) { crate::log::asking(text, || MessageDialog::new().set_parent(of).set_title(title).set_description(text).show()); }
+pub fn say(of: &winit::window::Window, title: &str, text: &str) { crate::log::asking(text, || MessageDialog::new().set_parent(of).set_title(title).set_description(crate::lang::say(text)).show()); }
 /// Asks for a folder. None: cancelled
-pub fn folder(question: &str) -> Option<PathBuf> { crate::log::asking(question, || FileDialog::new().set_title(question).pick_folder()) }
+pub fn folder(question: &str) -> Option<PathBuf> { crate::log::asking(question, || FileDialog::new().set_title(crate::lang::say(question)).pick_folder()) }
 /// Can the libraries of AMD and NVIDIA that need Direct3D 12 work here? They are made for Windows on x64; under Wine and Proton there is no way to share pictures with them
 pub fn direct3d() -> bool { cfg!(all(windows, target_arch = "x86_64")) && !own::wine() }
 

@@ -76,6 +76,7 @@ fn map_file(game: &Path) -> PathBuf {
 pub fn everything(game: &Path) -> Res<Vec<(String, PathBuf)>> {
     let mut all: Vec<_> = NEEDED.iter().map(|f| (f.to_string(), if f.ends_with(".dngc") { map_file(game) } else { game.join(f) })).collect(); let dir = crate::hd::folder().ok_or("no larger textures: folder hd")?;
     for f in ["media/san_franciscoAI.fchunk", "Install/character_global.fchunk", "media/WWiseCollisions.fchunk"] { if game.join(f).is_file() { all.push((f.into(), game.join(f))); } } // traffic, people, hits: the game also runs without them
+    for f in (1..crate::lang::ALL.len()).map(crate::media::locale) { if game.join(&f).is_file() { all.push((f.clone(), game.join(f))); } } // the other languages
     let mut big: Vec<_> = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|f| f.ok()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "dds")).collect(); big.sort();
     all.extend(big.into_iter().filter_map(|p| Some((format!("hd/{}", p.file_name()?.to_str()?), p)))); Ok(all)
 }

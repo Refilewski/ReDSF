@@ -95,6 +95,10 @@ Guess: type 1 in GEPM is a cylinder; names of the other types.
 
 Bits of a car, garage or ability: 0 unlocked, 1 owned, 2 new. Missions and challenges: 0 unlocked, 1 owned, 2 attempted, 3 completed, 4 new. Dares: 0 unlocked, 1 completed, 2 new. Not read: 0x4768 (0x404 bytes), 0x4B70 (0x12E bytes), 0x4CA4 (0x48 bytes); the first two are empty in both saves.
 
+## Texts: `Locale/<language>/global.fchunk` (2026-12-28)
+
+SPOO/NONR/SLRR: `SLRC` is a list of (offset, number), `SLRS` the texts in UTF-16, each ending with 0. Confirmed on the files: twelve languages, 4537 texts in each. The interface writes `ID:<number>` where a text belongs. The font "Agency FB 30pt" in `media/Fonts.fchunk` has 819 letters, among them Polish and Cyrillic ones. Only English, French, German, Italian, Polish, Russian and Spanish have voices (`Sounds`).
+
 ## Subtitles: `Locale/<language>/subtitles.astd` (2026-12-28)
 
 The layout is from the user's own tool for this file; checked on all ten languages, 26 708 entries each, without one exception.

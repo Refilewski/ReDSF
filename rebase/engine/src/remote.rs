@@ -1,6 +1,6 @@
 //! ReDSF.exe --remote: no window, orders come line by line on the standard input, one line of answer each. Made for comparing with the real game (compare/).
 //!   place x y z heading | car id [body [paint]] | pose <axes x, y, z and the middle of the car: 12 numbers> | eye <from: 3> <where to: 3> <vertical degrees> | eye off | camera 0-2 | grain x y | style look=original ... | light all, nosun or even
-//!   key 0x24 ... (what the keys do in the window: J, the film editor and so on) | film 0.5 (so many seconds of it) | menu film
+//!   key 0x24 ... (what the keys do in the window: J, the film editor and so on) | film 0.5 (so many seconds of it) | menu film | language polish
 //!   steps n [gas brake steer hand] | drive in.raw out.raw [engine speed at the start] (every 0.04 s: gas, brake, steer, hand -> what the bridge in the game writes) | shot 2560x1440 prefix [hud] | where | cars | quit
 use super::*;
 use std::io::BufRead;
@@ -42,6 +42,7 @@ impl Game {
             "steps" => { let input = Input { gas: num(1), brake: num(2), steer: num(3), hand: num(4) > 0., boost: num(5) > 0., ram: false }; for i in 0..num(0) as usize { self.step(input); if i % 4 == 3 { self.keep(4. * STEP); } } }
             "key" => for w in &words { let k = u16::from_str_radix(w.trim_start_matches("0x"), 16).map_err(|_| "key: scan codes in hexadecimal")?; let a = self.key(k); self.act(a)?; }
             "film" => { let asp = self.screen.w as f64 / self.screen.h as f64; for _ in 0..((num(0) * 30.).round() as usize).max(1) { self.edit(1. / 30., asp)?; } let s = self.studio.as_ref().ok_or("the editor is not open")?; return Ok(format!("film at {:.2} of {:.2}, shot {}, drive {:.2}, busy {}, {}", s.s, s.film.long(), s.sel, self.screen.wind.unwrap_or(0.), s.busy().unwrap_or("no".into()), s.film.text().replace('\n', " | "))); }
+            "language" => self.speak(dsf::lang::named(rest).ok_or("no such language")?)?,
             "menu" => { if words.is_empty() { self.menu.open = false; } else { self.leaf(words[0])?; } }
             "drive" => {
                 let [from, to, ref idle @ ..] = words[..] else { return Err("drive in out [rpm]".into()) }; let plan = std::fs::read(from).map_err(|e| e.to_string())?; let mut out: Vec<u8> = vec![];

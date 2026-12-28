@@ -261,9 +261,11 @@ impl Game {
              Act::Gear(by) => { self.car.next_gear(by); } Act::Effects => self.effects = !self.effects, Act::Map => self.hud.wide = !self.hud.wide, Act::Bare => self.clean = !self.clean,
             Act::Loud(i, v) => { self.loud[i] = v as f64 / 10.; if let Some(s) = &self.sound { s.loud(self.loud[0]); s.music(self.loud[1]); } data::keep_loudness(self.loud); }
             Act::Song(i) => if let Some(s) = &self.sound { s.song(i); }, Act::Skip(by) => if let Some(s) = &self.sound { s.skip(by); }, Act::Pause => if let Some(s) = &self.sound { s.pause(); }, Act::Mixed => if let Some(s) = &self.sound { s.mixed(); },
-            Act::Record => self.tape = if self.tape.is_some() { None } else { Some(Tape::new().map_err(|e| format!("Cannot save the recording: {e}"))?) }, Act::Discord => self.discord.flip(), Act::Tell(l) => { dsf::telemetry::choose(l); self.menu.told(); } Act::Centre => { self.centre = true; self.menu.open = false; } Act::None | Act::Exit | Act::Full | Act::Apply | Act::Twin | Act::Folder | Act::Vr => {}
+            Act::Record => self.tape = if self.tape.is_some() { None } else { Some(Tape::new().map_err(|e| format!("Cannot save the recording: {e}"))?) }, Act::Discord => self.discord.flip(), Act::Language(i) => { self.speak(i)?; dsf::lang::keep()?; } Act::Tell(l) => { dsf::telemetry::choose(l); self.menu.told(); } Act::Centre => { self.centre = true; self.menu.open = false; } Act::None | Act::Exit | Act::Full | Act::Apply | Act::Twin | Act::Folder | Act::Vr => {}
         } Ok(())
     }
+    /// Another language, at once: the menu asks for its texts in every picture, the instruments get theirs anew
+    fn speak(&mut self, i: usize) -> Res<()> { dsf::lang::set(i); self.hud.speak(&dsf::media::strings(&data::need_game()?, i)?); Ok(()) }
     fn keep_keys(&self) -> Res<()> { data::keep_keys(&self.controls.text(&data::keys().unwrap_or_default())) }
     /// What the user has kept, or the ones chosen by measuring. Mood, time of day and weather stay as they are
     fn best(&self, s: render::Style) -> render::Style { let mut b = s.best(); if let Some(t) = data::best().and_then(|p| std::fs::read_to_string(p).ok()) { b.read(&t); (b.mood, b.hour, b.rain, b.storm, b.snow, b.fog) = (s.mood, s.hour, s.rain, s.storm, s.snow, s.fog); } b }
@@ -334,7 +336,7 @@ fn bay(t: f64) -> (V3, V3, f64) { let a = t * 0.02; let eye = [-2700. + 260. * a
 /// The program once more, in the same place
 fn again(g: &Game, vr: bool) -> Res<()> { let mut c = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?); c.args(["--resume", &g.state()]); if vr { c.arg("--vr"); if xr::here().is_some_and(|r| r.pretend) { c.arg("pretend"); } } c.spawn().map(|_| ()).map_err(|e| e.to_string()) }
 fn play(mut win: Window, game: &Path, from: Option<Vec<f64>>) -> Res<()> {
-    dsf::carmodel::LATER.store(true, std::sync::atomic::Ordering::Relaxed); dsf::log::guard(); dsf::log::note(&format!("game: {}\ngraphics card: {}", game.display(), gpu().about)); gpu().window(win.surface()?); win.show(data::window()); win.title("ReDSF: loading…"); win.events();
+    dsf::carmodel::LATER.store(true, std::sync::atomic::Ordering::Relaxed); dsf::log::guard(); dsf::log::note(&format!("game: {}\ngraphics card: {}", game.display(), gpu().about)); gpu().window(win.surface()?); win.show(data::window()); win.title(&format!("ReDSF: {}…", dsf::lang::say("loading"))); win.events();
     let born = data::born(); let splash = Splash::new(game, Some(&win), (0, 0))?; let tell = |text: &str, part: f64| splash.show(text, part);
     let mut g = match &from { Some(n) => { let mut g = Game::load_telling(game, n[0] as u32, n[1] as usize, n[4] as usize, &tell)?; g.go_on(n)?; g } None => { let mut g = Game::load_telling(game, 62, 0, 0, &tell)?; g.menu.begin(); if dsf::telemetry::ready() && dsf::telemetry::level() == dsf::telemetry::Level::Unasked { g.menu.go(Page::Tell, &Menu::page(Page::Tell, &g)); } g } }; if let Err(e) = g.people(game, &|_, _| ()) { win.say("ReDSF", &format!("The streets stay empty: {e}")); } g.own_goals(); g.sound = Some(Sound::new(game, g.loud[0])); if let Some(s) = &g.sound { s.music(g.loud[1]); } drop(splash); let (mut start, mut seen) = (false, 0.); // start: at the first screen, for so many seconds
     if let Some(t) = data::style().and_then(|p| std::fs::read_to_string(p).ok()) { g.looks.read(&t); } else if cfg!(metal) && !gpu().ray { g.looks.now = 0; g.looks.change(render::Style { scale: 0.67, ..g.looks.style() }); } /* a Mac without parts for rays starts with what an M1 draws 60 times a second on its whole screen */ g.screen.look = g.looks.style(); dsf::log::stage(&format!("loaded; {}: {}", render::LOOKS[g.looks.now].1, g.screen.look.text().replace('\n', " ")));
@@ -467,7 +469,7 @@ fn pads(seconds: f64) {
 }
 
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect(); let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let remote = a.iter().any(|x| x == "--remote"); let icons = a.iter().any(|x| x == "--icons"); let has = |n: &str| a.iter().any(|x| x == n); let films = has("--play") || has("--film") || has("--drive") || has("--takes") || has("--direct") || has("--check"); let quiet = remote || icons || films || pack.is_some() || a.iter().any(|x| x == "--shot");
+    let a: Vec<String> = std::env::args().skip(1).collect(); if let Some(l) = a.iter().position(|x| x == "--language").and_then(|i| a.get(i + 1)) { let Some(l) = dsf::lang::named(l) else { eprintln!("--language: one of {}", dsf::lang::ALL.map(|l| l.0).join(", ")); std::process::exit(2) }; dsf::lang::set(l); } let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let remote = a.iter().any(|x| x == "--remote"); let icons = a.iter().any(|x| x == "--icons"); let has = |n: &str| a.iter().any(|x| x == n); let films = has("--play") || has("--film") || has("--drive") || has("--takes") || has("--direct") || has("--check"); let quiet = remote || icons || films || pack.is_some() || a.iter().any(|x| x == "--shot");
     if let Some(kind) = if has("--pads") { None } else if !quiet { Some("window") } else { [("--film", "film"), ("--drive", "drive"), ("--remote", "remote")].iter().find(|k| has(k.0)).map(|k| k.1) } { dsf::log::start(kind); } // pictures for the tests are too many
     if has("--pads") { return pads(a.iter().position(|x| x == "--pads").and_then(|i| a.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(20.)); }
     { let named = a.iter().position(|x| x == "--mods").and_then(|i| a.get(i + 1)); match named { Some(l) => dsf::mods::start(&l.split(',').map(String::from).collect::<Vec<_>>()), None if !quiet => dsf::mods::start(&dsf::mods::wanted()), None => {} } } // pictures for the tests: only the mods that are named
@@ -476,6 +478,7 @@ fn main() {
     if let Err(e) = done { if quiet { dsf::log!("Error: {e}"); } else { let sends = dsf::telemetry::stopped(); system::complain(&e); dsf::telemetry::wait(sends); } std::process::exit(1); }
 }
 fn start(from: Option<Vec<f64>>) -> Res<()> {
+    if !std::env::args().any(|a| a == "--language") { dsf::lang::set(dsf::lang::kept()); } // pictures for the tests are English, whatever the user has chosen
     dsf::telemetry::begin();
     let game = match data::find_game() { Some(d) => d, None => {
         let found = data::installed().filter(|d| system::ask(&format!("Driver: San Francisco was found here:\n{}\n\nUse this copy? ReDSF only reads it. No: choose another folder.", d.display()))); if let Some(d) = &found { data::remember(d); }
