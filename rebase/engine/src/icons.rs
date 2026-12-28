@@ -12,7 +12,7 @@ pub fn part(i: usize, n: usize) -> [f64; 4] { let rows = n.div_ceil(ROW) as f64;
 impl Game {
     pub fn icons(&mut self, to: &Path) -> Res<()> {
         let n = self.cars.len(); let mut all = png::Image { w: ROW * W, h: n.div_ceil(ROW) * H, px: vec![0; ROW * W * n.div_ceil(ROW) * H * 4] };
-        self.screen.look = Style { auto: false, edges: 0, large: false, clouds: false, shafts: false, blur: false, flare: false, frame: false, ..Style::new().with_quality(3) }; self.screen.resize(LARGE.0, LARGE.1)?; self.clean = true;
+        self.screen.look = Style { scale: 1., auto: false, edges: 0, large: false, clouds: false, shafts: false, blur: false, flare: false, frame: false, ..Style::new().with_quality(3) }; self.screen.resize(LARGE.0, LARGE.1)?; self.clean = true;
         let turn = 0.25f64.atan2(-0.6) + 0.45; let at = self.places[1].at; // the camera has the sun behind its shoulder
         for i in 0..n {
             let id = self.cars[i].id; self.put(at, (turn - 0.62) * 180. / std::f64::consts::PI)?; if self.choose(id, 0).is_err() { continue; } self.car.pos[1] += 300.; self.restart(); self.screen.anew();
