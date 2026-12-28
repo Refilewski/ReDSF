@@ -22,11 +22,10 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 | 1.11 Split screen and online | nothing |
 | 1.12 Not understood yet | |
 
-# In progress: new README (the user, 2026-12-28)
+# In progress
 
-**Written, measured and tested on 2026-12-28; not committed yet.** All numbers and pictures were made again (`compare.md`, `engine.md`, `../rebase/compare/measured.json`), the cards by `python docs/readme.py`. `test.py --changed`: 28 passed, 3 measured, only `rust shift` failed, as before (1.1); `shots.py` 17 the same; `dev.py check` good.
+**Nothing half done.** The new README and everything measured again went out with 0.1.2 r1 on 2026-12-28. Next: the mistakes in 1.1, first the ones players meet (people in a clump, damage from pressing against a wall, Shift ending under the map).
 
-- [ ] Commit and push with the user's consent, look at the page on GitHub, then the Discord bot (rule 9)
 - [ ] The branch `pr-1-metal` and its trial folder (214 MB in an old scratchpad, a git worktree) can go: everything of pull request 1 is in `main` since f322bee, compared line by line on 2026-12-28; the lines that differ are ones `main` changed later. Delete it (local, on GitHub, the worktree) when the user says yes
 
 # Part 1: from the real game
@@ -169,9 +168,9 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 # Part 3: the project
 
-- [ ] **Release 0.1.2 r1** (the user chose the name, 2026-12-28): the program says `0.1.2-r1` since then, with telemetry, the Discord status and `--play`; tag `v0.1.2-r1`, title "ReDSF 0.1.2 r1". Published only when the user says so; `faq.md` then has to say what is sent, `../README.md` what is the newest
+- [x] **Release 0.1.2 r1** published on 2026-12-28 as the latest, from 6c5f6f5, all four systems (run 52395658433), notes with what does not work, `rust shift` failing named in them. Not announced in `#announcements`
 - [~] **A film with the new things, recorded, cut and put on YouTube** (the user, 2026-12-28): `ReDSF-news-2.mp4` is ready (71 s, plan `rebase/film/plans/news.py`), text in `engine/films/ReDSF-news-youtube.txt`. The user likes it ("zajebisty film") and uploads it. Left: the link into `../README.md` and `film.md`. The songs of the films after it: `film.md`
-- [~] **Anonymous telemetry to Discord after a yes on the first screen, and crash logs** (the user, 2026-12-28). Written, tested and on (`#reports`, worker `redsf-reports`), not judged. Left: a question in `faq.md` with the next release. How: `telemetry.md`
+- [~] **Anonymous telemetry to Discord after a yes on the first screen, and crash logs** (the user, 2026-12-28). Written, tested and on (`#reports`, worker `redsf-reports`), not judged. In the hands of players since 0.1.2 r1, `faq.md` says what is sent. How: `telemetry.md`
 - [~] **A Discord server for ReDSF** (the user, 2026-12-28). Made: roles, channels, tags, the first batch of findings and the list of missing pictures of the interface (`discord.md`, `tools/redsf_bot.py`). The bot's MCP is `@discord-mcp/cli` 0.34.1 in `C:\discord-mcp` (the user: it stays there, never delete it). Also there: example posts, 56 pictures of the interface, the icon, `#donate`, the welcome screen, the onboarding, the news channels (the user switched "Community" on). The welcome and the rules are posted, the invite stands in `../README.md`, `#faq` comes from `faq.md`, `#download` from the latest release. Left: the user puts the invite under the film on YouTube. Later: GitHub's releases into `#updates`, the forums joined with a ReDSF website as on FH2Mods
 - [~] **Pull requests 1, 2 and 3 of naymapl** (read, added and closed on 2026-12-28; not merged, the user's word): Metal on macOS, keys that can be changed in the menu, seven languages, sharp logo, sound of 19 cars, horns, voices, breaking things, money for driving, sparks, shadows without rays, people who keep out of walls. Checked here on Windows: the 17 pictures are the same as before, tests as before. Changed by us: things on the street take no speed either (measured). **To measure in the running game (1:1), read from the program or made up until now:** money for driving (limits and sums), the jump aside of people and when they shout, how often they scold, how many sparks and bits fly, loudness of horns and of the cars made of grains, the paint each car begins with, shelters, phone boxes and hydrants in `compare/things.py`. Not a thing of the original: the window begins 40 m further down the street. To decide by the user: a package for macOS (needs macOS 26, unsigned)
 - [ ] Testers with a GeForce, an Intel card, a real Linux, a Steam Deck, ARM64, a wheel, a Hall keyboard, an Xbox pad and a DualSense (`SYSTEMS.md`, `CONTROLS.md`)

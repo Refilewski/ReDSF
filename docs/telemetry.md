@@ -1,7 +1,7 @@
 # Crash reports and numbers from ReDSF
 
 The user's wish of 2026-12-28: anonymous telemetry through a webhook to Discord, only with a yes on the first screen, and crash logs too.
-**State: on since 2026-12-28** (the user's yes), in every build after 0.1.2; players get it with the next release, 0.1.2 r1.
+**State: on since 2026-12-28** (the user's yes), in every build after 0.1.2; players have it since 0.1.2 r1 (2026-12-28).
 
 `telemetry.rs` in the program → `worker.mjs` on Cloudflare → webhook → a hidden channel on Discord.
 
