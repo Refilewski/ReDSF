@@ -12,7 +12,7 @@ impl Game {
         for i in 0..self.police.cops.len() {
             let id = self.police.cops[i].id; let Some(o) = self.traffic.cars.iter_mut().find(|c| c.id == id) else { out.push(id); continue }; if self.hurt.get(&id).is_some_and(|d| d.total >= 1.) { o.dead = true; out.push(id); continue; }
             let input = self.police.drive(i, roads, &self.car); let c = &mut self.police.cops[i]; if c.over > 3. { out.push(id); continue; } let (push, turn) = o.shoved(); c.car.vel = add(c.car.vel, push, 1.); c.car.ang = add(c.car.ang, c.car.y, turn);
-            c.car.step(&*self.world, input); for b in &c.car.blows { let way = add(add(mulk(c.car.x, b.1[0]), c.car.y, b.1[1]), c.car.z, b.1[2]); o.hurt(c.car.world(add(b.0, c.car.com, -1.)), way, b.2 * 0.5); } let up = self.kinds[o.model].1.hub_y - o.size.wheel; o.lead(&c.car, up, input); o.siren = police::beacon(time, id);
+            c.car.step(&*self.world, input); for b in &c.car.blows { let way = add(add(mulk(c.car.x, b.1[0]), c.car.y, b.1[1]), c.car.z, b.1[2]); o.hurt(c.car.world(add(b.0, c.car.com, -1.)), way, b.2 * 0.5, b.3); } let up = self.kinds[o.model].1.hub_y - o.size.wheel; o.lead(&c.car, up, input); o.siren = police::beacon(time, id);
         }
         for id in out { self.police.cops.retain(|c| c.id != id); if let Some(o) = self.traffic.cars.iter_mut().find(|c| c.id == id) { o.free(); } }
     }

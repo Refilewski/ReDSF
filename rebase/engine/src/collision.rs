@@ -51,6 +51,8 @@ pub trait Land {
     fn shore(&self, _x: f64, _z: f64) -> V3 { [0.; 3] }
     /// How fast the ground at this place and height moves by itself: the deck of a truck
     fn moves(&self, _x: f64, _z: f64, _h: f64) -> V3 { [0.; 3] }
+    /// Is there something narrow to drive onto near the car: then its whole underside is looked at, not only the corners
+    fn narrow(&self) -> bool { false }
 }
 
 struct Cell { data: Vec<u8>, x: f64, z: f64, leaves: usize }

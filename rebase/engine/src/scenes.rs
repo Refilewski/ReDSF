@@ -80,7 +80,7 @@ impl Font {
     /// Letters with their places, and how long the line is
     fn line(&self, t: &str) -> (Vec<(Glyph, V2)>, f64) {
         let (mut pen, mut last, mut out) = (0., 0u16, vec![]);
-        for c in t.encode_utf16() { if c == 32 || c == 160 { pen += self.space; } else if let Some(g) = self.glyphs.get(&(c as u32)).or_else(|| self.glyphs.get(&95)) { pen += self.pairs.get(&(last, c)).unwrap_or(&0.); out.push((*g, [pen + g[4], g[5]])); pen += g[6] + self.gap; } last = c; }
+        for c in t.encode_utf16() { if let Some(n) = (c as u32).checked_sub(crate::media::ICONS).filter(|n| *n < crate::media::SIGNS) { let s = self.tall; out.push(([-1. - n as f64, 0., s, s, 0., 0., s], [pen, 0.])); pen += s + self.gap; } else if c == 32 || c == 160 { pen += self.space; } else if let Some(g) = self.glyphs.get(&(c as u32)).or_else(|| self.glyphs.get(&95)) { pen += self.pairs.get(&(last, c)).unwrap_or(&0.); out.push((*g, [pen + g[4], g[5]])); pen += g[6] + self.gap; } last = c; }
         let long = if out.is_empty() { pen } else { (pen - self.gap).max(0.) }; (out, long)
     }
     fn lay(&self, t: &str, scale: V2, wide: Option<f64>) -> (Vec<(Vec<(Glyph, V2)>, f64)>, V2) {
@@ -155,6 +155,8 @@ impl Page {
 /// The number of a font is made of its name: CRC-32 that begins with 0
 fn font_number(name: &str) -> u32 { !name.bytes().fold(0u32, |c, b| (0..8).fold(c ^ b as u32, |c, _| c >> 1 ^ if c & 1 != 0 { 0xedb88320 } else { 0 })) }
 
+/// The picture of the pads' buttons (assets/pads.png) among the game's own
+const SIGNS: u64 = u64::MAX;
 struct On { name: String, frame: f64, goes: bool, again: bool, shift: V2 }
 #[derive(Clone)] struct Spot { turn: M2, scale: V2, at: V2, /* for drawing */ dturn: M2, corner: V2, size: V2 }
 #[repr(C)] #[derive(Clone, Copy)] struct Push { at: u64, masks: u64, screen: [f32; 2], k: f32, tex: u32, count: u32, light: u32 }
@@ -176,6 +178,11 @@ impl Stage {
     pub fn set(&mut self, scene: &str, frame: f64) { if let Some(o) = self.on.iter_mut().find(|o| o.name == scene) { o.frame = frame; } else { self.put(scene, frame, false, false); } }
     /// The value a playing scene gives to a channel of an object
     pub fn value(&self, scene: &str, object: &str, channel: u32) -> Option<f64> { let o = self.on.iter().find(|o| o.name == scene)?; let i = self.page.names.get(object)?; self.page.scenes[scene].tracks.iter().find(|t| t.0 == *i && t.1 == channel).map(|t| t.2.at(o.frame)) }
+    /// A text as this object breaks it, so many lines at a time
+    pub fn parts(&self, object: &str, text: &str, lines: usize) -> Vec<String> {
+        let whole = || vec![text.to_string()]; let Some(o) = self.page.names.get(object).map(|i| &self.page.objects[*i]) else { return whole() }; let (What::Words { font, scale, .. }, Some(p)) = (&o.what, o.part) else { return whole() }; let Some(f) = self.page.fonts.get(font) else { return whole() };
+        let mut rows: Vec<String> = vec![]; for w in text.split([' ', '\n']).filter(|w| !w.is_empty()) { match rows.last_mut() { Some(l) if f.line(&format!("{l} {w}")).1 * scale[0] <= p[0] * WIDE => { l.push(' '); l.push_str(w); } _ => rows.push(w.into()) } } if rows.is_empty() { return whole(); } rows.chunks(lines).map(|c| c.join("\n")).collect()
+    }
     pub fn stop(&mut self, scene: &str) { self.on.retain(|o| o.name != scene); }
     /// Moves what a scene shows, in units of the 1280x720 screen: the corners of a wider window
     pub fn shift(&mut self, scene: &str, by: V2) { if let Some(o) = self.on.iter_mut().find(|o| o.name == scene) { o.shift = by; } }
@@ -202,7 +209,7 @@ impl Stage {
             let spot = self.spot(i, &of, &mut spots, 0); let put = |v: V2| { let q = by([v[0] * spot.scale[0], v[1] * spot.scale[1]], spot.dturn); [q[0] + spot.corner[0] + shift[0], q[1] + spot.corner[1] + shift[1]] };
             let mut tint = o.tint; for (k, c) in [59, 60, 61, 58].into_iter().enumerate() { tint[k] = of(i, c, tint[k]).clamp(0., 1.); } let (tint, op) = o.fixed.unwrap_or((tint, of(i, 57, o.op as f64) as u32));
             let mixed = |c: [f64; 4]| -> [f64; 4] { std::array::from_fn(|k| { let (a, b) = (c[k], tint[k]); match op { 0 => a, 1 => a + b, 2 => a - b, 3 => a * b, 4 => (a + b) / 2., _ => b }.clamp(0., 1.) }) };
-            let corner = |v: V2, uv: [f32; 2], c: [f64; 4]| { let q = put(v); [q[0] as f32, q[1] as f32, uv[0], uv[1], c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32] }; let [w, h] = spot.size; let through = if s.through > 0 { masks.get(&s.through).cloned() } else { Some(vec![]) }; let from = out.corners.len(); const QUAD: [usize; 6] = [0, 1, 2, 1, 3, 2];
+            let corner = |v: V2, uv: [f32; 2], c: [f64; 4]| { let q = put(v); [q[0] as f32, q[1] as f32, uv[0], uv[1], c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32] }; let [w, h] = spot.size; let through = if s.through > 0 { masks.get(&s.through).cloned() } else { Some(vec![]) }; let from = out.corners.len(); const QUAD: [usize; 6] = [0, 1, 2, 1, 3, 2]; let (mut signs, mut dark) = (vec![], vec![]);
             let (uid, light) = match &o.what {
                 What::Picture { uid, uv, .. } if s.writes > 0 => {
                     // from the screen to the mask: the other way round than `put`
@@ -215,14 +222,15 @@ impl Stage {
                     for q in v { out.corners.push(corner([((q[0] - x.0) / (x.1 - x.0)) as f64 * w, ((y.1 - q[1]) / (y.1 - y.0)) as f64 * h], [0.; 2], mixed([q[2], q[3], q[4], q[5]].map(f64::from)))); } (None, false) }
                 What::Words { font, colour, side, .. } => {
                     let Some(f) = p.fonts.get(font) else { continue }; let Some(d) = p.pictures.get(&f.sheet) else { continue }; let (rows, scale) = self.rows(i, &of).unwrap(); let c = mixed(*colour);
-                    for (n, (letters, long)) in rows.iter().enumerate() { for (g, at) in letters { let a = [at[0] * scale[0] + (w - long * scale[0]) * side, (n as f64 * (f.tall + f.lead) + at[1]) * scale[1]];
-                        for q in QUAD { let (x, y) = ((q & 1) as f64, (q >> 1) as f64); out.corners.push(corner([a[0] + x * g[2] * scale[0], a[1] + y * g[3] * scale[1]], [((g[0] + x * g[2]) / d.w() as f64) as f32, ((g[1] + y * g[3]) / d.h() as f64) as f32], c)); } } }
+                    for (n, (letters, long)) in rows.iter().enumerate() { for (g, at) in letters { let own = g[0] < 0.; let (sheet, g) = if own { let n = -1. - g[0]; ([576., 384.], [(n % 9.) * 64., (n / 9.).floor() * 64., 64., 64., g[2] / 64., g[3] / 64.]) } else { ([d.w() as f64, d.h() as f64], [g[0], g[1], g[2], g[3], 1., 1.]) }; let a = [at[0] * scale[0] + (w - long * scale[0]) * side, (n as f64 * (f.tall + f.lead) + at[1]) * scale[1]];
+                        for q in QUAD { let (x, y) = ((q & 1) as f64, (q >> 1) as f64); let q = corner([a[0] + x * g[2] * g[4] * scale[0], a[1] + y * g[3] * g[5] * scale[1]], [((g[0] + x * g[2]) / sheet[0]) as f32, ((g[1] + y * g[3]) / sheet[1]) as f32], if own { [1., 1., 1., c[3]] } else { c }); if own { let mut s = q; s[0] += (x as f32 - 0.5) * 3.; s[1] += (y as f32 - 0.5) * 3.; (s[4], s[5], s[6], s[7]) = (0., 0., 0., 0.6 * q[7]); dark.push(s); signs.push(q); } else { out.corners.push(q); } } } }
                     (Some(f.sheet), false)
                 }
                 What::Nothing => continue,
             };
-            let Some(through) = through else { out.corners.truncate(from); continue }; if out.corners[from..].iter().all(|c| c[7] == 0.) { out.corners.truncate(from); continue; } let n = out.corners.len() - from;
-            if let Some(d) = out.draws.last_mut().filter(|d| (d.uid, d.light) == (uid, light) && d.masks == through) { d.n += n; } else { out.draws.push(Draw { from, n, uid, light, masks: through }); }
+            let Some(through) = through else { out.corners.truncate(from); continue }; if signs.is_empty() && out.corners[from..].iter().all(|c| c[7] == 0.) { out.corners.truncate(from); continue; } let n = out.corners.len() - from;
+            if let Some(d) = out.draws.last_mut().filter(|d| (d.uid, d.light) == (uid, light) && d.masks == through) { d.n += n; } else if n > 0 { out.draws.push(Draw { from, n, uid, light, masks: through.clone() }); }
+            if !signs.is_empty() { let from = out.corners.len(); let n = signs.len() * 2; out.corners.append(&mut dark); out.corners.append(&mut signs); out.draws.push(Draw { from, n, uid: Some(SIGNS), light: false, masks: through }); }
         }
         out
     }
@@ -244,7 +252,7 @@ impl Stage {
     /// Sends the pictures that are needed for the first time. Outside of drawing
     pub fn ready(&mut self, s: &Sheet) -> Res<()> {
         if self.pipe.is_none() { self.pipe = Some(gpu().graphics(&Look { vs: spv!("scene.vert"), fs: spv!("scene.frag"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, ..Look::default() })?); }
-        let mut new = false; for u in s.draws.iter().filter_map(|d| d.uid).chain(s.masks.iter().filter_map(|m| m.1)) { if !self.tex.contains_key(&u) { if let Some(d) = self.page.pictures.get(&u) { let i = match Image::compressed(d, false)? { Some(i) => i, None => match d.rgba() { Ok(p) => Image::picture(p.w, p.h, &p.px, RGBA8, true)?, Err(e) => { crate::log::note(&format!("the interface: {e}")); Image::picture(1, 1, &[0; 4], RGBA8, false)? } } }; self.tex.insert(u, i); new = true; } } } if new { gpu().wait(); } Ok(())
+        let mut new = false; for u in s.draws.iter().filter_map(|d| d.uid).chain(s.masks.iter().filter_map(|m| m.1)) { if u == SIGNS && !self.tex.contains_key(&u) { let p = crate::media::icons()?; self.tex.insert(u, Image::picture(p.w, p.h, &p.px, RGBA8, true)?); new = true; } if !self.tex.contains_key(&u) { if let Some(d) = self.page.pictures.get(&u) { let i = match Image::compressed(d, false)? { Some(i) => i, None => match d.rgba() { Ok(p) => Image::picture(p.w, p.h, &p.px, RGBA8, true)?, Err(e) => { crate::log::note(&format!("the interface: {e}")); Image::picture(1, 1, &[0; 4], RGBA8, false)? } } }; self.tex.insert(u, i); new = true; } } } if new { gpu().wait(); } Ok(())
     }
     /// On the current target, over the finished picture
     pub fn draw(&self, s: &Sheet, w: i32, h: i32) {

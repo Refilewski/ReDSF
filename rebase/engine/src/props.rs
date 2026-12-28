@@ -65,7 +65,7 @@ impl Props {
         for (at, n, less, j, stands, kind) in hits {
             if let Some(depth) = stands { c.solve([at[0], c.pos[1], at[2]], mulk(n, -1.), depth); continue; }
             let v = c.vel; let fast = v[0].hypot(v[2]); if fast > 0.1 { let k = (less / fast).min(0.8); c.vel = [v[0] * (1. - k), v[1], v[2] * (1. - k)]; }
-            if less >= COST * 0.5 { let r = sub(at, c.pos); let own = |v: V3| [dot(v, c.x), dot(v, c.y), dot(v, c.z)]; let b = (add(own(r), c.com, 1.), own(mulk(n, -1.)), less * 1.6); c.blows.push(b); } out.push((at, j.min(9000.).max(800.), kind));
+            if less >= COST * 0.5 { let r = sub(at, c.pos); let own = |v: V3| [dot(v, c.x), dot(v, c.y), dot(v, c.z)]; let b = (add(own(r), c.com, 1.), own(mulk(n, -1.)), less * 1.6); c.blows.push((b.0, b.1, b.2, false)); } out.push((at, j.min(9000.).max(800.), kind));
         } out
     }
     /// Another car that slides after a blow

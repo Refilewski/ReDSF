@@ -70,7 +70,7 @@ impl Game {
     /// The line at the bottom
     pub fn photo_help(&self) -> String {
         let Some(p) = &self.photo else { return String::new() }; let round = p.round.is_some();
-        if self.controls.pad.is_some() { let b = |i: u16| controls::button(PAD + i, self.controls.pad.unwrap()); return format!("{}: take    {}: {}    sticks: camera    cross: tilt, {}    {}: menu    {}: back to the car", b(0), b(3), if round { "fly" } else { "round the car" }, if round { "distance" } else { "angle" }, b(6), b(1)); }
+        if self.controls.pad.is_some() { let b = |i: u16| controls::icon(PAD + i, self.controls.pad.unwrap()); return format!("{}: take    {}: {}    sticks: camera    cross: tilt, {}    {}: menu    {}: back to the car", b(0), b(3), if round { "fly" } else { "round the car" }, if round { "distance" } else { "angle" }, b(6), b(1)); }
         format!("Enter or click: take    Space: {}    W A S D, C, Ctrl, mouse: camera    wheel: {}    Z, X: tilt    H: hide this    Esc: settings    {}: back to the car", if round { "fly" } else { "round the car" }, if round { "distance" } else { "angle" }, self.controls.name(Action::View))
     }
 }

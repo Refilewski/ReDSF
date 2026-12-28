@@ -19,7 +19,9 @@ const PLAYER: u32 = hash("PLAYER"); const OTHERS: u32 = 0xA34E9EB1;
 const FRONT_REAR: u32 = 0xD2D77B8F; const DISTRICT: [u32; 4] = [0xC34E8574, 0x78DB9AA2, 0x1EB039C1, 0xB84168CC];
 const SIREN: u64 = 1 << 50; const WAIL: [u32; 2] = [hash("Veh_Cop_Siren_Play"), hash("Veh_Cop_Siren_Stop")];
 /// Single sounds of the bank with everything small, by the game's own names
-pub const SINGLE: [u32; 9] = [WAIL[0], WAIL[1], hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable")];
+/// The panel of the hint opens, and goes away
+pub const NOTE: [u32; 2] = [hash("HUD_Gen_HintPanel_In_Play"), hash("HUD_Gen_HintPanel_Out")];
+pub const SINGLE: [u32; 11] = [WAIL[0], WAIL[1], hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable"), NOTE[0], NOTE[1]];
 const UI: u64 = 1; const CITY: u64 = 2; const HIT: u64 = 1 << 40;
 /// The mask of every car in the table of hits, and that of the ground and walls
 const CAR: u64 = 1 << 9; const WORLD: u64 = 1 << 1;
@@ -302,7 +304,7 @@ pub fn trial_songs(game: &Path) -> Res<(usize, u32, f64, String)> { let p = game
     #[test] fn single_ones() {
         let Some(game) = crate::data::find_game() else { println!("no game here"); return }; let (banks, _, news) = shared(&game); assert_eq!(news, ""); let mut silent = vec![];
         let run = |s: &Shared, m: &mut Mix, k: usize| { let mut e = 0f64; let mut b = [0i16; BLOCK * 2]; for _ in 0..k { m.hear(s); m.still = false; m.hush = 1.; m.fill(&mut b, 0., 1.); e += b.iter().map(|x| (*x as f64).powi(2)).sum::<f64>(); } (e / (k * BLOCK * 2) as f64).sqrt() };
-        for e in &SINGLE[2..] { let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks.clone(); q.ui = vec![*e]; } let mut m = Mix::new(); m.city = true; let l = run(&s, &mut m, 60); println!("{e:08x}: {l:.0}"); if l < 5. { silent.push(format!("{e:08x}")); } }
+        for e in &SINGLE[2..] { let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks.clone(); q.ui = vec![*e]; } let mut m = Mix::new(); m.city = true; let l = run(&s, &mut m, 60); println!("{e:08x}: {l:.0}, later {:.0}", { run(&s, &mut m, 240); run(&s, &mut m, 60) }); if l < 5. { silent.push(format!("{e:08x}")); } }
         let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks; q.sirens = vec![(7, [0., 0., 12.], [0.; 3])]; } let mut m = Mix::new(); m.city = true; let on = run(&s, &mut m, 160); s.scene.lock().unwrap().sirens.clear(); run(&s, &mut m, 200); let off = run(&s, &mut m, 40); println!("siren {on:.0}, after it {off:.0}"); if on < 20. { silent.push("siren".into()); } assert!(silent.is_empty(), "silent: {silent:?}"); assert!(off < on * 0.05, "the siren goes on: {off}");
     }
     /// Every material of the game's things on the street is heard when a car hits it and when it falls; water, the ticking and the wind too, and silence without them. Needs the game

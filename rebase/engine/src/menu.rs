@@ -9,7 +9,7 @@ impl Page {
     fn title(self, g: &Game) -> String { match self { Page::Start | Page::Main => "ReDSF", Page::Create => "Photo and film", Page::Graphics => "Graphics", Page::More => "Advanced", Page::Resolution => "Resolution and window", Page::Sizes => "Resolution", Page::World if g.studio.is_some() => "Time and weather", Page::World => "Weather and traffic", Page::Cars => "Cars", Page::Make(i) => return makes(g).get(i).map_or(String::new(), |m| m.0.into()), Page::Garages => "Garages", Page::Shop => "Cars for sale", Page::Mods => "Mods", Page::Places => "Places", Page::View => "View and instruments", Page::Controls => "Controls", Page::Keys => "Keys", Page::Buttons => "Buttons of the pad", Page::Wheel => "Steering wheel", Page::About => "About", Page::Music => "Sound and music", Page::Film => "Film", Page::Shot => "This shot", Page::Reel => "Format and sound", Page::New => "New film", Page::Photo => "Photo mode", Page::Tell => "Help ReDSF" }.into() }
 }
 /// What a row does. Carried out by Game::act and the main loop
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Act { None, Close, Exit, Full, Twin, Vr, Centre, Go(Page), Look(usize), Level(usize), Custom, Set(Style), Wish(Show), Apply, Reset, Best, Keep, Car(usize), Depot(usize), Offer(usize), Mod(usize), Mods, Paint(i32), Body(i32), Place(usize), Flip, Start, Blink(i8), Record, Folder, Discord, Tell(Level), Fly, Shift, Camera, Mph, Gears, Gear(i32), Depth, Force(usize), Teach, Untaught, Effects, Map, Bare, Loud(usize, usize), Song(usize), Skip(i32), Pause, Mixed, Film(Do), Photo(photo::Do) }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Act { None, Close, Exit, Full, Twin, Vr, Centre, Go(Page), Look(usize), Level(usize), Custom, Set(Style), Wish(Show), Apply, Reset, Best, Keep, Car(usize), Depot(usize), Offer(usize), Mod(usize), Mods, Paint(i32), Body(i32), Place(usize), Flip, Start, Blink(i8), Record, Folder, Discord, Tell(Level), Fly, Shift, Camera, Mph, Gears, Gear(i32), Depth, Force(usize), Teach, Untaught, Effects, Map, Bare, Bar(usize), Loud(usize, usize), Song(usize), Skip(i32), Pause, Mixed, Film(Do), Photo(photo::Do) }
 /// A row with a picture is a tile: the badge of a make, or a car by its number in the list
 #[derive(Clone, Copy)] enum Pic { Badge(Option<Glyph>), Car(usize) }
 /// side: what left and right do; fill: how far a slider is; head: only a title, without words a gap
@@ -48,7 +48,7 @@ fn daylight(s: Style) -> Row { choice("Time of day", if s.night() { "Night" } el
 fn doors(g: &Game) -> Vec<Row> {
     let s = g.looks.style(); let hour = if s.rich { sky::HOURS[s.hour].1 } else if s.night() { "Night" } else { "Day" };
     vec![gap(), row("Cars", &g.name(), Act::Go(Page::Cars)).tip(&format!("{} cars, their paint and body", g.cars.len())), row("Garages", &format!("{}, tokens {} / {}", money(g.goals.got.money), g.goals.got.tokens.len(), g.media.tokens.len()), Act::Go(Page::Garages)).tip("Your money, garages, bought cars and film tokens"), row("Places", "", Act::Go(Page::Places)).tip("Other parts of the city"), row("Weather and traffic", &format!("{hour}, {}", SORTS[s.sort()].to_lowercase()), Act::Go(Page::World)).tip("Time of day, rain, snow, fog, cars and people"), gap(),
-        row("Graphics", &format!("{}, {}", render::LOOKS[g.looks.now].1, g.looks.level().map_or("Custom", |q| render::QUALITY[q])), Act::Go(Page::Graphics)).tip("How the city looks and how fast it runs"), row("Sound and music", &playing(g), Act::Go(Page::Music)).tip("How loud, and the songs of the game"), row("Controls", g.pad.as_ref().map_or("Keyboard", |p| &p.0), Act::Go(Page::Controls)).tip("Keys, pad, steering wheel, gears"), row("View and instruments", "", Act::Go(Page::View)).tip("Camera, speed, map, VR"), gap(),
+        row("Graphics", &format!("{}, {}", render::LOOKS[g.looks.now].1, g.looks.level().map_or("Custom", |q| render::QUALITY[q])), Act::Go(Page::Graphics)).tip("How the city looks and how fast it runs"), row("Sound and music", &playing(g), Act::Go(Page::Music)).tip("How loud, and the songs of the game"), row("Controls", g.pad.as_ref().map_or("Keyboard", |p| &p.0), Act::Go(Page::Controls)).tip("Keys, pad, steering wheel, gears"), row("View and instruments", "", Act::Go(Page::View)).tip("Camera, speed, map, the bar of the boost, VR"), gap(),
         row("Mods", &match dsf::mods::on().len() { 0 => "None".into(), n => format!("{n} on") }, Act::Go(Page::Mods)).tip("Textures, driving and places made by others"), row("About", "", Act::Go(Page::About)).tip("The car, the city and this computer"), row("Exit", "", Act::Exit)]
 }
 /// The keys or buttons, a part of the list after the other; more: what no action stands for
@@ -176,8 +176,9 @@ impl Menu {
             }
             Page::Places => g.places.iter().enumerate().map(|(i, p)| row(&p.name, if i == g.place { "Last" } else { "" }, Act::Place(i))).collect(),
             Page::View => {
-                let mut r = vec![Row { side: Some([Act::Camera; 2]), ..row("Camera", if g.vr { ["Driver's seat", "Behind the car"][g.behind as usize] } else { ["Chase", "Bonnet", "Bumper"][g.camera] }, Act::Camera) }, Row { side: None, ..switch("VR headset", g.vr, Act::Vr) }.tip("The program starts again")]; if g.vr { r.push(row("Centre the view", "", Act::Centre)); }
-                r.extend([head("Instruments"), switch("Map and speed", !g.clean, Act::Bare), Row { side: Some([Act::Mph; 2]), ..row("Speed in", if g.hud.mph { "mph" } else { "km/h" }, Act::Mph) }, Row { side: Some([Act::Map; 2]), ..row("Minimap", if g.hud.wide { "Far (3x)" } else { "Near" }, Act::Map) }.tip(&format!("Far shows three times as much of the city; while driving hold {}", g.controls.name(Action::Map)))]); r
+                let mut r = vec![Row { side: Some([Act::Camera; 2]), ..row("Camera", if g.vr { ["Driver's seat", "Behind the car"][g.behind as usize] } else { ["Chase", "Bonnet", "Bumper", "Driver's eyes"][g.camera] }, Act::Camera) }, Row { side: None, ..switch("VR headset", g.vr, Act::Vr) }.tip("The program starts again")]; if g.vr { r.push(row("Centre the view", "", Act::Centre)); }
+                r.extend([head("Instruments"), switch("Map and speed", !g.clean, Act::Bare), Row { side: Some([Act::Mph; 2]), ..row("Speed in", if g.hud.mph { "mph" } else { "km/h" }, Act::Mph) }, Row { side: Some([Act::Map; 2]), ..row("Minimap", if g.hud.wide { "Far (3x)" } else { "Near" }, Act::Map) }.tip(&format!("Far shows three times as much of the city; while driving hold {}", g.controls.name(Action::Map)))]);
+                let b = &g.boost; r.extend([head("Boost"), slider("Upgrade of the bar", &format!("{}, {:.1} s", ["None", "Level 1", "Level 2", "Level 3"][b.level], b.lasts()), b.level, 4, Act::Bar).tip("The game sells these upgrades: a full bar lasts longer and fills faster")]); r
             }
             Page::Controls => vec![Row { side: Some([Act::Gears; 2]), ..row("Gears", if g.hands[0] > 0. { "By hand" } else { "Automatic" }, Act::Gears) }.tip(&format!("By hand: {} up, {} down", g.controls.name(Action::GearUp), g.controls.name(Action::GearDown))),
                 head("Keyboard"), row("Keys", "", Act::Go(Page::Keys)).tip("What every key does"), match &g.board { Some(n) => switch("Depth of the keys", g.hands[2] > 0., Act::Depth).tip(&format!("{n}: how far a key is down counts")), None => locked("Depth of the keys", "No such keyboard").tip("For keyboards with Hall effect") },
@@ -262,7 +263,7 @@ impl Menu {
             let c = &g.car; let (x, room) = (WIDE + 50., size.0 as f64 / p.k - WIDE - 90.); let name = g.name(); let line = format!("{:.0} kg    {} gears    {:.0} km/h", c.mass, c.gears.len(), c.p(160) * 1.609); let line = if self.icons.is_none() { line + "    Taking pictures of the cars..." } else { line };
             p.slab(x - 14., 618., p.wide(&name, 24.).min(room).max(p.wide(&line, 13.)) + 34., 74., 8., [0.02, 0.022, 0.03, 0.72]); p.slab(x - 14., 618., 4., 74., 8., GOLD); p.text(&name, x + 6., 654., 24., room, white(1.)); p.text(&line, x + 2., 679., 13., room, white(0.7));
         }
-        if let Some(r) = rows.get(self.at).filter(|r| !r.still()) { p.text(&r.tip, LEFT, 656., 12., END - LEFT, white(0.75)); } let [yes, no] = g.controls.pad.map_or(["Enter".into(), "Esc".into()], |k| [controls::PAD, controls::PAD + 1].map(|b| controls::button(b, k)));
+        if let Some(r) = rows.get(self.at).filter(|r| !r.still()) { p.text(&r.tip, LEFT, 656., 12., END - LEFT, white(0.75)); } let [yes, no] = g.controls.pad.map_or(["Enter".into(), "Esc".into()], |k| [controls::PAD, controls::PAD + 1].map(|b| controls::icon(b, k)));
         p.text(&if self.page == Page::Start { format!("{yes}: choose    A fan project: the game's files are your own") } else if rows.iter().all(Row::still) { format!("Up, down: move the list    {no}: back") } else if self.page == Page::Main { format!("{yes}: choose    {no}: back to the car") } else { format!("{yes}: choose    Left, right: change    {no}: back") }, LEFT, 680., 11., 380., white(0.5)); p.text(&g.fps, LEFT, 698., 11., 380., white(0.5));
     }
     /// One line at the bottom of the screen
@@ -298,6 +299,8 @@ impl Menu {
         let tall = lines.len() as f64 * 27. + 12.; let y = 665. - tall; p.band(0., y - 38., 640., 38., [0., 0., 0., 0.42 * a]); p.band(0., y, 640., tall, [0.93, 0.93, 0.93, 0.74 * a]);
         p.text(&title.to_uppercase(), 128., y - 10., 18., 430., [GOLD[0], GOLD[1], GOLD[2], a]); for (i, l) in lines.iter().enumerate() { p.text(l, 128., y + 26. + i as f64 * 27., 17., 440., [0.04, 0.04, 0.04, a]); }
     }
+    /// A key or a button on the instruments. at: its middle, its size, how clear, as `Hud::keys` says
+    pub fn button(&self, letters: &Font, size: (i32, i32), name: &str, at: [f64; 4]) { self.pen(letters, size).plate(name, at[0], at[1], at[2], at[3] as f32); }
     /// What the player has, in the upper right corner: a short while after it changed, as in the game
     pub fn purse(&self, letters: &Font, size: (i32, i32), n: u32, seen: f64) {
         let p = self.pen(letters, size); let a = seen as f32; let w = size.0 as f64 / p.k; p.band(w, 70., -310., 28., [0., 0., 0., 0.32 * a]); let t = dsf::progress::commas(n); p.text(&t, w - 147. - p.wide(&t, 18.), 93., 18., 1e4, white(0.92 * a));
@@ -332,7 +335,7 @@ impl<'a> Splash<'a> {
     /// part: how much is done, 0-1. Closing the window ends the program here too
     pub fn show(&self, text: &str, part: f64) {
         dsf::log::stage(text.split(':').next().unwrap_or(text));
-        if self.win.is_some_and(|w| w.events().iter().any(|e| matches!(e, Event::Close))) { std::process::exit(0); }
+        if self.win.is_some_and(|w| w.events().iter().any(|e| matches!(e, Event::Close))) { dsf::system::leave(0); }
         let size = (self.out.w as i32, self.out.h as i32); gpu().wait(); gpu().pass(&[(&self.out, true)], None, || {
             gpu().bind(&self.pipe); let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: &self.letters }; let wide = size.0 as f64 / p.k;
             p.slab(0., 0., wide, 720., 0., [0.02, 0.022, 0.03, 1.]); for i in 0..9 { let x = wide - 520. + i as f64 * 62.; p.slab(x, 0., 34., 720., 60., [0.98, 0.66, 0.07, 0.012 + 0.012 * i as f32]); } // stripes of a road
@@ -371,17 +374,23 @@ impl Pen<'_> {
     fn band(&self, x: f64, y: f64, w: f64, h: f64, c: [f32; 4]) { let at = |a: f64, b: f64, k: f32| self.slab(if w < 0. { x + w * b } else { x + w * a }, y, w.abs() * (b - a), h, 0., [c[0], c[1], c[2], c[3] * k]); at(0., 0.6, 1.); for i in 0..40 { let q = i as f64 / 40.; at(0.6 + 0.4 * q, 0.6 + 0.4 * (q + 0.025), 1. - (q + 0.012) as f32); } }
     /// A key of the keyboard or a button of the pad around a point
     fn plate(&self, name: &str, x: f64, y: f64, size: f64, a: f32) {
+        if let Some(c) = name.chars().next().filter(|c| media::icon(*c).is_some()) { self.sign(c, x, y, size * 1.2, a); return; }
         let tall = size * if name.chars().count() > 1 { 0.3 } else { 0.5 }; let arrow = match name { "Up" => Some((0., -1.)), "Down" => Some((0., 1.)), "Left" => Some((-1., 0.)), "Right" => Some((1., 0.)), _ => None }; let w = if arrow.is_some() { size } else { size.max(self.wide(name, tall) + size * 0.35) }; let ink = [0.33, 0.33, 0.34, a];
         for (o, c) in [(0., 0.46), (size * 0.035, 0.93), (size * 0.11, 0.81)] { self.slab(x - w / 2. + o, y - size / 2. + o, w - 2. * o, size - 2. * o, 0., [c, c, c, a]); }
         if let Some((dx, dy)) = arrow { let s = size * 0.26; self.put(self.white, [x - dx * s - dy * s * 0.18, y - dy * s - dx * s * 0.18], [dx * s * 1.7, dy * s * 1.7, dy * s * 0.36, dx * s * 0.36], [0., 0., 1., 1.], ink); for q in [-1., 1.] { self.put(self.white, [x + dx * s, y + dy * s], [(-dx + dy * q) * s * 0.75, (-dy + dx * q) * s * 0.75, -dx * s * 0.45, -dy * s * 0.45], [0., 0., 1., 1.], ink); } }
         else { self.text(name, x - self.wide(name, tall) / 2., y + tall / 2., tall, 1e4, ink); }
+    }
+    /// The picture of a pad's button around a point, on a dark shade that keeps the white ones clear on light ground
+    fn sign(&self, c: char, x: f64, y: f64, size: f64, a: f32) {
+        let Some(q) = self.f.glyphs.get(&(c as u32)) else { return }; let (w, h) = (self.f.sheet.w as f64, self.f.sheet.h as f64); let [i, j, u, v] = q.from; let part = [i / w, j / h, u / w, v / h];
+        for (s, c) in [(size * 1.09, [0., 0., 0., 0.6 * a]), (size, white(a))] { self.put(self.sheet, [x - s / 2., y - s / 2.], [s, 0., 0., s], part, c); }
     }
     fn arrow(&self, x: f64, y: f64, s: f64, c: [f32; 4]) { let x = if s < 0. { x } else { x + 7. }; for d in [-1., 1.] { self.put(self.white, [x, y - 0.8], [-s * 6., d * 5., 0., 1.8], [0., 0., 1., 1.], c); } }
     fn wide(&self, t: &str, tall: f64) -> f64 { let Some(m) = self.f.glyphs.get(&('M' as u32)) else { return 0. }; t.chars().map(|c| self.f.glyphs.get(&(c as u32)).map_or(9., |q| q.step)).sum::<f64>() * tall / m.from[3] }
     /// tall: a capital letter; made smaller when it does not fit
     fn text(&self, t: &str, x: f64, base: f64, tall: f64, room: f64, c: [f32; 4]) {
         let Some(m) = self.f.glyphs.get(&('M' as u32)) else { return }; let tall = tall * (room / self.wide(t, tall).max(1.)).min(1.); let k = tall / m.from[3]; let mut at = x; let (w, h) = (self.f.sheet.w as f64, self.f.sheet.h as f64);
-        for ch in t.chars() { let Some(q) = self.f.glyphs.get(&(ch as u32)) else { at += 9. * k; continue }; let [a, b, i, j] = q.from; if i > 0. { self.put(self.sheet, [at + q.at[0] * k, base + (q.at[1] - m.at[1] - m.from[3]) * k], [i * k, 0., 0., j * k], [a / w, b / h, i / w, j / h], c); } at += q.step * k; }
+        for ch in t.chars() { let Some(q) = self.f.glyphs.get(&(ch as u32)) else { at += 9. * k; continue }; let [a, b, i, j] = q.from; if media::icon(ch).is_some() { self.sign(ch, at + q.step * k / 2., base - tall / 2., tall * 2., c[3]); } else if i > 0. { self.put(self.sheet, [at + q.at[0] * k, base + (q.at[1] - m.at[1] - m.from[3]) * k], [i * k, 0., 0., j * k], [a / w, b / h, i / w, j / h], c); } at += q.step * k; }
     }
 }
 

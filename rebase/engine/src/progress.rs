@@ -38,9 +38,9 @@ impl Progress {
     pub fn offered(&self, o: &Offer) -> bool { if o.garage == 0 { !self.garages.is_empty() } else { self.garages.contains(&o.garage) } }
 }
 /// 12000 -> 12 000
-pub fn money(n: u32) -> String { let s = n.to_string(); s.char_indices().fold(String::new(), |mut a, (i, c)| { if i > 0 && (s.len() - i) % 3 == 0 { a.push(' '); } a.push(c); a }) }
+pub fn money(n: u32) -> String { let s = n.to_string(); s.char_indices().fold(String::new(), |mut a, (i, c)| { if i > 0 && (s.len() - i) % 3 == 0 { a.push('\u{a0}'); } a.push(c); a }) }
 /// 12000 -> 12,000, as the game writes it on the screen
-pub fn commas(n: u32) -> String { money(n).replace(' ', ",") }
+pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
 
 #[cfg(test)] mod tests {
     use super::*;
@@ -56,5 +56,5 @@ pub fn commas(n: u32) -> String { money(n).replace(' ', ",") }
         let d = Depot { id: 2, name: "A".into(), at: [0.; 3], out: [0.; 3], heading: 0., price: 5000 }; let o = Offer { car: 9, price: 1000, garage: 2 }; let mut p = Progress { money: 4000, ..Default::default() }; assert_eq!(p.buy_garage(&d), Err(1000)); assert!(!p.offered(&o)); p.money = 6500;
         assert_eq!(p.buy_garage(&d), Ok(())); assert_eq!(p.buy_garage(&d), Ok(())); assert!(p.offered(&o)); assert_eq!((p.buy_car(&o), p.money), (Ok(()), 500)); assert!(!p.earn(10.)); assert!(p.earn(10.)); assert_eq!(p.money, 533);
     }
-    #[test] fn numbers_are_grouped() { assert_eq!([0, 999, 1000, 1234567].map(money), ["0", "999", "1 000", "1 234 567"]); }
+    #[test] fn numbers_are_grouped() { assert_eq!([0, 999, 1000, 1234567].map(money), ["0", "999", "1\u{a0}000", "1\u{a0}234\u{a0}567"]); }
 }

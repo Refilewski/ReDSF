@@ -77,12 +77,12 @@ pub fn asking<T>(what: &str, f: impl FnOnce() -> T) -> T { note(&format!("asks t
 /// Windows on x64: any thread can be looked at
 #[cfg(all(windows, target_arch = "x86_64"))] mod stack {
     use super::*; use std::{ffi::{c_char, c_void, CStr}, os::windows::ffi::OsStrExt, ptr::null_mut};
-    pub fn thread() -> u32 { unsafe { GetCurrentThreadId() } } pub fn here() -> String { list(&at()) } pub fn of(thread: u32) -> String { list(&stands(thread)) } pub fn watch() { unsafe { SetUnhandledExceptionFilter(crash); } }
+    pub fn thread() -> u32 { unsafe { GetCurrentThreadId() } } pub fn here() -> String { list(&at()) } pub fn of(thread: u32) -> String { list(&stands(thread)) } pub fn watch() { unsafe { SetUnhandledExceptionFilter(crash); AddVectoredExceptionHandler(1, heap); } }
     type H = *mut c_void;
     #[link(name = "kernel32")] extern "system" {
         fn GetCurrentThreadId() -> u32; fn GetCurrentProcess() -> H; fn OpenThread(access: u32, inherit: i32, id: u32) -> H; fn SuspendThread(h: H) -> u32; fn ResumeThread(h: H) -> u32; fn GetThreadContext(h: H, c: *mut Context) -> i32; fn CloseHandle(h: H) -> i32;
         fn RtlCaptureContext(c: *mut Context); fn RtlLookupFunctionEntry(at: u64, base: *mut u64, history: H) -> H; fn RtlVirtualUnwind(kind: u32, base: u64, at: u64, f: H, c: *mut Context, data: *mut H, frame: *mut u64, p: H) -> H;
-        fn SetUnhandledExceptionFilter(f: unsafe extern "system" fn(*const Fault) -> i32) -> H; fn GetModuleHandleExW(how: u32, at: usize, m: *mut H) -> i32; fn GetModuleFileNameW(m: H, to: *mut u16, n: u32) -> u32;
+        fn SetUnhandledExceptionFilter(f: unsafe extern "system" fn(*const Fault) -> i32) -> H; fn AddVectoredExceptionHandler(first: u32, f: unsafe extern "system" fn(*const Fault) -> i32) -> H; fn GetModuleHandleExW(how: u32, at: usize, m: *mut H) -> i32; fn GetModuleFileNameW(m: H, to: *mut u16, n: u32) -> u32;
     }
     #[link(name = "dbghelp")] extern "system" { fn SymSetOptions(o: u32) -> u32; fn SymInitializeW(p: H, path: *const u16, all: i32) -> i32; fn SymRefreshModuleList(p: H) -> i32; fn SymFromAddr(p: H, at: u64, off: *mut u64, s: *mut Symbol) -> i32; fn SymGetLineFromAddr64(p: H, at: u64, off: *mut u32, l: *mut Line) -> i32; }
     /// The registers of a thread (CONTEXT of winnt.h, x64)
@@ -119,6 +119,8 @@ pub fn asking<T>(what: &str, f: impl FnOnce() -> T) -> T { note(&format!("asks t
             }).collect()
         }
     }
+    /// A broken heap ends the program without asking the filter above, so it is looked for before anybody else
+    unsafe extern "system" fn heap(f: *const Fault) -> i32 { if !f.is_null() && (*(*f).what)[0] == 0xC000_0374 { crash(f); } 0 }
     unsafe extern "system" fn crash(f: *const Fault) -> i32 {
         static ONE: AtomicBool = AtomicBool::new(false); if !ONE.swap(true, Relaxed) && !f.is_null() { let mut c: Context = std::ptr::read((*f).c); note(&format!("CRASH: {:#x}\n{}", (*(*f).what)[0], list(&walk(&mut c)))); } 0 // Windows does the rest, as before
     }

@@ -11,7 +11,7 @@ pub type Next = (u32, u8);
 /// parts: from which metre which lanes. plain: roads that simply go on; met: roads behind a crossing
 pub struct Road { pub name: String, pub long: f64, knots: Vec<Knot>, parts: Vec<(f64, u32)>, pub plain: [Vec<Next>; 2], pub met: [Vec<Next>; 2], pub tunnel: bool }
 /// corner: for each end of each road the number of the crossing and which of its two directions it belongs to; none: no lights
-#[derive(Default)] pub struct Roads { pub roads: Vec<Road>, sets: Vec<Vec<Lane>>, corner: HashMap<(u32, u8), (u32, u8)>, /* the crossings with lights: number, middle, first direction */ signs: Vec<(u32, V3, V3)>, near: HashMap<(i32, i32), Vec<(u32, f32)>> }
+#[derive(Default)] pub struct Roads { pub roads: Vec<Road>, sets: Vec<Vec<Lane>>, corner: HashMap<(u32, u8), (u32, u8)>, /* the crossings with lights: number, middle, first direction */ signs: Vec<(u32, V3, V3)>, near: HashMap<(i32, i32), Vec<(u32, f32)>>, /* which cars drive on a road: for each road a table of model and weight */ fast: Vec<f64>, mix: Vec<u8>, odds: Vec<Vec<(u32, f64)>> }
 const FIELD: f64 = 60.;
 
 impl Roads {
@@ -32,7 +32,15 @@ impl Roads {
             let next = |list: usize, first: usize, count: usize| [0, 1].map(|e| (0..d[o + count + e] as usize).map(|k| { let x = u16_(d, list + (u16_(d, o + first + 2 * e) as usize + k) * 4); ((x & 0x7FFF) as u32, (x >> 15) as u8) }).filter(|q| (q.0 as usize) < n).collect::<Vec<_>>());
             roads.push(Road { name: crate::pack::text(&d[names + u16_(d, o + 0x1C) as usize..]), long: s, knots, parts, plain: next(plain, 4, 0x1E), met: next(met, 8, 0x20), tunnel: d[o + 0x2A] & 2 == 0 });
         }
-        let mut r = Roads { roads, sets, corner: HashMap::new(), signs: vec![], near: HashMap::new() }; r.crossings(); for i in 0..n { let mut s = 0.; while s < r.roads[i].long { let p = r.at(i as u32, s).0; r.near.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((i as u32, s as f32)); s += 12.; } } Ok(r)
+        // the set of free driving is known by its models; for each stretch of a road it names a table of weights (0x916510, 0x916870)
+        let ((n_kinds, kinds), (_, spool), (n_ways, ways), (_, groups), (_, records), (_, ranges), (_, pairs)) = (list(0x118), list(0x120), list(0x88), list(0xE8), list(0x128), list(0x158), list(0x160));
+        let kind = (0..n_kinds).find(|i| { let o = kinds + i * 28; let mut l: Vec<u32> = (0..u16_(d, o + 14) as usize).map(|k| u16_(d, spool + 2 * (u16_(d, o + 4) as usize + k)) as u32).collect(); l.sort(); l == crate::traffic::MODELS }).ok_or("no traffic for free driving")?; let kind = d[kinds + kind * 28 + 24] as usize;
+        let mut votes: Vec<std::collections::BTreeMap<u8, usize>> = vec![Default::default(); n]; for i in 0..n_ways { let o = ways + i * 0x24; if let Some(v) = votes.get_mut(u16_(d, o + 4) as usize) { let first = u16_(d, groups + u16_(d, o + 0x12) as usize * 12 + 8) as usize; *v.entry(d[records + (first + kind) * 0x14 + 0xD]).or_default() += 1; } }
+        let (n_fast, speeds) = list(0x80); let mut quick: Vec<std::collections::BTreeMap<u8, usize>> = vec![Default::default(); n]; for i in 0..n_ways { let o = ways + i * 0x24; let k = u32_(d, o + 0x14) as usize + kind; if let Some(v) = quick.get_mut(u16_(d, o + 4) as usize) { if k < n_fast { *v.entry(d[speeds + k]).or_default() += 1; } } }
+        let fast = quick.iter().map(|v| v.iter().max_by_key(|q| q.1).map_or(15., |q| *q.0 as f64)).collect();
+        let mut used: Vec<u8> = vec![]; let mix: Vec<u8> = votes.iter().map(|v| { let best = v.iter().max_by_key(|q| q.1).map_or_else(|| used.first().copied().unwrap_or(0), |q| *q.0); used.iter().position(|u| *u == best).unwrap_or_else(|| { used.push(best); used.len() - 1 }) as u8 }).collect();
+        let odds = used.iter().map(|k| { let o = ranges + *k as usize * 12; let first = u32_(d, o) as usize; (0..u32_(d, o + 4) as usize).map(|j| pairs + (first + j) * 8).map(|o| (u32_(d, o), f32_(d, o + 4) as f64)).filter(|q| q.1 > 0.).collect() }).collect();
+        let mut r = Roads { roads, sets, corner: HashMap::new(), signs: vec![], near: HashMap::new(), mix, odds, fast }; r.crossings(); for i in 0..n { let mut s = 0.; while s < r.roads[i].long { let p = r.at(i as u32, s).0; r.near.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((i as u32, s as f32)); s += 12.; } } Ok(r)
     }
     /// Ends of roads that know of one another make a crossing. With three or more it gets lights: those that lie along the first one, and the rest
     fn crossings(&mut self) {
@@ -41,6 +49,8 @@ impl Roads {
         let mut all: HashMap<usize, Vec<usize>> = HashMap::new(); for i in 0..2 * n { if !self.roads[i / 2].met[i % 2].is_empty() { all.entry(top(&mut group, i)).or_default().push(i); } }
         for (k, ends) in all { let ends: Vec<usize> = ends.into_iter().filter(|e| self.drives(*e as u32 / 2)).collect(); if ends.len() < 3 { continue; } let way = |e: usize| { let r = (e / 2) as u32; let t = self.at(r, if e % 2 == 0 { 0. } else { self.roads[e / 2].long }).1; norm([t[0], 0., t[2]]) }; let first = way(ends[0]); let mid = mulk(ends.iter().map(|e| self.at((e / 2) as u32, if e % 2 == 0 { 0. } else { self.roads[e / 2].long }).0).fold([0.; 3], |a, p| add(a, p, 1.)), 1. / ends.len() as f64); let sides: Vec<u8> = ends.iter().map(|e| (dot(way(*e), first).abs() < 0.7) as u8).collect(); self.signs.push((k as u32, mid, first)); for (e, s) in ends.iter().zip(sides) { self.corner.insert(((e / 2) as u32, (e % 2) as u8), (k as u32, s)); } }
     }
+    /// Which models drive on a road, and how often each
+    pub fn odds(&self, r: u32) -> &[(u32, f64)] { self.mix.get(r as usize).and_then(|k| self.odds.get(*k as usize)).map_or(&[], |v| v) }
     pub fn drives(&self, r: u32) -> bool { self.roads[r as usize].parts.iter().any(|p| self.sets[p.1 as usize].iter().any(|l| matches!(l.way, 1 | 2))) }
     /// Place and direction of the middle line
     pub fn at(&self, r: u32, s: f64) -> (V3, V3) {
@@ -65,8 +75,8 @@ impl Roads {
     pub fn lights(&self, r: u32, end: u8) -> bool { self.corner.contains_key(&(r, end)) }
     /// Points of roads around a place
     pub fn around(&self, x: f64, z: f64, reach: f64) -> Vec<(u32, f64)> { let c = |v: f64| (v / FIELD).floor() as i32; let mut all = vec![]; for i in c(x - reach)..=c(x + reach) { for j in c(z - reach)..=c(z + reach) { if let Some(l) = self.near.get(&(i, j)) { all.extend(l.iter().map(|q| (q.0, q.1 as f64))); } } } all }
-    /// How fast people drive here: fast on roads that are called highways
-    pub fn speed(&self, r: u32) -> f64 { let n = &self.roads[r as usize].name; if n.contains("highway") { 25. } else if n.contains("ggb") || n.contains("bb_") { 21. } else { 13.5 } }
+    /// How fast people drive here, m/s: the game's own table (0x90D9C0), 59 speeds for each stretch, one for every set of traffic
+    pub fn speed(&self, r: u32) -> f64 { self.fast.get(r as usize).copied().unwrap_or(15.) }
 }
 /// Level, to the right of a direction
 pub fn right(t: V3) -> V3 { norm([-t[2], 0., t[0]]) }

@@ -245,6 +245,8 @@ impl Garage {
         let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
         let (hinges, shapes) = (table(byte(0x2A), 0x30), table(byte(0x2B), 0xB0));
         let marks = table(word(0x28), 0x20); let seats = [10u16, 11, 47].map(|role| (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == role).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64)));
+        // the ends of the exhaust: role 77, it blows along the marker's own -z (0x88E310, 0x881DD0); there is room for four
+        let pipes: Vec<(V3, V3)> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 77).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).take(4).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [-2. * (x * z + w * y), -2. * (y * z - w * x), 2. * (x * x + y * y) - 1.]) }).collect();
         for (n, size) in [ (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
         // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
         let first = table(word(0x32), 0x40); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, h[o + 0x2F] & 31 | match h[o + 0x2E] { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 } << 5)).collect();
@@ -265,6 +267,10 @@ impl Garage {
         // panels: records lie depth first, each with the number of records under it
         let (mut panels, mut of_model, mut of_slot): (Vec<Panel>, HashMap<u8, u16>, HashMap<u8, u16>) = (vec![], HashMap::new(), HashMap::new()); let mut above: Vec<(usize, Option<usize>, Option<usize>)> = vec![]; let boxes = h.len() - u32_(&h, 0x18) as usize + 0x10;
         // what the game collides with: record 0 has the box around the whole car (the first one), then the body, the cabin and the slopes of the bonnet and the boot
+        let hull = { let c = u32_(&h, 0x60 + 0x20) as i32; let q = boxes + c.max(0) as usize; let n = if c >= 0 && q + 0x70 <= h.len() { h[q + 12] as usize } else { 0 }; let mut all: Vec<V3> = vec![];
+            for i in (if n > 1 { 1 } else { 0 })..n { let b = q + 0x10 + i * 0x60; if b + 0x60 > h.len() || u32_(&h, b + 0x40) != 0x60 { break; } if h[b + 0x44] != 0 || u16_(&h, b + 0x46) & 3 != 0 { continue; } let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, b + o + k) as f64); let (x, y, z, mid, half) = (v(0), v(0x10), v(0x20), v(0x30), v(0x50));
+                let mut put = |s: V3| all.push([0, 1, 2].map(|k| mid[k] + x[k] * half[0] * s[0] + y[k] * half[1] * s[1] + z[k] * half[2] * s[2])); for a in [-1., 1.] { for b in [-1., 1.] { for c in [-1., 1.] { put([a, b, c]); } } if i < 2 { for c in [-0.5, 0., 0.5] { put([a, -1., c]); } } } }
+            all };
         let shell = { let c = u32_(&h, 0x60 + 0x20) as i32; let q = boxes + c.max(0) as usize; if c >= 0 && q + 0x70 <= h.len() && u32_(&h, q + 12) > 0 { let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, q + 0x10 + o + k) as f64); let (mid, half) = (v(0x30), v(0x50)); Some(([0, 1, 2].map(|k| mid[k] - half[k]), [0, 1, 2].map(|k| mid[k] + half[k]))) } else { None } };
         for i in 0..records {
             let r = 0x60 + i * 0x50; while above.last().is_some_and(|a| a.0 <= i) { above.pop(); } let (mut own, mut part) = above.last().map_or((None, None), |a| (a.1, a.2)); let int = |o: usize| u16_(&h, r + o) as i16; let (body, hinge) = (int(0x1E), int(0x1C));
@@ -348,7 +354,7 @@ impl Garage {
         }
         let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => (u, t), None => texture(&self.pack, self.shared[&u])? }); }
         let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
-        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell };
+        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell, hull, pipes };
         let scratches = match self.shared.get(&SCRATCHES) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let grime = match self.shared.get(&GRIME) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let mut shade = vec![]; if let Some((e, s)) = &parts[0] { let m = shape(s, *e)?; for q in m.shade.iter().map(|&i| &m.subs[i]) { // set 8 of the first part, no wheels: of all the shapes in the file only this one gives the game's shadow (measured on car 62, 0.04 % of the points differ)

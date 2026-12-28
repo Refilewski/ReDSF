@@ -33,14 +33,14 @@ Form: `ACTION name`, then `BUTTON` or `AXIS`, one or two controls, `END`; `#` st
 | Where | Buttons |
 |---|---|
 | driving | left stick steers, RT throttle, LT brake and reverse, B handbrake, left stick pressed: horn, LB ram, **left stick pushed up: boost**, A Shift, X focus (and swaps cars), Y map, A opens the boot |
-| camera | Back next view, right stick looks, right stick pressed: back, RB switches the look off |
+| camera | Back next view, right stick: the direction to look in (down is back, never up or down), right stick pressed: back, RB switches the look off |
 | in Shift | left stick moves, right stick turns; higher: right stick down or LT; lower: right stick up or RT (the game's `Zap_Up` goes nearer: `WORLD.md`, "Shift"); A takes the car, Y out, B cancels, RB back to the own car, LB slows down |
 | menu, music, replay | cross or left stick, A, B, X, Y, LB, RB, LT, RT, Start. Music: cross right, left, down. Replay: Start pause, LB, RB jump, LT slow, RT fast, cross up, down: angle of view |
 
 The second set differs: boost RB, cars LB and RB, focus cross up, in Shift RB swaps, X goes back, height on the stick the other way round.
 
 **Feel of the sticks**, read in the program on 2026-12-28 (`input.readPad` 0x8564E0): nothing up to 0.2, full from 0.8, straight between; the left stick up and down from 0.4 to 0.8; triggers nothing up to 0.2, then straight to 1.
-Boost with the stick starts above 0.8, ends below 0.2, at least 0.5 s between two (`controllerinterface.lua`). The wheel of the car follows a stick or a key at 0.09 a beat, 0.18 on the way back (`vehicle.rs`, from recordings).
+Boost with the stick starts above 0.8, ends below 0.2, at least 0.5 s between two (`controllerinterface.lua`). The wheel of the car follows a **key** at 0.09 a beat, 0.18 on the way back and on the first beat to the right (0x899600); a **stick or wheel** works at once and even a beat ahead, 2 · now - before (0x899970); both together: opposite ones add up, of two alike the larger counts (0x899580). `hands_on` in `vehicle.rs`, 2026-12-28.
 
 **Wheels.** The game knows nine: Logitech Momo Racing, Momo Force, G25, G27; Thrustmaster RGT Pro Clutch, Ferrari GT 2-in-1, 3-in-1, F430, Universal Challenge. Each has a folder `Input/0x<maker>/0x<product>` with its buttons (`ControlSet3.txt`, names like `STICK_DI_X`, `BUTTON_DI_07`) and `ForceFeedback.ini`: centring that depends on the angle, damping up to a speed, shaking for boost and ram, a blow with a length and a least damage, dirt and cobbles, strength, sensitivity and dead zone of wheel and pedals.
 **The original has no gears by hand**: no control file has an action for them. Only the animation of the driver knows such cars (driversf-forza). So these keys and their rules are ours.
@@ -51,12 +51,19 @@ Not looked up: which action turns the car back on its wheels (`selfRighting` in 
 
 - `controls.rs`, in the library and without a window: the actions (`Action`), the original's defaults for keys and pads as our own tables, and the reader of the user's `InputControlSet1.txt` and `InputControlSet2.txt`, which win. An action the file leaves out, or gives a key we do not know, keeps its default; `NULL` takes the key away; the menu always keeps Esc and Start. Names of keys that no file of the game uses (F1-F12, digits) are guesses.
 - **The user's own wish stands above the file** (2026-12-28, after driving with the original's keys): **W S A D drive, the arrows turn the camera** (left, right, down: back, up: higher), M music on or off, because W is the gas. In Shift the game's keys stay: W S A D fly, arrows turn and change the height.
-- `main.rs`: `game_key` (a key goes down), `Input` in `play` (keys that are held), `glance` (arrows, right stick), `look_round` (mouse). Shift goes up when its key goes down; above the city the car is taken when the key is let go. The page "Keys" of the menu and the hints come from `controls`, so they show the user's own keys.
-- The mouse is held by the window while driving, with the free camera and in Shift; not in the menu, nor in the film editor. The camera goes back 0.7 s after the mouse was still, only while the car moves. The right button switches the look off.
-- Ours, not the game's: 0.7 s, the speed of the mouse (also in Shift: 1100 pixels a second are full speed), how fast the arrows turn (9 a second, 90 degrees). Looking back is a cut to the view from the front.
+- `main.rs`: `game_key` (a key goes down), `Input` in `play` (keys that are held), `glance` (arrows, right stick, mouse; the sums are in `camera::Look`). Shift goes up when its key goes down; above the city the car is taken when the key is let go. The page "Keys" of the menu and the hints come from `controls`, so they show the user's own keys.
+- The mouse is held by the window while driving, with the free camera and in Shift; not in the menu, nor in the film editor. The right button switches the look off.
+- **Looking around as in the game** (read on 2026-12-28, 0x5B01E0, 0x5B0A90, 0x5CD7F0, 0x5B4AF0, 0x5B5D60; `camera::Look`; not judged, no pad tried by Claude):
+  - The stick points where to look: up ahead, aside to that side, down back. It never tilts the camera. A turn of more than 0.5 rad is a jump, a small one is eased by a tenth in a step of 1/120 s; the angle counts from the car, not from the lagging camera.
+  - The mouse turns only the camera behind the car, and only around it: counts x sensitivity x 0.0025 rad in a step of the camera. It stays for a second, comes home in the next one, also while the car stands. On the bonnet, the bumper and in the driver's eyes the game does not read the mouse.
+  - On the bonnet and the bumper: 90 degrees to each side, back from a fifth of the way down; the stick up narrows the angle by 40 %, also in the driver's eyes.
+  - The trap: `Camera_LookUp` in `InputControlSet2.txt` is the stick pulled **down**. The camera of the car does not use that line; ours did, so it looked up instead of back.
+  - Not known: how many steps of the camera one count of the mouse lasts (two are taken, as at 60 pictures a second). Sensitivity is fixed at 50 %, the user's own setting.
+- Ours, not the game's: the speed of the mouse in Shift (1100 pixels a second are full speed).
 - In Shift the mouse moves the player over the city, as in the game (the user, 2026-12-28); the wheel changes the height too, which is ours.
 - Our own keys are gone. What they did is in the menu (new there: Indicators). F11 stays for the full screen. The film editor keeps its keys (`key`, `picture_key`), it has no counterpart in the game. Free camera: W S A D, arrows and mouse, C up, Ctrl down, Shift faster, Space time, B back.
-- The key ` gives a hint and Tab held unfolds the map (2026-12-28, `WORLD.md`, "Tokens, garages, money, the map"). A pad has no button for the hint.
+- The key ` gives a hint and Tab held unfolds the map (2026-12-28, `WORLD.md`, "Tokens, garages, money, the map"). On a pad the hint is X (the game's `Focus`, also read from the user's file); with gears by hand X shifts down instead.
+- **Pictures of the buttons** (2026-12-28, not judged): `controls::icon` gives a letter from `media::ICONS` (0xE000) on, which every font of ours and the texts of the game's own page draw from `assets/pads.png`. It is made of 54 pictures of "Input Prompts 1.5A" by Kenney (www.kenney.nl, CC0, `assets/pads-license.txt`; from github.com/Maaack/Kenney-Input-Prompts, commit 68c6f1b), 64 pixels each, the gaps in letters and sticks filled dark. Order: Xbox (15 buttons, 8 halves of sticks, LT, RT), Sony the same, then Select and Start of a DualShock 3, Create and Options of a DualSense. The game has its own, only for Xbox (`../FORMATS.md`, "Interface").
 - **Missing:** horn (H), boot (Enter), swapping cars (X): the engine has none of these yet. Speed of the mouse in the menu; the game keeps its own in the profile (+0x4D98).
 - **Tested:** `cargo test --lib controls`, and `check_window.py` presses the new keys and the old ones, which must do nothing. Not tested: the held mouse, because the tests run beside the screen, where the window never takes it.
 
