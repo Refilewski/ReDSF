@@ -1,6 +1,6 @@
 # Builds the engine for every system on GitHub's machines and runs the tests that need neither the game nor a graphics card.
 # Nothing of the game and nothing of NVIDIA or AMD is there, so these programs have no DLSS. Started by hand (Actions, "Run workflow").
-# GitHub often has no free Mac. Only the shaders need one: shaders_from takes them from an earlier run instead (kept for 14 days), but only when nothing in src/shaders and build.rs changed since.
+# GitHub often has no free Mac. Only the shaders need one: shaders_from takes them from an earlier run instead (kept for 14 days); it stops when anything in src/shaders or build.rs changed since.
 name: build
 on:
   workflow_dispatch:
@@ -23,9 +23,22 @@ jobs:
       - run: cargo check --release --locked
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: rebase/engine/target/spv, retention-days: 14 }
+  same: # shaders of an earlier run: only from a run of ours that went well, and only when nothing that makes them changed since
+    if: inputs.shaders_from != ''
+    runs-on: ubuntu-latest
+    env: { RUN: "${{ inputs.shaders_from }}", GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "::error::shaders_from is not a number of a run"; exit 1; }
+          read -r sha end < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.head_sha) \(.conclusion)"')
+          [ "$end" = success ] || { echo "::error::Run $RUN did not go well ($end)"; exit 1; }
+          git fetch -q --depth 1 origin "$sha"
+          git diff --exit-code --stat "$sha" HEAD -- src/shaders build.rs || { echo "::error::The shaders changed since run $RUN: start without shaders_from"; exit 1; }
+          echo "The shaders are the same as in $sha"
   program:
-    needs: shaders
-    if: ${{ !cancelled() && (needs.shaders.result == 'success' || inputs.shaders_from != '') }}
+    needs: [shaders, same]
+    if: ${{ !cancelled() && (needs.shaders.result == 'success' || needs.same.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
