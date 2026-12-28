@@ -19,7 +19,7 @@ const TABLES: [[u8; 3]; 29] = [[0x07, 0xcd, 0xd7], [0x09, 0xa4, 0xd8], [0x35, 0x
 /// A dome of the sky as light: half precision RGBA, 2048 x 512, from 72 degrees above the horizon (`dome` in common.glsl) down to it. turn: where it starts, in turns; sun: direction of its brightest place; clear: 64 x 64, the same light without the painted clouds, from the horizon up to 90 degrees
 pub struct Sky { pub name: &'static str, pub px: Vec<u16>, pub clear: Vec<u16>, pub turn: f32, pub sun: [f32; 3] }
 /// moods: in the order of MOODS, with the colour table (16^3, RGBA, blue slowest); noise: 128 x 128, one channel; spots: how much each window pane differs, spots on the ground
-pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, /* what comes out of an exhaust */ pub fumes: Image, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub offers: Vec<Offer>, /* the game's picture of a token, a clapper board, in blue */ pub token: Image, /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
+pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, /* what comes out of an exhaust */ pub fumes: Image, /* what flies off hit things: debris.rs */ pub bits: Vec<Dds>, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub offers: Vec<Offer>, /* the game's picture of a token, a clapper board, in blue */ pub token: Image, /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
 
 /// The pictures of a pad's buttons as letters of every font, from here on: "Input Prompts" by Kenney (CC0, www.kenney.nl), 9 beside each other, 64 x 64
 pub const ICONS: u32 = 0xE000; pub const SIGNS: u32 = 54; pub const SIGN: f64 = 64.;
@@ -40,9 +40,16 @@ fn fonts(game: &Path) -> Res<HashMap<String, Font>> {
 }
 /// Only the letters of the menu: for the picture that is shown while everything else is read
 pub fn letters(game: &Path) -> Res<Font> { let mut f = fonts(game)?; let k = f.keys().find(|k| k.starts_with("Agency")).cloned().ok_or("no font Agency")?; signed(f.remove(&k).ok_or("no font Agency")?) }
-/// Texts of the game in English, by number
-pub fn strings(game: &Path) -> Res<HashMap<u32, String>> {
-    let s = Pack::open(&game.join("Locale/English/global.fchunk"))?; let r = root(&s)?[0].down(&s, &["NONR", "SLRR"])?; let (list, all) = (r.down(&s, &["SLRC"])?, r.down(&s, &["SLRS"])?); let (list, all) = (list.read(&s)?, all.read(&s)?);
+/// Where the game keeps its texts in a language (lang::ALL)
+pub fn locale(l: usize) -> String { format!("Locale/{}/global.fchunk", crate::lang::ALL[l].0) }
+/// Can the game itself speak this language: its files are there
+pub fn speaks(game: &Path, l: usize) -> bool { let p = game.join(locale(l)); crate::bundle::has(&p) || crate::system::real(&p).is_file() }
+/// Texts of the game by number, in a language of lang::ALL. What it has not is English
+pub fn strings(game: &Path, l: usize) -> Res<HashMap<u32, String>> {
+    let mut all = tongue(game, 0)?; if l > 0 && speaks(game, l) { match tongue(game, l) { Ok(t) => all.extend(t), Err(e) => crate::log::note(&format!("{}: {e}", locale(l))) } } Ok(all)
+}
+fn tongue(game: &Path, l: usize) -> Res<HashMap<u32, String>> {
+    let s = Pack::open(&game.join(locale(l)))?; let r = root(&s)?[0].down(&s, &["NONR", "SLRR"])?; let (list, all) = (r.down(&s, &["SLRC"])?, r.down(&s, &["SLRS"])?); let (list, all) = (list.read(&s)?, all.read(&s)?);
     Ok(list.chunks_exact(8).map(|q| (u32_(q, 4), char::decode_utf16(all[u32_(q, 0) as usize..].chunks_exact(2).map(|c| u16_(c, 0)).take_while(|c| *c != 0)).map(|c| c.unwrap_or('?')).collect())).collect())
 }
 
@@ -166,10 +173,10 @@ impl Media {
         let spots = |id: [u8; 8], n: usize| -> Res<Dds> { let d = Dds::after(&misc, at(id)?)?; if (d.w(), d.h()) == (n, n) { Ok(d) } else { Err("the spots of the windows or the ground have an unknown size".into()) } }; let spots = [spots([0x00, 0x13, 0x0b, 0x03, 0xdf, 0xe5, 0x5a, 0x29], 32)?, spots([0x60, 0x13, 0x0b, 0x96, 0xd7, 0x0d, 0x8b, 0x2a], 64)?];
         let blob = Dds::after(&misc, at([0x00, 0x12, 0x25, 0x26, 0x41, 0x99, 0xae, 0x21])?)?; if (blob.w(), blob.h()) != (128, 256) { return Err("the shadow under a car has an unknown size".into()); }
         let gui = file("GUI_SinglePlayer.fchunk")?; let mut o = 0; let arrows = loop { let q = find(&gui, b"DDS \x7c\0\0\0", o).ok_or("no arrow for the map")?; if (u32_(&gui, q + 12), u32_(&gui, q + 16)) == (128, 256) { break Dds::after(&gui, q)?.rgba()?; } o = q + 4; };
-        let puffs = file("SfxParticles.fchunk")?; let smoke = Dds::after(&puffs, find(&puffs, b"TemplateFrame4x1burnout", 0).ok_or("no smoke")?)?.rgba()?; let fumes = Dds::after(&puffs, find(&puffs, &[0x00, 0x12, 0x1a, 0x6b, 0x7b, 0x94, 0xca, 0x20], 0).ok_or("no exhaust smoke")?)?.rgba()?;
+        let puffs = file("SfxParticles.fchunk")?; let smoke = Dds::after(&puffs, find(&puffs, b"TemplateFrame4x1burnout", 0).ok_or("no smoke")?)?.rgba()?; let fumes = Dds::after(&puffs, find(&puffs, &[0x00, 0x12, 0x1a, 0x6b, 0x7b, 0x94, 0xca, 0x20], 0).ok_or("no exhaust smoke")?)?.rgba()?; let bits = crate::debris::pictures(&puffs)?;
         let scripts = file("ScriptsLuaScripts.fchunk")?; let part = |name: &str| -> Res<&[u8]> { let mut o = 0; loop { let q = find(&scripts, format!("{name}\0").as_bytes(), o).ok_or(format!("no {name} in the scripts"))?; if let Some(h) = scripts[q.saturating_sub(400)..q].windows(5).rposition(|w| w == b"\x1bLuaQ") { return Ok(&scripts[q.saturating_sub(400) + h..]); } o = q + 4; } };
         let stats = table(part("vehiclestats\\vehiclestats.lua")?, "vehicleStats")?; let made = script(part("moods\\data\\moods.lua")?)?; let moods = MOODS.iter().map(|m| { let (air, i) = mood(&made, m.0)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>()?;
-        let (plates, texts, skies) = (font("vehicles_font")?, strings(game)?, skies(game).map_err(|e| format!("skies.sp: {e}"))?);
+        let (plates, texts, skies) = (font("vehicles_font")?, strings(game, 0)?, /* the names of cars stay English: their order is the one of the small pictures (icons.rs) */ skies(game).map_err(|e| format!("skies.sp: {e}"))?);
         let or = |what: &str, e: String| crate::log::note(&format!("{what}: {e}")); let tokens = part("collectableprogression.lua").and_then(tokens).unwrap_or_else(|e| { or("tokens", e); vec![] }); let depots = part("garages\\data\\data.lua").and_then(depots).unwrap_or_else(|e| { or("garages", e); vec![] });
         let mut offers: Vec<Offer> = stats.iter().filter_map(|(id, s)| { let n = |k: &str| s.get(k)?.parse::<f64>().ok(); (s.get("Selectable").is_some_and(|v| v == "true")).then_some(())?; Some(Offer { car: *id, price: n("Price").filter(|p| *p > 0.)? as u32, garage: n("UnlockedInGarage").unwrap_or(0.) as u32 }) }).collect(); offers.sort_by_key(|o| (o.price, o.car)); let token = clapper(&gui)?;
         let labels = stats.into_iter().map(|(id, s)| {
@@ -177,6 +184,6 @@ impl Media {
             (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model"), signs: ["Manufacturer", "Model"].map(|k| s.get(k).and_then(|v| v.parse().ok()).and_then(char::from_u32).map(String::from).unwrap_or_default()), rates: ["Speed", "Strength", "Drift"].map(|k| s.get(k).and_then(|v| v.parse().ok()).unwrap_or(0.)) })
         }).collect();
         let heights = ["Zap", "TopZap2", "TopZap3", "TopZap4"].iter().map(|m| { let (air, i) = mood(&made, m)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>().unwrap_or_else(|e| { or("moods of Shift", e); vec![] });
-        Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: signed(font("Agency")?)?, plates: plates.sheet, arrows, smoke, fumes, garages: garages(&scripts)?, tokens, depots, offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
+        Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: signed(font("Agency")?)?, plates: plates.sheet, arrows, smoke, fumes, bits, garages: garages(&scripts)?, tokens, depots, offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
     }
 }

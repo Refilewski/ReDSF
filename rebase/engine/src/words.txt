@@ -1,0 +1,713 @@
+# The program's own texts in the languages of the game (lang.rs). Written for ReDSF, not taken from the game.
+# English | French | German | Italian | Russian | Spanish | Polish
+# {#}: a number, {}: any text, which is translated too; in a translation {1}, {2} when the order changes. A text that is not here stays English.
+# Parts of a line between four spaces are looked up one by one. DSF_WORDS=file writes down what was shown and is missing here.
+
+# Pages and the first menus
+Language | Langue (Language) | Sprache (Language) | Lingua (Language) | Язык (Language) | Idioma (Language) | Język (Language)
+Language of the texts | Langue des textes | Sprache der Texte | Lingua dei testi | Язык текста | Idioma de los textos | Język tekstów
+The texts of the menu and of the game | Les textes du menu et du jeu | Die Texte des Menüs und des Spiels | I testi del menu e del gioco | Тексты меню и игры | Los textos del menú y del juego | Teksty w menu i w grze
+Not in this copy of the game: only the menu changes | Absent de cette copie du jeu : seul le menu change | Fehlt in dieser Kopie des Spiels: nur das Menü ändert sich | Non è in questa copia del gioco: cambia solo il menu | Нет в этой копии игры: изменится только меню | No está en esta copia del juego: solo cambia el menú | Brak w tej kopii gry: zmieni się tylko menu
+Drive | Conduire | Fahren | Guida | В путь | Conducir | Jedź
+Into the city | Dans la ville | In die Stadt | In città | В город | A la ciudad | Do miasta
+Resume | Reprendre | Fortsetzen | Riprendi | Продолжить | Continuar | Wznów
+Exit | Quitter | Beenden | Esci | Выход | Salir | Wyjdź
+Cars | Voitures | Autos | Auto | Автомобили | Coches | Samochody
+{#} cars, their paint and body | {#} voitures, leur peinture et carrosserie | {#} Autos, Lack und Karosserie | {#} auto, vernice e carrozzeria | Автомобили ({#}), их цвет и кузов | {#} coches, su pintura y carrocería | Samochody ({#}), ich lakier i nadwozie
+Garages | Garages | Werkstätten | Garage | Гаражи | Talleres | Garaże
+{#}, tokens {#} / {#} | {#}, jetons {#} / {#} | {#}, Marken {#} / {#} | {#}, gettoni {#} / {#} | {#}, жетоны {#} / {#} | {#}, fichas {#} / {#} | {#}, żetony {#} / {#}
+Your money, garages, bought cars and film tokens | Argent, garages, voitures achetées et jetons de film | Geld, Werkstätten, gekaufte Autos und Filmmarken | Denaro, garage, auto comprate e gettoni film | Деньги, гаражи, купленные машины и киножетоны | Dinero, talleres, coches comprados y fichas de cine | Pieniądze, garaże, kupione samochody i żetony filmowe
+Places | Lieux | Orte | Luoghi | Места | Lugares | Miejsca
+Other parts of the city | D'autres quartiers de la ville | Andere Teile der Stadt | Altre zone della città | Другие районы города | Otras zonas de la ciudad | Inne części miasta
+Weather and traffic | Météo et circulation | Wetter und Verkehr | Meteo e traffico | Погода и движение | Tiempo y tráfico | Pogoda i ruch
+Time of day, rain, snow, fog, cars and people | Heure, pluie, neige, brouillard, voitures et passants | Tageszeit, Regen, Schnee, Nebel, Autos und Menschen | Ora, pioggia, neve, nebbia, auto e persone | Время суток, дождь, снег, туман, машины и люди | Hora, lluvia, nieve, niebla, coches y gente | Pora dnia, deszcz, śnieg, mgła, samochody i ludzie
+Graphics | Graphismes | Grafik | Grafica | Графика | Gráficos | Grafika
+How the city looks and how fast it runs | L'aspect de la ville et la fluidité | Wie die Stadt aussieht und wie schnell sie läuft | L'aspetto della città e la fluidità | Как выглядит город и как быстро работает | El aspecto de la ciudad y la fluidez | Wygląd miasta i szybkość działania
+Sound and music | Son et musique | Ton und Musik | Audio e musica | Звук и музыка | Sonido y música | Dźwięk i muzyka
+How loud, and the songs of the game | Le volume et les chansons du jeu | Lautstärke und die Lieder des Spiels | Il volume e le canzoni del gioco | Громкость и песни игры | El volumen y las canciones del juego | Głośność i utwory z gry
+Controls | Commandes | Steuerung | Comandi | Управление | Controles | Sterowanie
+Keys, pad, steering wheel, gears | Touches, manette, volant, vitesses | Tasten, Gamepad, Lenkrad, Gänge | Tasti, pad, volante, marce | Клавиши, геймпад, руль, передачи | Teclas, mando, volante, marchas | Klawisze, pad, kierownica, biegi
+View and instruments | Vue et instruments | Ansicht und Anzeigen | Vista e strumenti | Вид и приборы | Vista e instrumentos | Widok i wskaźniki
+Camera, speed, map, the bar of the boost, VR | Caméra, vitesse, carte, barre du turbo, VR | Kamera, Tempo, Karte, Nitro-Balken, VR | Visuale, velocità, mappa, barra del turbo, VR | Камера, скорость, карта, шкала форсажа, VR | Cámara, velocidad, mapa, barra del turbo, VR | Kamera, prędkość, mapa, pasek dopalacza, VR
+Mods | Mods | Mods | Mod | Моды | Mods | Mody
+{#} on | {#} actifs | {#} aktiv | {#} attive | Включено: {#} | {#} activos | Włączone: {#}
+Textures, driving and places made by others | Textures, conduite et lieux faits par d'autres | Texturen, Fahrverhalten und Orte von anderen | Texture, guida e luoghi creati da altri | Текстуры, управление и места от других авторов | Texturas, conducción y lugares hechos por otros | Tekstury, jazda i miejsca od innych autorów
+About | À propos | Über | Informazioni | О программе | Acerca de | O programie
+The car, the city and this computer | La voiture, la ville et cet ordinateur | Das Auto, die Stadt und dieser Computer | L'auto, la città e questo computer | Машина, город и этот компьютер | El coche, la ciudad y este ordenador | Samochód, miasto i ten komputer
+Driver: San Francisco, in a new engine | Driver: San Francisco, dans un nouveau moteur | Driver: San Francisco, mit neuer Engine | Driver: San Francisco, con un nuovo motore | Driver: San Francisco на новом движке | Driver: San Francisco, con un motor nuevo | Driver: San Francisco na nowym silniku
+Contains {}. Trademarks of NVIDIA Corporation | Contient {}. Marques de NVIDIA Corporation | Enthält {}. Marken der NVIDIA Corporation | Contiene {}. Marchi di NVIDIA Corporation | Содержит {}. Товарные знаки NVIDIA Corporation | Contiene {}. Marcas de NVIDIA Corporation | Zawiera {}. Znaki towarowe NVIDIA Corporation
+Contains {} and {}. Trademarks of NVIDIA Corporation | Contient {} et {}. Marques de NVIDIA Corporation | Enthält {} und {}. Marken der NVIDIA Corporation | Contiene {} e {}. Marchi di NVIDIA Corporation | Содержит {} и {}. Товарные знаки NVIDIA Corporation | Contiene {} y {}. Marcas de NVIDIA Corporation | Zawiera {} i {}. Znaki towarowe NVIDIA Corporation
+
+# The line of keys at the bottom
+{}: choose | {} : choisir | {}: wählen | {}: scegli | {}: выбрать | {}: elegir | {}: wybierz
+{}: back | {} : retour | {}: zurück | {}: indietro | {}: назад | {}: volver | {}: wstecz
+{}: back to the car | {} : retour à la voiture | {}: zurück zum Auto | {}: torna all'auto | {}: назад в машину | {}: volver al coche | {}: powrót do samochodu
+Left, right: change | Gauche, droite : modifier | Links, rechts: ändern | Sinistra, destra: cambia | Влево, вправо: изменить | Izquierda, derecha: cambiar | Lewo, prawo: zmień
+Up, down: move the list | Haut, bas : faire défiler | Hoch, runter: blättern | Su, giù: scorri la lista | Вверх, вниз: листать | Arriba, abajo: mover la lista | Góra, dół: przewiń listę
+A fan project: the game's files are your own | Projet de fan : les fichiers du jeu sont les vôtres | Ein Fanprojekt: Die Spieldateien sind deine eigenen | Progetto amatoriale: i file del gioco sono i tuoi | Фанатский проект: файлы игры ваши собственные | Proyecto de fans: los archivos del juego son tuyos | Projekt fanowski: pliki gry są twoje własne
+
+# While the city is read
+Reading the cars, the sky and the map | Lecture des voitures, du ciel et de la carte | Autos, Himmel und Karte werden gelesen | Lettura di auto, cielo e mappa | Чтение машин, неба и карты | Leyendo los coches, el cielo y el mapa | Wczytywanie samochodów, nieba i mapy
+loading | chargement | lädt | caricamento | загрузка | cargando | wczytywanie
+Building the city | Construction de la ville | Die Stadt wird gebaut | Costruzione della città | Построение города | Construyendo la ciudad | Budowanie miasta
+Reading the ground | Lecture du sol | Der Boden wird gelesen | Lettura del terreno | Чтение поверхности | Leyendo el suelo | Wczytywanie podłoża
+Getting the car ready | Préparation de la voiture | Das Auto wird vorbereitet | Preparazione dell'auto | Подготовка машины | Preparando el coche | Przygotowanie samochodu
+Letting the traffic out | Mise en route de la circulation | Der Verkehr rollt an | Avvio del traffico | Запуск уличного движения | Soltando el tráfico | Wypuszczanie ruchu na ulice
+
+# Words of many rows
+On | Oui | An | Sì | Вкл. | Sí | Wł.
+Off | Non | Aus | No | Выкл. | No | Wył.
+on | actif | an | attivo | вкл. | activo | wł.
+None | Aucun | Keine | Nessuno | Нет | Ninguno | Brak
+Nothing | Rien | Nichts | Niente | Ничего | Nada | Nic
+Chosen | Choisi | Gewählt | Scelto | Выбрано | Elegido | Wybrane
+In use | Actuel | In Gebrauch | In uso | Используется | En uso | W użyciu
+Now | Actuel | Jetzt | Attuale | Сейчас | Actual | Teraz
+Last | Dernier | Zuletzt | Ultimo | Последнее | Último | Ostatnie
+Own | Personnel | Eigene | Personale | Свой | Propio | Własne
+Custom | Personnalisé | Eigene | Personale | Своё | A medida | Własne
+Left | Gauche | Links | Sinistra | Влево | Izquierda | Lewo
+Right | Droite | Rechts | Destra | Вправо | Derecha | Prawo
+Up | Haut | Hoch | Su | Вверх | Arriba | Góra
+Down | Bas | Runter | Giù | Вниз | Abajo | Dół
+Both | Les deux | Beide | Entrambi | Оба | Ambos | Oba
+Other | Autres | Andere | Altre | Другие | Otros | Inne
+no. {#} | n° {#} | Nr. {#} | n. {#} | № {#} | n.º {#} | nr {#}
+{#} of {#} | {#} sur {#} | {#} von {#} | {#} di {#} | {#} из {#} | {#} de {#} | {#} z {#}
+All of them at once | Tout à la fois | Alles auf einmal | Tutto insieme | Всё сразу | Todo a la vez | Wszystkie naraz
+Recording | Enregistrement | Aufnahme läuft | Registrazione | Идёт запись | Grabando | Nagrywanie
+Back to driving | Reprendre la route | Zurück zur Fahrt | Torna alla guida | Назад за руль | Volver a conducir | Powrót do jazdy
+Undo | Annuler | Rückgängig | Annulla | Отменить | Deshacer | Cofnij
+
+# Resume and what the car can do
+Back to the car | Retour à la voiture | Zurück zum Auto | Torna all'auto | Назад в машину | Volver al coche | Powrót do samochodu
+Leaves the free camera | Quitte la caméra libre | Verlässt die freie Kamera | Lascia la visuale libera | Выйти из свободной камеры | Sale de la cámara libre | Wyłącza wolną kamerę
+Back to your car | Retour à votre voiture | Zurück zu deinem Auto | Torna alla tua auto | Назад в свою машину | Volver a tu coche | Powrót do swojego samochodu
+Down from Shift, into the car you came from | Quitte le Shift, dans la voiture de départ | Aus dem Shift zurück ins vorige Auto | Esci dallo Shift nell'auto di partenza | Из режима вселения в прежнюю машину | Sale del Shift, al coche de antes | Z Shiftu do samochodu, z którego wyszedłeś
+Up over the city, and down into another car | Au-dessus de la ville, puis dans une autre voiture | Hoch über die Stadt und in ein anderes Auto | In volo sulla città e poi in un'altra auto | Вверх над городом и вниз в другую машину | Sobre la ciudad y a otro coche | W górę nad miasto i w dół do innego samochodu
+Repair the car | Réparer la voiture | Auto reparieren | Ripara l'auto | Починить машину | Reparar el coche | Napraw samochód
+Back on its wheels and without dents | Sur ses roues et sans bosses | Wieder auf den Rädern und ohne Beulen | Di nuovo sulle ruote e senza ammaccature | Снова на колёсах и без вмятин | Sobre sus ruedas y sin golpes | Znów na kołach i bez wgnieceń
+Back to start | Retour au départ | Zurück zum Start | Torna alla partenza | Вернуться к началу | Volver al inicio | Powrót na start
+Puts the car back where this drive began | Remet la voiture là où le trajet a commencé | Stellt das Auto dorthin, wo die Fahrt begann | Riporta l'auto dove è iniziato il viaggio | Возвращает машину туда, где началась поездка | Devuelve el coche a donde empezó el viaje | Stawia samochód tam, gdzie zaczęła się jazda
+Photo and film | Photo et film | Foto und Film | Foto e film | Фото и видео | Foto y vídeo | Zdjęcia i film
+Photo mode, free camera, film editor | Mode photo, caméra libre, montage | Fotomodus, freie Kamera, Filmschnitt | Modalità foto, visuale libera, montaggio | Фоторежим, свободная камера, монтаж | Modo foto, cámara libre, editor de vídeo | Tryb zdjęć, wolna kamera, montaż filmu
+Photo mode | Mode photo | Fotomodus | Modalità foto | Фоторежим | Modo foto | Tryb zdjęć
+Not in VR | Pas en VR | Nicht in VR | Non in VR | Не в VR | No en VR | Nie w VR
+Time stands still: camera, blur, light and weather for a picture | Le temps s'arrête : caméra, flou, lumière et météo pour une photo | Die Zeit steht still: Kamera, Unschärfe, Licht und Wetter für ein Bild | Il tempo si ferma: visuale, sfocatura, luce e meteo per una foto | Время стоит: камера, размытие, свет и погода для снимка | El tiempo se detiene: cámara, desenfoque, luz y tiempo para una foto | Czas stoi: kamera, rozmycie, światło i pogoda do zdjęcia
+Free camera | Caméra libre | Freie Kamera | Visuale libera | Свободная камера | Cámara libre | Wolna kamera
+Back from the free camera | Quitter la caméra libre | Freie Kamera verlassen | Lascia la visuale libera | Выйти из свободной камеры | Salir de la cámara libre | Wyłącz wolną kamerę
+Flies through the city without the car; {} goes back | Vole dans la ville sans la voiture ; {} pour revenir | Fliegt ohne Auto durch die Stadt; {} führt zurück | Vola in città senza l'auto; {} per tornare | Полёт по городу без машины; {} — назад | Vuela por la ciudad sin el coche; {} para volver | Lot po mieście bez samochodu; {} wraca
+Film | Film | Film | Film | Фильм | Película | Film
+Film editor | Montage | Filmschnitt | Montaggio | Монтаж | Editor de vídeo | Montaż filmu
+Cameras, cuts and light for a drive that was kept | Caméras, coupes et lumière pour un trajet gardé | Kameras, Schnitte und Licht für eine behaltene Fahrt | Visuali, tagli e luce per una guida salvata | Камеры, монтаж и свет для сохранённой поездки | Cámaras, cortes y luz para un viaje guardado | Kamery, cięcia i światło dla zachowanej jazdy
+Keep the last minute | Garder la dernière minute | Letzte Minute behalten | Salva l'ultimo minuto | Сохранить последнюю минуту | Guardar el último minuto | Zachowaj ostatnią minutę
+Saves the last minute of driving for the film editor | Garde la dernière minute de conduite pour le montage | Hebt die letzte Minute Fahrt für den Filmschnitt auf | Salva l'ultimo minuto di guida per il montaggio | Сохраняет последнюю минуту езды для монтажа | Guarda el último minuto para el editor de vídeo | Zapisuje ostatnią minutę jazdy do montażu
+Compare with the game | Comparer avec le jeu | Mit dem Spiel vergleichen | Confronta con il gioco | Сравнить с игрой | Comparar con el juego | Porównanie z grą
+Record the drive | Enregistrer le trajet | Fahrt aufzeichnen | Registra la guida | Записать поездку | Grabar el viaje | Zapisuj jazdę
+Writes how the car moves into a file, for tests | Écrit les mouvements de la voiture dans un fichier, pour des tests | Schreibt für Tests in eine Datei, wie sich das Auto bewegt | Scrive su file i movimenti dell'auto, per i test | Пишет движение машины в файл, для проверок | Escribe en un archivo cómo se mueve el coche, para pruebas | Zapisuje ruch samochodu do pliku, do testów
+The same place in the real game | Le même endroit dans le vrai jeu | Derselbe Ort im echten Spiel | Lo stesso posto nel gioco vero | То же место в настоящей игре | El mismo lugar en el juego real | To samo miejsce w prawdziwej grze
+
+# Graphics
+Quality | Qualité | Qualität | Qualità | Качество | Calidad | Jakość
+Potato is the fastest; for Max speed does not count | Patate est le plus rapide ; Max ignore la vitesse | Kartoffel ist am schnellsten; bei Max zählt das Tempo nicht | Patata è la più veloce; Max non bada alla velocità | «Картошка» быстрее всего; для «Макс.» скорость не важна | Patata es la más rápida; en Máx. la velocidad no cuenta | Ziemniak jest najszybszy; przy Maks. szybkość się nie liczy
+Potato | Patate | Kartoffel | Patata | Картошка | Patata | Ziemniak
+Low | Basse | Niedrig | Bassa | Низкое | Baja | Niska
+Medium | Moyenne | Mittel | Media | Среднее | Media | Średnia
+High | Haute | Hoch | Alta | Высокое | Alta | Wysoka
+Ultra | Ultra | Ultra | Ultra | Ультра | Ultra | Ultra
+Max | Max | Max | Max | Макс. | Máx. | Maks.
+Full | Complète | Voll | Completa | Полное | Completa | Pełna
+Mode | Mode | Modus | Modalità | Режим | Modo | Tryb
+Each mode keeps its own settings | Chaque mode garde ses propres réglages | Jeder Modus behält seine eigenen Einstellungen | Ogni modalità conserva le sue impostazioni | У каждого режима свои настройки | Cada modo guarda sus propios ajustes | Każdy tryb ma własne ustawienia
+Original | Original | Original | Originale | Оригинал | Original | Oryginał
+Console | Console | Konsole | Console | Консоль | Consola | Konsola
+Modern | Moderne | Modern | Moderno | Современный | Moderno | Nowoczesny
+Anti-aliasing | Anticrénelage | Kantenglättung | Antialiasing | Сглаживание | Antialiasing | Wygładzanie
+Auto ({}) | Auto ({}) | Auto ({}) | Auto ({}) | Авто ({}) | Auto ({}) | Auto ({})
+Auto takes what suits the mode and the quality | Auto choisit selon le mode et la qualité | Auto nimmt, was zu Modus und Qualität passt | Auto sceglie in base a modalità e qualità | «Авто» подбирает под режим и качество | Auto elige según el modo y la calidad | Auto dobiera do trybu i jakości
+Frame generation | Génération d'images | Bildgenerierung | Generazione frame | Генерация кадров | Generación de fotogramas | Generowanie klatek
+A made up picture between two real ones, for one more of delay | Une image inventée entre deux vraies, avec une image de retard | Ein erfundenes Bild zwischen zwei echten, dafür ein Bild Verzögerung | Un'immagine creata tra due vere, con un'immagine di ritardo | Придуманный кадр между двумя настоящими ценой кадра задержки | Una imagen inventada entre dos reales, con una más de retraso | Dorobiona klatka między dwiema prawdziwymi, kosztem klatki opóźnienia
+Advanced | Avancé | Erweitert | Avanzate | Дополнительно | Avanzado | Zaawansowane
+Every setting on its own | Chaque réglage séparément | Jede Einstellung einzeln | Ogni impostazione separata | Каждая настройка отдельно | Cada ajuste por separado | Każde ustawienie osobno
+Only with Custom | Avec Personnalisé | Nur mit „Eigene“ | Solo con Personale | Только в режиме «Своё» | Solo con A medida | Tylko przy Własne
+Choose Custom as the quality to open it | Choisissez la qualité Personnalisé pour l'ouvrir | Zum Öffnen als Qualität „Eigene“ wählen | Scegli la qualità Personale per aprirla | Чтобы открыть, выберите качество «Своё» | Elige la calidad A medida para abrirlo | Aby otworzyć, wybierz jakość Własne
+Resolution and window | Résolution et fenêtre | Auflösung und Fenster | Risoluzione e finestra | Разрешение и окно | Resolución y ventana | Rozdzielczość i okno
+Fullscreen, borderless or windowed, V-Sync, HDR | Plein écran, sans bordure ou fenêtré, V-Sync, HDR | Vollbild, randlos oder Fenster, V-Sync, HDR | Schermo intero, senza bordi o finestra, V-Sync, HDR | Полный экран, без рамки или в окне, V-Sync, HDR | Pantalla completa, sin bordes o ventana, V-Sync, HDR | Pełny ekran, bez ramki lub w oknie, V-Sync, HDR
+Maximised | Agrandie | Maximiert | Massimizzata | Развёрнуто | Maximizada | Zmaksymalizowane
+{}, fullscreen | {}, plein écran | {}, Vollbild | {}, schermo intero | {}, полный экран | {}, pantalla completa | {}, pełny ekran
+{}, borderless | {}, sans bordure | {}, randlos | {}, senza bordi | {}, без рамки | {}, sin bordes | {}, bez ramki
+{}, windowed | {}, fenêtré | {}, Fenster | {}, finestra | {}, в окне | {}, ventana | {}, w oknie
+Display mode | Mode d'affichage | Anzeigemodus | Modalità schermo | Режим экрана | Modo de pantalla | Tryb ekranu
+Fullscreen | Plein écran | Vollbild | Schermo intero | Полный экран | Pantalla completa | Pełny ekran
+Borderless fullscreen | Plein écran sans bordure | Randloses Vollbild | Schermo intero senza bordi | Полный экран без рамки | Completa sin bordes | Pełny ekran bez ramki
+Windowed | Fenêtré | Fenster | Finestra | В окне | Ventana | W oknie
+Fullscreen, borderless fullscreen or windowed; counts after Apply | Plein écran, sans bordure ou fenêtré ; après Appliquer | Vollbild, randlos oder Fenster; gilt nach „Übernehmen“ | Schermo intero, senza bordi o finestra; vale dopo Applica | Полный экран, без рамки или в окне; после «Применить» | Completa, sin bordes o ventana; cuenta tras Aplicar | Pełny ekran, bez ramki lub w oknie; działa po Zastosuj
+Resolution | Résolution | Auflösung | Risoluzione | Разрешение | Resolución | Rozdzielczość
+Enter shows all of them; counts after Apply | Entrée les montre toutes ; après Appliquer | Enter zeigt alle; gilt nach „Übernehmen“ | Invio le mostra tutte; vale dopo Applica | Enter покажет все; после «Применить» | Intro las muestra todas; cuenta tras Aplicar | Enter pokazuje wszystkie; działa po Zastosuj
+Borderless has the size of the desktop: choose Fullscreen or Windowed for another | Sans bordure a la taille du bureau : choisissez Plein écran ou Fenêtré pour une autre | Randlos hat die Größe des Desktops: für eine andere Vollbild oder Fenster wählen | Senza bordi ha la misura del desktop: per un'altra scegli Schermo intero o Finestra | Без рамки размер как у рабочего стола: для другого выберите полный экран или окно | Sin bordes tiene el tamaño del escritorio: elige Pantalla completa o Ventana para otro | Bez ramki rozmiar jest jak pulpit: inny daje Pełny ekran lub W oknie
+Apply | Appliquer | Übernehmen | Applica | Применить | Aplicar | Zastosuj
+Not used yet | Pas encore appliqué | Noch nicht aktiv | Non ancora in uso | Ещё не применено | Aún sin aplicar | Jeszcze nieużyte
+As the desktop | Comme le bureau | Wie der Desktop | Come il desktop | Как рабочий стол | Como el escritorio | Jak pulpit
+Screen | Écran | Bildschirm | Schermo | Экран | Pantalla | Ekran
+Newest picture | Image la plus récente | Neuestes Bild | Immagine più recente | Новейший кадр | Imagen más reciente | Najnowsza klatka
+HDR, brightness of white | HDR, luminosité du blanc | HDR, Helligkeit von Weiß | HDR, luminosità bianco | HDR, яркость белого | HDR, brillo del blanco | HDR, jasność bieli
+First switch HDR on in Windows | Activez d'abord HDR dans Windows | Erst HDR in Windows einschalten | Prima attiva HDR in Windows | Сначала включите HDR в Windows | Activa antes HDR en Windows | Najpierw włącz HDR w Windows
+Start from | Partir de | Ausgehen von | Parti da | Начать с | Partir de | Zacznij od
+My own | Les miens | Meine eigenen | Le mie | Мои настройки | Los míos | Moje własne
+Speed | Vitesse | Tempo | Velocità | Скорость | Velocidad | Szybkość
+Drawn size | Taille du rendu | Rendergröße | Scala rendering | Размер рендера | Tamaño dibujado | Skala obrazu
+Number of rays | Nombre de rayons | Anzahl der Strahlen | Numero di raggi | Число лучей | Número de rayos | Liczba promieni
+Generated frames by | Images générées par | Erzeugte Bilder durch | Frame generati con | Метод генерации | Fotogramas generados por | Klatki tworzy
+Frame blend | Mélange d'images | Bildüberblendung | Fusione dei frame | Смешивание кадров | Mezcla de imágenes | Mieszanie klatek
+Optical flow | Flux optique | Optischer Fluss | Flusso ottico | Оптический поток | Flujo óptico | Przepływ optyczny
+Motion and depth | Mouvement et profondeur | Bewegung und Tiefe | Movimento e profondità | Движение и глубина | Movimiento y profundidad | Ruch i głębia
+Light and surfaces | Lumière et surfaces | Licht und Oberflächen | Luce e superfici | Свет и поверхности | Luz y superficies | Światło i powierzchnie
+New light from rays | Nouvelle lumière par rayons | Neues Licht aus Strahlen | Nuova luce dai raggi | Новый свет от лучей | Luz nueva por rayos | Nowe światło z promieni
+Path tracing | Path tracing | Path Tracing | Path tracing | Трассировка пути | Trazado de caminos | Path tracing
+Sun shafts | Rayons du soleil | Sonnenstrahlen | Raggi di sole | Солнечные лучи | Rayos de sol | Smugi słońca
+Motion blur | Flou de mouvement | Bewegungsunschärfe | Sfocatura movimento | Размытие в движении | Desenfoque de movimiento | Rozmycie w ruchu
+Lens flare | Reflets d'objectif | Linsenreflexe | Riflessi dell'obiettivo | Блики объектива | Destellos de lente | Odblaski obiektywu
+Colour fringe | Franges de couleur | Farbsäume | Aberrazione cromatica | Цветная кайма | Halos de color | Aberracja barwna
+Sharpening | Netteté | Schärfen | Nitidezza | Резкость | Nitidez | Wyostrzanie
+Dark frame | Cadre sombre | Dunkler Rahmen | Cornice scura | Тёмная рамка | Marco oscuro | Ciemna ramka
+Volumetric clouds | Nuages volumétriques | Volumetrische Wolken | Nuvole volumetriche | Объёмные облака | Nubes volumétricas | Chmury wolumetryczne
+Depth of walls (parallax) | Relief des murs (parallaxe) | Tiefe der Wände (Parallaxe) | Profondità dei muri (parallasse) | Рельеф стен (параллакс) | Relieve de muros (paralaje) | Głębia ścian (paralaksa)
+Textures 4x larger | Textures 4x plus grandes | 4x größere Texturen | Texture 4x più grandi | Текстуры в 4 раза больше | Texturas 4x más grandes | Tekstury 4x większe
+Neural denoiser (FSR) | Débruitage neuronal (FSR) | Neuronaler Entrauscher (FSR) | Riduzione rumore neurale (FSR) | Нейросетевое шумоподавление (FSR) | Reductor de ruido neuronal (FSR) | Odszumianie neuronowe (FSR)
+Denoiser NRD (NVIDIA) | Débruitage NRD (NVIDIA) | Entrauscher NRD (NVIDIA) | Riduzione rumore NRD (NVIDIA) | Шумоподавление NRD (NVIDIA) | Reductor de ruido NRD (NVIDIA) | Odszumianie NRD (NVIDIA)
+Real materials (roughness) | Matériaux réels (rugosité) | Echte Materialien (Rauheit) | Materiali reali (ruvidità) | Реальные материалы (шероховатость) | Materiales reales (rugosidad) | Prawdziwe materiały (szorstkość)
+Simpler light (weak cards) | Lumière simple (cartes faibles) | Einfaches Licht (schwache Karten) | Luce semplice (schede deboli) | Простой свет (слабые карты) | Luz simple (tarjetas débiles) | Prostsze światło (słabe karty)
+Picture | Image | Bild | Immagine | Изображение | Imagen | Obraz
+Colours | Couleurs | Farben | Colori | Цвета | Colores | Kolory
+Console, fine grain | Console, grain fin | Konsole, feine Körnung | Console, grana fine | Консоль, мелкое зерно | Consola, grano fino | Konsola, drobne ziarno
+PC as sold | PC d'origine | PC wie verkauft | PC originale | ПК, как в продаже | PC de fábrica | PC, jak w sklepie
+Colour grade | Étalonnage | Farbstimmung | Tonalità | Цветокоррекция | Gradación de color | Tonacja barw
+Natural | Naturel | Natürlich | Naturale | Естественная | Natural | Naturalna
+Warm film | Film chaud | Warmer Film | Pellicola calda | Тёплая плёнка | Película cálida | Ciepły film
+The seventies | Les années 70 | Die Siebziger | Gli anni '70 | Семидесятые | Los setenta | Lata siedemdziesiąte
+Thriller | Thriller | Thriller | Thriller | Триллер | Thriller | Thriller
+Silver | Argenté | Silber | Argento | Серебро | Plata | Srebro
+Exposure and glow | Exposition et halo | Belichtung und Leuchten | Esposizione e bagliore | Экспозиция и свечение | Exposición y resplandor | Ekspozycja i poświata
+Strength | Intensité | Stärke | Intensità | Сила | Intensidad | Siła
+Best settings | Meilleurs réglages | Beste Einstellungen | Impostazioni migliori | Лучшие настройки | Mejores ajustes | Najlepsze ustawienia
+Keep these as the best | Garder ceux-ci comme les meilleurs | Diese als die besten behalten | Salva queste come migliori | Запомнить эти как лучшие | Guardar estos como los mejores | Zapamiętaj te jako najlepsze
+Everything as it came | Tout comme à l'origine | Alles wie am Anfang | Tutto come all'inizio | Всё как было вначале | Todo como al principio | Wszystko jak na początku
+
+# Weather, time and streets
+Time and weather | Heure et météo | Zeit und Wetter | Ora e meteo | Время и погода | Hora y tiempo | Pora i pogoda
+Time of day | Heure du jour | Tageszeit | Ora del giorno | Время суток | Hora del día | Pora dnia
+Day | Jour | Tag | Giorno | День | Día | Dzień
+Afternoon | Après-midi | Nachmittag | Pomeriggio | Вторая половина дня | Tarde | Popołudnie
+Golden hour | Heure dorée | Goldene Stunde | Ora d'oro | Золотой час | Hora dorada | Złota godzina
+Sunset | Coucher de soleil | Sonnenuntergang | Tramonto | Закат | Atardecer | Zachód słońca
+Night | Nuit | Nacht | Notte | Ночь | Noche | Noc
+Time passes | Le temps passe | Die Zeit vergeht | Il tempo scorre | Время идёт | El tiempo pasa | Czas płynie
+From the day to the night in a quarter of an hour, and back | Du jour à la nuit en un quart d'heure, et retour | In einer Viertelstunde vom Tag zur Nacht und zurück | Dal giorno alla notte in un quarto d'ora, e ritorno | От дня к ночи за четверть часа и обратно | Del día a la noche en un cuarto de hora, y vuelta | Od dnia do nocy w kwadrans i z powrotem
+Weather | Météo | Wetter | Meteo | Погода | Tiempo | Pogoda
+Dry | Sec | Trocken | Sereno | Сухо | Seco | Sucho
+Rain | Pluie | Regen | Pioggia | Дождь | Lluvia | Deszcz
+Storm | Orage | Gewitter | Temporale | Гроза | Tormenta | Burza
+Snow | Neige | Schnee | Neve | Снег | Nieve | Śnieg
+Blizzard | Blizzard | Schneesturm | Bufera | Метель | Ventisca | Zamieć
+Fog | Brouillard | Nebel | Nebbia | Туман | Niebla | Mgła
+As the weather | Selon la météo | Wie das Wetter | Come il meteo | По погоде | Según el tiempo | Jak pogoda
+Mist | Brume | Dunst | Foschia | Дымка | Neblina | Mgiełka
+Thick fog | Brouillard épais | Dichter Nebel | Nebbia fitta | Густой туман | Niebla densa | Gęsta mgła
+dry | sec | trocken | sereno | сухо | seco | sucho
+rain | pluie | Regen | pioggia | дождь | lluvia | deszcz
+storm | orage | Gewitter | temporale | гроза | tormenta | burza
+snow | neige | Schnee | neve | снег | nieve | śnieg
+blizzard | blizzard | Schneesturm | bufera | метель | ventisca | zamieć
+{}, {} | {}, {} | {}, {} | {}, {} | {}, {} | {}, {} | {}, {}
+Mood of the game | Ambiance du jeu | Stimmung des Spiels | Atmosfera del gioco | Атмосфера игры | Ambiente del juego | Nastrój z gry
+The light of the original game in its chapters | La lumière du jeu d'origine selon ses chapitres | Das Licht des Originalspiels in seinen Kapiteln | La luce del gioco originale nei suoi capitoli | Свет оригинальной игры в её главах | La luz del juego original en sus capítulos | Światło oryginalnej gry w jej rozdziałach
+Story: most of the game | Histoire : presque tout le jeu | Story: der größte Teil des Spiels | Storia: gran parte del gioco | Сюжет: большая часть игры | Historia: casi todo el juego | Fabuła: większość gry
+Before the crash: clear day | Avant l'accident : jour clair | Vor dem Unfall: klarer Tag | Prima dell'incidente: giorno sereno | До аварии: ясный день | Antes del choque: día despejado | Przed wypadkiem: pogodny dzień
+Chapter 8: Jericho | Chapitre 8 : Jericho | Kapitel 8: Jericho | Capitolo 8: Jericho | Глава 8: Джерико | Capítulo 8: Jericho | Rozdział 8: Jericho
+Jericho takes over | Jericho prend le contrôle | Jericho übernimmt | Jericho prende il controllo | Джерико берёт верх | Jericho toma el control | Jericho przejmuje kontrolę
+Something weird: frozen city | Quelque chose d'étrange : ville figée | Etwas Seltsames: erstarrte Stadt | Qualcosa di strano: città immobile | Что-то странное: застывший город | Algo raro: ciudad congelada | Coś dziwnego: zamarłe miasto
+Epilogue | Épilogue | Epilog | Epilogo | Эпилог | Epílogo | Epilog
+Challenge: escape | Défi : évasion | Herausforderung: Flucht | Sfida: fuga | Испытание: побег | Desafío: huida | Wyzwanie: ucieczka
+Challenge: white stripe | Défi : ligne blanche | Herausforderung: weißer Streifen | Sfida: striscia bianca | Испытание: белая полоса | Desafío: línea blanca | Wyzwanie: biały pas
+Challenge: vanishing | Défi : disparition | Herausforderung: Verschwinden | Sfida: sparizione | Испытание: исчезновение | Desafío: desaparición | Wyzwanie: zniknięcie
+Challenge: lucky bandit | Défi : bandit chanceux | Herausforderung: Glücksbandit | Sfida: bandito fortunato | Испытание: везучий бандит | Desafío: bandido con suerte | Wyzwanie: szczęśliwy bandyta
+Challenge: LA connection | Défi : LA connection | Herausforderung: LA connection | Sfida: LA connection | Испытание: LA connection | Desafío: LA connection | Wyzwanie: LA connection
+Challenge: bel viaggio | Défi : bel viaggio | Herausforderung: bel viaggio | Sfida: bel viaggio | Испытание: bel viaggio | Desafío: bel viaggio | Wyzwanie: bel viaggio
+Challenge: Ruf stuff | Défi : Ruf stuff | Herausforderung: Ruf stuff | Sfida: Ruf stuff | Испытание: Ruf stuff | Desafío: Ruf stuff | Wyzwanie: Ruf stuff
+Challenge: {} | Défi : {} | Herausforderung: {} | Sfida: {} | Испытание: {} | Desafío: {} | Wyzwanie: {}
+On the streets | Dans les rues | Auf den Straßen | Per le strade | На улицах | En las calles | Na ulicach
+Traffic | Circulation | Verkehr | Traffico | Движение | Tráfico | Ruch
+{#} cars | {#} voitures | {#} Autos | {#} auto | Машин: {#} | {#} coches | Aut: {#}
+Fewer cars are faster | Moins de voitures, plus de fluidité | Weniger Autos sind schneller | Meno auto, più fluidità | Меньше машин — быстрее | Menos coches, más fluidez | Mniej aut działa szybciej
+People | Passants | Menschen | Persone | Люди | Gente | Ludzie
+Fewer people are faster | Moins de passants, plus de fluidité | Weniger Menschen sind schneller | Meno persone, più fluidità | Меньше людей — быстрее | Menos gente, más fluidez | Mniej ludzi działa szybciej
+Police | Police | Polizei | Polizia | Полиция | Policía | Policja
+Patrol cars. Hit one, and a chase begins | Des patrouilles. Percutez-en une, et la poursuite commence | Streifenwagen. Ramm einen, und die Jagd beginnt | Pattuglie. Colpiscine una e inizia l'inseguimento | Патрульные машины. Заденьте одну — начнётся погоня | Patrullas. Choca con una y empieza la persecución | Radiowozy. Uderz w jeden, a zacznie się pościg
+
+# Cars, garages, places
+This car | Cette voiture | Dieses Auto | Questa auto | Эта машина | Este coche | Ten samochód
+Another car | Une autre voiture | Ein anderes Auto | Un'altra auto | Другая машина | Otro coche | Inny samochód
+Paint | Peinture | Lack | Vernice | Цвет | Pintura | Lakier
+Body | Carrosserie | Karosserie | Carrozzeria | Кузов | Carrocería | Nadwozie
+Only one | Une seule | Nur eine | Solo una | Только один | Solo una | Tylko jedno
+Indicators | Clignotants | Blinker | Frecce | Поворотники | Intermitentes | Kierunkowskazy
+{#} kg | {#} kg | {#} kg | {#} kg | {#} кг | {#} kg | {#} kg
+{#} gears | {#} vitesses | {#} Gänge | {#} marce | Передач: {#} | {#} marchas | Biegów: {#}
+{#} km/h | {#} km/h | {#} km/h | {#} km/h | {#} км/ч | {#} km/h | {#} km/h
+km/h | km/h | km/h | km/h | км/ч | km/h | km/h
+Taking pictures of the cars... | Photos des voitures en cours... | Die Autos werden fotografiert... | Foto delle auto in corso... | Снимаем машины... | Fotografiando los coches... | Fotografowanie samochodów...
+Money | Argent | Geld | Denaro | Деньги | Dinero | Pieniądze
+Film tokens | Jetons de film | Filmmarken | Gettoni film | Киножетоны | Fichas de cine | Żetony filmowe
+Cars for sale | Voitures à vendre | Autos zu verkaufen | Auto in vendita | Машины на продажу | Coches en venta | Samochody na sprzedaż
+Needs a garage | Il faut un garage | Braucht eine Werkstatt | Serve un garage | Нужен гараж | Necesita un taller | Potrzebny garaż
+{#} yours | {#} à vous | {#} gehören dir | {#} tue | Ваших: {#} | {#} tuyos | Twoje: {#}
+The game's prices. Every garage brings more cars | Les prix du jeu. Chaque garage apporte d'autres voitures | Preise des Spiels. Jede Werkstatt bringt mehr Autos | I prezzi del gioco. Ogni garage porta altre auto | Цены из игры. С каждым гаражом больше машин | Precios del juego. Cada taller trae más coches | Ceny z gry. Każdy garaż daje więcej samochodów
+Free | Gratuit | Kostenlos | Gratis | Бесплатно | Gratis | Za darmo
+free | gratuit | kostenlos | gratis | бесплатно | gratis | za darmo
+Yours | À vous | Gehört dir | Tuo | Ваш | Tuyo | Twój
+Buy: {} | Acheter : {} | Kaufen: {} | Acquista: {} | Купить: {} | Comprar: {} | Kup: {}
+Go there: the car is repaired | S'y rendre : la voiture est réparée | Hinfahren: Das Auto wird repariert | Vai lì: l'auto viene riparata | Туда: машину починят | Ir allí: el coche se repara | Jedź tam: samochód zostanie naprawiony
+You are here | Vous êtes ici | Du bist hier | Sei qui | Вы здесь | Estás aquí | Jesteś tutaj
+Drive there to buy it | Allez-y pour l'acheter | Fahr hin, um sie zu kaufen | Vai lì per comprarlo | Приезжайте туда, чтобы купить | Ve allí para comprarlo | Pojedź tam, żeby go kupić
+You have {#} | Vous avez {#} | Du hast {#} | Hai {#} | У вас {#} | Tienes {#} | Masz {#}
+Buy a garage first | Achetez d'abord un garage | Kauf zuerst eine Werkstatt | Prima compra un garage | Сначала купите гараж | Compra antes un taller | Najpierw kup garaż
+Ambulance mission start | Départ de la mission ambulance | Start der Krankenwagen-Mission | Inizio missione ambulanza | Начало задания со скорой | Inicio de la misión de la ambulancia | Początek misji z karetką
+Downtown street | Rue du centre-ville | Straße in Downtown | Strada in centro | Улица в центре | Calle del centro | Ulica w centrum
+Freeway ramp | Bretelle d'autoroute | Autobahnauffahrt | Rampa dell'autostrada | Въезд на шоссе | Rampa de la autopista | Wjazd na autostradę
+Long downhill | Longue descente | Lange Abfahrt | Lunga discesa | Длинный спуск | Bajada larga | Długi zjazd
+In the bay (the car floats) | Dans la baie (la voiture flotte) | In der Bucht (das Auto schwimmt) | Nella baia (l'auto galleggia) | В заливе (машина плавает) | En la bahía (el coche flota) | W zatoce (samochód pływa)
+Golden Gate Bridge | Golden Gate Bridge | Golden Gate Bridge | Golden Gate Bridge | Мост Золотые Ворота | Puente Golden Gate | Most Golden Gate
+Hills | Collines | Hügel | Colline | Холмы | Colinas | Wzgórza
+Motorway | Autoroute | Autobahn | Autostrada | Автострада | Autopista | Autostrada
+Postcard view | Vue de carte postale | Postkartenblick | Vista da cartolina | Вид с открытки | Vista de postal | Widok z pocztówki
+Garage from the past | Garage du passé | Werkstatt aus der Vergangenheit | Garage del passato | Гараж из прошлого | Taller del pasado | Garaż z przeszłości
+Garage {} | Garage {} | Werkstatt {} | Garage {} | Гараж {} | Taller {} | Garaż {}
+
+# Sound and music
+Volume | Volume | Lautstärke | Volume | Громкость | Volumen | Głośność
+Sounds | Sons | Geräusche | Suoni | Звуки | Sonidos | Dźwięki
+Music | Musique | Musik | Musica | Музыка | Música | Muzyka
+The game's music was not found | La musique du jeu est introuvable | Die Musik des Spiels wurde nicht gefunden | Musica del gioco non trovata | Музыка игры не найдена | No se encontró la música del juego | Nie znaleziono muzyki z gry
+Playing | Lecture | Läuft | In riproduzione | Играет | Sonando | Odtwarzanie
+Song | Chanson | Lied | Canzone | Песня | Canción | Utwór
+In random order | Ordre aléatoire | Zufällige Reihenfolge | Ordine casuale | Вперемешку | Orden aleatorio | Losowa kolejność
+Songs | Chansons | Lieder | Canzoni | Песни | Canciones | Utwory
+
+# The film editor
+Open the editor | Ouvrir le montage | Filmschnitt öffnen | Apri il montaggio | Открыть монтаж | Abrir el editor | Otwórz montaż
+Stop | Arrêter | Anhalten | Ferma | Стоп | Parar | Stop
+Play | Lire | Abspielen | Riproduci | Пуск | Reproducir | Odtwórz
+Stop recording | Arrêter l'enregistrement | Aufnahme beenden | Ferma la registrazione | Остановить запись | Parar la grabación | Zatrzymaj nagrywanie
+Record the film | Enregistrer le film | Film aufnehmen | Registra il film | Записать фильм | Grabar la película | Nagraj film
+Draws every picture in the best quality and writes an MP4 | Dessine chaque image en qualité maximale et écrit un MP4 | Zeichnet jedes Bild in bester Qualität und schreibt ein MP4 | Disegna ogni immagine alla massima qualità e scrive un MP4 | Рисует каждый кадр в лучшем качестве и пишет MP4 | Dibuja cada imagen con la mejor calidad y escribe un MP4 | Rysuje każdą klatkę w najlepszej jakości i zapisuje MP4
+Shot {#} of {#} | Plan {#} sur {#} | Einstellung {#} von {#} | Inquadratura {#} di {#} | Кадр {#} из {#} | Plano {#} de {#} | Ujęcie {#} z {#}
+Its camera, pace, beginning and end | Sa caméra, son rythme, son début et sa fin | Kamera, Tempo, Anfang und Ende | Visuale, ritmo, inizio e fine | Камера, темп, начало и конец | Su cámara, ritmo, principio y final | Kamera, tempo, początek i koniec
+Picture from {#} s on | Image à partir de {#} s | Bild ab {#} s | Immagine da {#} s in poi | Изображение с {#} с | Imagen desde {#} s | Obraz od {#} s
+Style, quality, effects | Style, qualité, effets | Stil, Qualität, Effekte | Stile, qualità, effetti | Стиль, качество, эффекты | Estilo, calidad, efectos | Styl, jakość, efekty
+The change comes | Le changement arrive | Der Wechsel kommt | Il cambio arriva | Переход | El cambio llega | Zmiana następuje
+At once | D'un coup | Sofort | Subito | Сразу | De golpe | Od razu
+Slowly | Lentement | Langsam | Lentamente | Постепенно | Despacio | Powoli
+Along a slanted line | Le long d'une ligne oblique | Entlang einer schrägen Linie | Lungo una linea obliqua | По косой линии | Por una línea inclinada | Wzdłuż ukośnej linii
+It takes | Durée | Dauer | Durata | Длится | Duración | Trwa
+Take the last change away | Retirer le dernier changement | Letzten Wechsel entfernen | Togli l'ultimo cambio | Убрать последний переход | Quitar el último cambio | Usuń ostatnią zmianę
+This film | Ce film | Dieser Film | Questo film | Этот фильм | Esta película | Ten film
+The drive | Le trajet | Die Fahrt | La guida | Поездка | El viaje | Przejazd
+Format and sound | Format et son | Format und Ton | Formato e audio | Формат и звук | Formato y sonido | Format i dźwięk
+Also two styles side by side | Aussi deux styles côte à côte | Auch zwei Stile nebeneinander | Anche due stili affiancati | Также два стиля рядом | También dos estilos lado a lado | Także dwa style obok siebie
+New film | Nouveau film | Neuer Film | Nuovo film | Новый фильм | Película nueva | Nowy film
+Cut by itself from the best moments, or a copy of this one | Monté tout seul avec les meilleurs moments, ou une copie | Von selbst aus den besten Momenten geschnitten, oder eine Kopie | Montato da solo con i momenti migliori, o una copia | Сам собирается из лучших моментов, или копия этого | Se monta solo con los mejores momentos, o una copia | Sam zmontowany z najlepszych chwil albo kopia tego
+Folder with the films | Dossier des films | Ordner mit den Filmen | Cartella dei film | Папка с фильмами | Carpeta de películas | Folder z filmami
+Format | Format | Format | Formato | Формат | Formato | Format
+YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p
+TikTok, upright | TikTok, vertical | TikTok, Hochformat | TikTok, verticale | TikTok, вертикально | TikTok, vertical | TikTok, pionowo
+Square | Carré | Quadrat | Quadrato | Квадрат | Cuadrado | Kwadrat
+Cinema, 21:9 | Cinéma, 21:9 | Kino, 21:9 | Cinema, 21:9 | Кино, 21:9 | Cine, 21:9 | Kino, 21:9
+Pictures in a second | Images par seconde | Bilder pro Sekunde | Immagini al secondo | Кадров в секунду | Imágenes por segundo | Klatek na sekundę
+Sound of the game | Son du jeu | Ton des Spiels | Audio del gioco | Звук игры | Sonido del juego | Dźwięk gry
+Instruments | Instruments | Anzeigen | Strumenti | Приборы | Instrumentos | Wskaźniki
+Two styles side by side | Deux styles côte à côte | Zwei Stile nebeneinander | Due stili affiancati | Два стиля рядом | Dos estilos lado a lado | Dwa style obok siebie
+Compare with | Comparer avec | Vergleichen mit | Confronta con | Сравнить с | Comparar con | Porównaj z
+The line | La ligne | Die Linie | La linea | Линия | La línea | Linia
+On a slant | Oblique | Schräg | Obliqua | Наклонная | Inclinada | Ukośna
+Upright | Verticale | Senkrecht | Verticale | Вертикальная | Vertical | Pionowa
+Slant, sweeps across | Oblique, traverse l'image | Schräg, zieht durchs Bild | Obliqua, attraversa | Наклонная, проходит насквозь | Inclinada, cruza la imagen | Ukośna, przechodzi przez obraz
+Slant, back and forth | Oblique, va-et-vient | Schräg, hin und her | Obliqua, avanti e indietro | Наклонная, туда и обратно | Inclinada, de ida y vuelta | Ukośna, tam i z powrotem
+First one, then the other | L'un puis l'autre | Erst der eine, dann der andere | Prima uno, poi l'altro | Сначала один, потом другой | Primero uno, luego el otro | Najpierw jeden, potem drugi
+Turns round | Tourne | Dreht sich | Gira | Вращается | Gira | Obraca się
+One above the other | L'un au-dessus de l'autre | Übereinander | Uno sopra l'altro | Один над другим | Uno sobre otro | Jeden nad drugim
+Names of the styles | Noms des styles | Namen der Stile | Nomi degli stili | Названия стилей | Nombres de los estilos | Nazwy stylów
+Cut by itself from the best moments | Monté tout seul avec les meilleurs moments | Von selbst aus den besten Momenten | Montato da solo con i momenti migliori | Сам из лучших моментов | Montaje automático de los mejores momentos | Sam zmontowany z najlepszych chwil
+{#} seconds | {#} secondes | {#} Sekunden | {#} secondi | {#} секунд | {#} segundos | {#} sekund
+Takes the place of the shots of this film; Undo brings them back | Remplace les plans de ce film ; Annuler les rétablit | Ersetzt die Einstellungen dieses Films; „Rückgängig“ holt sie zurück | Sostituisce le inquadrature di questo film; Annulla le ripristina | Заменяет кадры этого фильма; «Отменить» вернёт их | Sustituye los planos de esta película; Deshacer los recupera | Zastępuje ujęcia tego filmu; Cofnij je przywraca
+From this film | À partir de ce film | Aus diesem Film | Da questo film | Из этого фильма | De esta película | Z tego filmu
+A copy under a new name | Une copie sous un nouveau nom | Eine Kopie unter neuem Namen | Una copia con un nuovo nome | Копия под новым именем | Una copia con otro nombre | Kopia pod nową nazwą
+This shot | Ce plan | Diese Einstellung | Questa inquadratura | Этот кадр | Este plano | To ujęcie
+Shot | Plan | Einstellung | Inquadratura | Кадр | Plano | Ujęcie
+Camera | Caméra | Kamera | Visuale | Камера | Cámara | Kamera
+Pace | Rythme | Tempo | Ritmo | Темп | Ritmo | Tempo
+As it was | Comme filmé | Wie es war | Com'era | Как было | Como fue | Jak było
+Slow in the middle | Ralenti au milieu | In der Mitte langsam | Lento nel mezzo | Медленно в середине | Lento en el medio | Wolno w środku
+Slows down | Ralentit | Wird langsamer | Rallenta | Замедляется | Se frena | Zwalnia
+Speeds up | Accélère | Wird schneller | Accelera | Ускоряется | Se acelera | Przyspiesza
+Twice as fast | Deux fois plus vite | Doppelt so schnell | Due volte più veloce | Вдвое быстрее | El doble de rápido | Dwa razy szybciej
+Time lapse | Accéléré | Zeitraffer | Time lapse | Таймлапс | Cámara rápida | Poklatkowo
+Begins at | Commence à | Beginnt bei | Inizia a | Начало | Empieza en | Początek
+Ends at | Finit à | Endet bei | Finisce a | Конец | Termina en | Koniec
+Turned | Angle | Drehung | Rotazione | Поворот | Giro | Obrót
+Distance | Distance | Abstand | Distanza | Расстояние | Distancia | Odległość
+Height | Hauteur | Höhe | Altezza | Высота | Altura | Wysokość
+Field of view | Champ de vision | Sichtfeld | Campo visivo | Поле зрения | Campo de visión | Pole widzenia
+Zooms by itself | Zoome tout seul | Zoomt von selbst | Zoom automatico | Зум сам по себе | Zoom automático | Sam przybliża
+Points | Points | Punkte | Punti | Точки | Puntos | Punkty
+{#}, more with V and K | {#}, d'autres avec V et K | {#}, mehr mit V und K | {#}, altri con V e K | {#}, ещё: V и K | {#}, más con V y K | {#}, więcej: V i K
+Always looks at the car | Regarde toujours la voiture | Schaut immer zum Auto | Guarda sempre l'auto | Всегда смотрит на машину | Siempre mira al coche | Zawsze patrzy na samochód
+Only the first point | Seulement le premier point | Nur der erste Punkt | Solo il primo punto | Только первая точка | Solo el primer punto | Tylko pierwszy punkt
+Shake of the hand | Tremblement de la main | Wackeln der Hand | Tremolio della mano | Дрожание руки | Temblor de la mano | Drżenie ręki
+Change the film | Modifier le film | Film ändern | Modifica il film | Изменить фильм | Cambiar la película | Zmień film
+Cut here in two | Couper ici en deux | Hier teilen | Taglia qui in due | Разрезать здесь | Cortar aquí en dos | Przetnij tutaj na dwa
+A new shot after this one | Un nouveau plan après celui-ci | Neue Einstellung nach dieser | Nuova inquadratura dopo questa | Новый кадр после этого | Un plano nuevo después de este | Nowe ujęcie po tym
+Take this shot out | Retirer ce plan | Diese Einstellung entfernen | Togli questa inquadratura | Убрать этот кадр | Quitar este plano | Usuń to ujęcie
+Beside it | À côté | Daneben | A fianco | Сбоку | Al lado | Obok niego
+In front of it | Devant | Davor | Davanti | Спереди | Delante | Przed nim
+Low by the wheel | En bas près de la roue | Tief am Rad | In basso, vicino alla ruota | Низко у колеса | Abajo, junto a la rueda | Nisko przy kole
+Low by the nose | En bas près du capot | Tief an der Front | In basso, davanti al muso | Низко у носа | Abajo, junto al morro | Nisko przy masce
+Rear quarter | Trois quarts arrière | Schräg von hinten | Tre quarti posteriore | Сзади сбоку | Tres cuartos trasero | Z tyłu z boku
+Up over the city | Au-dessus de la ville | Hoch über die Stadt | Su, sopra la città | Вверх над городом | Sobre la ciudad | W górę nad miasto
+Down to the car | Descente vers la voiture | Hinab zum Auto | Giù verso l'auto | Вниз к машине | Baja hasta el coche | W dół do samochodu
+From above | D'en haut | Von oben | Dall'alto | Сверху | Desde arriba | Z góry
+Drone behind | Drone derrière | Drohne dahinter | Drone alle spalle | Дрон позади | Dron por detrás | Dron z tyłu
+By the road | Au bord de la route | Am Straßenrand | A bordo strada | У дороги | Junto a la carretera | Przy drodze
+From afar | De loin | Aus der Ferne | Da lontano | Издалека | De lejos | Z daleka
+My own points | Mes propres points | Meine eigenen Punkte | I miei punti | Мои точки | Mis propios puntos | Moje własne punkty
+{#} fps | {#} i/s | {#} Bilder/s | {#} fps | {#} кадр/с | {#} fps | {#} kl./s
+{#} fps ({#} shown) | {#} i/s ({#} affichées) | {#} Bilder/s ({#} gezeigt) | {#} fps ({#} mostrati) | {#} кадр/с (показано {#}) | {#} fps ({#} mostrados) | {#} kl./s (na ekranie {#})
+graphics card {#} ms | carte graphique {#} ms | Grafikkarte {#} ms | scheda grafica {#} ms | видеокарта {#} мс | tarjeta gráfica {#} ms | karta graficzna {#} ms
+{#} s | {#} s | {#} s | {#} s | {#} с | {#} s | {#} s
+{#} m | {#} m | {#} m | {#} m | {#} м | {#} m | {#} m
+{#} / {#} s | {#} / {#} s | {#} / {#} s | {#} / {#} s | {#} / {#} с | {#} / {#} s | {#} / {#} s
+drive {#} s | trajet {#} s | Fahrt {#} s | guida {#} s | поездка {#} с | viaje {#} s | przejazd {#} s
+crash | collision | Aufprall | scontro | удар | choque | zderzenie
+jump | saut | Sprung | salto | прыжок | salto | skok
+drift | dérapage | Drift | derapata | дрифт | derrape | drift
+near miss | frôlement | knapp vorbei | sfiorata | на волоске | por los pelos | o włos
+speed | vitesse | Tempo | velocità | скорость | velocidad | prędkość
+Recording: {} | Enregistrement : {} | Aufnahme: {} | Registrazione: {} | Запись: {} | Grabando: {} | Nagrywanie: {}
+sound ready | son prêt | Ton fertig | audio pronto | звук готов | sonido listo | dźwięk gotowy
+frame {#} of {#}, {#} s left | image {#} sur {#}, encore {#} s | Bild {#} von {#}, noch {#} s | immagine {#} di {#}, ancora {#} s | кадр {#} из {#}, осталось {#} с | imagen {#} de {#}, quedan {#} s | klatka {#} z {#}, zostało {#} s
+putting it together | assemblage | wird zusammengesetzt | montaggio finale | сборка | montando el resultado | składanie całości
+W A S D, E, Q and mouse: move | W A S D, E, Q et souris : bouger | W A S D, E, Q und Maus: bewegen | W A S D, E, Q e mouse: muovi | W A S D, E, Q и мышь: движение | W A S D, E, Q y ratón: mover | W A S D, E, Q i mysz: ruch
+K: point of the camera here | K : point de caméra ici | K: Kamerapunkt hier | K: punto della visuale qui | K: точка камеры здесь | K: punto de cámara aquí | K: punkt kamery tutaj
+< >: one picture | < > : une image | < >: ein Bild | < >: un'immagine | < >: один кадр | < >: una imagen | < >: jedna klatka
+V: camera of the film | V : caméra du film | V: Kamera des Films | V: visuale del film | V: камера фильма | V: cámara de la película | V: kamera filmu
+Space: play | Espace : lire | Leertaste: abspielen | Spazio: riproduci | Пробел: пуск | Espacio: reproducir | Spacja: odtwarzaj
+Left, right: time | Gauche, droite : temps | Links, rechts: Zeit | Sinistra, destra: tempo | Влево, вправо: время | Izquierda, derecha: tiempo | Lewo, prawo: czas
+Up, down: shot | Haut, bas : plan | Hoch, runter: Einstellung | Su, giù: inquadratura | Вверх, вниз: кадр | Arriba, abajo: plano | Góra, dół: ujęcie
+1-9: camera | 1-9 : caméra | 1-9: Kamera | 1-9: visuale | 1-9: камера | 1-9: cámara | 1-9: kamera
+X: cut | X : couper | X: schneiden | X: taglia | X: разрезать | X: cortar | X: cięcie
+V: own camera | V : caméra perso | V: eigene Kamera | V: visuale propria | V: своя камера | V: cámara propia | V: własna kamera
+L, K, F2-F9: picture from here on | L, K, F2-F9 : image à partir d'ici | L, K, F2-F9: Bild ab hier | L, K, F2-F9: immagine da qui in poi | L, K, F2-F9: изображение отсюда | L, K, F2-F9: imagen desde aquí | L, K, F2-F9: obraz od tego miejsca
+Enter: record | Entrée : enregistrer | Enter: aufnehmen | Invio: registra | Enter: запись | Intro: grabar | Enter: nagrywaj
+Esc: everything that can be set | Échap : tous les réglages | Esc: alles, was man einstellen kann | Esc: tutte le impostazioni | Esc: все настройки | Esc: todo lo que se puede ajustar | Esc: wszystkie ustawienia
+Ready: {} | Prêt : {} | Fertig: {} | Pronto: {} | Готово: {} | Listo: {} | Gotowe: {}
+Not recorded: {} | Non enregistré : {} | Nicht aufgenommen: {} | Non registrato: {} | Не записано: {} | No grabado: {} | Nie nagrano: {}
+The last minute is kept: {} | La dernière minute est gardée : {} | Die letzte Minute ist gesichert: {} | L'ultimo minuto è salvato: {} | Последняя минута сохранена: {} | Último minuto guardado: {} | Ostatnia minuta zachowana: {}
+J: make a film of it | J : en faire un film | J: einen Film daraus machen | J: fanne un film | J: сделать из неё фильм | J: hacer una película | J: zrób z niej film
+Point {#} of the camera at {#} s. Move on in time, fly on and press K again | Point {#} de la caméra à {#} s. Avancez dans le temps, volez plus loin et appuyez encore sur K | Kamerapunkt {#} bei {#} s. Geh in der Zeit weiter, flieg weiter und drück wieder K | Punto {#} della visuale a {#} s. Vai avanti nel tempo, vola e premi di nuovo K | Точка камеры {#} на {#} с. Сдвиньте время, летите дальше и снова нажмите K | Punto {#} de la cámara en {#} s. Avanza en el tiempo, vuela y pulsa K otra vez | Punkt kamery {#} przy {#} s. Przesuń czas, poleć dalej i znów naciśnij K
+A copy of the film: {} | Une copie du film : {} | Eine Kopie des Films: {} | Una copia del film: {} | Копия фильма: {} | Una copia de la película: {} | Kopia filmu: {}
+Stopped | Arrêté | Angehalten | Fermato | Остановлено | Parado | Zatrzymano
+Drive for a moment first: there is nothing to keep yet | Roulez d'abord un peu : il n'y a encore rien à garder | Fahr erst ein wenig: Es gibt noch nichts zu behalten | Prima guida un po': non c'è ancora nulla da salvare | Сначала немного поездите: сохранять пока нечего | Conduce antes un poco: aún no hay nada que guardar | Najpierw chwilę pojeździj: nie ma jeszcze czego zachować
+
+# The photo mode
+Open the photo mode | Ouvrir le mode photo | Fotomodus öffnen | Apri la modalità foto | Открыть фоторежим | Abrir el modo foto | Otwórz tryb zdjęć
+Take the picture | Prendre la photo | Bild aufnehmen | Scatta la foto | Сделать снимок | Hacer la foto | Zrób zdjęcie
+Size | Taille | Größe | Dimensione | Размер | Tamaño | Rozmiar
+As the window | Comme la fenêtre | Wie das Fenster | Come la finestra | Как окно | Como la ventana | Jak okno
+Folder with the pictures | Dossier des photos | Ordner mit den Bildern | Cartella delle foto | Папка со снимками | Carpeta de fotos | Folder ze zdjęciami
+Moves | Mouvement | Bewegung | Movimento | Движение | Movimiento | Porusza się
+Round the car | Autour de la voiture | Um das Auto | Intorno all'auto | Вокруг машины | Alrededor del coche | Wokół samochodu
+Flies | Vole | Fliegt | Vola | Летает | Vuela | Lata
+Tilt | Inclinaison | Neigung | Inclinazione | Наклон | Inclinación | Przechył
+Angle of view | Angle de vue | Bildwinkel | Angolo di campo | Угол обзора | Ángulo de visión | Kąt widzenia
+Depth of field | Profondeur de champ | Tiefenschärfe | Profondità di campo | Глубина резкости | Profundidad de campo | Głębia ostrości
+Blur | Flou | Unschärfe | Sfocatura | Размытие | Desenfoque | Rozmycie
+Sharp at | Net sur | Scharf bei | A fuoco su | Резкость на | Enfoque en | Ostrość na
+The car | La voiture | Das Auto | L'auto | Машина | El coche | Samochód
+Middle of the picture | Centre de l'image | Bildmitte | Centro dell'immagine | Центр кадра | Centro de la imagen | Środek obrazu
+By hand | Manuel | Von Hand | Manuale | Вручную | Manual | Ręcznie
+{}: take | {} : photo | {}: aufnehmen | {}: scatta | {}: снять | {}: hacer la foto | {}: zdjęcie
+{}: menu | {} : menu | {}: Menü | {}: menu | {}: меню | {}: menú | {}: menu
+{}: fly | {} : voler | {}: fliegen | {}: vola | {}: летать | {}: volar | {}: lot
+{}: round the car | {} : autour de la voiture | {}: um das Auto | {}: intorno all'auto | {}: вокруг машины | {}: alrededor del coche | {}: wokół samochodu
+sticks: camera | sticks : caméra | Sticks: Kamera | levette: visuale | стики: камера | sticks: cámara | gałki: kamera
+cross: tilt, distance | croix : inclinaison, distance | Steuerkreuz: Neigung, Abstand | croce: inclinazione, distanza | крестовина: наклон, расстояние | cruceta: inclinación, distancia | krzyżak: przechył, odległość
+cross: tilt, angle | croix : inclinaison, angle | Steuerkreuz: Neigung, Winkel | croce: inclinazione, angolo | крестовина: наклон, угол | cruceta: inclinación, ángulo | krzyżak: przechył, kąt
+Enter or click: take | Entrée ou clic : photo | Enter oder Klick: aufnehmen | Invio o clic: scatta | Enter или щелчок: снять | Intro o clic: hacer la foto | Enter lub kliknięcie: zdjęcie
+W A S D, C, Ctrl, mouse: camera | W A S D, C, Ctrl, souris : caméra | W A S D, C, Strg, Maus: Kamera | W A S D, C, Ctrl, mouse: visuale | W A S D, C, Ctrl, мышь: камера | W A S D, C, Ctrl, ratón: cámara | W A S D, C, Ctrl, mysz: kamera
+wheel: distance | molette : distance | Mausrad: Abstand | rotella: distanza | колесо: расстояние | rueda: distancia | kółko: odległość
+wheel: angle | molette : angle | Mausrad: Winkel | rotella: angolo | колесо: угол | rueda: ángulo | kółko: kąt
+wheel: speed | molette : vitesse | Mausrad: Tempo | rotella: velocità | колесо: скорость | rueda: velocidad | kółko: szybkość
+Z, X: tilt | Z, X : inclinaison | Z, X: Neigung | Z, X: inclinazione | Z, X: наклон | Z, X: inclinación | Z, X: przechył
+H: hide this | H : masquer ceci | H: das ausblenden | H: nascondi | H: скрыть это | H: ocultar esto | H: ukryj to
+Esc: settings | Échap : réglages | Esc: Einstellungen | Esc: impostazioni | Esc: настройки | Esc: ajustes | Esc: ustawienia
+W A S D: move | W A S D : bouger | W A S D: bewegen | W A S D: muovi | W A S D: движение | W A S D: mover | W A S D: ruch
+C, Ctrl: up, down | C, Ctrl : monter, descendre | C, Strg: hoch, runter | C, Ctrl: su, giù | C, Ctrl: вверх, вниз | C, Ctrl: subir, bajar | C, Ctrl: góra, dół
+mouse or arrows: look | souris ou flèches : regarder | Maus oder Pfeile: umsehen | mouse o frecce: guarda | мышь или стрелки: обзор | ratón o flechas: mirar | mysz lub strzałki: rozglądanie
+Shift: fast | Maj : vite | Shift: schnell | Maiusc: veloce | Shift: быстро | Mayús: rápido | Shift: szybko
+Space: time | Espace : temps | Leertaste: Zeit | Spazio: tempo | Пробел: время | Espacio: tiempo | Spacja: czas
+Keeping {}... | Enregistrement de {}... | {} wird gespeichert... | Salvataggio di {}... | Сохраняется {}... | Guardando {}... | Zapisywanie {}...
+Kept: {} | Gardé : {} | Gespeichert: {} | Salvato: {} | Сохранено: {} | Guardado: {} | Zapisano: {}
+Not kept: {} | Non gardé : {} | Nicht gespeichert: {} | Non salvato: {} | Не сохранено: {} | No guardado: {} | Nie zapisano: {}
+No picture: {} | Pas de photo : {} | Kein Bild: {} | Nessuna foto: {} | Нет снимка: {} | Sin foto: {} | Brak zdjęcia: {}
+
+# View and controls
+Driver's seat | Siège du conducteur | Fahrersitz | Posto di guida | Место водителя | Asiento del conductor | Fotel kierowcy
+Behind the car | Derrière la voiture | Hinter dem Auto | Dietro l'auto | Позади машины | Detrás del coche | Za samochodem
+Chase | Poursuite | Verfolger | Inseguimento | Погоня | Persecución | Pościgowa
+Bonnet | Capot | Motorhaube | Cofano | Капот | Capó | Maska
+Bumper | Pare-chocs | Stoßstange | Paraurti | Бампер | Parachoques | Zderzak
+Driver's eyes | Yeux du conducteur | Augen des Fahrers | Occhi del guidatore | Глаза водителя | Ojos del conductor | Oczami kierowcy
+Upgrade of the bar | Amélioration de la barre | Ausbau des Balkens | Potenziamento della barra | Улучшение шкалы | Mejora de la barra | Ulepszenie paska
+Level {#} | Niveau {#} | Stufe {#} | Livello {#} | Уровень {#} | Nivel {#} | Poziom {#}
+The game sells these upgrades: a full bar lasts longer and fills faster | Le jeu vend ces améliorations : une barre pleine dure plus longtemps et se remplit plus vite | Das Spiel verkauft diesen Ausbau: ein voller Balken hält länger und füllt sich schneller | Il gioco vende questi potenziamenti: una barra piena dura di più e si riempie prima | Игра продаёт эти улучшения: полной шкалы хватает дольше, и она быстрее заполняется | El juego vende estas mejoras: una barra llena dura más y se llena antes | Gra sprzedaje te ulepszenia: pełny pasek starcza na dłużej i szybciej się napełnia
+VR headset | Casque VR | VR-Brille | Visore VR | VR-шлем | Casco de RV | Gogle VR
+The program starts again | Le programme redémarre | Das Programm startet neu | Il programma si riavvia | Программа перезапустится | El programa se reinicia | Program uruchomi się ponownie
+Centre the view | Recentrer la vue | Blick zentrieren | Centra la vista | Центрировать вид | Centrar la vista | Wyśrodkuj widok
+Map and speed | Carte et vitesse | Karte und Tempo | Mappa e velocità | Карта и скорость | Mapa y velocidad | Mapa i prędkość
+Speed in | Vitesse en | Tempo in | Velocità in | Скорость в | Velocidad en | Prędkość w
+Minimap | Mini-carte | Minikarte | Minimappa | Мини-карта | Minimapa | Minimapa
+Far (3x) | Loin (3x) | Weit (3x) | Lontano (3x) | Далеко (3x) | Lejos (3x) | Daleko (3x)
+Near | Près | Nah | Vicino | Близко | Cerca | Blisko
+Far shows three times as much of the city; while driving hold {} | Loin montre trois fois plus de ville ; en conduisant, maintenez {} | Weit zeigt dreimal so viel Stadt; beim Fahren {} halten | Lontano mostra il triplo della città; alla guida tieni premuto {} | «Далеко» показывает втрое больше города; в пути держите {} | Lejos muestra el triple de ciudad; al conducir mantén {} | Daleko pokazuje trzy razy więcej miasta; w czasie jazdy przytrzymaj {}
+Gears | Vitesses | Gänge | Marce | Передачи | Marchas | Biegi
+Automatic | Automatique | Automatik | Automatico | Автомат | Automático | Automatyczne
+By hand: {} up, {} down | Manuel : {} monte, {} descend | Von Hand: {} hoch, {} runter | Manuale: {} su, {} giù | Вручную: {} вверх, {} вниз | Manual: {} sube, {} baja | Ręcznie: {} w górę, {} w dół
+Keyboard | Clavier | Tastatur | Tastiera | Клавиатура | Teclado | Klawiatura
+Keys | Touches | Tasten | Tasti | Клавиши | Teclas | Klawisze
+What every key does, and other keys for it | Le rôle de chaque touche, et comment en changer | Was jede Taste tut, und andere Tasten dafür | Cosa fa ogni tasto, e come cambiarlo | Что делает каждая клавиша и как её сменить | Qué hace cada tecla, y cómo cambiarla | Co robi każdy klawisz i jak go zmienić
+Depth of the keys | Profondeur des touches | Tiefe der Tasten | Corsa dei tasti | Глубина нажатия | Profundidad de las teclas | Głębokość klawiszy
+{}: how far a key is down counts | {} : l'enfoncement de la touche compte | {}: Es zählt, wie weit eine Taste gedrückt ist | {}: conta quanto è premuto il tasto | {}: важно, насколько нажата клавиша | {}: cuenta cuánto se pulsa la tecla | {}: liczy się, jak głęboko wciśnięty jest klawisz
+No such keyboard | Pas de tel clavier | Keine solche Tastatur | Nessuna tastiera simile | Нет такой клавиатуры | No hay tal teclado | Brak takiej klawiatury
+For keyboards with Hall effect | Pour les claviers à effet Hall | Für Tastaturen mit Hall-Effekt | Per tastiere a effetto Hall | Для клавиатур с эффектом Холла | Para teclados de efecto Hall | Dla klawiatur z efektem Halla
+Pad | Manette | Gamepad | Pad | Геймпад | Mando | Pad
+Buttons | Boutons | Tasten | Pulsanti | Кнопки | Botones | Przyciski
+Buttons of the pad | Boutons de la manette | Tasten des Gamepads | Pulsanti del pad | Кнопки геймпада | Botones del mando | Przyciski pada
+What every button does | Le rôle de chaque bouton | Was jede Taste tut | Cosa fa ogni pulsante | Что делает каждая кнопка | Qué hace cada botón | Co robi każdy przycisk
+No pad found | Aucune manette | Kein Gamepad gefunden | Nessun pad trovato | Геймпад не найден | No hay mando | Nie znaleziono pada
+Shaking | Vibrations | Vibration | Vibrazione | Вибрация | Vibración | Wibracje
+Steering wheel | Volant | Lenkrad | Volante | Руль | Volante | Kierownica
+Setup and force | Réglage et force | Einrichtung und Kraft | Configurazione e forza | Настройка и сила | Configuración y fuerza | Ustawienie i siła
+None found | Aucun trouvé | Keins gefunden | Non trovato | Не найдено | No hay ninguno | Nie znaleziono
+Wheel, pedals, shifter, and how strongly the wheel pulls | Volant, pédales, levier, et la force du volant | Lenkrad, Pedale, Schaltung und wie stark das Lenkrad zieht | Volante, pedali, cambio e quanto tira il volante | Руль, педали, рычаг и сила сопротивления руля | Volante, pedales, palanca y la fuerza del volante | Kierownica, pedały, drążek i siła oporu kierownicy
+No wheel, pedals or shifter found | Ni volant, ni pédales, ni levier | Weder Lenkrad noch Pedale oder Schaltung gefunden | Nessun volante, pedale o cambio trovato | Руль, педали и рычаг не найдены | No hay volante, pedales ni palanca | Nie znaleziono kierownicy, pedałów ani drążka
+I have none: leave it out | Je n'en ai pas : passer | Habe ich nicht: auslassen | Non ce l'ho: salta | Нет такого: пропустить | No tengo: omitir | Nie mam: pomiń
+Stop, change nothing | Arrêter, ne rien changer | Abbrechen, nichts ändern | Ferma, non cambiare nulla | Прервать, ничего не менять | Parar, no cambiar nada | Przerwij, nic nie zmieniaj
+Set it up | Configurer | Einrichten | Configura | Настроить | Configurar | Ustaw
+Set it up again | Configurer à nouveau | Neu einrichten | Configura di nuovo | Настроить заново | Configurar otra vez | Ustaw ponownie
+Force | Force | Kraft | Forza | Сила | Fuerza | Siła
+Turn the wheel left, as far as it shall take for full lock, and back | Tournez le volant à gauche, jusqu'au braquage voulu, puis revenez | Lenkrad nach links drehen, so weit wie für vollen Einschlag nötig, und zurück | Gira il volante a sinistra fino alla sterzata massima voluta, e torna | Поверните руль влево до желаемого полного поворота и верните | Gira el volante a la izquierda hasta el tope deseado y vuelve | Skręć kierownicę w lewo tak daleko, jak ma być do pełnego skrętu, i wróć
+Press the throttle and let go | Appuyez sur l'accélérateur et relâchez | Gaspedal treten und loslassen | Premi l'acceleratore e rilascia | Нажмите газ и отпустите | Pisa el acelerador y suelta | Wciśnij gaz i puść
+Press the brake and let go | Appuyez sur le frein et relâchez | Bremse treten und loslassen | Premi il freno e rilascia | Нажмите тормоз и отпустите | Pisa el freno y suelta | Wciśnij hamulec i puść
+Press the clutch and let go | Appuyez sur l'embrayage et relâchez | Kupplung treten und loslassen | Premi la frizione e rilascia | Нажмите сцепление и отпустите | Pisa el embrague y suelta | Wciśnij sprzęgło i puść
+Press what shall change the gear up | Appuyez sur ce qui doit monter la vitesse | Drücken, was hochschalten soll | Premi ciò che deve aumentare la marcia | Нажмите то, что будет повышать передачу | Pulsa lo que subirá de marcha | Naciśnij to, co ma zmieniać bieg w górę
+Press what shall change the gear down | Appuyez sur ce qui doit descendre la vitesse | Drücken, was runterschalten soll | Premi ciò che deve scalare la marcia | Нажмите то, что будет понижать передачу | Pulsa lo que bajará de marcha | Naciśnij to, co ma zmieniać bieg w dół
+Shifter: into first gear and out | Levier : première, puis point mort | Schaltung: erster Gang und heraus | Cambio: prima marcia e folle | Рычаг: первая передача и обратно | Palanca: primera y fuera | Drążek: pierwszy bieg i luz
+Shifter: second gear and out | Levier : deuxième, puis point mort | Schaltung: zweiter Gang und heraus | Cambio: seconda marcia e folle | Рычаг: вторая передача и обратно | Palanca: segunda y fuera | Drążek: drugi bieg i luz
+Shifter: third gear and out | Levier : troisième, puis point mort | Schaltung: dritter Gang und heraus | Cambio: terza marcia e folle | Рычаг: третья передача и обратно | Palanca: tercera y fuera | Drążek: trzeci bieg i luz
+Shifter: fourth gear and out | Levier : quatrième, puis point mort | Schaltung: vierter Gang und heraus | Cambio: quarta marcia e folle | Рычаг: четвёртая передача и обратно | Palanca: cuarta y fuera | Drążek: czwarty bieg i luz
+Shifter: fifth gear and out | Levier : cinquième, puis point mort | Schaltung: fünfter Gang und heraus | Cambio: quinta marcia e folle | Рычаг: пятая передача и обратно | Palanca: quinta y fuera | Drążek: piąty bieg i luz
+Shifter: sixth gear and out | Levier : sixième, puis point mort | Schaltung: sechster Gang und heraus | Cambio: sesta marcia e folle | Рычаг: шестая передача и обратно | Palanca: sexta y fuera | Drążek: szósty bieg i luz
+Shifter: reverse and out | Levier : marche arrière, puis point mort | Schaltung: Rückwärtsgang und heraus | Cambio: retromarcia e folle | Рычаг: задний ход и обратно | Palanca: marcha atrás y fuera | Drążek: wsteczny i luz
+Press the button for the handbrake | Appuyez sur le bouton du frein à main | Taste für die Handbremse drücken | Premi il pulsante per il freno a mano | Нажмите кнопку ручного тормоза | Pulsa el botón del freno de mano | Naciśnij przycisk hamulca ręcznego
+Press the button for the boost | Appuyez sur le bouton du turbo | Taste für das Nitro drücken | Premi il pulsante per il turbo | Нажмите кнопку форсажа | Pulsa el botón del turbo | Naciśnij przycisk dopalacza
+Press the button for the ram | Appuyez sur le bouton du bélier | Taste für das Rammen drücken | Premi il pulsante per lo speronamento | Нажмите кнопку тарана | Pulsa el botón de embestir | Naciśnij przycisk taranowania
+Press the button for Shift | Appuyez sur le bouton du Shift | Taste für den Shift drücken | Premi il pulsante per lo Shift | Нажмите кнопку вселения | Pulsa el botón del Shift | Naciśnij przycisk Shiftu
+Press the button for the next camera | Appuyez sur le bouton de la caméra suivante | Taste für die nächste Kamera drücken | Premi il pulsante per la visuale successiva | Нажмите кнопку следующей камеры | Pulsa el botón de la cámara siguiente | Naciśnij przycisk następnej kamery
+Press the button for the menu | Appuyez sur le bouton du menu | Taste für das Menü drücken | Premi il pulsante per il menu | Нажмите кнопку меню | Pulsa el botón del menú | Naciśnij przycisk menu
+Let go of the wheel: it moves a little by itself | Lâchez le volant : il bouge un peu tout seul | Lenkrad loslassen: Es bewegt sich ein wenig von selbst | Lascia il volante: si muove un po' da solo | Отпустите руль: он немного повернётся сам | Suelta el volante: se mueve un poco solo | Puść kierownicę: sama się trochę poruszy
+
+# What keys and buttons do
+Driving | Conduite | Fahren | Guida | Вождение | Conducción | Jazda
+Camera and map | Caméra et carte | Kamera und Karte | Visuale e mappa | Камера и карта | Cámara y mapa | Kamera i mapa
+Menu | Menu | Menü | Menu | Меню | Menú | Menu
+Gas | Accélérer | Gas | Acceleratore | Газ | Acelerar | Gaz
+Brake and reverse | Freiner et reculer | Bremse und rückwärts | Freno e retromarcia | Тормоз и задний ход | Frenar y marcha atrás | Hamulec i wsteczny
+Steer left | Tourner à gauche | Nach links lenken | Sterza a sinistra | Руль влево | Girar a la izquierda | Skręt w lewo
+Steer right | Tourner à droite | Nach rechts lenken | Sterza a destra | Руль вправо | Girar a la derecha | Skręt w prawo
+Handbrake | Frein à main | Handbremse | Freno a mano | Ручной тормоз | Freno de mano | Hamulec ręczny
+Boost | Turbo | Nitro | Turbo | Форсаж | Turbo | Dopalacz
+Ram: hold, let go | Bélier : tenir, relâcher | Rammen: halten, loslassen | Speronata: tieni, rilascia | Таран: держать, отпустить | Embestir: mantén, suelta | Taran: przytrzymaj, puść
+The map unfolds, while held | Déplier la carte (maintenir) | Karte ausklappen (halten) | Apri la mappa (tieni premuto) | Раскрыть карту (держать) | Desplegar el mapa (mantener) | Rozłóż mapę (przytrzymaj)
+Up, and into another car | Monter, puis une autre voiture | Hoch und in ein anderes Auto | Su, e in un'altra auto | Вверх и в другую машину | Subir y a otro coche | W górę i do innego auta
+Next camera | Caméra suivante | Nächste Kamera | Visuale successiva | Следующая камера | Cámara siguiente | Następna kamera
+Look left | Regarder à gauche | Nach links sehen | Guarda a sinistra | Взгляд влево | Mirar a la izquierda | Spójrz w lewo
+Look right | Regarder à droite | Nach rechts sehen | Guarda a destra | Взгляд вправо | Mirar a la derecha | Spójrz w prawo
+Look back | Regarder derrière | Nach hinten sehen | Guarda indietro | Взгляд назад | Mirar atrás | Spójrz w tył
+Look round | Regarder autour | Umsehen | Guardati intorno | Осмотреться | Mirar alrededor | Rozglądanie
+Mouse does not turn the camera | La souris ne tourne pas la caméra | Maus dreht die Kamera nicht | Il mouse non gira la visuale | Мышь не вращает камеру | El ratón no gira la cámara | Mysz nie obraca kamery
+Look, camera up | Regarder, caméra en haut | Sehen, Kamera hoch | Guarda, visuale su | Взгляд, камера вверх | Mirar, cámara arriba | Kamera w górę
+Look, camera down | Regarder, caméra en bas | Sehen, Kamera runter | Guarda, visuale giù | Взгляд, камера вниз | Mirar, cámara abajo | Kamera w dół
+Ahead | En avant | Vorwärts | Avanti | Вперёд | Adelante | Do przodu
+Backwards | En arrière | Rückwärts | Indietro | Назад | Atrás | Do tyłu
+To the left | Vers la gauche | Nach links | A sinistra | Влево | A la izquierda | W lewo
+To the right | Vers la droite | Nach rechts | A destra | Вправо | A la derecha | W prawo
+Turn left | Pivoter à gauche | Nach links drehen | Gira a sinistra | Поворот влево | Rotar a la izquierda | Obrót w lewo
+Turn right | Pivoter à droite | Nach rechts drehen | Gira a destra | Поворот вправо | Rotar a la derecha | Obrót w prawo
+Higher | Plus haut | Höher | Più in alto | Выше | Más alto | Wyżej
+Lower | Plus bas | Tiefer | Più in basso | Ниже | Más bajo | Niżej
+Fly | Voler | Fliegen | Vola | Полёт | Volar | Lot
+Next song | Chanson suivante | Nächstes Lied | Canzone successiva | Следующая песня | Canción siguiente | Następny utwór
+Song before | Chanson précédente | Voriges Lied | Canzone precedente | Предыдущая песня | Canción anterior | Poprzedni utwór
+Music on or off | Musique oui ou non | Musik an oder aus | Musica sì o no | Музыка вкл. или выкл. | Música sí o no | Muzyka wł. lub wył.
+Gear up, by hand | Vitesse +, manuel | Hochschalten, von Hand | Marcia su, manuale | Передача вверх, вручную | Subir marcha, manual | Bieg w górę, ręcznie
+Gear down, by hand | Vitesse -, manuel | Runterschalten, von Hand | Marcia giù, manuale | Передача вниз, вручную | Bajar marcha, manual | Bieg w dół, ręcznie
+Hint | Astuce | Tipp | Consiglio | Совет | Sugerencia | Wskazówka
+HINT | ASTUCE | TIPP | CONSIGLIO | СОВЕТ | SUGERENCIA | WSKAZÓWKA
+This menu | Ce menu | Dieses Menü | Questo menu | Это меню | Este menú | To menu
+Full screen | Plein écran | Vollbild | Schermo intero | Полный экран | Pantalla completa | Pełny ekran
+Press a key | Appuyez sur une touche | Taste drücken | Premi un tasto | Нажмите клавишу | Pulsa una tecla | Naciśnij klawisz
+The new key, or Esc to leave it as it is | La nouvelle touche, ou Échap pour ne rien changer | Die neue Taste, oder Esc, um nichts zu ändern | Il nuovo tasto, o Esc per lasciare com'è | Новая клавиша или Esc, чтобы оставить как есть | La tecla nueva, o Esc para dejarla como está | Nowy klawisz albo Esc, żeby nic nie zmieniać
+Enter, then the new key | Entrée, puis la nouvelle touche | Enter, dann die neue Taste | Invio, poi il nuovo tasto | Enter, затем новая клавиша | Intro y luego la tecla nueva | Enter, potem nowy klawisz
+Keys as they came | Touches d'origine | Tasten wie am Anfang | Tasti originali | Клавиши как вначале | Teclas originales | Klawisze jak na początku
+Forgets every key that was changed here or in keys.txt | Oublie toutes les touches changées ici ou dans keys.txt | Vergisst alle hier oder in keys.txt geänderten Tasten | Dimentica i tasti cambiati qui o in keys.txt | Забыть все клавиши, изменённые здесь или в keys.txt | Olvida las teclas cambiadas aquí o en keys.txt | Zapomina klawisze zmienione tutaj lub w keys.txt
+Kept in keys.txt | Gardé dans keys.txt | In keys.txt gespeichert | Salvato in keys.txt | Сохранено в keys.txt | Guardado en keys.txt | Zapisano w keys.txt
+{} always does the same | {} a toujours le même rôle | {} tut immer dasselbe | {} fa sempre la stessa cosa | {} всегда делает одно и то же | {} siempre hace lo mismo | {} ma stałe działanie
+This key has no name here, take another one | Cette touche n'a pas de nom ici, prenez-en une autre | Diese Taste hat hier keinen Namen, nimm eine andere | Questo tasto non ha nome qui, scegline un altro | У этой клавиши здесь нет имени, выберите другую | Esta tecla no tiene nombre aquí, usa otra | Ten klawisz nie ma tu nazwy, wybierz inny
+{}: now {} | {} : maintenant {} | {}: jetzt {} | {}: ora {} | {}: теперь {} | {}: ahora {} | {}: teraz {}
+no key | aucune touche | keine Taste | nessun tasto | нет клавиши | ninguna tecla | brak klawisza
+no button | aucun bouton | keine Taste | nessun pulsante | нет кнопки | ningún botón | brak przycisku
+Enter | Entrée | Enter | Invio | Enter | Intro | Enter
+Esc | Échap | Esc | Esc | Esc | Esc | Esc
+Space | Espace | Leertaste | Spazio | Пробел | Espacio | Spacja
+Backspace | Retour arrière | Rücktaste | Backspace | Backspace | Retroceso | Backspace
+Left Shift | Maj gauche | Shift links | Maiusc sinistro | Левый Shift | Mayús izquierda | Lewy Shift
+Right Shift | Maj droite | Shift rechts | Maiusc destro | Правый Shift | Mayús derecha | Prawy Shift
+Left Ctrl | Ctrl gauche | Strg links | Ctrl sinistro | Левый Ctrl | Ctrl izquierdo | Lewy Ctrl
+Right Ctrl | Ctrl droite | Strg rechts | Ctrl destro | Правый Ctrl | Ctrl derecho | Prawy Ctrl
+Left Alt | Alt gauche | Alt links | Alt sinistro | Левый Alt | Alt izquierdo | Lewy Alt
+Right Alt | Alt droite | Alt rechts | Alt destro | Правый Alt | Alt derecho | Prawy Alt
+{} (digits) | {} (pavé num.) | {} (Ziffernblock) | {} (tast. num.) | {} (цифр. блок) | {} (tecl. num.) | {} (num.)
+key {#} | touche {#} | Taste {#} | tasto {#} | клавиша {#} | tecla {#} | klawisz {#}
+Mouse | Souris | Maus | Mouse | Мышь | Ratón | Mysz
+Left mouse button | Bouton gauche de la souris | Linke Maustaste | Pulsante sinistro mouse | Левая кнопка мыши | Botón izquierdo | Lewy przycisk myszy
+Right mouse button | Bouton droit de la souris | Rechte Maustaste | Pulsante destro mouse | Правая кнопка мыши | Botón derecho | Prawy przycisk myszy
+Middle mouse button | Bouton central de la souris | Mittlere Maustaste | Pulsante centrale mouse | Средняя кнопка мыши | Botón central | Środkowy przycisk myszy
+Cross | Croix | Kreuz | Croce | Крестик | Equis | Krzyżyk
+Circle | Rond | Kreis | Cerchio | Кружок | Círculo | Kółko
+Triangle | Triangle | Dreieck | Triangolo | Треугольник | Triángulo | Trójkąt
+Left stick | Stick gauche | Linker Stick | Levetta sinistra | Левый стик | Stick izquierdo | Lewa gałka
+Left stick pressed | Stick gauche enfoncé | Linker Stick gedrückt | Levetta sinistra premuta | Левый стик нажат | Stick izquierdo pulsado | Lewa gałka wciśnięta
+Right stick pressed | Stick droit enfoncé | Rechter Stick gedrückt | Levetta destra premuta | Правый стик нажат | Stick derecho pulsado | Prawa gałka wciśnięta
+Cross up | Croix haut | Steuerkreuz hoch | Croce su | Крестовина вверх | Cruceta arriba | Krzyżak w górę
+Cross down | Croix bas | Steuerkreuz runter | Croce giù | Крестовина вниз | Cruceta abajo | Krzyżak w dół
+Cross left | Croix gauche | Steuerkreuz links | Croce sinistra | Крестовина влево | Cruceta izquierda | Krzyżak w lewo
+Cross right | Croix droite | Steuerkreuz rechts | Croce destra | Крестовина вправо | Cruceta derecha | Krzyżak w prawo
+Left stick left | Stick gauche à gauche | Linker Stick links | Levetta sinistra a sinistra | Левый стик влево | Stick izquierdo a la izquierda | Lewa gałka w lewo
+Left stick right | Stick gauche à droite | Linker Stick rechts | Levetta sinistra a destra | Левый стик вправо | Stick izquierdo a la derecha | Lewa gałka w prawo
+Left stick up | Stick gauche en haut | Linker Stick hoch | Levetta sinistra su | Левый стик вверх | Stick izquierdo arriba | Lewa gałka w górę
+Left stick down | Stick gauche en bas | Linker Stick runter | Levetta sinistra giù | Левый стик вниз | Stick izquierdo abajo | Lewa gałka w dół
+Right stick left | Stick droit à gauche | Rechter Stick links | Levetta destra a sinistra | Правый стик влево | Stick derecho a la izquierda | Prawa gałka w lewo
+Right stick right | Stick droit à droite | Rechter Stick rechts | Levetta destra a destra | Правый стик вправо | Stick derecho a la derecha | Prawa gałka w prawo
+Right stick up | Stick droit en haut | Rechter Stick hoch | Levetta destra su | Правый стик вверх | Stick derecho arriba | Prawa gałka w górę
+Right stick down | Stick droit en bas | Rechter Stick runter | Levetta destra giù | Правый стик вниз | Stick derecho abajo | Prawa gałka w dół
+
+# Mods
+No mods here yet | Pas encore de mods | Noch keine Mods | Ancora nessuna mod | Модов пока нет | Aún no hay mods | Nie ma jeszcze modów
+Not understood: {} | Non compris : {} | Nicht verstanden: {} | Non capito: {} | Не понято: {} | No entendido: {} | Niezrozumiałe: {}
+By {}. {} | Par {}. {} | Von {}. {} | Di {}. {} | Автор: {}. {} | De {}. {} | Autor: {}. {}
+{} ({}) | {} ({}) | {} ({}) | {} ({}) | {} ({}) | {} ({}) | {} ({})
+1 texture | 1 texture | 1 Textur | 1 texture | текстур: 1 | 1 textura | tekstury: 1
+{#} textures | {#} textures | {#} Texturen | {#} texture | текстур: {#} | {#} texturas | tekstury: {#}
+1 change of driving | 1 réglage de conduite | 1 Änderung des Fahrens | 1 modifica alla guida | изменений управления: 1 | 1 cambio de conducción | zmiany jazdy: 1
+{#} changes of driving | {#} réglages de conduite | {#} Änderungen des Fahrens | {#} modifiche alla guida | изменений управления: {#} | {#} cambios de conducción | zmiany jazdy: {#}
+1 place | 1 lieu | 1 Ort | 1 luogo | мест: 1 | 1 lugar | miejsca: 1
+{#} places | {#} lieux | {#} Orte | {#} luoghi | мест: {#} | {#} lugares | miejsca: {#}
+Nothing in it | Vide | Nichts darin | Vuota | Пусто | Nada dentro | Nic w nim nie ma
+Counts from the next start | Compte dès le prochain démarrage | Gilt ab dem nächsten Start | Vale dal prossimo avvio | Подействует со следующего запуска | Cuenta desde el próximo inicio | Zadziała od następnego uruchomienia
+Open the folder of mods | Ouvrir le dossier des mods | Ordner der Mods öffnen | Apri la cartella delle mod | Открыть папку модов | Abrir la carpeta de mods | Otwórz folder modów
+Every mod is a folder of its own. It holds only data, no programs | Chaque mod est un dossier. Il ne contient que des données, aucun programme | Jeder Mod ist ein eigener Ordner. Er enthält nur Daten, keine Programme | Ogni mod è una cartella. Contiene solo dati, nessun programma | Каждый мод — отдельная папка. В ней только данные, без программ | Cada mod es una carpeta. Solo contiene datos, ningún programa | Każdy mod to osobny folder. Są w nim tylko dane, bez programów
+
+# About, and what is sent
+{#} kg, {#} gears, top speed {#} km/h ({#} mph) | {#} kg, {#} vitesses, vitesse max. {#} km/h ({#} mph) | {#} kg, {#} Gänge, Spitze {#} km/h ({#} mph) | {#} kg, {#} marce, velocità max. {#} km/h ({#} mph) | {#} кг, передач: {#}, макс. скорость {#} км/ч ({#} миль/ч) | {#} kg, {#} marchas, máx. {#} km/h ({#} mph) | {#} kg, biegów: {#}, prędkość maks. {#} km/h ({#} mph)
+Handling data read from the game files. | Données de conduite lues dans les fichiers du jeu. | Fahrdaten aus den Dateien des Spiels gelesen. | Dati di guida letti dai file del gioco. | Данные управления прочитаны из файлов игры. | Datos de conducción leídos de los archivos del juego. | Dane jazdy odczytane z plików gry.
+The whole city: {#} cells of 512 m | Toute la ville : {#} cellules de 512 m | Die ganze Stadt: {#} Zellen zu 512 m | Tutta la città: {#} celle da 512 m | Весь город: ячеек по 512 м: {#} | Toda la ciudad: {#} celdas de 512 m | Całe miasto: {#} pól po 512 m
+In full detail now: {#} cells, {#} triangles | En détail maintenant : {#} cellules, {#} triangles | Jetzt voll ausgearbeitet: {#} Zellen, {#} Dreiecke | In dettaglio ora: {#} celle, {#} triangoli | Сейчас подробно: ячеек {#}, треугольников {#} | Con todo detalle ahora: {#} celdas, {#} triángulos | Teraz w pełnych szczegółach: pól {#}, trójkątów {#}
+Plain shapes for the distance: {#} triangles | Formes simples au loin : {#} triangles | Einfache Formen für die Ferne: {#} Dreiecke | Forme semplici in lontananza: {#} triangoli | Простые формы вдали: треугольников {#} | Formas simples a lo lejos: {#} triángulos | Proste kształty w oddali: trójkątów {#}
+Choose the folder of the game | Choisir le dossier du jeu | Ordner des Spiels wählen | Scegli la cartella del gioco | Выбрать папку игры | Elegir la carpeta del juego | Wybierz folder gry
+Status on Discord | Statut sur Discord | Status auf Discord | Stato su Discord | Статус в Discord | Estado en Discord | Status na Discordzie
+Sent to the author | Envoyé à l'auteur | An den Autor gesendet | Inviato all'autore | Отправляется автору | Se envía al autor | Wysyłane do autora
+Crash reports and a few numbers, only if you want | Rapports d'erreur et quelques chiffres, si vous le voulez | Absturzberichte und ein paar Zahlen, nur wenn du willst | Rapporti di errore e qualche numero, solo se vuoi | Отчёты о сбоях и немного чисел, только если хотите | Informes de fallos y algunos números, solo si quieres | Raporty o awariach i kilka liczb, tylko jeśli chcesz
+Not chosen | Pas choisi | Nicht gewählt | Non scelto | Не выбрано | Sin elegir | Nie wybrano
+Crash reports | Rapports d'erreur | Absturzberichte | Rapporti di errore | Отчёты о сбоях | Informes de fallos | Raporty o awariach
+Crash reports and numbers | Rapports et chiffres | Berichte und Zahlen | Rapporti e numeri | Отчёты и числа | Informes y números | Raporty i liczby
+Help ReDSF | Aider ReDSF | ReDSF helfen | Aiuta ReDSF | Помочь ReDSF | Ayuda a ReDSF | Pomóż ReDSF
+May ReDSF tell its author how it runs? | ReDSF peut-il dire à son auteur comment il tourne ? | Darf ReDSF seinem Autor sagen, wie es läuft? | ReDSF può dire al suo autore come funziona? | Можно ли ReDSF сообщать автору, как он работает? | ¿Puede ReDSF contar a su autor cómo funciona? | Czy ReDSF może mówić autorowi, jak działa?
+The log of a start that crashed: settings, graphics | Le journal d'un lancement planté : réglages, carte | Das Protokoll eines Absturzes: Einstellungen, | Il registro di un avvio fallito: impostazioni, scheda | Журнал сбойного запуска: настройки, видео- | El registro de un inicio fallido: ajustes, tarjeta | Dziennik nieudanego uruchomienia: ustawienia, karta
+card, pads, mods, what was done in the menu. | graphique, manettes, mods, actions dans le menu. | Grafikkarte, Gamepads, Mods, Schritte im Menü. | grafica, pad, mod, azioni nel menu. | карта, геймпады, моды, действия в меню. | gráfica, mandos, mods, lo hecho en el menú. | graficzna, pady, mody, czynności w menu.
+Folders and your name are taken out first. | Les dossiers et votre nom sont d'abord retirés. | Ordner und dein Name werden vorher entfernt. | Prima vengono tolti cartelle e il tuo nome. | Папки и ваше имя сначала удаляются. | Antes se quitan las carpetas y tu nombre. | Foldery i twoje imię są wcześniej usuwane.
+Numbers, when you leave | Des chiffres, quand vous quittez | Zahlen, wenn du beendest | Numeri, quando esci | Числа при выходе | Números, al salir | Liczby, przy wyjściu
+Version, system, graphics card, style and quality, | Version, système, carte graphique, style et qualité, | Version, System, Grafikkarte, Stil und Qualität, | Versione, sistema, scheda grafica, stile e qualità, | Версия, система, видеокарта, стиль и качество, | Versión, sistema, tarjeta gráfica, estilo y calidad, | Wersja, system, karta graficzna, styl i jakość,
+window size, minutes, pictures in a second. | taille de la fenêtre, minutes, images par seconde. | Fenstergröße, Minuten, Bilder pro Sekunde. | dimensioni della finestra, minuti, immagini al secondo. | размер окна, минуты, кадры в секунду. | tamaño de ventana, minutos, imágenes por segundo. | rozmiar okna, minuty, klatki na sekundę.
+Where it goes | Où cela va | Wohin es geht | Dove va | Куда это идёт | Adónde va | Dokąd to trafia
+Through our server at Cloudflare to a closed | Par notre serveur chez Cloudflare vers un salon | Über unseren Server bei Cloudflare in einen | Tramite il nostro server su Cloudflare a un canale | Через наш сервер в Cloudflare в закрытый | Por nuestro servidor en Cloudflare a un canal | Przez nasz serwer w Cloudflare na zamknięty
+channel on Discord. No number that stands for you; | fermé sur Discord. Aucun numéro ne vous désigne ; | geschlossenen Discord-Kanal. Keine Nummer steht für dich; | chiuso su Discord. Nessun numero ti identifica; | канал Discord. Никакого номера, обозначающего вас; | cerrado de Discord. Ningún número te identifica; | kanał na Discordzie. Żaden numer cię nie oznacza;
+your internet address is not kept. | votre adresse internet n'est pas gardée. | deine Internetadresse wird nicht gespeichert. | il tuo indirizzo internet non viene conservato. | ваш интернет-адрес не хранится. | tu dirección de internet no se guarda. | twój adres internetowy nie jest zapisywany.
+Your choice | Votre choix | Deine Wahl | La tua scelta | Ваш выбор | Tu elección | Twój wybór
+Send nothing | Ne rien envoyer | Nichts senden | Non inviare nulla | Ничего не отправлять | No enviar nada | Nic nie wysyłaj
+Send crash reports | Envoyer les rapports d'erreur | Absturzberichte senden | Invia i rapporti di errore | Отправлять отчёты о сбоях | Enviar informes de fallos | Wysyłaj raporty o awariach
+Send crash reports and numbers | Envoyer rapports et chiffres | Absturzberichte und Zahlen senden | Invia rapporti di errore e numeri | Отправлять отчёты о сбоях и числа | Enviar informes de fallos y números | Wysyłaj raporty o awariach i liczby
+Can be changed at any time under About | Modifiable à tout moment dans À propos | Jederzeit unter „Über“ änderbar | Si può cambiare in ogni momento in Informazioni | Можно изменить в любое время в «О программе» | Se puede cambiar cuando quieras en Acerca de | Można zmienić w każdej chwili w O programie
+
+# While driving: hints, messages, the police, Shift
+The car is a wreck: repair it in the menu, or take another one | La voiture est une épave : réparez-la dans le menu, ou prenez-en une autre | Das Auto ist ein Wrack: Reparier es im Menü oder nimm ein anderes | L'auto è un rottame: riparala nel menu o prendine un'altra | Машина разбита: почините её в меню или возьмите другую | El coche está destrozado: repáralo en el menú o toma otro | Samochód to wrak: napraw go w menu albo weź inny
+Film token {#} of {#} | Jeton de film {#} sur {#} | Filmmarke {#} von {#} | Gettone film {#} di {#} | Киножетон {#} из {#} | Ficha de cine {#} de {#} | Żeton filmowy {#} z {#}
+Garage {}: the car is repaired | Garage {} : la voiture est réparée | Werkstatt {}: Das Auto ist repariert | Garage {}: l'auto è riparata | Гараж {}: машина починена | Taller {}: el coche está reparado | Garaż {}: samochód naprawiony
+{}: cars and garages | {} : voitures et garages | {}: Autos und Werkstätten | {}: auto e garage | {}: машины и гаражи | {}: coches y talleres | {}: samochody i garaże
+Garage {} is for sale: {#} | Le garage {} est à vendre : {#} | Werkstatt {} ist zu verkaufen: {#} | Il garage {} è in vendita: {#} | Гараж {} продаётся: {#} | El taller {} está en venta: {#} | Garaż {} jest na sprzedaż: {#}
+you have {#} | vous avez {#} | du hast {#} | hai {#} | у вас {#} | tienes {#} | masz {#}
+{}: buy it | {} : l'acheter | {}: kaufen | {}: compralo | {}: купить | {}: comprarlo | {}: kup
+Drive to this garage to buy it: the blue house on the map | Allez à ce garage pour l'acheter : la maison bleue sur la carte | Fahr zu dieser Werkstatt, um sie zu kaufen: das blaue Haus auf der Karte | Vai a questo garage per comprarlo: la casa blu sulla mappa | Приезжайте в этот гараж, чтобы купить: синий дом на карте | Ve a este taller para comprarlo: la casa azul del mapa | Pojedź do tego garażu, żeby go kupić: niebieski dom na mapie
+Garage {} is yours | Le garage {} est à vous | Werkstatt {} gehört dir | Il garage {} è tuo | Гараж {} теперь ваш | El taller {} es tuyo | Garaż {} jest twój
+{#} more is needed | Il manque {#} | Es fehlen noch {#} | Mancano {#} | Не хватает {#} | Faltan {#} | Brakuje {#}
+The car is yours | La voiture est à vous | Das Auto gehört dir | L'auto è tua | Машина ваша | El coche es tuyo | Samochód jest twój
+Map | Carte | Karte | Mappa | Карта | Mapa | Mapa
+Hold {}: the map unfolds, with tokens and garages. | Maintenez {} : la carte se déplie, avec jetons et garages. | {} halten: Die Karte klappt auf, mit Marken und Werkstätten. | Tieni premuto {}: la mappa si apre, con gettoni e garage. | Удерживайте {}: карта раскроется, с жетонами и гаражами. | Mantén {}: el mapa se despliega, con fichas y talleres. | Przytrzymaj {}: mapa się rozłoży, z żetonami i garażami.
+The closest one is {}. Each is worth {#}. | Le plus proche : {}. Chacun vaut {#}. | Die nächste: {}. Jede ist {#} wert. | Il più vicino: {}. Ognuno vale {#}. | Ближайший: {}. Каждый стоит {#}. | La más cercana: {}. Cada una vale {#}. | Najbliższy: {}. Każdy jest wart {#}.
+Garage for sale | Garage à vendre | Werkstatt zu verkaufen | Garage in vendita | Гараж на продажу | Taller en venta | Garaż na sprzedaż
+{}: {}. You have {#}. | {} : {}. Vous avez {#}. | {}: {}. Du hast {#}. | {}: {}. Hai {#}. | {}: {}. У вас {#}. | {}: {}. Tienes {#}. | {}: {}. Masz {#}.
+{#} m ahead | {#} m devant vous | {#} m voraus | {#} m avanti | {#} м впереди | {#} m delante | {#} m przed tobą
+{#} m behind you | {#} m derrière vous | {#} m hinter dir | {#} m dietro di te | {#} м позади | {#} m detrás de ti | {#} m za tobą
+{#} m to the right | {#} m à droite | {#} m rechts | {#} m a destra | {#} м справа | {#} m a la derecha | {#} m w prawo
+{#} m to the left | {#} m à gauche | {#} m links | {#} m a sinistra | {#} м слева | {#} m a la izquierda | {#} m w lewo
+higher up | plus haut | weiter oben | più in alto | выше | más arriba | wyżej
+lower down | plus bas | weiter unten | più in basso | ниже | más abajo | niżej
+{}: up over the city, and down into another car. | {} : au-dessus de la ville, puis dans une autre voiture. | {}: hoch über die Stadt und in ein anderes Auto. | {}: in volo sulla città e poi in un'altra auto. | {}: вверх над городом и вниз в другую машину. | {}: sobre la ciudad y a otro coche. | {}: w górę nad miasto i w dół do innego samochodu.
+Boost and ram | Turbo et bélier | Nitro und Rammen | Turbo e speronata | Форсаж и таран | Turbo y embestida | Dopalacz i taran
+Hold {} for the boost. Hold {} and let go to ram. | Maintenez {} pour le turbo. Maintenez {} et relâchez pour percuter. | {} halten für das Nitro. {} halten und loslassen zum Rammen. | Tieni premuto {} per il turbo. Tieni premuto {} e rilascia per speronare. | Удерживайте {} для форсажа. Удерживайте {} и отпустите для тарана. | Mantén {} para el turbo. Mantén {} y suelta para embestir. | Przytrzymaj {}, by włączyć dopalacz. Przytrzymaj {} i puść, by staranować.
+Repair | Réparation | Reparatur | Riparazione | Ремонт | Reparación | Naprawa
+Drive into a garage of your own, or choose Repair the car in the menu. | Entrez dans l'un de vos garages, ou choisissez Réparer la voiture dans le menu. | Fahr in eine eigene Werkstatt oder wähle im Menü „Auto reparieren“. | Entra in un tuo garage, o scegli Ripara l'auto nel menu. | Заезжайте в свой гараж или выберите в меню «Починить машину». | Entra en un taller tuyo, o elige Reparar el coche en el menú. | Wjedź do własnego garażu albo wybierz w menu Napraw samochód.
+The police warn you | La police vous avertit | Die Polizei warnt dich | La polizia ti avverte | Полиция предупреждает вас | La policía te avisa | Policja cię ostrzega
+The police are after you: get 100 m away for 10 s | La police vous poursuit : restez à 100 m pendant 10 s | Die Polizei ist hinter dir her: Halte 10 s lang 100 m Abstand | La polizia ti insegue: stai a 100 m per 10 s | За вами полиция: оторвитесь на 100 м на 10 с | La policía te persigue: aléjate 100 m durante 10 s | Ściga cię policja: oddal się na 100 m przez 10 s
+You got away | Vous les avez semés | Du bist entkommen | Li hai seminati | Вы ушли | Has escapado | Udało ci się uciec
+Caught | Arrêté | Erwischt | Preso | Пойманы | Atrapado | Złapany
+LEAVING THE CHASE IN {#} | FIN DE LA POURSUITE DANS {#} | VERFOLGUNG ENDET IN {#} | FINE INSEGUIMENTO TRA {#} | ПОГОНЯ ЗАКОНЧИТСЯ ЧЕРЕЗ {#} | FIN DE LA PERSECUCIÓN EN {#} | KONIEC POŚCIGU ZA {#}
+LOSE THE COPS | SEMEZ LA POLICE | HÄNG DIE POLIZEI AB | SEMINA LA POLIZIA | ОТОРВИТЕСЬ ОТ ПОЛИЦИИ | DESPISTA A LA POLICÍA | ZGUB POLICJĘ
+ZOOM OUT | DÉZOOMER | HERAUSZOOMEN | ALLONTANA | ОТДАЛИТЬ | ALEJAR | ODDAL
+ZOOM IN/OUT | ZOOMER/DÉZOOMER | ZOOMEN | AVVICINA/ALLONTANA | БЛИЖЕ/ДАЛЬШЕ | ACERCAR/ALEJAR | PRZYBLIŻ/ODDAL
+ZOOM IN | ZOOMER | HERANZOOMEN | AVVICINA | ПРИБЛИЗИТЬ | ACERCAR | PRZYBLIŻ
+SPEED: | VITESSE : | TEMPO: | VELOCITÀ: | СКОРОСТЬ: | VELOCIDAD: | SZYBKOŚĆ:
+STRENGTH: | SOLIDITÉ : | STÄRKE: | RESISTENZA: | ПРОЧНОСТЬ: | RESISTENCIA: | WYTRZYMAŁOŚĆ:
+DRIFT: | DÉRAPAGE : | DRIFT: | DERAPATA: | ДРИФТ: | DERRAPE: | DRIFT:
+KM/H | KM/H | KM/H | KM/H | КМ/Ч | KM/H | KM/H
+Point at a car, or go back to yours with {} | Visez une voiture, ou revenez à la vôtre avec {} | Ziel auf ein Auto oder kehr mit {} zu deinem zurück | Punta un'auto, o torna alla tua con {} | Наведите на машину или вернитесь в свою: {} | Apunta a un coche, o vuelve al tuyo con {} | Wskaż samochód albo wróć do swojego: {}
+Shift needs the roads of the game, and they could not be read | Le Shift a besoin des routes du jeu, illisibles ici | Der Shift braucht die Straßen des Spiels, sie waren nicht lesbar | Lo Shift ha bisogno delle strade del gioco, ma non si leggono | Для вселения нужны дороги игры, а их не удалось прочитать | El Shift necesita las carreteras del juego, y no se pudieron leer | Shift potrzebuje dróg z gry, a nie udało się ich odczytać
+{} to fly. {} and {} to turn. {} and {} for the height. {} takes the car. {} goes back to your car. | {} pour voler. {} et {} pour tourner. {} et {} pour la hauteur. {} prend la voiture. {} revient à la vôtre. | {} zum Fliegen. {} und {} zum Drehen. {} und {} für die Höhe. {} nimmt das Auto. {} bringt dich zu deinem zurück. | {} per volare. {} e {} per girare. {} e {} per l'altezza. {} prende l'auto. {} torna alla tua. | {} — полёт. {} и {} — поворот. {} и {} — высота. {} — взять машину. {} — назад в свою. | {} para volar. {} y {} para girar. {} y {} para la altura. {} toma el coche. {} vuelve al tuyo. | {}: lot. {} i {}: obrót. {} i {}: wysokość. {}: przejmij samochód. {}: powrót do swojego.
+{} to fly. {} and {} to turn. {} and {} for the height. {} goes down to the street. {} goes back to your car. | {} pour voler. {} et {} pour tourner. {} et {} pour la hauteur. {} descend dans la rue. {} revient à votre voiture. | {} zum Fliegen. {} und {} zum Drehen. {} und {} für die Höhe. {} geht hinab zur Straße. {} bringt dich zu deinem Auto zurück. | {} per volare. {} e {} per girare. {} e {} per l'altezza. {} scende in strada. {} torna alla tua auto. | {} — полёт. {} и {} — поворот. {} и {} — высота. {} — вниз к улице. {} — назад в свою машину. | {} para volar. {} y {} para girar. {} y {} para la altura. {} baja a la calle. {} vuelve a tu coche. | {}: lot. {} i {}: obrót. {} i {}: wysokość. {}: w dół na ulicę. {}: powrót do swojego samochodu.
+{} or the mouse | {} ou la souris | {} oder die Maus | {} o il mouse | {} или мышь | {} o el ratón | {} lub mysz
+
+# Windows of the system
+The streets stay empty: {} | Les rues restent vides : {} | Die Straßen bleiben leer: {} | Le strade restano vuote: {} | Улицы останутся пустыми: {} | Las calles se quedan vacías: {} | Ulice pozostaną puste: {}
+The headset cannot be used: {} | Le casque est inutilisable : {} | Die Brille kann nicht benutzt werden: {} | Il visore non si può usare: {} | Шлем нельзя использовать: {} | El casco no se puede usar: {} | Nie można użyć gogli: {}
+The keys cannot be kept: {} | Impossible de garder les touches : {} | Die Tasten können nicht gespeichert werden: {} | Impossibile salvare i tasti: {} | Не удалось сохранить клавиши: {} | No se pueden guardar las teclas: {} | Nie można zapisać klawiszy: {}
+This car cannot be used: {} | Cette voiture est inutilisable : {} | Dieses Auto kann nicht benutzt werden: {} | Questa auto non si può usare: {} | Эту машину нельзя использовать: {} | Este coche no se puede usar: {} | Nie można użyć tego samochodu: {}
+The screen did not take this resolution. The one of the desktop stays. | L'écran a refusé cette résolution. Celle du bureau reste. | Der Bildschirm nahm diese Auflösung nicht an. Die des Desktops bleibt. | Lo schermo non accetta questa risoluzione. Resta quella del desktop. | Экран не принял это разрешение. Останется разрешение рабочего стола. | La pantalla no aceptó esta resolución. Se queda la del escritorio. | Ekran nie przyjął tej rozdzielczości. Zostaje ta z pulpitu.
+Choose the folder of your copy of Driver: San Francisco, the one with Driver.exe | Choisissez le dossier de votre copie de Driver: San Francisco, celui de Driver.exe | Wähle den Ordner deiner Kopie von Driver: San Francisco, den mit Driver.exe | Scegli la cartella della tua copia di Driver: San Francisco, quella con Driver.exe | Выберите папку вашей копии Driver: San Francisco, где лежит Driver.exe | Elige la carpeta de tu copia de Driver: San Francisco, la que tiene Driver.exe | Wybierz folder swojej kopii Driver: San Francisco, ten z plikiem Driver.exe

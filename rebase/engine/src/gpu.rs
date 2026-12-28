@@ -302,6 +302,21 @@ impl Gpu {
         let info = VkGraphicsPipelineCreateInfo { pNext: (&raw const to).cast(), stageCount: 2, pStages: stages.as_ptr(), pVertexInputState: &input, pInputAssemblyState: &shape, pViewportState: &port, pRasterizationState: &raster, pMultisampleState: &multi, pDepthStencilState: &depth, pColorBlendState: &blend, pDynamicState: &live, layout: self.layout, ..Default::default() };
         let mut p = 0; let r = self.d.vkCreateGraphicsPipelines(self.dev, self.ready.0, 1, &info, null(), &mut p); for m in [v, f] { self.d.vkDestroyShaderModule(self.dev, m, null()); } ok(r, "a shader")?; Ok(Pipe(p, VK_PIPELINE_BIND_POINT_GRAPHICS))
     }
+    /// Everything that was sent is done
+    pub fn idle(&self) { self.d.vkQueueWaitIdle(self.queue); }
+    /// So many points, so many times
+    pub fn draw(&self, points: u32, times: u32) { self.d.vkCmdDraw(self.cmd(), points, times, 0, 0); }
+    /// So many points, from this one on
+    pub fn draw_from(&self, first: u32, points: u32) { self.d.vkCmdDraw(self.cmd(), points, 1, first, 0); }
+    /// The numbers of the points for the draws that follow, 32 bits each
+    pub fn index(&self, from: VkBuffer, at: u64) { self.d.vkCmdBindIndexBuffer(self.cmd(), from, at, VK_INDEX_TYPE_UINT32); }
+    /// base: what the shader sees as the number of the instance
+    pub fn draw_indexed(&self, count: u32, first: u32, base: u32) { self.d.vkCmdDrawIndexed(self.cmd(), count, 1, first, 0, base); }
+    /// n draws from a buffer, `stride` bytes apart
+    pub fn draw_list(&self, from: VkBuffer, at: u64, n: u32, stride: u32) { self.d.vkCmdDrawIndexedIndirect(self.cmd(), from, at, n, stride); }
+    pub fn dispatch(&self, x: u32, y: u32, z: u32) { self.d.vkCmdDispatch(self.cmd(), x, y, z); }
+    /// All of a buffer into another
+    pub fn copy(&self, from: &Buffer, to: &Buffer) { let c = VkBufferCopy { srcOffset: 0, dstOffset: 0, size: from.size.min(to.size) }; self.d.vkCmdCopyBuffer(self.cmd(), from.buf, to.buf, 1, &c); }
     pub fn bind(&self, p: &Pipe) { self.d.vkCmdBindPipeline(self.cmd(), p.1, p.0); }
     pub fn push<T: Copy>(&self, v: &T) { assert!(size_of::<T>() <= PUSH); self.d.vkCmdPushConstants(self.cmd(), self.layout, VK_SHADER_STAGE_ALL as u32, 0, size_of::<T>() as u32, (v as *const T).cast()); }
     /// A compute pass over so many pixels, in groups of 8x8, with a barrier after it
@@ -378,6 +393,8 @@ impl Image {
     pub fn still(w: u32, h: u32, depth: u32, levels: u32, format: VkFormat) -> Result<Image, String> { Image::make([w, h, depth], levels, format, 1, false) }
     /// A picture drawn into or written by compute shaders
     pub fn target(w: u32, h: u32, levels: u32, format: VkFormat) -> Result<Image, String> { Image::make([w, h, 1], levels, format, 1, true) }
+    /// A picture that is only drawn into and read. The same here; Metal packs it only when no shader may write into it
+    pub fn drawn(w: u32, h: u32, format: VkFormat) -> Result<Image, String> { Image::target(w, h, 1, format) }
     pub fn volume(w: u32, h: u32, d: u32, format: VkFormat) -> Result<Image, String> { Image::make([w, h, d], 1, format, 1, true) }
     pub fn multi(w: u32, h: u32, format: VkFormat, samples: i32) -> Result<Image, String> { Image::make([w, h, 1], 1, format, samples, true) }
     fn make([w, h, d]: [u32; 3], levels: u32, format: VkFormat, samples: i32, target: bool) -> Result<Image, String> {

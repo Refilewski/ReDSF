@@ -16,7 +16,7 @@ fn upload(w: usize, h: usize, px: &[u8]) -> Res<Image> { Image::picture(w, h, px
 /// The same as in sprite.vert
 /// tint: the colour a white picture gets, all 0: the picture as it is
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct Push { pub tex: u32, pub k: f32, pub screen: [f32; 2], pub at: [f32; 2], pub turn: [f32; 4], pub part: [f32; 4], pub place: [f32; 2], pub front: [f32; 2], pub zoom: f32, pub wide: u32, pub tint: [f32; 4] }
-pub fn put(p: &Push) { gpu().push(p); gpu().d.vkCmdDraw(gpu().cmd(), 4, 1, 0, 0); }
+pub fn put(p: &Push) { gpu().push(p); gpu().draw(4, 1); }
 /// Draws pictures onto a finished picture, one at a time
 pub fn flat() -> Res<Pipe> { gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: spv!("sprite.frag"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, ..Look::default() }) }
 /// The same picture with its colours multiplied by how much of it is there
@@ -73,6 +73,8 @@ impl Hud {
         Ok(Hud { note: (0., String::new(), vec![], 0.), tab: true, stage: None, zapped: (0, None), sheet_: Default::default(), lit: [false; 2], was: (1., false), cops: vec![], patrols: vec![], burning: false, open: 0., opens: false, chart, streets: None, token: Image::picture(t.w, t.h, &premultiplied(&t.px), RGBA8, true)?, plain: flat()?, arrows: upload(a.w, a.h, &premultiplied(&a.px))?, ready: None, mph: false, wide: false })
     }
     /// The game's own instruments instead of ours. None: ours
+    /// The language has changed: the game's texts anew, and what is drawn once
+    pub fn speak(&mut self, all: &std::collections::HashMap<u32, String>) { if let Some(s) = &mut self.stage { s.speak(all); } self.ready = None; }
     pub fn play(&mut self, stage: Option<Stage>) { self.stage = stage; self.lit = [false; 2]; self.zapped = (0, None); self.ready = None; if let Some(s) = &mut self.stage { for n in 1..4 { s.hide(&format!("sp_resource_bar_move_{n}"), true); s.hide_all(&format!("sp_use_{n}_")); } s.hide("focus_button", true); /* the font has no keys of a keyboard: `keys` */ /* the bar of several players */ s.hide_all("resource_use_"); s.lay("SP_resource_bar_colour_4", [0.294531, 0.8905]); /* in the file almost two units lower than its frame: a light dot under the right end, which the game does not show; why not is unknown */ } }
     /// One frame of them, before drawing. on: the bar of the boost, the speed and the state of the car; much: both bars; whole: at the top of Shift the place the player looks at, how high the eye is and which way it looks; aimed: in Shift, are cars chosen at this height, and which model is meant
     pub fn live(&mut self, media: &Media, dt: f64, on: [bool; 2], whole: Option<(V3, f64, f64)>, aimed: Option<(bool, Option<u32>)>, (w, h): (i32, i32), car: u32, kmh: f64, much: [f64; 2], card: Option<&(String, String, f64)>) -> Res<()> {
@@ -127,7 +129,7 @@ impl Hud {
     pub fn dial(&self, media: &Media, got: &Progress, w: i32, h: i32, pos: V3, dir: V3, front: V3) {
         let Some(r) = &self.ready else { return }; let screen = [w as f64, h as f64]; let look = level(dir); let g = gpu(); let (k, d) = self.dialled(w, h); let left = (d.x * k).round() - 135. * k; let open = self.open > 0. && self.streets.is_some();
         if let Some(tex) = self.streets.as_ref().and_then(|s| s.tex()) {
-            let [x, y, wide, tall] = d.frame(); g.bind(&self.chart); g.push(&Push { tex, k: k as f32, screen: f(screen), at: f([x * k, y * k]), turn: f([wide * k, 0., 0., tall * k]), part: f([x - d.x, y - d.me, wide, tall]), tint: f([d.r, d.y - d.me, d.top - d.me, 0.]), ..Push::default() }); g.d.vkCmdDraw(g.cmd(), 4, 1, 0, 0);
+            let [x, y, wide, tall] = d.frame(); g.bind(&self.chart); g.push(&Push { tex, k: k as f32, screen: f(screen), at: f([x * k, y * k]), turn: f([wide * k, 0., 0., tall * k]), part: f([x - d.x, y - d.me, wide, tall]), tint: f([d.r, d.y - d.me, d.top - d.me, 0.]), ..Push::default() }); g.draw(4, 1);
         }
         g.bind(&self.plain); let on = |p: V3| d.held(d.spot(look, sub(p, pos)), false);
         let put = |s: &Sprite, [x, y]: [f64; 2], size: f64| self.tinted(screen, &s.tex, [x * k, y * k], s.w / 2. * size * d.signs, 1., 1.);
@@ -184,7 +186,7 @@ impl Hud {
         let mut fade = |x0: f64, x1: f64, y0: f64, y1: f64, a0: f64, a1: f64| { let (a, b) = if a0 > a1 { (0., x1) } else { (x0, wide) }; d.fill(&Path::rect(a, y0, b - a, y1 - y0), &Paint::across(x0, x1, &[(0., black(a0)), (1., black(a1))])); };
         let ours = self.stage.is_none(); let old = !self.hints(); if old { fade(0., 400., 573., 617.5, 0.28, 0.); } if ours { fade(400., 600., 620., 665., 0.4, 0.); fade(wide - 420., wide - 300., 577.5, 665., 0., 0.4); }
         if old { d.fill(&Path::rect(0., 617.5, 400., 1.5), &Paint::across(0., 400., &[(0., hex("#ffffff1c")), (1., hex("#fff0"))]));
-        key(&mut d, 127., 579., "~"); write(&media.letters, &mut d, "HINT", 166., 607., 22., 0., 1.); }
+        key(&mut d, 127., 579., "~"); write(&media.letters, &mut d, &crate::lang::say("HINT"), 166., 607., 22., 0., 1.); }
         let stops = |s: &[(f64, &str)]| s.iter().map(|q| (q.0, hex(q.1))).collect::<Vec<_>>();
         let (grey, amber) = (stops(&[(0., "#808080"), (0.1, "#9b9b9b"), (0.3, "#b2b2b2"), (0.5, "#bfbfbf"), (1., "#d6d6d6")]), stops(&[(0., "#f98b10"), (0.12, "#fa9a10"), (0.5, "#faae11"), (1., "#f7c50f")])); let none = stops(&[(0., "#2b2b2b"), (1., "#363636")]);
         let boost = |d: &mut Canvas, c: &[(f64, Rgba)], full: bool| bar(d, 132.5, 535., 629.2, c, "#00000048", [10.5, 19.4, 0.3], full); let state = |d: &mut Canvas, c: &[(f64, Rgba)]| bar(d, right + 983.8, right + 1152., 629.2, c, "#00000045", [10.8, 19.5, 0.6], false);
@@ -196,7 +198,7 @@ impl Hud {
         } }
         // the segments that are not lit shine through a little at the two places on the right (seen on pictures of the game)
         d.alpha = UNLIT; if let Some(q) = media.digits.glyphs.get(&56).filter(|_| ours) { for place in 1..3 { d.image(&media.digits.sheet, q.from, [right + 1147.5 - place as f64 * 27.5, 586., 27.4, 38.], same); } }
-        d.alpha = LIT; if ours { write(&media.letters, &mut d, if self.mph { "MPH" } else { "KM/H" }, right + 1146.5, 624., 19., 0.2, 0.87); }
+        d.alpha = LIT; if ours { write(&media.letters, &mut d, &crate::lang::say(if self.mph { "MPH" } else { "KM/H" }), right + 1146.5, 624., 19., 0.2, 0.87); }
         let panel = Sprite::new(&d, 0., bottom - rows)?;
         // every digit at each of the three places, so that nothing is painted while driving
         let mut digits = vec![];
@@ -263,7 +265,7 @@ impl Streets {
         let [x, y, wide, tall] = d.frame(); let size = |v: f64| ((v * k * 2. / 8.).ceil() as u32).max(1) * 8; let (w, h) = (size(wide), size(tall)); if self.on.as_ref().is_none_or(|o| (o.0.w, o.0.h) != (w, h)) { self.on = Some((Image::target(w, h, 1, RGBA8)?, Image::target(w, h, 1, DEPTH)?)); }
         let (to, depth) = self.on.as_ref().unwrap(); let g = gpu(); let far = d.up / d.focus * d.r * 2.6 + 380.; g.pass(&[(to, true)], Some((depth, true)), || {
             g.bind(&self.pipe); g.push(&StreetPush { verts: self.verts.at, order: self.order.at, pos: f(pos), look: f(look), view: f([d.up, d.focus, d.lean, (1. - d.lean * d.lean).sqrt()]), frame: f([x - d.x, y - d.me, wide, tall]) });
-            for (at, first, n) in &self.cells { if (at[0] - pos[0]).hypot(at[1] - pos[2]) < far { g.d.vkCmdDraw(g.cmd(), *n, 1, *first, 0); } }
+            for (at, first, n) in &self.cells { if (at[0] - pos[0]).hypot(at[1] - pos[2]) < far { g.draw_from(*first, *n); } }
         }); Ok(())
     }
 }

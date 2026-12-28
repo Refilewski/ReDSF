@@ -57,6 +57,8 @@ impl Other {
     pub fn read(r: &mut crate::take::Get) -> Other { let (id, model, paint, pos) = (r.id(), r.n() as usize, r.n() as usize, r.p()); let [x, y, z, vel] = [r.v(), r.v(), r.v(), r.v()]; let [speed, steer, spin, gas] = [r.n(), r.n(), r.n(), r.n()]; let (brake, horn, loose) = (r.b(), r.b(), r.b()); let (lo, hi, [front, rear, wheel]) = (r.v(), r.v(), r.v());
         let (mut blink, mut parts) = (0, vec![]); if !r.old { blink = r.n() as i8; parts = vec![Part::default(); r.many()]; for _ in 0..r.many() { let i = r.n() as usize; let p = Part::read(r); if let Some(q) = parts.get_mut(i) { *q = p; } } }
         Other { led: false, siren: 0, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink, hits: vec![], parts, id, model, paint, at: if loose { Where::Loose { still: 0. } } else { Where::Road { r: 0, s: 0., x: 0., dir: 1. } }, next: None, pos, x, y, z, speed, steer, spin, brake, gas, vel, turn: 0., hold: 0., free: 99., own: 1., horn, size: Size { lo, hi, front, rear, wheel, mass: 1500. } } }
+    /// One that drives straight on, along (1) or against (-1) the third axis. For the tests of others
+    #[cfg(test)] pub fn stands(id: u64, pos: V3, dir: f64, speed: f64, size: Size) -> Other { Other { led: false, siren: 0, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], parts: vec![], id, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos, x: [dir, 0., 0.], y: [0., 1., 0.], z: [0., 0., dir], speed, steer: 0., spin: 0., brake: false, gas: 0., vel: [0., 0., dir * speed], turn: 0., hold: 0., free: 99., own: 1., horn: false, size } }
     /// Moved on by its speed
     pub fn later(&self, dt: f64) -> Other { let mut c = self.clone(); c.pos = add(c.pos, c.vel(), dt); c.spin += c.speed * dt / c.size.wheel; c }
     /// A moment between this one and the next
@@ -72,8 +74,6 @@ impl Other {
     /// Remembers a blow for the dents
     /// fast: its share of the speed at which they met; other: it was a car
     pub fn hurt(&mut self, at: V3, n: V3, fast: f64, other: bool) { if fast > 1. && self.hits.len() < 16 { self.hits.push((at, n, fast, other)); } }
-    /// Loses this much speed (m/s) against something small
-    pub fn slow(&mut self, less: f64) { let v = len(self.vel); if v > 0.1 { self.vel = mulk(self.vel, 1. - (less / v).min(0.8)); } }
     /// Half its width
     pub fn wide(&self) -> f64 { (self.size.hi[0] - self.size.lo[0]) / 2. }
     /// What the indicators show now: lit left 2, right 4, blinking there 8, 16
@@ -283,6 +283,10 @@ fn back(roads: &Roads, land: &dyn Land, pos: V3, z: V3, speed: f64) -> Option<Wh
     }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
 }
 /// The lane that a car stands on, more or less along it: which road, how far, how far to the right, along it (1) or against it (-1)
+/// Does somebody who drives here and looks along z keep to the side of the road that leads his way? Away from every lane: yes
+pub fn own_side(roads: &Roads, pos: V3, z: V3) -> bool {
+    roads.around(pos[0], pos[2], 14.).into_iter().filter_map(|(r, s)| { let (a, x) = roads.along(r, s, pos); let (p, t) = roads.at(r, a); let k = dot(t, z); if (p[1] - pos[1]).abs() > 2. || k.abs() < 0.7 { return None; } roads.lanes(r, a).iter().filter(|l| matches!(l.way, 1 | 2)).map(|l| ((l.mid - x).abs(), (l.way == 1) == (k > 0.), l.wide)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|l| l.0 < l.2 * 0.5 + 1.) }).min_by(|a, b| a.0.total_cmp(&b.0)).is_none_or(|l| l.1)
+}
 fn lane_under(roads: &Roads, pos: V3, z: V3) -> Option<(u32, f64, f64, f64)> {
     roads.around(pos[0], pos[2], 14.).into_iter().filter_map(|(r, s)| { let mut s = s; for _ in 0..4 { let (p, t) = roads.at(r, s); s = clamp(s + dot(sub(pos, p), t), 0., roads.roads[r as usize].long); } let (p, t) = roads.at(r, s); let x = dot(sub(pos, p), right(t)); let dir = if dot(t, z) > 0. { 1. } else { -1. }; let l = roads.lane(r, s, if dir > 0. { 1 } else { 2 }, x)?; let off = (l.mid - x).abs(); (off < 2.2 && dot(t, z).abs() > 0.94 && (p[1] - pos[1]).abs() < 2.).then_some((off, r, s, x, dir)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| (b.1, b.2, b.3, b.4))
 }

@@ -30,7 +30,7 @@ impl Marks {
     }
     pub fn draw(&self, eye: V3, f: u64) {
         let n = self.all.len(); let d: Vec<f32> = self.all.iter().enumerate().filter(|(_, q)| len(sub(q.a, eye)) < 220.).flat_map(|(i, q)| { let old = if n > MOST - 400 { clamp((i + MOST - n) as f64 / 400., 0., 1.) } else { 1. }; [q.a[0], q.a[1], q.a[2], q.ka * old, q.b[0], q.b[1], q.b[2], q.kb * old, q.sa[0], q.sa[1], q.sa[2], q.s, q.sb[0], q.sb[1], q.sb[2], q.s + len(sub(q.b, q.a))].map(|v| v as f32) }).collect();
-        if d.is_empty() { return; } let g = gpu(); g.bind(&self.pipe); g.push(&[f, g.put(bytes(&d)).2]); g.d.vkCmdDraw(g.cmd(), 4, d.len() as u32 / 16, 0, 0);
+        if d.is_empty() { return; } let g = gpu(); g.bind(&self.pipe); g.push(&[f, g.put(bytes(&d)).2]); g.draw(4, d.len() as u32 / 16);
     }
 }
 
@@ -67,6 +67,6 @@ impl Litter {
     /// skin: number of the material that things without a picture of their own have
     pub fn draw(&self, f: u64, skin: u32) {
         if self.all.is_empty() { return; } let d: Vec<f32> = self.all.iter().flat_map(|b| [b.p[0], b.p[1], b.p[2], b.size, b.old[0], b.old[1], b.old[2], b.turn, b.up[0], b.up[1], b.up[2], b.kind as f64 + b.seed * 0.99].map(|v| v as f32)).collect();
-        #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, at: u64, skin: u32, pad: u32 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, at: g.put(bytes(&d)).2, skin, pad: 0 }); g.d.vkCmdDraw(g.cmd(), 4, self.all.len() as u32, 0, 0);
+        #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, at: u64, skin: u32, pad: u32 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, at: g.put(bytes(&d)).2, skin, pad: 0 }); g.draw(4, self.all.len() as u32);
     }
 }

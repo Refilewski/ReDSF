@@ -26,7 +26,7 @@ def drawn(p, pattern):
 
 
 with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=True) as tmp:
-    exe = Path(tmp) / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); shutil.copy(HERE / "third_party/SDL3/SDL3.dll", tmp); (Path(tmp) / "car-icons-150.png").write_bytes(b"")  # no small pictures here: they take half a minute
+    exe = Path(tmp) / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); shutil.copy(HERE / "third_party/SDL3/SDL3.dll", tmp); (Path(tmp) / "car-colours-150.png").write_bytes(b"")  # no small pictures here: they take half a minute
     out = subprocess.run([exe, "--pads", "0.3"], capture_output=True, text=True, timeout=20).stdout; check("SDL3 starts", "SDL3: ready" in out, out); print("      " + out.strip().replace("\n", "; "))
     env = {**os.environ, "DSF_ASIDE": "1", "DSF_PHOTOS": str(Path(tmp) / "photos"), "DSF_GAME_DIR": str(GAME), "DSF_DISCORD": f"123,dsf-test-{os.getpid()}-"}; told = []; threading.Thread(target=discord, args=(f"dsf-test-{os.getpid()}-", told), daemon=True).start(); p = subprocess.Popen([exe], env=env, cwd=tmp); saved = Path(tmp) / "graphics.txt"
     try:
@@ -121,8 +121,8 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         time.sleep(3)  # Let the descent finish before trying the old driving keys.
         n, was = len(done()), look(); press(h, F2, 0x2E, 0x13, 0x25, 0x26, 0x2F, 0x23, 0x31, 0x58); check("our old keys do nothing", done()[n:] == [] and look() == was, done()[n:])
         n = len(done())
-        for row in MAIN[4:15]: menu(h, row); press(h, ESC, ESC)
-        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Graphics", "Music", "Controls", "View", "Mods", "About") for x in (f"Go({p})", "Close")], done()[n:])
+        for row in MAIN[4:16]: menu(h, row); press(h, ESC, ESC)
+        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Graphics", "Music", "Controls", "View", "Language", "Mods", "About") for x in (f"Go({p})", "Close")], done()[n:])
         n = len(done()); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC)
         time.sleep(5)  # Let the clock run before checking for lighting errors.
         menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); check("time passes, then stands again", done()[n:] == ["Go(World)", "Loud(6, 10)", "Close", "Go(World)", "Loud(6, 0)", "Close"] and p.poll() is None and "light of the hour" not in log(p), done()[n:])

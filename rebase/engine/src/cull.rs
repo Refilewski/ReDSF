@@ -11,6 +11,9 @@ use crate::{gpu::*, spv, vk::*};
 pub const CHUNK: u64 = size_of::<Chunk>() as u64; pub const CMD: u64 = size_of::<Cmd>() as u64;
 #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, list: u64, cmds: u64, n: u32, hiz: u32 }
 
+/// Instead of the smaller depth: one round for everything in sight
+pub const ALL: u32 = !1;
+
 pub struct Cull { chunks: Pipe, bodies: Pipe, hiz: Pipe }
 impl Cull {
     /// None: not possible here, or not wanted
@@ -18,7 +21,7 @@ impl Cull {
     /// Room for the smaller and smaller depth of a picture of this size
     pub fn room(w: u32, h: u32) -> Result<Image, String> { let (w, h) = (w.div_ceil(4).next_power_of_two(), h.div_ceil(4).next_power_of_two()); Image::target(w, h, w.max(h).ilog2() + 1, VK_FORMAT_R32_SFLOAT) }
     pub fn shrink(&self, depth: &Image, to: &Image) { for (i, s) in to.store.iter().enumerate() { gpu().run(&self.hiz, &[if i == 0 { depth.tex } else { to.store[i - 1] }, *s, (i == 0) as u32], (to.w >> i).max(1), (to.h >> i).max(1)); } }
-    fn go(&self, p: &Pipe, all: impl Iterator<Item = (u64, u64, usize)>, f: u64, hiz: u32) { let g = gpu(); g.bind(p); for (list, cmds, n) in all { g.push(&Push { f, list, cmds, n: n as u32, hiz }); g.d.vkCmdDispatch(g.cmd(), (n as u32).div_ceil(64), 1, 1); } }
+    fn go(&self, p: &Pipe, all: impl Iterator<Item = (u64, u64, usize)>, f: u64, hiz: u32) { let g = gpu(); g.bind(p); for (list, cmds, n) in all { g.push(&Push { f, list, cmds, n: n as u32, hiz }); g.dispatch((n as u32).div_ceil(64), 1, 1); } }
     /// (address of the chunks, of the commands, how many). hiz: !0 in the first round. A barrier has to follow
     pub fn chunks(&self, all: impl Iterator<Item = (u64, u64, usize)>, f: u64, hiz: u32) { self.go(&self.chunks, all, f, hiz) }
     pub fn bodies(&self, list: u64, cmds: u64, n: usize, f: u64, hiz: u32) { self.go(&self.bodies, [(list, cmds, n)].into_iter(), f, hiz) }

@@ -64,10 +64,21 @@ Confirmed (all 9 cells of the first version read to the last byte; `engine` read
 
 Guess: type 1 in GEPM is a cylinder; names of the other types.
 
+## Effects: `Media/SfxParticles.fchunk` (read on 2026-12-28)
+
+- 218 effects (sparks, dust, glass, papers, water, explosions). Each is a list of records without gaps: key (u32, a hash of a name we do not know), length (u32), data. The first key 0xD1A0464F, length 21, is the name, cut off after 20 letters: `Collision_Car_Sparks` stands there twice, the second one is `..._SparksStreaks`. Confirmed on all of them.
+- A picture is found by its id (u64), which stands 16 bytes before its `DDS `; the same id is in the record 0x9F43D599.
+- What the keys mean is **a guess**, from the values and a film of the game: 0x0A73172B life and 0x7ADABBFE how much it varies; 0x38B47E33 size and 0x1CA65DBC the same; 0x22295116 pull (four floats, y is the second); 0xC9EE6D46 speed at four moments and 0x76611667 its spread; 0x4B9E305F four moments of the life and 0x5F8B400B the colours at them (r, g, b, a); 0x956BB1FA how many at most.
+- For the streaks: life 0.04 ± 0.02 s, speed (0, 50 falling to 10, 30) ± (50 falling to 15, 15, 15); 0xA377013F = 0.1 is how long the trail stays, 0x6083922A = 0.03 the gap between its dots. In the film such a streak is there for one picture in fifteen a second, as it should be.
+
 ## Props: what falls over (confirmed on the files, 2026-12-27)
 
 - `Driver.exe` holds a list of 178 models (0xF333D0, 8 bytes each) and beside it their kinds (0xF33960, a hash each); read by 0x82C380.
-- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts, then a matrix with the centre of mass. The masses were not found.
+- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts. The masses were not found.
+  **What they break into** (2026-12-28, confirmed: every model is there and the pieces fit together again). The header has 155 and then the places of five tables: 0x20, 0x43F0, 0x47E0, 0xC580, 0xC940. A thing's 0x70 bytes begin with its matrix, 0x40 before the model; from the model on: at 28 (u16) its first piece, at 32 (u8) how many.
+  At 0x47E0 335 pieces, 0x60 bytes each: matrix (rows are axes, the last one the place in the thing), at 0x40 the model, at 0x48 its shape in GEPM, at 0x54 the kind: 1 stays in the ground, 2 light bits, 3 solid ones (the names are ours). 0x43F0: 9 more things. 0xC580: 30 places of 32 bytes, perhaps where water and light come from (guess). 0xC940: moments of inertia of the pieces.
+- **When they stand again** (2026-12-28, read in `Driver.exe`, not measured in the running game): each loaded square of the city has 0x204 bytes of bits, one a thing, set when it breaks (0x582D40) and cleared only when the square is loaded (0x582C70) or by the script function `simulation.resetLevel` (0x583120; used by the challenges and the preview of cars). No clock and no distance of its own.
+  The head of the grid in `san_francisco.dngc` (at 0x1FB70080; confirmed: size 512.0 at 8, 29 x 29 at 0x22) has at 0x21 the number of squares held at once: **18**. Their order is the time to get there at 160 mph (71.5 m/s), the first 200 m free (0x59EE00); wanted are those up to 2.51 squares away (0x5A4830), and the last in the order gives its place only to a nearer one (0x5A2F50).
 - Upper byte of a shape's type = the material, by the table of names at 0xF2F6D4 (1 Concrete, 3 Grass, 4 Mud, 5 Tarmac, 7 Gravel, 9 Car, 13 Chainlink_Fence, 20 Cardboard, 31 Metal_Solid, 36 Metal_Bollard_Solid, 41 Plastic_Solid, 49 Concrete_Smash, 54 Metal_ManholeCover, 55 Grass_HayBales ...). 1 << material is the mask in `WWiseCollisions.fchunk`.
 - That table disagrees with the names of the ground under "Sounds" (gravel 2 and 3, grass 4 and 7): those were guesses. The sounds themselves follow the game's switches.
 
@@ -94,6 +105,10 @@ Guess: type 1 in GEPM is a cylinder; names of the other types.
 | 0x4CF0, 0x4CF4 | version 1, sensitivity of the mouse. A file 4 bytes shorter, without the mouse, is taken too* |
 
 Bits of a car, garage or ability: 0 unlocked, 1 owned, 2 new. Missions and challenges: 0 unlocked, 1 owned, 2 attempted, 3 completed, 4 new. Dares: 0 unlocked, 1 completed, 2 new. Not read: 0x4768 (0x404 bytes), 0x4B70 (0x12E bytes), 0x4CA4 (0x48 bytes); the first two are empty in both saves.
+
+## Texts: `Locale/<language>/global.fchunk` (2026-12-28)
+
+SPOO/NONR/SLRR: `SLRC` is a list of (offset, number), `SLRS` the texts in UTF-16, each ending with 0. Confirmed on the files: twelve languages, 4537 texts in each. The interface writes `ID:<number>` where a text belongs. The font "Agency FB 30pt" in `media/Fonts.fchunk` has 819 letters, among them Polish and Cyrillic ones. Only English, French, German, Italian, Polish, Russian and Spanish have voices (`Sounds`).
 
 ## Subtitles: `Locale/<language>/subtitles.astd` (2026-12-28)
 
@@ -140,12 +155,13 @@ From xob0t/driversf-forza (MIT; our copy in `lib/` is from 6 December, the datab
 ## Sounds (2026-12-27)
 
 Confirmed on files, unless marked. The layout of the banks is from driversf-forza (MIT), its parser of Wwise banks is in our git history before `c05edf3`; notes in `lib/driversf-forza/research/engine-sound.md`. Names are hashed with FNV-1 of the small letters.
-- **Cars:** `Install/dngvehicles.sp`, NONR/VSRT: `VSVH` (table of events), `SBAK` (Wwise bank, version 48), `GRBK` (grains of 19 cars: 4-bit differences, the first sample is given, each grain is two turns of the shaft; the low half of the last number is its rpm).
+- **Cars:** `Install/dngvehicles.sp`, NONR/VSRT: `VSVH` (table of events), `SBAK` (Wwise bank, version 48), `GRBK` (grains of 19 cars: 4-bit differences, the first sample is given, each grain is two turns of the shaft; the low half of the last number is its rpm; read from `Driver.exe`, 0x546B20 and 0x546C70: every sample is multiplied by 8 / 32768).
 - **Shared by all cars:** SSIC/NONR/VSRT, bank `8ecb2282`; `VSCH` has its events: rolling, skidding (start, stop), two empty, knock, wind (start, stop).
 - **`media/WWiseDefault.pck`** (AKPK): header, languages, list of banks, list of streams; an entry is 24 bytes: number, alignment, size, 0, block, language. Banks: `HUD` (menu, ambience), `Collision`, `Pedestrian`, `Music_01` to `Music_08`, and one with the buses and what every parameter is at the start.
 - **Hits:** `media/WWiseCollisions.fchunk`: CPAR (two masks of materials, event, least and largest push, 1 = scraping), SFAD (mask of surfaces, switch for the tyres). Roads are 1 and 5, grass 4 and 7, gravel 2 and 3.
 - **Parameters** (read from `Driver.exe`): 0x8B2370 (engine speed, slip), 0x552920 (load), 0x553AF0 (tyres), 0x54FD50 (knocks), 0x48E930 (which hit).
 - **Kinds of samples:** 2 = IMA in blocks of 36 bytes, 0xFFFE = plain, 0xFFFF = Vorbis without headers. Its 598 codebooks lie in `Driver.exe`, table of pointers at 0xFE35F8 (version 1.04).
+- **Song of the main menu** (confirmed): bank `Bootup` in `WWiseDefault.pck`, events `Mus_FrontEnd_Play` and `Mus_FrontEnd_Stop`; the state `FrontEnd_State` chooses `MainMenu_Light` (stream 285233557, 3:05) or `MainMenu_Dark` (stream 688383439, 6:08), both Vorbis in stereo. `Driver.exe` 0x544830: Light while the progress in the story is below 2, then Dark.
 - **Music:** events `Play_Music_Light_00`-`39` and `Play_Music_Dark_00`-`39` (0x542590), 76 exist. Each stream has a mark (chunk LIST, labl) "Mus_artist_title".
 
 ## Roads for traffic (2026-12-27)
@@ -165,6 +181,18 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 
 `media/SfxParticles.fchunk`: an effect is a row of records {u32 key, u32 size, value} without padding, beginning with the name (key 0xD1A0464F, 0x15 bytes). 108 keys have the makers' names (`code/effects.py`): the key gives a place in memory (0x529840), the functions of `particleSystem` for Lua give the name of the same place. Values in fours are four keys in time. `textureUID` finds the picture in the same file. Confirmed: all 299 effects are read to their end, and the exhaust drawn from them looks like the game's (`compare/`, the same place).
 **Materials of collisions**: `Driver.exe` 0xE37550, 32 bytes each: bounce, friction, hold; for two things that touch they are multiplied. 9 car, 22 the deck of the ramp truck.
+
+### Voices, horns, parts of the city (2026-12-28)
+
+Confirmed on the files and in the program, unless it says guess.
+
+- **Bank `Pedestrian`** (4158179814): 59 recordings in three lists: event 0x71B0FD98 all of them, 0x738809FB 41 of men, 0x8E98046A 18 of women. In the record of a person (`PDMD`, 72 bytes) +0x40 is his event: 44 men, 29 women. At most 3 are heard at once, the nearest ones.
+- **`VSVH`, more fields:** +0x44 the air of a car that is passed (never for the player's own), +0x54 horn, +0x5C its end, +0x58 horn for two more reasons, +0x7C its own wind if it has one.
+- **The shared bank** of `SSIC` holds 36 recordings that nothing in it uses: the banks of the cars play them (horns, pops), 3873 times in all.
+- **Four classes of cars** (parameter 0xBF71C30C): 0 the player's, with everything; 1 the nearest others, up to six: engine, exhaust and the air of passing; 2 cars that a script names, with everything; 3 silent.
+- **Two parameters for every sound at a place:** 0xD4E9EA67 how fast it moves against the ears, 0 to 75 m/s; 0xC0DFB1CD the same along the line between them, divided by 330, below 0 when it comes closer.
+- **`Install/WWiseAmbient.sp`:** 13 pieces `AMBR` / `NONR` / `SBAK`, a bank each (`Amb_Region_001` and so on); seven of them are the same.
+- **`AMBV`** in `san_francisco.dngc` (GEGR / NONR): 128 records of 32 bytes: x, z of one corner and of the other, +0x10 event that starts, +0x14 that stops, +0x18 number, +0x1A rank, +0x1C hash of the name. The highest rank counts; event 0: not used. After +0x1000 lies a second list of rectangles, for the reverb (guess).
 
 ## People (2026-12-27)
 
@@ -201,6 +229,13 @@ Everything on the screen is made with "Menus Master": pages of objects and scene
 - **Masks:** a zone with mode 3-10 writes mask 0-7 with its pictures; an object with that bit in +0x23 is seen only there. So a bar is a mesh pushed under a mask.
 - **Scene:** +0x4c and +0x50 first and last frame, +0x40 its objects, each with tracks. **60 frames a second** (written at the start of every scene). A track: +12 what it moves (`CHANNELS` in `ui/scenes.py`), a fixed value or keys: frame, value, shape (tension, Hermite, straight, step, Bezier: as in LightWave) and four numbers.
 - **What the game does with them:** starts scenes, gives texts to objects, and sets a scene to a frame: `car_damage_bar` 0-100, `sp_resourcebar_animation` 0-160 (the longest of four bars). When which scene starts is **a guess** made after the names and the user's pictures.
+
+## Cards of the cars: `Install/gui.sp` (confirmed, 2026-12-28)
+
+- 921 pictures (`SPOI`: a flat mesh and a `TEXC`, DXT5), then `SSIC`, `NONR`: `UIDL` (how many, then 12 bytes each: CRC-32 of the name that begins with 0, number of the picture), `SPOL` (the numbers in order of their places), `SSLP`.
+- 221 of them are cards of cars, 512 x 256: the car on a grey background with the maker's sign, turned the other way than in our pictures. Small signs are 64 x 64.
+- Which card belongs to which car: `vehicleStats[id]` in the script `vehiclestats.lua`, `Picture1` (card), `Picture2` and `Picture3` (large and small sign), 146 cars. Without a card: 123, 131, 277, 289, 302.
+- **The paint on the card is written nowhere** that we have found: it is only in the picture. `FIRST` in `engine/src/cars.rs` has it as a number of the paint, compared by the colour of the body and by eye; where a car has no paint quite like its card, the nearest one was taken.
 
 ## Streets of the minimap: `media/NonCityGadgets.fchunk` (2026-12-28)
 

@@ -20,7 +20,7 @@ static DRIVE: Mutex<Option<Drive>> = Mutex::new(None);
 /// DSF_TELEMETRY: another address, for check_telemetry.py. Tests beside the screen never send to the real one
 fn to() -> Option<String> { if let Ok(s) = env::var("DSF_TELEMETRY") { return Some(s).filter(|s| !s.is_empty()); } (!TO.is_empty() && env::var_os("DSF_ASIDE").is_none()).then(|| TO.into()) }
 pub fn ready() -> bool { to().is_some() }
-fn note() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("telemetry.txt")) }
+fn note() -> Option<PathBuf> { crate::data::own("telemetry.txt") }
 pub fn level() -> Level { match LEVEL.load(Relaxed) { 1 => Nothing, 2 => Crashes, 3 => All, _ => Unasked } }
 /// The user's choice. Only what happens from now on is sent
 pub fn choose(l: Level) { LEVEL.store(l as u8, Relaxed); if let Some(n) = note() { let _ = fs::write(n, match l { All => "all", Crashes => "crashes", _ => "nothing" }); } }

@@ -16,7 +16,7 @@ fn app() -> Option<(String, String)> {
     (!APP.is_empty() && env::var_os("DSF_ASIDE").is_none()).then(|| (APP.into(), "discord-ipc-".into()))
 }
 pub fn ready() -> bool { app().is_some() }
-fn note() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("discord.txt")) }
+fn note() -> Option<PathBuf> { crate::data::own("discord.txt") }
 
 /// what: the first line; how: the second; got: over the picture; chase: the clock counts the chase and not the whole evening
 #[derive(Clone, Default, PartialEq, Debug)] pub struct Now { pub what: String, pub how: String, pub got: String, pub chase: bool }

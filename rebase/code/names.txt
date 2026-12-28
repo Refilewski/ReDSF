@@ -61,6 +61,7 @@ traffic game+0x758
 0x77AA50 traffic.addCar ; gives nothing when 500 exist
 0x775F10 traffic.carrierPlace ; (time, length of the lane, out): where on its lane a carrier is, read between marks of time. Cars hang on carriers
 
+
 interestingCars game+0x6d8 ; more kinds of cars for each district, besides the usual traffic (driversf-forza, traffic.md, 2)
 0x7ECDF0 interestingCars.step ; works every 39th call
 0x7EC170 interestingCars.region ; the first of 17 circles that holds the player
@@ -502,3 +503,62 @@ getaway +0x4a4 timer
 0x8BB7C0 noise.one
 0x8BB8A0 noise.octaves
 0x8BBAD0 noise.table ; start value 0x1E22B
+0x5467C0 grains.unpack ; 4-bit differences to samples, the first sample is given
+0x546970 grains.unpackLoop ; the same for a loop, up to 11025 samples
+0x546B20 grains.playLoop ; sample * 8 / 32768, 1024 at a time
+0x546C70 grains.playGrain ; sample * 8 / 32768; where two grains meet the factor goes from what fits the last sample (3 to 12) to 8
+
+# The song of the main menu, read 2026-12-28 (FORMATS.md, "Sounds")
+0x544830 music.frontEndState ; sets FrontEnd_State: MainMenu_Light while the progress in the story (game +0x36C, there +0x160) is below 2, else MainMenu_Dark
+
+# The sounds of Shift, read 2026-12-28 (engine/WORLD.md, "Shift"). `zapSound` is the object
+0x54BBB0 zapSound.begin ; what is heard all the time above: event 0xBAD29893 with one player, 0xAE78213E with two
+0x54BC60 zapSound.end ; events 0x640669B7 and 0xF1161FCF
+0x54BFC0 zapSound.flight ; how fast the eye flies, up to 2500, as the parameter 0x3D8374A2; the loop 0xD782C7DF from 0.8 m/s on, 0xB92F3BFD ends it
+0x54C920 zapSound.goal ; a new height is wanted (1-5): higher 0x08222E4E, to the top 0x795B11BA, lower 0x34516EB3, from the top 0x55F50607
+0x54CAB0 zapSound.height ; every frame: the parameter ZAP_Zoom_Level (0x446AE38B) = height - 1, and a fifth of the height as 0xABDCACE7; the metres above the ground as 0x07DE8284
+
+# Horns, voices, passing cars, parts of the city, read 2026-12-28 (FORMATS.md, "Voices, horns, parts of the city")
+0x555C00 carSounds.honk ; (car, why): why 1: hit by the player
+0x555C80 carSounds.passed ; why 3 when the player keeps to his side of the road, 4 when not
+0x5422F0 horn.start ; rolls dice: 80, 70, 6, 80 % for the reasons 1 to 4; nothing new for 0.3 to 0.8 s
+0x542400 horn.stop
+0x54EB10 scriptSounds.start ; horns, alarms and sirens of the missions
+0x5540C0 carSound.setClass ; 0 the player's, 1 near, 2 named by a script, 3 silent
+0x5535C0 carSound.startFull ; classes 0 and 2
+0x551EF0 carSound.startNear ; class 1
+0x554230 carSound.beatNear ; what class 1 tells its sounds
+0x84C450 soundPlace.speeds ; the parameters 0xD4E9EA67 and 0xC0DFB1CD
+0x84C740 soundPlace.distance ; the parameter 0x83449B11, up to 200 m
+0x81B160 voices.want ; (person, place, event), at most 16
+0x81B490 voices.beat ; the nearest three
+0x53B7D0 ambience.regionAt ; the list AMBV
+0x53B750 ambience.change ; stops the old part of the city, starts the new one
+
+# Money for driving well, read 2026-12-28 (engine/WORLD.md, "Tokens, garages, money"). Only in the free ride of one player (flag +0x63A)
+0x5088F0 progress.setWillpower ; (total, kind): kind 2 is money from driving
+0x788740 drift.step ; over 10 degrees and 13 m/s until below 7 degrees or 8.9 m/s; limits set in 0x7882A0
+0xE2BDD0 drift.extra ; 0, 0, 100, 150, 250, 500 by every 50 m
+0x787DC0 jump.step ; a straight line from the take-off; paid in 0x787BD0, extra 0xE2BC90
+0x78A830 overtake.step ; through the plane of the other car, less than 5 m aside; 5 with the flow, 10 against it
+0x78D6C0 boostScore.step ; from 1.5 s on, a point a metre
+0x78C410 reverseTurn.step ; 50
+0x78CB60 spin.step ; 162 degrees: 50, 342 degrees: 100
+0x78CFB0 roll.step ; over 225 degrees in the air, down on three wheels: 500
+0x7896F0 carHop.step ; over another car: 100
+
+# Damage by what was hit, read 2026-12-28 (engine/WORLD.md, "Damage")
+0x89EA90 contact.kind ; writes the kind of the thing hit at +0x37C
+0x89F71B damage.byKind ; the table +0x82C0 of the tuning: 1.15 for kinds 0-2, 1 for 3, 0.3 for 4 and 5
+
+# Squares of the city and what is broken in them, read 2026-12-28 (FORMATS.md, "Props")
+0x53A460 squares.find ; the loaded square with this number
+0x582C10 square.standAgain ; clears its bits of broken things
+0x582C70 square.loaded ; the same for a new one
+0x582D40 square.setBroken
+0x583120 squares.standAgain ; all of them: simulation.resetLevel
+0x58D230 prop.smash
+0x59EE00 loader.rank ; time to get to each square, 200 m free, at 71.5 m/s
+0x5A2F50 loader.freePlace ; an empty place, or that of the farthest square
+0x5A4830 loader.wanted ; squares up to 2.51 away
+0x5A4DC0 loader.step

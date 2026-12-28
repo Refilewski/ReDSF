@@ -90,11 +90,11 @@ impl Font {
 }
 
 /// One page of a package with everything its objects need
-pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: HashMap<u64, Vec<[f32; 6]>>, fonts: HashMap<String, Font>, pictures: HashMap<u64, Dds> }
+pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: HashMap<u64, Vec<[f32; 6]>>, fonts: HashMap<String, Font>, pictures: HashMap<u64, Dds>, /* the number of the game's text on an object */ ids: HashMap<usize, u32> }
 impl Page {
     pub fn read(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> { guarded(&format!("the interface, {page}"), || Page::open(game, package, block, page)) }
     fn open(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> {
-        let s = Pack::open(&game.join(format!("media/GUI_{package}.fchunk")))?; let said = media::strings(game)?; let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
+        let s = Pack::open(&game.join(format!("media/GUI_{package}.fchunk")))?; let said = media::strings(game, crate::lang::now())?; let mut ids = HashMap::new(); let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
         for e in crate::pack::root(&s)? {
             let p = s.part(&e)?; e.walk(&p, "SDFD", &mut |q| { if q.name(&p)? == block { sdf = Some(Block::new(&q.read(&p)?)?); } Ok(()) })?;
             e.walk(&p, "TEXC", &mut |t| { if let (Some(u), Some(d)) = (t.kid(&p, "UIDC")?, t.kid(&p, "DXTC")?) { pictures.insert(u64_(&u.read(&p)?, 0), Dds { bytes: d.read(&p)?.into_owned() }); } Ok(()) })?;
@@ -117,7 +117,7 @@ impl Page {
             let what = match (kind, res) {
                 ("CObjectSprite", Some(r)) => What::Picture { uid: s.resource(r + 0x2c).and_then(|i| s.ptr(i + 0x10)).map(|q| u64_(&s.b, q)), uv: std::array::from_fn(|i| s.f(r + 0x30 + 4 * i) as f32), colours: std::array::from_fn(|i| argb(s.u(r + 0x50 + 4 * i))), light: s.u(a + 0x6c) == 0 },
                 ("CObjectMesh2D", Some(r)) => s.ptr(r + 0x10).map_or(What::Nothing, |q| What::Shape(u64_(&s.b, q + 8))),
-                ("CObjectText", Some(r)) => { let t = s.ptr(r + 0x34).map_or(String::new(), |q| if s.u(r + 0x2c) == 1 { char::decode_utf16(s.b[q..].chunks_exact(2).map(|c| u16_(c, 0)).take_while(|c| *c != 0)).map(|c| c.unwrap_or('?')).collect() } else { text(&s.b[q..]) }); let t = t.strip_prefix("ID:").and_then(|n| n.trim().parse().ok()).and_then(|n: u32| said.get(&n)).cloned().unwrap_or(t);
+                ("CObjectText", Some(r)) => { let t = s.ptr(r + 0x34).map_or(String::new(), |q| if s.u(r + 0x2c) == 1 { char::decode_utf16(s.b[q..].chunks_exact(2).map(|c| u16_(c, 0)).take_while(|c| *c != 0)).map(|c| c.unwrap_or('?')).collect() } else { text(&s.b[q..]) }); let id = t.strip_prefix("ID:").and_then(|n| n.trim().parse::<u32>().ok()); if let Some(id) = id { ids.insert(number[&a], id); } let t = id.and_then(|n| said.get(&n)).cloned().unwrap_or(t);
                     What::Words { font: format!("{:08x}", font_number(&s.text(s.ptr(a + 0xc0).and_then(|n| s.ptr(n + 4))))), text: t, colour: argb(s.u(a + 0xc4)), side: match s.u(a + 0xc8) { 1 => 0.5, 2 => 1., _ => 0. }, scale: s.two(a + 0xd4, "CSizeBase2D<1>", 4).unwrap_or([1.; 2]) } }
                 _ => What::Nothing,
             };
@@ -149,7 +149,7 @@ impl Page {
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids })
     }
 }
 /// The number of a font is made of its name: CRC-32 that begins with 0
@@ -186,6 +186,8 @@ impl Stage {
     pub fn stop(&mut self, scene: &str) { self.on.retain(|o| o.name != scene); }
     /// Moves what a scene shows, in units of the 1280x720 screen: the corners of a wider window
     pub fn shift(&mut self, scene: &str, by: V2) { if let Some(o) = self.on.iter_mut().find(|o| o.name == scene) { o.shift = by; } }
+    /// The game's own texts in another language
+    pub fn speak(&mut self, all: &HashMap<u32, String>) { for (o, id) in &self.page.ids { if let (What::Words { text, .. }, Some(t)) = (&mut self.page.objects[*o].what, all.get(id)) { *text = t.clone(); } } }
     pub fn say(&mut self, object: &str, text: &str) { if let Some(&o) = self.page.names.get(object) { if self.said.get(&o).is_none_or(|t| t != text) { self.said.insert(o, text.into()); } } }
     /// An object and all that hangs on it
     pub fn hide(&mut self, object: &str, hidden: bool) { if let Some(&o) = self.page.names.get(object) { if hidden { self.hidden.insert(o); } else { self.hidden.remove(&o); } } }
@@ -258,7 +260,7 @@ impl Stage {
     pub fn draw(&self, s: &Sheet, w: i32, h: i32) {
         let Some(pipe) = &self.pipe else { return }; if s.draws.is_empty() { return; } let g = gpu(); g.bind(pipe); let k = (w as f64 / WIDE).min(h as f64 / TALL) as f32; let number = |u: Option<u64>| u.map_or(Some(NONE), |u| self.tex.get(&u).map(|i| i.tex)); let (_, _, at) = g.put(bytes(&s.corners));
         for d in &s.draws { let Some(tex) = number(d.uid) else { continue }; let masks: Vec<f32> = d.masks.iter().filter_map(|m| { let (n, u) = &s.masks[*m]; Some((n, number(*u)?)) }).flat_map(|(n, t)| n.iter().copied().chain([f32::from_bits(t)])).collect(); let m = if masks.is_empty() { at } else { g.put(bytes(&masks)).2 };
-            g.push(&Push { at, masks: m, screen: [w as f32, h as f32], k, tex, count: masks.len() as u32 / 11, light: d.light as u32 }); g.d.vkCmdDraw(g.cmd(), d.n as u32, 1, d.from as u32, 0); }
+            g.push(&Push { at, masks: m, screen: [w as f32, h as f32], k, tex, count: masks.len() as u32 / 11, light: d.light as u32 }); g.draw_from(d.from as u32, d.n as u32); }
     }
 }
 

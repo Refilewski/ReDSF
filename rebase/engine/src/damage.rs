@@ -8,7 +8,7 @@ const FAST: f64 = 0.074568; // 1 at 30 mph
 const KNEE: f64 = 1.9; // from here on (92 km/h) damage grows with the square of the speed
 const PART: f64 = 4. * 0.05 / SCALE; // a panel gets that many times what the car gets
 const CAR: [f64; 3] = [3.5, 4.9, 4.]; // against a car instead of WALL: hit in the front, the rear, the side (game.7b0+0x82a4)
-const WALL: f64 = 1.15; // against anything but a car
+const WALL: f64 = 1.15; // against a wall
 /// What state a panel is in
 pub mod state { pub const FIXED: u8 = 0; pub const LOOSE: u8 = 2; pub const HANGS: u8 = 3; pub const OFF: u8 = 4; }
 use state::*;

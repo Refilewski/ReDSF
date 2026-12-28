@@ -89,7 +89,7 @@ impl Iris {
             if n.light <= 1e-3 { continue; } let k = UNIT * n.scale; let (s, c) = n.turn.sin_cos(); let number = |i: usize| tex[i].map_or(!0, |i| self.tex[i].tex); let b = r.bends.as_ref();
             let time = b.map_or([0.; 4], |b| [0.05 * t * b.run[0], 0.1 * t * b.run[1], 0.1 * t * b.run[2], 0.1 * (0.5 * t).cos() * b.run[3]]).map(|x| x as f32); // 0x49DC90
             g.push(&Push { at: g.put(bytes(corners)).2, turn: [c * k * wide, -s * k * wide, s * k, c * k].map(|x| x as f32), give: n.give.map(|x| x as f32), run: n.run.map(|x| x as f32), by: b.map_or([0.; 4], |b| b.by), often: b.map_or([1.; 4], |b| b.often), time, light: (n.light * if i == SPARKS { 1. - 0.1 * self.motion.hole } else { 1. }) as f32, seen, tex: [number(0), number(1), number(2)], bends: b.is_some() as u32, mask: self.tex[self.eye.hole].tex, hole: if HOLED.contains(&i) { self.motion.hole as f32 } else { 0. } });
-            g.d.vkCmdDraw(g.cmd(), corners.len() as u32 / 8, 1, 0, 0);
+            g.draw(corners.len() as u32 / 8, 1);
         } }); Ok(())
     }
 }

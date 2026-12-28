@@ -21,7 +21,7 @@ The one plan for ReDSF (the user's wish, 2026-12-28). What there is and how it w
 
 ## New wishes
 
-- [ ] **People jump out of the textures** (the user, 2026-12-28: "ludzie wyskakuja poza tekstury"): probably when they jump aside from the car they end up in walls or outside the ground; not looked into yet. First a test over the whole city that counts people inside houses, under the ground and in the air, then the repair (`walkers`, `moves.rs`)
+- [x] **People jump out of the textures** (the user, 2026-12-28; repaired the same day in pull request 3): they walked and fled through walls, 31 497 of 1 014 408 moments over the whole city, now 0 (`check roads` counts it, also under the ground and in the air). They jump aside with the game's animations and shout: `rebase/engine/WORLD.md`, "Traffic and people". Still to do: the same jump measured in the running game
 - [ ] **Cinema camera** (the user, 2026-12-28): while driving, a camera that changes by itself from shot to shot. Not there yet: only films have such shots (`film.rs`, `studio.rs`; they can be used for it). First look up whether and how the original does it, and measure that
 - [~] **Shift, boost and ram compared with the game at the same places, as tests** (the user, 2026-12-28): look, animations, the interface and speed 1:1 ("it is to look the same"). Boost and ram done as drives of `compare/` (2026-12-28; the boost was too strong, repaired). **The camera of Shift is a test since 2026-12-28** (`python rebase/compare/pair.py shift`): eye 0.4-2.2 m apart on average, at most 0.5 % of the height. Left: signs, time and choosing cars as tests, the way home along the streets (`doZapReturn` from far away flies low along the streets, ours in an arc over the houses), the way into a car; **`check.exe shift` failed in its last run**: 1 of the flights, 3 moments without ground at [-2392.1, 66.5, 1754.2], where the collision data end (`known` false), to repair or not to count; and the look of the bar and the camera during boost and ram as pictures
 - [x] **The gas from the back of the car** (the user, 2026-12-28; the user does not know whether only Tanner's Challenger has it or other cars too: read it in the game). 137 of 150 cars have it, the traffic too; written with the game's own numbers, not judged. Next with `code/effects.py`: tyre smoke, sparks, hydrant and engine smoke from the game's numbers too, now made up
@@ -48,7 +48,8 @@ The one plan for ReDSF (the user's wish, 2026-12-28). What there is and how it w
 
 - [ ] Go through the table "Waiting for the verdict" below and write down what the user says
 - [x] Pictures of the real game: 54 of 2026-12-28 in `D:\Windows\Pictures\Screenshots\driver-reference` (only on the user's disk, never into the repository). Instruments, Tab map, chase, hint, radio, boost and Shift were redrawn after them (`rebase/engine/WORLD.md`, "The instruments after the game"); **the user judges them**. Still missing there: damaged cars from near
-- [~] **Pull request 1: a Metal renderer for macOS** (github.com/Refilewski/ReDSF/pull/1, read on 2026-12-28, not merged, not answered). Good code in our style, beside Vulkan; merged with our main in a trial copy it builds on Windows after one easy conflict in `main.rs`. The unit tests of the library pass there on Windows (104, 2026-12-28); pictures were not compared. The three things that were missing are on the branch `pr-1-metal` (pushed on 2026-12-28, commit 175e266, main and the pull request merged): `gpu::about()` for Metal, `telemetry.txt` through `data::own`, `cargo check --features vulkan` in the job `shaders` of `build.yml`. The workflow runs on it: github.com/Refilewski/ReDSF/actions/runs/52321660443, **failed without running** (read on 2026-12-28: GitHub had no free Mac for the job `shaders`, so nothing is known about the code; start it again). Before the merge: that run good, `shots.py` (the light of the day is a new version of `light.comp`), and the author builds the branch on a Mac, because the workflow does not build the Metal part. To decide by the user: `keys.txt`, which the text of the pull request does not name, and a package for macOS (needs macOS 26, unsigned)
+- [~] **Pull requests 1, 2 and 3 of naymapl** (read, added and closed on 2026-12-28; not merged, the user's word): Metal on macOS, keys that can be changed in the menu, seven languages, sharp logo, sound of 19 cars, horns, voices, breaking things, money for driving, sparks, shadows without rays, people who keep out of walls. Checked here on Windows: the 17 pictures are the same as before, tests as before. Changed by us: things on the street take no speed either (measured). **To measure in the running game (1:1), read from the program or made up until now:** money for driving (limits and sums), the jump aside of people and when they shout, how often they scold, how many sparks and bits fly, loudness of horns and of the cars made of grains, the paint each car begins with, shelters, phone boxes and hydrants in `compare/things.py`. Not a thing of the original: the window begins 40 m further down the street. To decide by the user: a package for macOS (needs macOS 26, unsigned)
+- [ ] **Script for sharper makers' badges** (naymapl writes it, 2026-12-28): makes `badges.png` from the player's own game files at the installation or the first start; the file itself never goes into the repository (rule 11 of `CLAUDE.md`)
 - [ ] **Release 0.1.2 r1** (the user chose the name, 2026-12-28): the program says `0.1.2-r1` since then, with telemetry, the Discord status and `--play`; tag `v0.1.2-r1`, title "ReDSF 0.1.2 r1". Published only when the user says so; `docs/faq.md` then has to say what is sent, `README.md` what is the newest
 - [x] Release 0.1.2 (the user, 2026-12-28: "dobra wydaj release 0.1.2 i daj do latest releases"): published as the latest one, with the repaired crash, the ten points and the game's own interface. Its text says that the new things were not played for long
 
@@ -65,9 +66,12 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 - [ ] Shift in Modern by day and in the afternoon: sunny walls burn out white from above; at sunset it is right (2026-12-28, seen while filming)
 - [ ] Shift: the trail of light on the own car; the steep street sutro_8l_north_01 tried again
 - [~] Damage: how much a blow does and which parts take it is the game's since 2026-12-28 (not judged). Left: scratches from scraping (0x8809F0), the wing on the side of the hit (`WORLD.md`), the game's own springs and stops of bonnets, boots, doors and bumpers (ours are made up), dents beside the real game, the wheel after damage
-- [ ] Props: a puddle round the hydrant, bits that break off, the real masses, sounds of the missing materials
+- [x] Props break into the game's own pieces and cost the car neither life nor speed (measured in the game: `python rebase/compare/things.py`); sparks as in the game, dust, bits of metal, glass and paper, tyre marks in every style (2026-12-28, not judged)
+- [x] Broken things stand again after driving away, by the rule of the game: the 18 nearest squares are remembered (2026-12-28, not judged)
+- [ ] Props: a puddle round the hydrant, the real masses, sounds of the missing materials
 - [ ] Police: barricades, helicopter, voices, felony that grows, speeding; what being caught costs
-- [ ] Garages: their upgrades, money from driving well; tokens: the game's films and challenges behind them
+- [x] Money from driving well: drifts, jumps, overtaking, near misses, turns, rolls (2026-12-28, not judged)
+- [ ] Garages: their upgrades; tokens: the game's films and challenges behind them
 - [ ] Mods: writing the game's textures out to be changed, an order chosen by the user, sounds, models
 - [x] Hints: a button on the pad (X, as in the game; with gears by hand X shifts down) and the game's own animation of HINT (2026-12-28, not judged)
 - [x] Pictures of the pad's buttons instead of words, Xbox and Sony: "Input Prompts" by Kenney, CC0 (the user, 2026-12-28: "take nice ones from the net"; not judged)
@@ -98,8 +102,10 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 ## Wave 4: a city that lives, the interface
 
 - [x] The game's own animations read (AGRA, `rebase/FORMATS.md`, "Animations"); people walk, run and stand with them (`rebase/engine/src/moves.rs`)
-- [ ] The rest of the game's animations: people who jump aside, turn round, take fright at a horn; feet on slopes; Tanner steering hand over hand and looking back in reverse, blows from the side, passengers; birds; sitting people
-- [ ] Horns, reverb, tunnels, voices, the game's model of wind; ambience by the game's own zones instead of the guessed ones (`beat` in `sound.rs`)
+- [x] People jump aside with the game's animations, never through a wall, and shout (2026-12-28, not judged)
+- [ ] The rest of the game's animations: people who turn round and take fright at a horn; feet on slopes; Tanner steering hand over hand and looking back in reverse, blows from the side, passengers; birds; sitting people
+- [x] Horns of the drivers, the air of a car that is passed, voices of the people, ambience by the game's own zones (2026-12-28, not judged)
+- [ ] Reverb, tunnels, the game's model of wind; the player's own horn (H)
 - [ ] The rest of the game's interface
 
 ## Wave 5: missions and the story

@@ -53,6 +53,10 @@ Hits against walls (`impulse`, `collide`) are fitted to 101 hits recorded in the
 
 Shift: 0.4-2.2 m on average, at most 0.5 % of the height; the lean has the opposite sign in the two columns of the table (a convention, not repaired in the script). The angle of view agrees everywhere. Not in the MCP server and not in `check_bridge.py` yet.
 
+## Things on the street (2026-12-28)
+
+`python things.py [how many] [x z]`: ours looks for things with a free way to them, the game drives into the same ones at 17-20 m/s, and its own watch (`PropSystem.AddWatch`) says what was knocked over. 13 blows: no damage in 11, no loss of speed in 11 (`../engine/WORLD.md`, "Damage"). The car is put back afterwards, repaired.
+
 ## Next: driving
 
 After every change run `check game` and the same tests again.

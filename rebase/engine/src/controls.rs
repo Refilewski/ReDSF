@@ -18,7 +18,10 @@ pub enum Action { Gas, Brake, Left, Right, Hand, Boost, Ram, Map, Shift, View, L
 use Action::*;
 /// The parts of the list of keys in the menu, in their order
 pub const GROUPS: [&str; 5] = ["Driving", "Camera and map", "Shift", "Music", "Menu"];
-impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | GearUp | GearDown => 0, Map | Hint | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] } }
+impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | GearUp | GearDown => 0, Map | Hint | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] }
+    /// When it counts: 1 in the car, 2 above the city, 3 always. The same key may do one thing here and another there
+    fn when(self) -> u8 { match self { Shift | Next | Previous | Song | Pause => 3, _ if self.group() == GROUPS[2] => 2, _ => 1 } }
+}
 
 /// For each action, in the order of the enum: what it does, for the menu; the game's names for it, with the place in the pair of an axis; the keys when the file does not say.
 /// Without a name the file is not asked: the user wants W S A D to drive and the arrows to turn the camera (2026-12-28), the other way round than the game, and M for the music, because W is the gas
@@ -28,7 +31,7 @@ const TABLE: [Line; 32] = [
     (Hand, "Handbrake", &[("Vehicle_HandBrake", 0)], &[0x39]), (Boost, "Boost", &[("Activate_Boost", 0)], &[0x1D]), (Ram, "Ram: hold, let go", &[("Activate_Ram", 0)], &[0x38]), (Map, "The map unfolds, while held", &[("Zoom_Minimap", 0)], &[0x0F]),
     (Shift, "Up, and into another car", &[("Zap_In", 0), ("Zap_In_Ext", 0)], &[0x2A, MOUSE + 1]),
     (View, "Next camera", &[("Camera_Change", 0)], &[0x30]), (LookLeft, "Look left", &[], &[0x14B]), (LookRight, "Look right", &[], &[0x14D]), (LookBack, "Look back", &[], &[0x150]), (LookOff, "Mouse does not turn the camera", &[("Camera_DisableControl", 0)], &[MOUSE + 2]), (LookUp, "Look, camera up", &[], &[0x148]), (LookDown, "Look, camera down", &[], &[]),
-    (Ahead, "Ahead", &[("Zap_Move_BackForward", 1)], &[0x11]), (Back, "Back", &[("Zap_Move_BackForward", 0)], &[0x1F]), (AsideLeft, "To the left", &[("Zap_Move_LeftRight", 0)], &[0x1E]), (AsideRight, "To the right", &[("Zap_Move_LeftRight", 1)], &[0x20]),
+    (Ahead, "Ahead", &[("Zap_Move_BackForward", 1)], &[0x11]), (Back, "Backwards", &[("Zap_Move_BackForward", 0)], &[0x1F]), (AsideLeft, "To the left", &[("Zap_Move_LeftRight", 0)], &[0x1E]), (AsideRight, "To the right", &[("Zap_Move_LeftRight", 1)], &[0x20]),
     (TurnLeft, "Turn left", &[("Zap_Look_LeftRight", 0)], &[0x14B]), (TurnRight, "Turn right", &[("Zap_Look_LeftRight", 1)], &[0x14D]), /* the game's Zap_Up goes nearer, Zap_Down away: its own hints show it so */ (Higher, "Higher", &[("Zap_Down", 0)], &[0x150]), (Lower, "Lower", &[("Zap_Up", 0)], &[0x148]), (Home, "Back to your car", &[("Zap_Return", 0)], &[0x2C]),
     (Next, "Next song", &[("Jukebox_NextTrack", 0)], &[0x12]), (Previous, "Song before", &[("Jukebox_PrevTrack", 0)], &[0x10]), (Song, "Music on or off", &[], &[0x32]), (GearUp, "Gear up, by hand", &[], &[0x13]), (GearDown, "Gear down, by hand", &[], &[0x21]), (Hint, "Hint", &[], &[0x29]), (Pause, "This menu", &[("PauseButton", 0)], &[0x01]),
 ];
@@ -78,7 +81,12 @@ fn code(name: &str) -> Option<u16> {
     if let Some(d) = name.strip_prefix("NUMPAD").and_then(|d| d.parse::<usize>().ok()) { return [0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49].get(d).copied(); }
     match name.strip_prefix('F')?.parse::<u16>().ok()? { n @ 1..=10 => Some(0x3A + n), n @ 11..=12 => Some(0x4C + n), _ => None }
 }
-fn called(code: u16) -> String {
+/// The name of a key for keys.txt, the other way round than `code`; None: a key that has no name here
+fn spelled(k: u16) -> Option<String> {
+    if let Some(q) = KEYS.iter().find(|q| q.1 == k) { return Some(q.0.into()); } if let Some(c) = ROWS.iter().find_map(|r| r.1.chars().nth(k.checked_sub(r.0)? as usize)) { return Some(c.into()); }
+    (1..=12).map(|n| format!("F{n}")).chain((0..10).map(|n| format!("NUMPAD{n}"))).find(|n| code(n) == Some(k))
+}
+pub fn called(code: u16) -> String {
     if let Some(k) = KEYS.iter().find(|k| k.1 == code) { return k.2.into(); }
     if let Some(c) = ROWS.iter().find_map(|r| r.1.chars().nth(code.checked_sub(r.0)? as usize)) { return c.into(); }
     match code { 0x3B..=0x44 => format!("F{}", code - 0x3A), 0x57 | 0x58 => format!("F{}", code - 0x4C), _ => (0..10).find(|d| self::code(&format!("NUMPAD{d}")) == Some(code)).map_or(format!("key {code}"), |d| format!("{d} (digits)")) }
@@ -94,17 +102,46 @@ fn fill<'a>(text: &str, lists: impl Iterator<Item = (&'a mut Vec<u16>, &'static 
     }
 }
 
+/// A line of keys.txt: the number of the action and its keys
+fn said(l: &str) -> Option<(usize, Vec<u16>)> {
+    let mut w = l.split('#').next().unwrap_or("").split_whitespace(); let n = w.next()?; let a = TABLE.iter().position(|t| format!("{:?}", t.0).eq_ignore_ascii_case(n))?; let w: Vec<String> = w.map(str::to_uppercase).collect();
+    if w == ["NONE"] { return Some((a, vec![])); } let k: Vec<u16> = w.iter().map(|n| code(n)).collect::<Option<_>>()?; (!k.is_empty()).then_some((a, k))
+}
+
 /// pad: was a pad the last thing the player used, and whose signs are on it: then the hints name its buttons
-pub struct Controls { keys: Vec<Vec<u16>>, pads: Vec<Vec<u16>>, pub pad: Option<Kind> }
-impl Default for Controls { fn default() -> Controls { Controls { keys: TABLE.iter().map(|l| l.3.to_vec()).collect(), pads: PADS.iter().map(|l| l.1.to_vec()).collect(), pad: None } } }
+/// was: the keys without keys.txt
+pub struct Controls { keys: Vec<Vec<u16>>, was: Vec<Vec<u16>>, pads: Vec<Vec<u16>>, pub pad: Option<Kind> }
+impl Default for Controls { fn default() -> Controls { let keys: Vec<Vec<u16>> = TABLE.iter().map(|l| l.3.to_vec()).collect(); Controls { was: keys.clone(), keys, pads: PADS.iter().map(|l| l.1.to_vec()).collect(), pad: None } } }
 impl Controls {
     /// The user's own files, read where the game keeps them. Without them: the original's defaults
-    pub fn load(game: &Path) -> Controls { let text = |n: &str| std::fs::read(crate::system::real(&game.join(n))).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")) }
+    pub fn load(game: &Path) -> Controls { let text = |n: &str| std::fs::read(crate::system::real(&game.join(n))).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); let mut c = Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")); if let Some(t) = crate::data::keys() { c.own(&t); } c }
     /// ACTION name, BUTTON or AXIS, one or two controls, END. An action the file leaves out, or gives a key we do not know, keeps its defaults; NULL takes the key away
     pub fn read(keys: &str, pads: &str) -> Controls {
         let mut c = Controls::default(); fill(keys, c.keys.iter_mut().zip(TABLE.iter().map(|l| l.2)), &|k| k < PAD); fill(pads, c.pads.iter_mut().zip(PADS.iter().map(|l| l.0)), &|k| k >= PAD);
-        for (now, was) in [(&mut c.keys, 0x01), (&mut c.pads, PAD + 6)] { if now[Pause as usize].is_empty() { now[Pause as usize] = vec![was]; } } c // without the menu nobody could leave
+        for (now, was) in [(&mut c.keys, 0x01), (&mut c.pads, PAD + 6)] { if now[Pause as usize].is_empty() { now[Pause as usize] = vec![was]; } } c.was = c.keys.clone(); c // without the menu nobody could leave
     }
+    /// keys.txt next to the program stands above everything: a line for each action, its name in `Action` and one or more keys, "Gas UP" or "Map TAB M"; NONE takes the key away. A line that is not understood changes nothing
+    pub fn own(&mut self, text: &str) {
+        for l in text.lines() { if let Some((a, k)) = said(l) { self.keys[a] = k; } }
+    }
+    /// The text of keys.txt after a change in the menu: a line for each action whose keys are the player's own. What the player wrote beside them stays
+    pub fn text(&self, old: &str) -> String {
+        let line = |a: usize| format!("{:?} {}", TABLE[a].0, if self.keys[a].is_empty() { "NONE".into() } else { self.keys[a].iter().filter_map(|k| spelled(*k)).collect::<Vec<_>>().join(" ") }); let (mut out, mut done) = (String::new(), HashSet::new());
+        for l in old.lines() { match said(l) { None => { out += l; out.push('\n'); } Some((a, k)) => if self.keys[a] != self.was[a] && done.insert(a) { out += &if k == self.keys[a] { l.into() } else { line(a) + &l.find('#').map_or(String::new(), |i| format!(" {}", &l[i..])) }; out.push('\n'); } } }
+        for a in (0..TABLE.len()).filter(|a| self.keys[*a] != self.was[*a] && !done.contains(a)) { out += &line(a); out.push('\n'); } out
+    }
+    /// Gives an action this key in place of those it had. When another action had it that counts at the same time, the two change keys, or the other one is left without. Says what happened; a mistake: why this key cannot be used
+    pub fn put(&mut self, a: Action, k: u16) -> Result<String, String> {
+        if k == 0x01 || k == 0x57 { return Err(format!("{} always does the same", called(k))); } if k >= PAD || spelled(k).is_none() { return Err("This key has no name here, take another one".into()); }
+        let i = a as usize; if self.keys[i] == [k] { return Ok(String::new()); } let old = self.keys[i].first().copied().filter(|o| *o != k); let hit = |c: &Controls, b: Action, k: u16| TABLE.iter().map(|l| l.0).find(|o| *o != b && o.when() & b.when() != 0 && c.keys[*o as usize].contains(&k)); let mut news = vec![];
+        self.keys[i] = vec![k];
+        while let Some(b) = hit(self, a, k) {
+            let q = b as usize; self.keys[q].retain(|x| *x != k); if let Some(o) = old.filter(|o| self.keys[q].is_empty() && hit(self, b, *o).is_none()) { self.keys[q] = vec![o]; }
+            news.push(format!("{}: now {}", TABLE[q].1, self.keys[q].first().map_or("no key".into(), |x| called(*x))));
+        } Ok(news.join("; "))
+    }
+    /// All keys as they are without keys.txt
+    pub fn forget(&mut self) { self.keys = self.was.clone(); }
     /// The first button of an action, for the buttons of a wheel, which count as those of a pad
     pub fn button(&self, a: Action) -> u16 { self.pads[a as usize].first().copied().unwrap_or(0) }
     fn both(&self, a: Action) -> impl Iterator<Item = &u16> { self.keys[a as usize].iter().chain(&self.pads[a as usize]) }
@@ -119,13 +156,27 @@ impl Controls {
     pub fn axis(&self, less: Action, more: Action, down: &Held) -> f64 { self.much(more, down) - self.much(less, down) }
     /// The first key of an action, or the first button when the pad was used last, for hints
     pub fn name(&self, a: Action) -> String { match self.pad { Some(kind) => self.pads[a as usize].first().map(|k| icon(*k, kind)), None => self.keys[a as usize].first().map(|k| called(*k)) }.unwrap_or("no key".into()) }
-    /// For the page "Keys": what, with what. Actions that no keyboard has are left out
-    pub fn list(&self) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.keys).filter(|(l, k)| !l.3.is_empty() || !k.is_empty()).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no key".into() } else { k.iter().map(|k| called(*k)).collect::<Vec<_>>().join(", ") })).collect() }
+    /// For the page "Keys": what, with what
+    pub fn list(&self) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.keys).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no key".into() } else { k.iter().map(|k| called(*k)).collect::<Vec<_>>().join(", ") })).collect() }
     pub fn buttons(&self, kind: Kind) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.pads).filter(|(l, _)| l.0 != LookOff).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no button".into() } else { k.iter().map(|k| icon(*k, kind)).collect::<Vec<_>>().join(" ") })).collect() }
 }
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn own_keys_stand_above() { let mut c = Controls::default(); c.own("# mine\nGas UP\nlookup w # camera\nHand SPACE X\nBrake NOKEY\nNothing UP\nLeft"); assert!(c.is(Gas, 0x148) && !c.is(Gas, 0x11) && c.is(LookUp, 0x11) && c.is(Hand, 0x39) && c.is(Hand, 0x2D) && c.is(Brake, 0x1F) && c.is(Left, 0x1E)); }
+    #[test] fn a_key_from_the_menu() {
+        let mut c = Controls::default(); for l in &TABLE { for k in l.3 { assert!(!TABLE.iter().any(|o| o.0 != l.0 && o.0.when() & l.0.when() != 0 && o.3.contains(k)), "{:?} shares a key", l.0); } }
+        assert_eq!(c.put(Gas, 0x148).unwrap(), "Look, camera up: now W"); assert!(c.is(Gas, 0x148) && !c.is(Gas, 0x11) && c.is(LookUp, 0x11) && !c.is(LookUp, 0x148) && c.is(Ahead, 0x11) && c.is(Lower, 0x148)); // above the city nothing changes
+        assert_eq!(c.put(Hand, 0x2D).unwrap(), ""); assert_eq!(c.put(LookDown, 0x39).unwrap(), ""); assert_eq!(c.put(LookDown, 0x1D).unwrap(), "Boost: now Space");
+        assert_eq!(c.put(Gas, 0x2A).unwrap(), "Up, and into another car: now Left mouse button"); assert!(c.is(Shift, MOUSE + 1) && !c.is(Shift, 0x2A)); // it still has the button of the mouse
+        let mut d = Controls::default(); assert_eq!(d.put(Gas, 0x32).unwrap(), "Music on or off: now no key"); // W moves ahead above the city, where the music counts too
+        for k in [0x01, 0x57, 0x15B, PAD] { let was = d.keys.clone(); assert!(d.put(Brake, k).is_err()); assert_eq!(d.keys, was); }
+        for c in [c, d] { let mut e = Controls::default(); e.own(&c.text("")); assert_eq!(e.keys, c.keys); }
+    }
+    #[test] fn the_players_words_stay() {
+        let mut c = Controls::default(); let t = "# mine\nGas UP # the arrow\nnot a line\n\nBrake DOWN\nBrake x\nHand space\n"; c.own(t); assert_eq!(c.text(t), "# mine\nGas UP # the arrow\nnot a line\n\nBrake X\n"); // the last line for the brake counts; the handbrake has that key anyway
+        c.put(Gas, 0x24).unwrap(); assert_eq!(c.text(t), "# mine\nGas J # the arrow\nnot a line\n\nBrake X\n"); c.forget(); assert_eq!(c.text(t), "# mine\nnot a line\n\n"); assert!(c.is(Gas, 0x11));
+    }
     #[test] fn the_table_follows_the_enum() { for (i, l) in TABLE.iter().enumerate() { assert_eq!(l.0 as usize, i, "{:?}", l.0); assert_eq!(l.0 == Pause, i == TABLE.len() - 1); } }
     #[test] fn the_users_file_wins() {
         let c = Controls::read("# BUTTON_X\nACTION Vehicle_Accelerate\n BUTTON\n BUTTON_UP\nEND ACTION Vehicle_HandBrake\n BUTTON\n BUTTON_N\nEND\nACTION Zap_Move_LeftRight\nAXIS BUTTON_J BUTTON_L END\nACTION Activate_Ram BUTTON NULL END\nACTION Vehicle_Horn BUTTON BUTTON_H END ACTION Activate_Boost BUTTON BUTTON_WHAT END ACTION PauseButton BUTTON NULL END ACTION Zap_Down BUTTON BUTTON_F5", "");
@@ -135,7 +186,7 @@ impl Controls {
     }
     #[test] fn every_key_has_one_name() {
         let mut names: Vec<String> = KEYS.iter().map(|k| k.0.to_string()).chain(ROWS.iter().flat_map(|r| r.1.chars().map(String::from))).chain((1..=12).map(|n| format!("F{n}"))).chain((0..10).map(|n| format!("NUMPAD{n}"))).collect(); let n = names.len();
-        let mut codes: Vec<u16> = names.iter().map(|k| code(k).unwrap_or_else(|| panic!("{k}"))).collect(); codes.sort(); codes.dedup(); assert_eq!(codes.len(), n); names = codes.iter().map(|c| called(*c)).collect(); names.sort(); names.dedup(); assert_eq!(names.len(), n);
+        let mut codes: Vec<u16> = names.iter().map(|k| code(k).unwrap_or_else(|| panic!("{k}"))).collect(); codes.sort(); codes.dedup(); assert_eq!(codes.len(), n); for k in &codes { assert_eq!(code(&spelled(*k).unwrap()), Some(*k)); } names = codes.iter().map(|c| called(*c)).collect(); names.sort(); names.dedup(); assert_eq!(names.len(), n);
         for (n, c) in [("W", 0x11), ("H", 0x23), ("B", 0x30), ("F1", 0x3B), ("F12", 0x58), ("0", 0x0B)] { assert_eq!(code(n), Some(c), "{n}"); assert_eq!(called(c), n); }
     }
     #[test] fn a_key_with_depth() { let c = Controls::default(); let mut d = Held { keys: HashSet::from([0x11, 0x1E]), depth: HashMap::from([(0x11, 0.3), (0x20, 0.5)]), ..Held::default() }; assert_eq!((c.much(Gas, &d), c.axis(Left, Right, &d)), (0.3, -0.5)); d.depth.insert(0x11, 0.); assert_eq!(c.much(Gas, &d), 0.); d.pad[RT] = 0.7; assert_eq!(c.much(Gas, &d), 0.7); }
