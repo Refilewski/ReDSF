@@ -58,6 +58,7 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 - [ ] Shift: the trail of light on the own car; the steep street sutro_8l_north_01 tried again
 - [ ] Damage: dents beside the real game; hanging bonnets, boots, doors and bumpers with the game's own springs and stops (ours are made up); the wheel after damage
 - [x] Props break into the game's own pieces and cost the car no life; sparks as in the game, dust, bits of metal, glass and paper, tyre marks in every style (2026-12-28, not judged)
+- [x] Broken things stand again after driving away, by the rule of the game: the 18 nearest squares are remembered (2026-12-28, not judged)
 - [ ] Props: a puddle round the hydrant, the real masses, sounds of the missing materials
 - [ ] Police: barricades, helicopter, voices, felony that grows, speeding; what being caught costs
 - [x] Money from driving well: drifts, jumps, overtaking, near misses, turns, rolls (2026-12-28, not judged)

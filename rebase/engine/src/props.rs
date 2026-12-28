@@ -111,6 +111,11 @@ impl Props {
     }
     /// This part of the city was read again: everything in it stands
     pub fn whole(&mut self, cell: usize) { let all = &self.all; self.down.retain(|i, _| all[(i & WHOLE) as usize].cell != cell); self.wrecks.retain(|i| all[*i as usize].cell != cell); self.jets.retain(|j| all[j.0 as usize].cell != cell); }
+    /// The game forgot this square: everything in it stands again, seen from the next `moved` on
+    pub fn stand(&mut self, cell: usize) {
+        let all = &self.all; let here = |i: u32| all[(i & WHOLE) as usize].cell == cell; for (_, b) in self.down.iter_mut().filter(|b| here(*b.0)) { (b.at, b.turn, b.vel, b.ang, b.sleeps, b.told, b.back) = (b.from, [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], [0.; 3], [0.; 3], true, false, true); }
+        self.wrecks.retain(|i| !here(*i)); self.jets.retain(|j| !here(j.0));
+    }
     /// Everything knocked over near a place, for the takes: which one, its middle, how it is turned
     pub fn poses(&self, near: V3) -> Vec<(u32, V3, V3, V3)> { let mut l: Vec<_> = self.down.iter().filter(|b| !b.1.back && len(sub(b.1.at, near)) < 150.).map(|(i, b)| (*i, b.at, b.turn[0], b.turn[1])).collect(); l.sort_by_key(|q| q.0); l }
     /// Shows a moment of a take: these lie or fly like this, everything else stands
@@ -149,6 +154,6 @@ mod tests {
         let mut p = Props::new(vec![s]); let mut c = Vehicle::new(&d, &Flat); c.place(&Flat, [0.; 3], 0.); c.vel = [0., 0., 18.]; let mut hidden = false;
         for k in 0..240 * 14 { c.step(&Flat, Input::default()); let was = c.blows.len(); p.car(&mut c); assert_eq!(c.blows.len(), was, "a shelter costs life"); p.step(&Flat, crate::vehicle::STEP); if k % 8 == 0 { hidden |= p.moved().iter().any(|m| m.bit == 0 && m.hidden); } }
         assert!(hidden && p.broken() == (1, 3) && p.fallen() == 1 && c.vel[2] < 17.9, "{:?} {:?}", p.broken(), c.vel); let b = |k: u32| &p.down[&(k << PART)]; assert_eq!(b(1).at, b(1).from); for k in [2, 3] { let low = b(k).corners().iter().fold(9f64, |a, q| a.min(q[1])); assert!(b(k).sleeps && low.abs() < 0.15 && len(sub(b(k).at, b(k).from)) > 1., "piece {k}: {:.2?}, lowest {low:.2}", b(k).at); }
-        let take = p.poses(b(2).at); assert_eq!(take.len(), 4); p.moved(); p.show(&[]); assert!(p.moved().iter().all(|m| m.hidden == (m.bit > 0)) && p.fallen() == 0 && p.broken() == (0, 0)); p.show(&take); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit == 0)));
+        let take = p.poses(b(2).at); assert_eq!(take.len(), 4); p.moved(); p.show(&[]); assert!(p.moved().iter().all(|m| m.hidden == (m.bit > 0)) && p.fallen() == 0 && p.broken() == (0, 0)); p.show(&take); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit == 0))); p.stand(0); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit > 0) && m.at == m.from) && p.fallen() == 0 && p.broken() == (0, 0) && p.moved().is_empty());
     }
 }
