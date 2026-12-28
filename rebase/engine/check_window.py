@@ -3,57 +3,12 @@
 Then twice more: with the best settings (DLSS 5, FSR 4 and generated pictures together, when the folder nr is there), and with a mistake made on purpose, which has to end the program and be in its log.
 A copy of the program runs beside the screen (DSF_ASIDE) from a folder of its own, so the user's keyboard, settings and open window stay alone.
 """
-import _winapi, ctypes, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
-from ctypes import wintypes
+import json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
 from paths import GAME
-
-user = ctypes.windll.user32; user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # otherwise Windows scales the places of the clicks
-user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t)
-UP, DOWN, LEFT, RIGHT, ENTER, ESC, F2, W, B, E, Z, SPACE, SHIFT, CTRL, ALT, M = 0x148, 0x150, 0x14B, 0x14D, 0x1C, 0x01, 0x3C, 0x11, 0x30, 0x12, 0x2C, 0x39, 0x2A, 0x1D, 0x38, 0x32
-MAIN = ["Resume", "Shift", "Repair the car", "Back to start", "Cars", "Garages", "Places", "Weather and traffic", "Photo and film", "Graphics", "Sound and music", "Controls", "View and instruments", "Mods", "About", "Exit"]  # the menu while driving
-bad = []
-
-
-def check(what, ok, seen=""): print(f"{'ok    ' if ok else 'WRONG '} {what} {'' if ok else seen}", flush=True); ok or bad.append(what)
-
-
-def window(pid):
-    found = []; kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def see(h, _):
-        p = wintypes.DWORD(); user.GetWindowThreadProcessId(h, ctypes.byref(p)); name = ctypes.create_unicode_buffer(64); user.GetClassNameW(h, name, 64)
-        if p.value == pid and name.value == "dsf": found.append(h)
-        return True
-    user.EnumWindows(kind(see), 0); return found[0] if found else None
-
-
-def title(h): t = ctypes.create_unicode_buffer(400); user.GetWindowTextW(h, t, 400); return t.value
-
-
-def press(h, *keys, hold=.03):
-    for k in keys:
-        l = (k & 0xFF) << 16 | (k >> 8 & 1) << 24 | 1; user.PostMessageW(h, 0x100, 0, l); time.sleep(hold); user.PostMessageW(h, 0x101, 0, l | 3 << 30); time.sleep(.05)
-
-
-def menu(h, row): press(h, ESC, *[DOWN] * MAIN.index(row), ENTER); time.sleep(.2)
-
-
-def click(h, x, y): at = y << 16 | x; user.PostMessageW(h, 0x200, 0, at); user.PostMessageW(h, 0x201, 1, at); user.PostMessageW(h, 0x202, 0, at); time.sleep(.15)
-
-
-def point(h, x, y): user.PostMessageW(h, 0x200, 0, y << 16 | x); time.sleep(.15)
-
-
-def discord(name, got):
-    """Stands for Discord: takes the messages of the program and answers each"""
-    pipe = _winapi.CreateNamedPipe(rf"\\.\pipe\{name}0", _winapi.PIPE_ACCESS_DUPLEX, _winapi.PIPE_WAIT, 1, 65536, 65536, 0, _winapi.NULL); _winapi.ConnectNamedPipe(pipe, overlapped=False)
-    try:
-        while True:
-            kind, size = struct.unpack("<II", _winapi.ReadFile(pipe, 8)[0]); got.append((kind, json.loads(_winapi.ReadFile(pipe, size)[0]))); a = b'{"cmd":"DISPATCH","evt":"READY"}'; _winapi.WriteFile(pipe, struct.pack("<II", 1, len(a)) + a)
-    except OSError: pass  # the program has ended
-
+from trywindow import *
 
 def log(q): return "".join(f.read_text(encoding="utf-8", errors="replace") for f in (Path(tmp) / "logs").glob(f"*_window_{q.pid}.log"))
 
@@ -92,7 +47,8 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Graphics", "Music", "Controls", "View", "Mods", "About") for x in (f"Go({p})", "Close")], done()[n:])
         n = len(done()); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); time.sleep(5); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); check("time passes, then stands again", done()[n:] == ["Go(World)", "Loud(6, 10)", "Close", "Go(World)", "Loud(6, 0)", "Close"] and p.poll() is None and "light of the hour" not in log(p), done()[n:])
         press(h, ESC); click(h, 200, 426); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look()); press(h, ESC, ESC); time.sleep(.7); print("      " + title(h))
-        lines = [m[1]["args"]["activity"] for m in told if m[0] == 1]; check("the status for Discord", told and told[0] == (0, {"v": 1, "client_id": "123"}) and len(lines) > 1 and lines[0]["details"] == "Looking at the city" and lines[-1]["details"] != lines[0]["details"], told)
+        menu(h, "Cars"); until(lambda: any("Choosing a car" in json.dumps(m[1]) for m in told), 15); press(h, ESC, ESC)  # Discord takes a change only every 5 s
+        lines = [m[1]["args"]["activity"] for m in told if m[0] == 1]; check("the status for Discord", told and told[0] == (0, {"v": 1, "client_id": "123"}) and len(lines) > 1 and lines[0]["details"] == "Looking at the city" and lines[-1]["details"] != lines[0]["details"] and "Choosing a car" in [l["details"] for l in lines] and "film tokens" in lines[0]["assets"]["large_text"] and len(lines[0]["buttons"]) == 2, told)
         # the page of the music is longer than the screen: a slider goes where it is clicked, the mouse chooses a row without a click, the wheel scrolls and the row under the mouse is the one that is clicked
         menu(h, "Sound and music"); click(h, 358, 172); point(h, 200, 200); point(h, 200, 172); press(h, RIGHT); user.PostMessageW(h, 0x20A, (-240 & 0xFFFF) << 16, 0); time.sleep(.2); click(h, 200, 594); press(h, ESC, ESC)
         press(h, ESC, UP, ENTER)

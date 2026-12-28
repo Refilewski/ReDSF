@@ -2,6 +2,7 @@
 //!   ReDSF.exe                       the window. When a newer ReDSF.exe is built it starts that one by itself (--resume), in the same place
 //!   ReDSF.exe --shot picture.png [--size 1280x720] [--car 62] [--paint 0] [--body 0] [--place 0 | --at x,z,heading] [--camera 0 [--look yaw,pitch]] [--steps 480] [--hit x,y,z,nx,ny,nz,speed;... [--then 240] [--hurt]] [--gas 1] [--brake 1] [--steer 1] [--plain] [--mph] [--gears] [--wide] [--menu graphics] [--song 2] [--traffic 36 [--people 36 [--portrait 0 | driver | side | hands | grip | palm]]] [--frames 300 [--slide | --stop]] [--style "look=original quality=low blur=1"]
 //!                                   with --photo round,height,distance,tilt,angle,blur,hour,size: through the photo mode (photo.rs)
+//!   ReDSF.exe --play x.play --out x.mp4   the game played after a script and recorded, with instruments, Shift and menu (play.rs)
 //!   ReDSF.exe --remote              no window, orders on the standard input (remote.rs)
 //!   ReDSF.exe --vr [pretend]        the window and a headset (xr.rs); pretend: one that is not there, for looking at the pictures. With --shot: both eyes side by side
 //!   ReDSF.exe --pads [seconds]      which pads are there and what is pressed on them (pad.rs)
@@ -12,7 +13,7 @@ use dsf::{people::{self, Crowd, Figure}, props::Props, litter::{Litter, Marks}, 
 use std::{collections::HashMap, f64::consts::PI, fs::File, io::{BufWriter, Write}, path::Path, sync::Arc, time::Instant};
 
 use dsf::xr::{self, Base, Eye, Headset, Sheet};
-mod above; mod clock; mod goals; mod patrol; mod icons; mod menu; mod photo; mod remote; mod studio;
+mod above; mod clock; mod goals; mod patrol; mod icons; mod menu; mod photo; mod play; mod remote; mod studio;
 use studio::Do; use menu::{Act, Menu, Page, Splash};
 
 const SPOTS: [(&str, V3, f64); 10] = [ // x, height to look from, z; heading. The height itself comes from the collision data
@@ -258,7 +259,7 @@ impl Game {
             Act::Fly => { self.menu.open = false; self.around = None; self.fly(); } Act::Camera if self.vr => self.behind = !self.behind, Act::Camera => self.camera = (self.camera + 1) % 3, Act::Blink(k) => self.blink = if self.blink.0 == k { (0, 0., 0.) } else { (k, 0., self.car.heading()) }, Act::Mph => self.hud.mph = !self.hud.mph, Act::Gears => { self.hands[0] = 1. - self.hands[0]; data::keep_hands(self.hands); } Act::Depth => { self.hands[2] = 1. - self.hands[2]; data::keep_hands(self.hands); } Act::Force(v) => { self.hands[1] = v as f64 / 10.; data::keep_hands(self.hands); } Act::Teach => self.teach = 1, Act::Untaught => self.teach = 2, Act::Gear(by) => { self.car.next_gear(by); } Act::Effects => self.effects = !self.effects, Act::Map => self.hud.wide = !self.hud.wide, Act::Bare => self.clean = !self.clean,
             Act::Loud(i, v) => { self.loud[i] = v as f64 / 10.; if let Some(s) = &self.sound { s.loud(self.loud[0]); s.music(self.loud[1]); } data::keep_loudness(self.loud); }
             Act::Song(i) => if let Some(s) = &self.sound { s.song(i); }, Act::Skip(by) => if let Some(s) = &self.sound { s.skip(by); }, Act::Pause => if let Some(s) = &self.sound { s.pause(); }, Act::Mixed => if let Some(s) = &self.sound { s.mixed(); },
-            Act::Record => self.tape = if self.tape.is_some() { None } else { Some(Tape::new().map_err(|e| format!("Cannot save the recording: {e}"))?) }, Act::Discord => self.discord.flip(), Act::Centre => { self.centre = true; self.menu.open = false; } Act::None | Act::Exit | Act::Full | Act::Apply | Act::Twin | Act::Folder | Act::Vr => {}
+            Act::Record => self.tape = if self.tape.is_some() { None } else { Some(Tape::new().map_err(|e| format!("Cannot save the recording: {e}"))?) }, Act::Discord => self.discord.flip(), Act::Tell(l) => { dsf::telemetry::choose(l); self.menu.told(); } Act::Centre => { self.centre = true; self.menu.open = false; } Act::None | Act::Exit | Act::Full | Act::Apply | Act::Twin | Act::Folder | Act::Vr => {}
         } Ok(())
     }
     /// What the user has kept, or the ones chosen by measuring. Mood, time of day and weather stay as they are
@@ -302,9 +303,12 @@ impl Game {
         Feel { low: k * self.jolt.max(rush), high: k * (0.45 * front.max(rear)).max(0.6 * self.jolt).max(0.5 * rush), triggers: [k * 0.5 * front * brake, k * 0.4 * rear * gas], brake: k * brake * clamp(v / 15., 0., 1.) * 0.8, gas: if gas > 0.3 && turns > 0.75 { k * turns } else { 0. }, beat: 12. + 28. * turns }
     }
     /// For the status on Discord
-    fn doing(&self, start: bool) -> [String; 2] {
+    fn doing(&self, start: bool) -> dsf::discord::Now {
         let s = self.looks.style(); let mut look = render::LOOKS[self.looks.now].1.to_string(); if s.rich || s.night() { look += &format!(", {}", dsf::sky::HOURS[s.hour].1.to_lowercase()); } look += ["", ", rain", ", storm", ", snow", ", blizzard"][s.sort()];
-        [if start { "Looking at the city".into() } else if self.fly.is_some() || self.above.is_some() { "Flying over the city".into() } else { self.name() }, look]
+        if self.vr { look += ", VR"; } let car = self.name(); let got = &self.goals.got; let many = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" }); let chase = self.police.chase && !start && self.studio.is_none();
+        let what = if start { "Looking at the city".into() } else if let Some(e) = &self.studio { if e.busy().is_some() { "Recording a film" } else { "Cutting a film" }.into() } else if self.photo.is_some() { format!("Taking a picture of the {car}") } else if self.fly.is_some() { "Flying over the city".into() }
+            else if self.menu.cars() { "Choosing a car".into() } else if chase { format!("Running from the police: {car}") } else if self.above.is_some() { "In Shift, looking for a car".into() } else { car };
+        dsf::discord::Now { what, how: look, got: format!("{} of {} film tokens, {}, {}", got.tokens.len(), self.media.tokens.len(), many(got.garages.len(), "garage"), many(got.cars.len(), "bought car")), chase }
     }
     /// A page of the menu by its name: for pictures and --remote
     fn leaf(&mut self, name: &str) -> Res<()> {
@@ -329,7 +333,7 @@ fn again(g: &Game, vr: bool) -> Res<()> { let mut c = std::process::Command::new
 fn play(mut win: Window, game: &Path, from: Option<Vec<f64>>) -> Res<()> {
     dsf::carmodel::LATER.store(true, std::sync::atomic::Ordering::Relaxed); dsf::log::guard(); dsf::log::note(&format!("game: {}\ngraphics card: {}", game.display(), gpu().about)); gpu().window(win.surface()?); win.show(data::window()); win.title("ReDSF: loading…"); win.events();
     let born = data::born(); let splash = Splash::new(game, Some(&win), (0, 0))?; let tell = |text: &str, part: f64| splash.show(text, part);
-    let mut g = match &from { Some(n) => { let mut g = Game::load_telling(game, n[0] as u32, n[1] as usize, n[4] as usize, &tell)?; g.go_on(n)?; g } None => { let mut g = Game::load_telling(game, 62, 0, 0, &tell)?; g.menu.begin(); g } }; if let Err(e) = g.people(game, &|_, _| ()) { win.say("ReDSF", &format!("The streets stay empty: {e}")); } g.own_goals(); g.sound = Some(Sound::new(game, g.loud[0])); if let Some(s) = &g.sound { s.music(g.loud[1]); } drop(splash); let (mut start, mut seen) = (false, 0.); // start: at the first screen, for so many seconds
+    let mut g = match &from { Some(n) => { let mut g = Game::load_telling(game, n[0] as u32, n[1] as usize, n[4] as usize, &tell)?; g.go_on(n)?; g } None => { let mut g = Game::load_telling(game, 62, 0, 0, &tell)?; g.menu.begin(); if dsf::telemetry::ready() && dsf::telemetry::level() == dsf::telemetry::Level::Unasked { g.menu.go(Page::Tell, &Menu::page(Page::Tell, &g)); } g } }; if let Err(e) = g.people(game, &|_, _| ()) { win.say("ReDSF", &format!("The streets stay empty: {e}")); } g.own_goals(); g.sound = Some(Sound::new(game, g.loud[0])); if let Some(s) = &g.sound { s.music(g.loud[1]); } drop(splash); let (mut start, mut seen) = (false, 0.); // start: at the first screen, for so many seconds
     if let Some(t) = data::style().and_then(|p| std::fs::read_to_string(p).ok()) { g.looks.read(&t); } g.screen.look = g.looks.style(); dsf::log::stage(&format!("loaded; {}: {}", render::LOOKS[g.looks.now].1, g.screen.look.text().replace('\n', " ")));
     let mut keys = Held::default(); let mut pads = Pads::new(); let mut moved = [0.; 2]; /* the mouse in this picture, above the city */ let (mut taking, mut wide) = (false, false); let mut head = if xr::here().is_some() { let (w, h) = win.size(); match Headset::new((w.max(640) as u32, h.max(360) as u32)) { Ok(h) => Some(h), Err(e) => { win.say("VR", &format!("The headset cannot be used: {e}")); None } } } else { None }; g.vr = head.is_some(); (g.shown, g.wish, g.desk) = (win.now, win.now, win.desk()); /* the key of Shift went down above the city; the map is wider because of a key */ let (mut last, mut titled, mut frames) = (Instant::now(), Instant::now(), 0); let mut count = 0u64; let (mut wrote, mut told) = (Instant::now(), false);
     loop {
@@ -390,7 +394,7 @@ fn play(mut win: Window, game: &Path, from: Option<Vec<f64>>) -> Res<()> {
             if g.menu.open || count < 600 { gpu().keep(); } // new settings may have asked for new shaders
             g.menu.fetch(&g.cars); let now = g.doing(start); g.discord.say(now);
             if data::born().is_some_and(|t| Some(t) != born) && g.tape.is_none() { again(&g, g.vr)?; return Ok(()); }
-            let rate = frames as f64 / since; let card: f64 = gpu().times().iter().map(|t| t.1).sum(); g.fps = format!("{rate:.0} fps{}    graphics card {card:.1} ms", if g.screen.look.twice { format!(" ({:.0} shown)", 2. * rate) } else { String::new() });
+            let rate = frames as f64 / since; dsf::telemetry::drew(format!("{}, {}", render::LOOKS[g.looks.now].1, g.looks.level().map_or("Custom", |q| render::QUALITY[q])), (w, h), frames as f64, since); let card: f64 = gpu().times().iter().map(|t| t.1).sum(); g.fps = format!("{rate:.0} fps{}    graphics card {card:.1} ms", if g.screen.look.twice { format!(" ({:.0} shown)", 2. * rate) } else { String::new() });
             if wrote.elapsed().as_secs() >= 60 || !told { told = true; wrote = Instant::now(); dsf::log::note(&format!("{}; {}; memory of the card {:?} MB", g.fps, g.screen.redrawn().unwrap_or("no DLSS 5".into()), gpu().memory())); }
             win.title(&(format!("ReDSF  |  {}  |  {}", g.name(), g.fps) + &g.tape.as_ref().map_or(String::new(), |t| format!("  |  ● Recording {}:{:02}", t.n / 14400, t.n / 240 % 60)) + &g.screen.redrawn().map_or(String::new(), |t| format!("  |  {t}")) + &if std::env::var_os("DSF_TIMES").is_some() { gpu().times().iter().map(|t| format!("; {} {:.1}", t.0, t.1)).collect() } else { String::new() })); titled = Instant::now(); frames = 0;
         }
@@ -458,15 +462,16 @@ fn pads(seconds: f64) {
 }
 
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect(); let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let remote = a.iter().any(|x| x == "--remote"); let icons = a.iter().any(|x| x == "--icons"); let has = |n: &str| a.iter().any(|x| x == n); let films = has("--film") || has("--drive") || has("--takes") || has("--direct") || has("--check"); let quiet = remote || icons || films || pack.is_some() || a.iter().any(|x| x == "--shot");
+    let a: Vec<String> = std::env::args().skip(1).collect(); let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let remote = a.iter().any(|x| x == "--remote"); let icons = a.iter().any(|x| x == "--icons"); let has = |n: &str| a.iter().any(|x| x == n); let films = has("--play") || has("--film") || has("--drive") || has("--takes") || has("--direct") || has("--check"); let quiet = remote || icons || films || pack.is_some() || a.iter().any(|x| x == "--shot");
     if let Some(kind) = if has("--pads") { None } else if !quiet { Some("window") } else { [("--film", "film"), ("--drive", "drive"), ("--remote", "remote")].iter().find(|k| has(k.0)).map(|k| k.1) } { dsf::log::start(kind); } // pictures for the tests are too many
     if has("--pads") { return pads(a.iter().position(|x| x == "--pads").and_then(|i| a.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(20.)); }
     { let named = a.iter().position(|x| x == "--mods").and_then(|i| a.get(i + 1)); match named { Some(l) => dsf::mods::start(&l.split(',').map(String::from).collect::<Vec<_>>()), None if !quiet => dsf::mods::start(&dsf::mods::wanted()), None => {} } } // pictures for the tests: only the mods that are named
-    let done = if let Some(to) = pack { to.ok_or("--pack needs a file name".to_string()).and_then(|to| { let all = data::everything(&data::need_game()?)?; println!("{} files, {} bytes", all.len(), bundle::pack(Path::new(to), &all)?); Ok(()) }) } else if icons { data::need_game().and_then(|d| { gpu::start(None)?; let mut g = Game::load(&d, 62, 0, 1)?; let to = icons::file(&g.cars).ok_or("the program does not know where it is")?; g.icons(&to) }) } else if has("--takes") { studio::tell(a.iter().position(|x| x == "--takes").and_then(|i| a.get(i + 1))) } else if has("--check") { studio::check(&a) } else if has("--direct") { studio::direct(&a) } else if has("--film") { data::need_game().and_then(|d| studio::run(&d, &a)) } else if has("--drive") { data::need_game().and_then(|d| studio::drive(&d, &a)) } else if remote { data::need_game().and_then(|d| remote::run(&d)) } else if quiet { data::need_game().and_then(|d| shot(&d, &a)) } else { start(a.iter().position(|x| x == "--resume").and_then(|i| a.get(i + 1)).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).filter(|n| n.len() == 21)) };
-    dsf::log::rest(); dsf::log::note(&done.as_ref().map_or_else(|e| format!("ended with a mistake: {e}"), |_| "ended".into()));
-    if let Err(e) = done { if quiet { dsf::log!("Error: {e}"); } else { system::complain(&e); } std::process::exit(1); }
+    let done = if let Some(to) = pack { to.ok_or("--pack needs a file name".to_string()).and_then(|to| { let all = data::everything(&data::need_game()?)?; println!("{} files, {} bytes", all.len(), bundle::pack(Path::new(to), &all)?); Ok(()) }) } else if icons { data::need_game().and_then(|d| { gpu::start(None)?; let mut g = Game::load(&d, 62, 0, 1)?; let to = icons::file(&g.cars).ok_or("the program does not know where it is")?; g.icons(&to) }) } else if has("--takes") { studio::tell(a.iter().position(|x| x == "--takes").and_then(|i| a.get(i + 1))) } else if has("--check") { studio::check(&a) } else if has("--direct") { studio::direct(&a) } else if has("--film") { data::need_game().and_then(|d| studio::run(&d, &a)) } else if has("--play") { data::need_game().and_then(|d| play::run(&d, &a)) } else if has("--drive") { data::need_game().and_then(|d| studio::drive(&d, &a)) } else if remote { data::need_game().and_then(|d| remote::run(&d)) } else if quiet { data::need_game().and_then(|d| shot(&d, &a)) } else { start(a.iter().position(|x| x == "--resume").and_then(|i| a.get(i + 1)).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).filter(|n| n.len() == 21)) };
+    dsf::log::rest(); if !quiet && done.is_ok() { dsf::telemetry::ended(); } dsf::log::note(&done.as_ref().map_or_else(|e| format!("ended with a mistake: {e}"), |_| "ended".into()));
+    if let Err(e) = done { if quiet { dsf::log!("Error: {e}"); } else { let sends = dsf::telemetry::stopped(); system::complain(&e); dsf::telemetry::wait(sends); } std::process::exit(1); }
 }
 fn start(from: Option<Vec<f64>>) -> Res<()> {
+    dsf::telemetry::begin();
     let game = match data::find_game() { Some(d) => d, None => {
         let found = data::installed().filter(|d| system::ask(&format!("Driver: San Francisco was found here:\n{}\n\nUse this copy? ReDSF only reads it. No: choose another folder.", d.display()))); if let Some(d) = &found { data::remember(d); }
         let Some(d) = found.or_else(data::choose_game) else { return Ok(()) }; d

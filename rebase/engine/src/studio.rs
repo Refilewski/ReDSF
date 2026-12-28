@@ -14,7 +14,7 @@ impl Past { pub fn forget(&mut self) { self.all.clear(); self.hits.clear(); } }
 pub fn takes_dir() -> PathBuf { data::films().join("takes") }
 /// Names of the files with this ending, the newest first
 pub fn list(dir: &Path, end: &str) -> Vec<String> { let mut l: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == end)).filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path().file_stem()?.to_str()?.to_string()))).collect(); l.sort_by(|a, b| b.cmp(a)); l.into_iter().map(|f| f.1).collect() }
-fn plain_name(n: &str) -> Res<()> { if n.is_empty() || n.contains(['/', '\\', ':', ' ']) || n.contains("..") { Err(format!("\"{n}\" cannot be a name: letters, digits, - and _ only")) } else { Ok(()) } }
+pub fn plain_name(n: &str) -> Res<()> { if n.is_empty() || n.contains(['/', '\\', ':', ' ']) || n.contains("..") { Err(format!("\"{n}\" cannot be a name: letters, digits, - and _ only")) } else { Ok(()) } }
 
 /// What is being shown: the take, the shot and the time, so that the next picture can go on from there. chased: up to which 1/120 s the camera behind the car has been worked out
 #[derive(Default)] pub struct Stage { takes: HashMap<String, Arc<Take>>, name: String, shot: Option<Shot>, t: f64, chased: i64, post: Option<V3> }
@@ -25,8 +25,12 @@ impl Game {
     fn moment(&mut self, t: f64) -> Moment { let late = self.traffic.rest(); Moment { hits: std::mem::take(&mut self.past.hits), brake: self.brake, dust: self.model.dust, lights: self.traffic.time(), walked: self.walkers.as_ref().map_or(0., |w| w.time), others: self.traffic.cars.iter().filter(|c| c.model < dsf::traffic::FIXED).map(|c| c.later(late)).collect(), people: self.walkers.as_ref().map_or(vec![], |w| w.all.clone()), fallen: self.props.poses(self.car.pos), ..Moment::of(t, self.rest, &self.car, &self.damage) } }
     /// Saves the last seconds as a take. Returns its name
     pub fn keep_last(&mut self, seconds: f64) -> Res<String> {
+        let t = system::now(); let name = format!("{}-{:02}-{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second); self.last(seconds)?.save(&takes_dir().join(format!("{name}.take")))?; Ok(name)
+    }
+    /// The last seconds of driving, the clock from 0
+    pub fn last(&self, seconds: f64) -> Res<Take> {
         let from = self.past.clock - seconds; let all: Vec<Moment> = self.past.all.iter().filter(|m| m.0 >= from).filter_map(|m| Moment::read(&m.1, false)).collect(); if all.len() < 60 { return Err("Drive for a moment first: there is nothing to keep yet".into()); }
-        let t = system::now(); let name = format!("{}-{:02}-{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second); let first = all[0].t; let take = Take { car: self.id, body: self.body, paint: self.model.paint, name: self.name(), all }; let end = take.end(); take.cut(first, end).save(&takes_dir().join(format!("{name}.take")))?; Ok(name)
+        let first = all[0].t; let take = Take { car: self.id, body: self.body, paint: self.model.paint, name: self.name(), all }; let end = take.end(); Ok(take.cut(first, end))
     }
     fn take(&mut self, name: &str) -> Res<Arc<Take>> { if let Some(t) = self.stage.takes.get(name) { return Ok(t.clone()); } plain_name(name)?; let t = Arc::new(Take::load(&takes_dir().join(format!("{name}.take")))?); self.stage.takes.insert(name.into(), t.clone()); Ok(t) }
 
@@ -65,18 +69,18 @@ impl Game {
 }
 
 // ---- a film into a file
-fn trouble(e: std::io::Error) -> String { if e.kind() == std::io::ErrorKind::NotFound { "ffmpeg was not found. Install it (for example: winget install Gyan.FFmpeg) and start the program again".into() } else { e.to_string() } }
-fn ffmpeg() -> Command { let mut c = Command::new("ffmpeg"); c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]); dsf::system::quiet(&mut c); c } // no black window
+pub fn trouble(e: std::io::Error) -> String { if e.kind() == std::io::ErrorKind::NotFound { "ffmpeg was not found. Install it (for example: winget install Gyan.FFmpeg) and start the program again".into() } else { e.to_string() } }
+pub fn ffmpeg() -> Command { let mut c = Command::new("ffmpeg"); c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]); dsf::system::quiet(&mut c); c } // no black window
 /// Takes pictures one after another. rough: a working copy, nearly without loss
-struct Writer { child: Child, to: Option<ChildStdin> }
+pub struct Writer { child: Child, to: Option<ChildStdin> }
 impl Writer {
-    fn new(file: &Path, (w, h): (i32, i32), fps: f64, rough: bool) -> Res<Writer> {
+    pub fn new(file: &Path, (w, h): (i32, i32), fps: f64, rough: bool) -> Res<Writer> {
         let mut c = ffmpeg(); c.args(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"]);
         if rough { c.args(["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "6", "-g", "30"]); } else { c.args(["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-profile:v", "high", "-bf", "2", "-g", &format!("{}", (fps / 2.).ceil()), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]); }
         let mut child = c.arg(file).stdin(Stdio::piped()).spawn().map_err(trouble)?; let to = child.stdin.take(); Ok(Writer { child, to })
     }
-    fn put(&mut self, px: &[u8]) -> Res<()> { self.to.as_mut().unwrap().write_all(px).map_err(|e| format!("ffmpeg stopped: {e}")) }
-    fn end(mut self) -> Res<()> { drop(self.to.take()); if self.child.wait().map_err(|e| e.to_string())?.success() { Ok(()) } else { Err("ffmpeg could not write the film".into()) } }
+    pub fn put(&mut self, px: &[u8]) -> Res<()> { self.to.as_mut().unwrap().write_all(px).map_err(|e| format!("ffmpeg stopped: {e}")) }
+    pub fn end(mut self) -> Res<()> { drop(self.to.take()); if self.child.wait().map_err(|e| e.to_string())?.success() { Ok(()) } else { Err("ffmpeg could not write the film".into()) } }
 }
 struct Reader { child: Child, from: ChildStdout, px: Vec<u8> }
 impl Reader {
@@ -90,7 +94,7 @@ fn together(f: &Film, layers: &[Layer], keys: &[[f64; 3]], s: f64, px: &mut dyn 
     let (w, h) = (f.size.0 as usize, f.size.1 as usize); let mut side = |left: bool| { let mut out: Option<Vec<u8>> = None; for (i, l) in layers.iter().enumerate().filter(|l| l.1.left == left && l.1.on(s)) { let mut top = px(i); if let Some(below) = &out { film::cover(below, &mut top, w, h, l, s); } out = Some(top); } out.unwrap_or_default() };
     let mut right = side(false); if f.against.is_some() { let left = side(true); film::join(&left, &mut right, w, h, film::line(keys, s)); } right
 }
-fn wav(file: &Path, d: &[i16]) -> Res<()> { let n = d.len() as u32 * 2; let r = RATE as u32; let mut o = b"RIFF".to_vec(); o.extend((36 + n).to_le_bytes()); o.extend(b"WAVEfmt "); for x in [16u32, 2 << 16 | 1, r, r * 4, 16 << 16 | 4] { o.extend(x.to_le_bytes()); } o.extend(b"data"); o.extend(n.to_le_bytes()); o.extend(d.iter().flat_map(|x| x.to_le_bytes())); std::fs::write(file, o).map_err(|e| format!("{}: {e}", file.display())) }
+pub fn wav(file: &Path, d: &[i16]) -> Res<()> { let n = d.len() as u32 * 2; let r = RATE as u32; let mut o = b"RIFF".to_vec(); o.extend((36 + n).to_le_bytes()); o.extend(b"WAVEfmt "); for x in [16u32, 2 << 16 | 1, r, r * 4, 16 << 16 | 4] { o.extend(x.to_le_bytes()); } o.extend(b"data"); o.extend(n.to_le_bytes()); o.extend(d.iter().flat_map(|x| x.to_le_bytes())); std::fs::write(file, o).map_err(|e| format!("{}: {e}", file.display())) }
 
 impl Game {
     /// What the picture is made with at this second. After a change it needs a few pictures to settle
@@ -105,7 +109,7 @@ impl Game {
         self.words = if f.labels && f.against.is_some() { let (r, t) = (self.screen.look, l.left); Some((render::LOOKS[if r.rich { render::MODERN } else if r.film < 2 { 1 } else { 0 }].1.to_uppercase(), t)) } else { None };
         if new || step.is_none() { self.textures(true)?; self.city.settle(eye, 1e9)?; self.screen.settle(); if step.is_none() { self.screen.blink(); } for _ in 0..14 { self.draw(0., grain)?; gpu().end(None)?; } if step.is_none() { self.screen.blink(); } } self.draw(step.unwrap_or(0.), grain)
     }
-    fn pixels(&mut self) -> Res<Vec<u8>> { let mut px = self.screen.out().read()?; for p in px.chunks_exact_mut(4) { p[3] = 255; } gpu().end(None)?; Ok(px) }
+    pub fn pixels(&mut self) -> Res<Vec<u8>> { let mut px = self.screen.out().read()?; for p in px.chunks_exact_mut(4) { p[3] = 255; } gpu().end(None)?; Ok(px) }
     /// The sound of the whole film. In slow motion it gets deeper, as a tape that runs slower
     fn noise(&mut self, game: &Path, f: &Film, from: usize, to: usize) -> Res<Vec<i16>> {
         self.sound = Some(Sound::quiet(game)); let mut raw: Vec<i16> = vec![0; 2]; let mut out: Vec<i16> = vec![]; let (mut need, mut asked) = (0f64, 0f64); let (w, h) = f.size; self.stage.shot = None;

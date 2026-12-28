@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]; HOME = Path(os.environ.get("DSF_BOT_DIR", "C:/discord-mcp")); API = "https://discord.com/api/v10"
 WEB = "https://github.com/Refilewski/ReDSF/blob/main/"; LIMIT = 1900  # Discord takes 2000 characters
-HOW, CODE, UI = "how-the-game-works", "reverse-engineering", "driver-ui"; LIST = "The whole list: what we have, what is missing"
+HOW, CODE, UI = "how-the-game-works", "reverse-engineering", "driver-ui"; FAQ, GET = "faq", "download"; PLAIN = (FAQ, GET); LIST = "The whole list: what we have, what is missing"
 SOURCES = [  # forum, tag, document, chapter (as it begins; "A > B": B inside A), name of the post
     (HOW, "Driving", "rebase/physics/README.md", "How the game drives", "How the game drives"),
     (HOW, "Driving", "rebase/physics/README.md", "Measured in the game", "Driving: measured in the game"),
@@ -128,6 +128,37 @@ def examples():
     for part in re.split(r"(?m)^### ", body)[1:]: head, _, text = part.partition("\n"); forum, title = head.split(": ", 1); yield forum, [], title, text.strip()
 
 
+def questions():
+    """#faq, an ordinary channel: every question of docs/faq.md is one message"""
+    for part in re.split(r"(?m)^### ", (ROOT / "docs/faq.md").read_text("utf8").replace("\r", ""))[1:]: ask, _, text = part.partition("\n"); yield FAQ, [], ask.strip(), f"**{ask.strip()}**\n{text.strip()}"
+
+
+TRIED = {"windows-x64.zip": ("Windows x64", "for most people; tried on Radeon cards"), "windows-arm64.zip": ("Windows ARM64", "nobody has driven with it yet"), "linux-x64.tar.gz": ("Linux x64", "never tried on a real graphics card"), "linux-arm64.tar.gz": ("Linux ARM64", "nobody has driven with it yet")}  # as in README.md, "Start"
+
+
+def download(release):
+    """#download, one message that follows the latest release on GitHub"""
+    files = []
+    for end, (system, tried) in TRIED.items():
+        if a := next((a for a in release["assets"] if a["name"].endswith(end)), None): files.append(f"- **[{system}]({a['browser_download_url']})** ({a['size'] / 1e6:.0f} MB): {tried}")
+    if len(files) != len(TRIED): sys.exit("The latest release has not all the files that TRIED names")
+    yield GET, [], "Download", f"# {release['name']}\n" + "\n".join(files) + f"""
+
+**You need your own PC copy of Driver: San Francisco (1.04).** Nothing of the game is in these files, and ReDSF only reads it.
+1. Unpack all files into a folder of their own and start ReDSF.
+2. If it does not find the game by itself, choose the folder with `Driver.exe`.
+3. Enter: drive. Esc: menu, which also lists all keys.
+
+It needs a graphics card with Vulkan 1.3 and a new driver; the Modern look also needs ray tracing. The program is not signed, so Windows may warn about it.
+
+What is new and what does not work: <{release['html_url']}>
+Take it only from GitHub: <https://github.com/Refilewski/ReDSF/releases>"""
+
+
+def latest():
+    with urllib.request.urlopen(urllib.request.Request("https://api.github.com/repos/Refilewski/ReDSF/releases/latest", headers={"User-Agent": "release-reader"}), timeout=30) as r: return json.loads(r.read())
+
+
 class Discord:
     def __init__(self):
         env = dict(l.split("=", 1) for l in (HOME / ".env").read_text("utf8").splitlines() if "=" in l and not l.startswith("#")); self.guild = env.get("DISCORD_DEFAULT_GUILD_ID", "").strip(); self.token = "Bot " + env.get("DISCORD_TOKEN", "").strip().removeprefix("Bot").strip()
@@ -151,19 +182,20 @@ def message(text): return {"content": text, "flags": 4, "allowed_mentions": {"pa
 
 def send(d, wanted, state, keep):
     """state: forum/name of a post -> its thread, messages and what they say; keep() writes it down"""
-    channels = {c["name"]: c for c in d("GET", f"/guilds/{d.guild}/channels") if c["type"] == 15}; there = {(t["parent_id"], t["name"]) for t in d("GET", f"/guilds/{d.guild}/threads/active")["threads"]}
-    for f in {w[0] for w in wanted} - channels.keys(): sys.exit(f"There is no forum #{f} on the server: docs/discord.md")
+    channels = {c["name"]: c for c in d("GET", f"/guilds/{d.guild}/channels") if c["type"] == 15 or c["name"] in PLAIN}; there = {(t["parent_id"], t["name"]) for t in d("GET", f"/guilds/{d.guild}/threads/active")["threads"]}
+    for f in {w[0] for w in wanted} - channels.keys(): sys.exit(f"There is no channel #{f} on the server: docs/discord.md")
     for forum, tag, title, text in wanted:
         want = pieces(text); key = f"{forum}/{title}"; s = state.get(key)
         tags = [tag] if isinstance(tag, str) else tag
         if s and s["said"] == want and s["told"] == text and s["tags"] == tags: continue
         ids = [t["id"] for t in channels[forum].get("available_tags", []) if t["name"] in tags]
-        if not s:
+        if not s and forum in PLAIN: m = d("POST", f"/channels/{channels[forum]['id']}/messages", message(want[0])); s = state[key] = {"thread": channels[forum]["id"], "messages": [m["id"]], "said": want[:1], "told": text, "tags": tags}; keep()
+        elif not s:
             if (channels[forum]["id"], title) in there: sys.exit(f"The post {title!r} is there, but posted.json does not know it: nothing more is sent, so that nothing stands there twice")
             t = d("POST", f"/channels/{channels[forum]['id']}/threads", {"name": title, "applied_tags": ids, "message": message(want[0])})
             s = state[key] = {"thread": t["id"], "messages": [t["id"]], "said": want[:1], "told": text, "tags": tags}; keep()
             if title == LIST or title.startswith("How to "): d("PATCH", f"/channels/{t['id']}", {"flags": 2})  # the first message of a post in a forum has the number of the post
-        else: d("PATCH", f"/channels/{s['thread']}", {"archived": False} | ({"applied_tags": ids} if s["tags"] != tags else {})); s["tags"] = tags
+        elif forum not in PLAIN: d("PATCH", f"/channels/{s['thread']}", {"archived": False} | ({"applied_tags": ids} if s["tags"] != tags else {})); s["tags"] = tags
         at = f"/channels/{s['thread']}/messages"
         for i, w in enumerate(want):
             if i < len(s["said"]):
@@ -211,13 +243,19 @@ def test():
         try: send(d, real[:6], state, lambda: None)
         except ConnectionError: pass
         d.stop = None; send(d, real[:6], state, lambda: None); assert said(d) == said(whole), stop
+    class Channel(Pretended):  # #faq: messages in a channel, no posts
+        def __init__(self): super().__init__(); self.posts["faq"] = {"in": "", "name": "", "m": {}}
+        def __call__(self, how, path, body=None): return [{"id": "faq", "name": "faq", "type": 0}] if path.endswith("/channels") else super().__call__(how, path, body)
+    made = {"name": "ReDSF 9.9", "html_url": "https://x", "assets": [{"name": "ReDSF-9.9-" + e, "size": 4e7, "browser_download_url": "https://github.com/Refilewski/ReDSF/releases/download/v9.9.9-alpha.99/ReDSF-9.9.9-alpha.99-" + e} for e in TRIED]}; (_, _, _, text), = download(made); assert len(pieces(text)) == 1 and text.count("](https://") == 4
+    q = list(questions()); assert len(q) > 9 and all(len(pieces(t)) == 1 for *_, t in q); d, state = Channel(), {}; send(d, q, state, lambda: None); assert list(d.posts["faq"]["m"].values()) == [t for *_, t in q]
+    n = len(d.posts["faq"]["m"]); q[0] = (*q[0][:3], "**changed**"); send(d, q, state, lambda: None); assert len(d.posts["faq"]["m"]) == n and "**changed**" in d.posts["faq"]["m"].values()
     print(f"good: {len(real)} posts, {sum(len(pieces(p[3])) for p in real)} messages")
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("what", nargs="?", choices=["test"]); a.add_argument("--send", action="store_true"); a.add_argument("--full", action="store_true"); a = a.parse_args(); sys.stdout.reconfigure(encoding="utf-8")
     if a.what: return test()
-    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT); wanted = [*examples(), *pictures(), *posts()]; file = HOME / "posted.json"; state = json.loads(file.read_text("utf8")) if file.is_file() else {}
+    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT); wanted = [*download(latest()), *questions(), *examples(), *pictures(), *posts()]; file = HOME / "posted.json"; state = json.loads(file.read_text("utf8")) if file.is_file() else {}
     for forum, tag, title, text in wanted:
         s = state.get(f"{forum}/{title}")
         if s and s["told"] == text and s["said"] == pieces(text) and s["tags"] == ([tag] if isinstance(tag, str) else tag): continue

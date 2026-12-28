@@ -49,7 +49,7 @@ Do not read the archive `mod/backups/md-*` without need.
 
 ### A release
 
-`python rebase/release.py` (version in `engine/Cargo.toml`), `python rebase/engine/check_first_start.py`, all tests, commit and push, then `gh release create v<version> <zip>`. Only with the user's consent. Never the packed exe with the game inside (`--pack`), `hd/` or `nr/`.
+`python rebase/release.py` (version in `engine/Cargo.toml`), `python rebase/engine/check_first_start.py`, all tests, commit and push, then `gh release create v<version> <zip>`, then `python tools/redsf_bot.py --send` (`#download` on Discord follows the latest release). Only with the user's consent. Never the packed exe with the game inside (`--pack`), `hd/` or `nr/`.
 
 ## 3. A test in the game
 

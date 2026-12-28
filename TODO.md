@@ -21,7 +21,9 @@ The one plan for ReDSF (the user's wish, 2026-12-28). What there is and how it w
 
 ## New wishes
 
-- [~] **A Discord server for ReDSF** (the user, 2026-12-28). Made: roles, channels, tags, the first batch of findings and the list of missing pictures of the interface (`docs/discord.md`, `tools/redsf_bot.py`). The bot's MCP is `@discord-mcp/cli` 0.34.1 in `C:\discord-mcp` (the user: it stays there, never delete it). Also there: example posts, 56 pictures of the interface, the icon, `#donate`, the welcome screen, the onboarding, the news channels (the user switched "Community" on). The welcome and the rules are posted, the invite stands in `README.md`. Left: the user puts the invite under the film on YouTube. Later: GitHub's releases into `#updates`, the forums joined with a ReDSF website as on FH2Mods
+- [~] **A film with the new things, recorded, cut and put on YouTube** (the user, 2026-12-28): `ReDSF-news-2.mp4` is ready (71 s, plan `rebase/film/plans/news.py`), text in `engine/films/ReDSF-news-youtube.txt`. The user likes it ("zajebisty film") and uploads it. Left: the link into `README.md` and `rebase/film/README.md`. The songs of the films after it: `rebase/film/README.md`
+- [~] **Anonymous telemetry to Discord after a yes on the first screen, and crash logs** (the user, 2026-12-28). Written, tested and on (`#reports`, worker `redsf-reports`), not judged. Left: a question in `docs/faq.md` with the next release. How: `rebase/telemetry/README.md`
+- [~] **A Discord server for ReDSF** (the user, 2026-12-28). Made: roles, channels, tags, the first batch of findings and the list of missing pictures of the interface (`docs/discord.md`, `tools/redsf_bot.py`). The bot's MCP is `@discord-mcp/cli` 0.34.1 in `C:\discord-mcp` (the user: it stays there, never delete it). Also there: example posts, 56 pictures of the interface, the icon, `#donate`, the welcome screen, the onboarding, the news channels (the user switched "Community" on). The welcome and the rules are posted, the invite stands in `README.md`, `#faq` comes from `docs/faq.md`, `#download` from the latest release. Left: the user puts the invite under the film on YouTube. Later: GitHub's releases into `#updates`, the forums joined with a ReDSF website as on FH2Mods
 - [ ] **A small local model as a helper** (the user, 2026-12-28: it may be weak, it must not spoil the work). Put aside: "not now" (the user, 2026-12-28), begin only when the user asks. The proposal: gpt-oss-20b (about 13 GB) in Ollama, on the processor first, because full load on the card once upset the driver. It only reads and answers: no writing to files, no git. First trial: names for functions into a separate file like `rebase/code/guesses.txt`, scored on functions whose names are already checked in `names.txt`; kept only if it is wrong no more often than the Haiku agents (about one in five)
 - [~] **The interface 1:1 with the game, its animations too** (the user, 2026-12-28: "Dokładny obraz to ui 1:1 z animacjami i wszystkim takim samym", the exact picture is the UI 1:1 with animations and everything the same). Read from the game's files, not drawn again by hand; this replaces our own drawings of instruments, maps, Shift and menus
   How: `rebase/FORMATS.md`, "Interface"; reader and pattern `rebase/ui/`, player `rebase/engine/src/scenes.rs`. In this order:
@@ -39,6 +41,7 @@ The one plan for ReDSF (the user's wish, 2026-12-28). What there is and how it w
 
 - [ ] Go through the table "Waiting for the verdict" below and write down what the user says
 - [x] Pictures of the real game: 54 of 2026-12-28 in `D:\Windows\Pictures\Screenshots\driver-reference` (only on the user's disk, never into the repository). Instruments, Tab map, chase, hint, radio, boost and Shift were redrawn after them (`rebase/engine/WORLD.md`, "The instruments after the game"); **the user judges them**. Still missing there: damaged cars from near
+- [ ] **Release 0.1.2 r1** (the user chose the name, 2026-12-28): the program says `0.1.2-r1` since then, with telemetry, the Discord status and `--play`; tag `v0.1.2-r1`, title "ReDSF 0.1.2 r1". Published only when the user says so; `docs/faq.md` then has to say what is sent, `README.md` what is the newest
 - [x] Release 0.1.2 (the user, 2026-12-28: "dobra wydaj release 0.1.2 i daj do latest releases"): published as the latest one, with the repaired crash, the ten points and the game's own interface. Its text says that the new things were not played for long
 
 ## Wave 1: what is left of the ten points (2026-12-28)
@@ -50,6 +53,8 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 - [x] Shift, after the pictures: the car in the lower right corner, the net of streets with a red drop at the top height; the green pulse was a ring of the overlay (2026-12-28, not judged)
 - [ ] Signs of activities, challenges and dares in Shift and on the map: blue to do, white done. Their 166 places are in the game's scripts (`progression/data/`). Only when they can be played
 - [ ] The full map in the pause menu with legend and filters (`map.png`, `pause-map.png`), dirt roads brown on the maps, the slanted panel with the points of a chase (`boost.png`), the garage's shop with upgrades (`garage-*.png`), statistics, the look of the menus
+- [ ] **A crash when a scene of `--play` ends** (seen twice on 2026-12-28, not each time): the engine ends with 0xC0000374 (broken heap) after the film is written whole. Not proven: the window calls `gpu().shut()` when it goes (`win.rs`), a run without a window never does. Look whether the window can end so too
+- [ ] Shift in Modern by day and in the afternoon: sunny walls burn out white from above; at sunset it is right (2026-12-28, seen while filming)
 - [ ] Shift: the trail of light on the own car; the steep street sutro_8l_north_01 tried again
 - [ ] Damage: dents beside the real game; hanging bonnets, boots, doors and bumpers with the game's own springs and stops (ours are made up); the wheel after damage
 - [ ] Props: a puddle round the hydrant, bits that break off, the real masses, sounds of the missing materials
@@ -105,7 +110,7 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 - [ ] Smoke of the tyres ends in a hard straight line in Original and Console (repaired in Modern)
 - [ ] XeSS, NVIDIA Reflex, DLSS frame generation, FSR without Direct3D 12 for Linux
 - [ ] A program that updates itself, with the way back to the version before
-- [ ] Discord: waits for the number of an application from the user
+- [x] Discord status: the number came on 2026-12-28, the status says more (car, chase, Shift, photo, film, tokens, two buttons); not judged
 - [ ] Android through GameNative and Winlator
 - [ ] Tools for the game's code: `rebase/code/README.md`, "Next"
 - [ ] The mod for the original game: its own next step is in `mod/STATUS.md`
@@ -155,7 +160,7 @@ The user, 2026-12-28: "I want such features as they have, add to the to-do what 
 | Cars | 150 cars, paint, body, damage | own garage with names and order, number plate, height, camber and place of the wheels, tyres, colour of the lights, stickers and carbon, saving and sharing a look as a file |
 | Cameras | chase, bonnet, bumper, free, photo mode, film editor | a mirror, the driver's eyes with hands on the wheel, distance, height and angle of every camera in the menu ("All cameras of the game 1:1" below comes first) |
 | Controls | the game's keys and the user's changes to them, mouse look, pads with rumble, triggers of DualSense and Xbox, wheels with force, gears by hand | changing keys and pad buttons in our own menu (now only in the original's); speed of the mouse; the whole menu tried on a television |
-| Comfort | pause menu, km/h and mph, the game's music, a log, Discord (off: no application number yet) | several saves and copies of them (there is nothing to save before missions), colour of the interface as HEX, own music from a folder (MP3, FLAC, OGG), loading mods from a folder with order and switches, difficulty |
+| Comfort | pause menu, km/h and mph, the game's music, a log, the status on Discord | several saves and copies of them (there is nothing to save before missions), colour of the interface as HEX, own music from a folder (MP3, FLAC, OGG), loading mods from a folder with order and switches, difficulty |
 | Installing | finds the game by itself, one zip | a program that updates itself, with a copy of the settings and the way back to the version before; a list of mods to choose from; the same on Linux |
 
 ## Cars from Forza

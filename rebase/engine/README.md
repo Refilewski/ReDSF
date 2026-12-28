@@ -119,15 +119,17 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 `python ../release.py` makes `target/ReDSF-<version>-windows.zip`: the exe, a note and the licences. The version is in `Cargo.toml`. Nothing of the game is inside; the script stops when it finds a trace of this computer.
 
 - **Folder of the game** (`data.rs`): `DSF_GAME_DIR`, the remembered one (`game-folder.txt` next to the program), folders above the program, then Steam and Ubisoft Connect with a question, then a window to choose it, again until it is right. Later: menu, About. Test: `check_first_start.py`.
-- **Discord** (`discord.rs`): the car, the style and the weather. **`APP` is empty, so it is off**: the user has to make an application on discord.com/developers, give its number and upload `docs/icon.png` there as "icon". Tried only with a stand-in for Discord (`check_window.py`).
+- **Discord** (`discord.rs`, `Game::doing`): what is being done (driving with which car, choosing one, Shift, free camera, photo, film, running from the police with a clock of its own), style, hour, weather, VR; over the picture the film tokens, garages and bought cars; two buttons, download and server, which only others see. The application is the user's "ReDSF" (its number since 2026-12-28; the public key is not needed). The picture comes from `docs/icon.png` on GitHub, so nothing has to be uploaded. On by default, the switch is under About. The real Discord took a status of this form on 2026-12-28; the engine itself was tried only with the stand-in (`check_window.py`).
 - **Icon and version**: `build.ps1` (rc.exe) and `build.rs`, from `docs/icon.ico`; `docs/logo.py` draws it.
+
+- **Crash reports and numbers** (`telemetry.rs`, the question: `Page::Tell`): only after a yes, to `#reports` on Discord: `../telemetry/README.md`.
 
 ## Build and code
 
 - Rust. Other people's libraries since 2026-12-28: winit (window, keys, mouse) and rfd (questions, choosing a folder), both built in; SDL3 (pads, wheels, sound outside Windows), NRD and DLSS as files beside the program or left out (`SYSTEMS.md`, "Libraries"). `vk.rs` is made by `vk.py` from the SDK headers: run it after using a new `Vk…` name.
 - Windows: the linker and libraries come from Visual Studio and the Windows SDK (Rust finds them itself). Linux and macOS: `cargo build --release --locked`. Shaders are compiled everywhere by `build.rs` with `glslc` (Vulkan SDK, or the package `glslc`) into `target/spv`. What belongs to one system stands in `system.rs` and `system/`.
 - The game's files: `pack.rs`, `map.rs`, `cars.rs`, `media.rs`, `data.rs`. Physics: `vehicle.rs`, `collision.rs`, `camera.rs`, `water.rs`, `damage.rs`.
-- Picture: `gpu.rs` (Vulkan), `render.rs` (order of a frame, settings), `city.rs`, `cull.rs`, `carmodel.rs`, `smoke.rs`, `rain.rs`, `clouds.rs`, `sky.rs`, `hud.rs`, `menu.rs`, `icons.rs`, `relief.rs` (height of facades), `maps.rs` (roughness), `hd.rs`, `nr.rs`, `regen.rs`, `src/shaders/`. Films: `take.rs`, `film.rs`, `studio.rs`. `Frame` in `render.rs` must match `common.glsl`.
+- Picture: `gpu.rs` (Vulkan), `render.rs` (order of a frame, settings), `city.rs`, `cull.rs`, `carmodel.rs`, `smoke.rs`, `rain.rs`, `clouds.rs`, `sky.rs`, `hud.rs`, `menu.rs`, `icons.rs`, `relief.rs` (height of facades), `maps.rs` (roughness), `hd.rs`, `nr.rs`, `regen.rs`, `src/shaders/`. Films: `take.rs`, `film.rs`, `studio.rs`; scenes played after a script: `play.rs`. `Frame` in `render.rs` must match `common.glsl`.
 - A frame: a piece of the clouds → shapes → rays for shadows, bounced light and shafts → noise removal → light → glass, smoke, rain → edges and scale → DLSS 5 → camera effects → the game's picture → the frame in between → instruments.
 - Without ray tracing (an older card or `DSF_NO_RAYS=1`) the original light works, with a plain spot as the car's shadow.
 

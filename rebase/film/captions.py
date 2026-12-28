@@ -15,11 +15,12 @@ import logo
 from logo import A, S
 
 logo.LETTERS["0"] = logo.LETTERS["O"]
-# in the file's name: the big words, the small ones under them, how big
+# in the file's name: the big words, the small ones under them, how big, how low (830: above the game's instruments)
 WORDS = {"engine": ("A NEW ENGINE", "BUILT FROM SCRATCH", .62), "rust": ("RUST + VULKAN", "OWN RENDERER", .72), "city": ("SAN FRANCISCO", "THE WHOLE CITY", .72), "cars": ("150 CARS", "ALL OF THEM DRIVE", .78), "day": ("DAY", "", .6), "golden": ("GOLDEN HOUR", "", .6), "sunset": ("SUNSET", "", .6),
          "norays": ("NO RAY TRACING", "NEEDED", .66), "wetroads": ("WET ROADS", "PUDDLES + REFLECTIONS", .72), "lightning": ("LIGHTNING", "AND THUNDER", .72), "tyres": ("TYRE MARKS", "IN THE SNOW", .72), "anylook": ("ONE KEY", "ANY LOOK", .8), "anyweather": ("ONE KEY", "ANY WEATHER", .8),
          "rays": ("PATH TRACING", "LIGHT AND REFLECTIONS", .72), "dlss": ("DLSS 5", "NEURAL RENDERING", .78), "damage": ("DAMAGE", "", .72), "traffic": ("TRAFFIC", "AND PEOPLE", .72),
-         "fsr": ("FSR 4", "", .9), "frames": ("FRAME", "GENERATION", .9), "hdr": ("HDR", "", .9), "textures": ("TEXTURES", "4X", .9), "camera": ("FREE", "CAMERA", .9), "replays": ("REPLAYS", "", .9), "songs": ("76 SONGS", "", .9), "physics": ("PHYSICS", "FROM THE GAME", .9), "modern": ("MODERN", "", .62)}
+         "fsr": ("FSR 4", "", .9), "frames": ("FRAME", "GENERATION", .9), "hdr": ("HDR", "", .9), "textures": ("TEXTURES", "4X", .9), "camera": ("FREE", "CAMERA", .9), "replays": ("REPLAYS", "", .9), "songs": ("76 SONGS", "", .9), "physics": ("PHYSICS", "FROM THE GAME", .9), "modern": ("MODERN", "", .62),
+         "boost": ("BOOST", "", .72, 830), "ram": ("RAM", "", .72, 830), "props": ("STREET PROPS", "BREAK", .66, 830), "hydrant": ("HYDRANTS", "LIFT THE CAR", .66, 830), "jump": ("RAMP TRUCK", "", .66, 830), "shift": ("SHIFT", "INTO ANOTHER CAR", .72, 830), "heights": ("SHIFT", "FOUR HEIGHTS", .72, 830), "police": ("POLICE", "", .72, 830), "map": ("THE MAP", "", .66, 830), "menu": ("NEW MENU", "", .66, 830)}
 SIZE = (2560, 1080); ADDRESS = "github.com/Refilewski/ReDSF"
 logo.LETTERS.update({
     "W": (166, [[(0, 0), (32, 0), (48, 64), (68, 14), (98, 14), (118, 64), (134, 0), (166, 0), (136, 100), (104, 100), (83, 52), (62, 100), (30, 100)]], []),

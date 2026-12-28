@@ -20,7 +20,10 @@ HERE = Path(__file__).resolve().parent; ENGINE = HERE.parent / "engine"; FILMS =
 def grade(slope, power, saturation): return dict(slope=slope, power=power, saturation=saturation)
 
 
-SHOTS, CUTS, LINES = {}, [], {}
+SHOTS, CUTS, LINES, PLAYS = {}, [], {}, {}
+def play(name, text, begin=0.):
+    """A scene in which the program plays the game after a script (engine/src/play.rs): with instruments, Shift, menu. begin: from which second it is used"""
+    PLAYS[name] = ("\n".join(l.strip() for l in text.strip().splitlines()) + "\n", begin)
 def shot(name, beats, take, at, cam, mood, look, pace=(1,), keys=(), film=None, old=False, early=None):
     """beats, drive, from which second, camera, hour and weather, grade; pace: as in film.rs; keys: points of an own camera, spread over the shot; early: seconds before the used part (the first lightning comes 2 s after the beginning).
     old: True: once more in the Original look, as name-old; "only": just in that look. LINES[name]: beat of the shot, how much belongs to the left style, tilt of the line"""
@@ -33,7 +36,7 @@ def cut(name, beats, at=0, **more):
 
 
 SONG, START, BEAT, NAME, BEATS, EARLY, LATE, LEVEL, CLIPS_AT, LOUD, FPS, FINISH, END = "", 0, .5, "", (), .2, .12, -2, -13, 1.12, 60, "", ("sf-19-end.mp4", .1, {})
-def load(plan): globals().update({k: v for k, v in runpy.run_path(str(HERE / f"plans/{plan}.py"), dict(shot=shot, cut=cut, grade=grade, LINES=LINES)).items() if k.isupper() and k in globals()})
+def load(plan): globals().update({k: v for k, v in runpy.run_path(str(HERE / f"plans/{plan}.py"), dict(shot=shot, cut=cut, grade=grade, LINES=LINES, play=play)).items() if k.isupper() and k in globals()})
 
 
 def when(beat):
@@ -54,7 +57,7 @@ def films():
     """{name: (text, {shot: second of the film where its used part begins})}"""
     out, sets = {}, {}
     for name, s in SHOTS.items(): sets.setdefault(s["film"] or "main", []).append((name, s))
-    main = sets.pop("main"); part = -(-len(main) // 3); sets = {**{f"main{i + 1}": main[i * part:(i + 1) * part] for i in range(3) if main[i * part:(i + 1) * part]}, **sets}
+    main = sets.pop("main", []); part = -(-len(main) // 3); sets = {**{f"main{i + 1}": main[i * part:(i + 1) * part] for i in range(3) if main[i * part:(i + 1) * part]}, **sets}
     for film, shots in sets.items():
         t, text, begin, line = 0., [], {}, []; first = "" if film.startswith("lines") else None
         for name, s in shots:
@@ -82,6 +85,14 @@ def written():
         yield f, begin
 
 
+def scenes():
+    """The scripts of PLAYS as files, those that changed written anew"""
+    for name, (text, _) in PLAYS.items():
+        f = FILMS / f"{NAME}-{name}.play"
+        if not f.is_file() or f.read_text("utf-8") != text: f.write_text(text, "utf-8")
+        yield f
+
+
 def stills(only=None):
     from PIL import Image, ImageDraw
     out = FILMS / "look"; out.mkdir(exist_ok=True); made = []
@@ -103,6 +114,10 @@ def stills(only=None):
 
 
 def record(only=None):
+    for f in scenes():  # first: a scene may keep the drive that a film shows again
+        to = f.with_suffix(".mp4")
+        if only and only not in f.stem or to.exists() and to.stat().st_mtime > f.stat().st_mtime: continue
+        t = time.time(); bad, told = engine("--play", f, "--out", to); print(f"{f.stem}: {f'FAILED {bad} ' + told[-400:] if bad else told.strip().splitlines()[-1]} ({time.time() - t:.0f} s)", flush=True); time.sleep(4)
     for f, _ in written():
         to = f.with_suffix(".mp4")
         if only and only not in f.stem or to.exists() and to.stat().st_mtime > f.stat().st_mtime: continue
@@ -144,7 +159,7 @@ def music():
 
 
 def clips():
-    where = {n: (f"{film}{fine() if FINISH else '.mp4'}", b) for film, (_, begin) in films().items() for n, b in begin.items()}; where["end"] = (f"{NAME}-end{fine()}" if FINISH else END[0], END[1]); out, at = [], 0; was = after = None; frame = lambda b: round(when(b) * 60)  # a shot that goes on over a cut goes on with its next frame
+    where = {n: (f"{film}{fine() if FINISH else '.mp4'}", b) for film, (_, begin) in films().items() for n, b in begin.items()}; where.update({n: (f"{NAME}-{n}.mp4", b) for n, (_, b) in PLAYS.items()}); where["end"] = (f"{NAME}-end{fine()}" if FINISH else END[0], END[1]); out, at = [], 0; was = after = None; frame = lambda b: round(when(b) * 60)  # a shot that goes on over a cut goes on with its next frame
     for name, beats, skip, more in CUTS:
         file, begin = where[name]; more = dict(more); picture = more.pop("caption", None); back = more.pop("back", False); look = SHOTS[name]["look"] if name in SHOTS else END[2]; a = round((begin + skip * BEAT) * 60); long = frame(at + beats) - frame(at); a = after if name == was and abs(after - a) < 5 else a; was, after = name, a + long; c = {"file": file, "from": a / 60, "to": (a + long) / 60, "volume": CLIPS_AT, **look, **{k: v for k, v in more.items() if v}}
         if "pump" in c: c["pump"] = [when(at + b) - when(at) for b in c["pump"]]

@@ -6,6 +6,7 @@ Written 2026-12-27 at the user's wish: cinematics, highlights, edits and showcas
 |---|---|
 | Take: a drive that was kept, 60 beats a second (car, damage, traffic, people, hits) | `engine/src/take.rs` |
 | Film: a text file with shots, cameras, paces, changes, the line between two styles | `engine/src/film.rs` (the whole format is described at its top) |
+| Scene: the game played after a script and recorded with instruments, Shift, menu and sounds (`--play`, 2026-12-28). A take knows nothing of these; a scene can also keep its drive as one (`keep NAME`) | `engine/src/play.rs` (all words at its top) |
 | Editor in the program, drawing, sound, `--film` and the other commands | `engine/src/studio.rs`, its pages in `menu.rs` |
 | MCP `dsf-film` and its test | `mcp_server.py`, `check_mcp.py` (also in `test.py film`) |
 | Films that show the engine: the tool, a plan for each film (shots, cuts on the beat, effects), the pictures over it (logo, icon, gold signs and words), a song of the game | `showcase.py`, `plans/`, `captions.py`, `song.py` |
@@ -35,13 +36,17 @@ In the menu besides: how a change comes (at once, slowly, along a slanted line) 
 - **The engine never records the game's songs** (a copyright claim on YouTube and TikTok). A film may have the user's own: `music C:/song.mp3 0.8`. `apart 1` also writes left and right separately, for an editing program. The user wanted a song of the game in the second showcase (2026-12-27): `song.py` takes it out of the user's copy, only on the disk; before it is put on YouTube or TikTok, expect a claim.
 - An upright film sets its cameras farther away, so that the car fits.
 - **The driver of `--drive`** (`engine/src/pilot.rs`): ten times a second it drives the next 2.9 s in its head in about 150 ways, with a copy of the car, the game's own physics, the real ground and the traffic as it will be by then (`Traffic::foretell`), and takes the best: metres made and time sideways in bends count, walls, cars, pavements and spins cost. `--wild 0` calm to `1` sideways round the corners. The last 21 drives from 12 places (14 to 16 s each, 60 cars in the streets) touched nothing. It uses all cores for about half as long as the drive. Weak: it turns seldom, 4 corners in 9 drives, 2 of them sideways.
+- **A scene**: `ReDSF.exe --play x.play --out x.mp4`, `--still 1,4.5 --draft` for pictures in some seconds. In a plan: `play(name, text, begin)`, cut like a shot. It is the same every time only as long as nothing before it changes: another number of cars is another street. A ramp truck: `behind 24 28 truck` and `aim 1`, on a road without a crossing.
 - Without the window: `ReDSF.exe --film a.film --out a.mp4 [--from 2 --to 5] [--draft]`, `--still 1,2.5`, `--check a.film`, `--takes [name]`, `--drive name --seconds 40 --wild 0.5`, `--direct take --out a.film`.
 
 ## DaVinci Resolve
 
 **How to make a film, step by step, the tools, the taste of the user, what to do when it breaks: the skill `davinci-resolve`** (`.claude/skills/davinci-resolve/SKILL.md`). Here is only what was made and found out.
 
+**Songs of the next films, in this order** (the user, 2026-12-28; all are in the game's files, `song.py` lists them): 1. Dr. John, "(Everybody Wanna Get Rich) Rite Away"; 2. Maps, "Let Go Of The Fear"; 3. Narco, "Worth It"; 4. The Dirtbombs, "Chains Of Love"; 5. The Heavy, "Big Bad Wolf"; 6. The Heavy, "How You Like Me Now"; 7. Heavy Trash, "Good Man"; 8. The Herbaliser, "On Your Knees". Cross out what is used.
+
 Films made this way, all in `engine/films` and 2560 x 1080 at 60 (`-upload` is a lighter copy, `-small` one for a phone):
+- **`ReDSF-news-2.mp4`** (2026-12-28, 71 s, 13 cuts; the user: "zajebisty film", and puts it on YouTube without us, link to come): `plans/news.py`, the new things of 0.1.2 played by the program (`--play`) with instruments and sounds: boost, ram, props, hydrant, ramp truck, Shift, police, map, menu; Big Joe Louis, "Go-Go Train" from its beginning. Found on the way: Shift burns out by day (golden hour or night is right), headlights at night hide cars seen from the front, police cars get into the chase camera.
 - `ReDSF-showcase.mp4` (2026-12-27, 90 s, 21 calm shots, our own music). The user: "zajebiste", but wanted music from Driver, features and more pace. Its plan was replaced by the next one; the timeline is still in Resolve.
 - `ReDSF-fast.mp4` (2026-12-27, 67 s, 74 cuts): DJ Shadow, "100 Metre Dash", from 97.5 s to its end; what the engine can do in gold words; Original beside Modern five times. Plan: `plans/fast.py`; what to run is at the top of `showcase.py`.
 - `ReDSF-weather-3.mp4` (2026-12-27, 61 s, 51 cuts): night, rain, storm and snow in Original too, to Big Joe Louis, "Go-Go Train". The user: one shot "drives in a wall" (`snow2`: after a crash the car stands pressed against a shop front), and asked for some insane editing.

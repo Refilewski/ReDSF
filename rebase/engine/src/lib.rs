@@ -22,5 +22,5 @@ pub mod clouds; pub mod mods; pub mod hd; pub mod nr; pub mod d3d; pub mod regen
 pub mod city; pub mod cull;
 pub mod carmodel;
 pub mod smoke; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod police; pub mod pilot; pub mod people; pub mod moves; pub mod props; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;
-pub mod hud; pub mod iris; pub mod progress; pub mod discord;
+pub mod hud; pub mod iris; pub mod progress; pub mod discord; pub mod telemetry;
 pub mod take; pub mod film;

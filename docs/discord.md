@@ -11,6 +11,8 @@ Made on 2026-12-28 after the user's wishes: the roles, channels and tags below a
 | `#rules` | text | the four rules | staff |
 | `#announcements` | announcement | rare and important: a release, a film, a question to everybody | staff |
 | `#updates` | announcement | often and small: what was changed since the last release, new versions from GitHub | staff, webhook |
+| `#download` | text | the files of the latest release; the bot reads them from GitHub, so after a release: `--send` | the bot |
+| `#faq` | text | questions people ask, one message each, from `faq.md` | the bot |
 | `#donate` | text | the Ko-fi link; a donation buys nothing | staff |
 | **LIKE THE GAME** | | | |
 | `#what-feels-off` | forum, **site** | whatever is not like Driver: San Francisco: driving, camera, light, sound, traffic, Shift | everybody |
@@ -26,6 +28,7 @@ Made on 2026-12-28 after the user's wishes: the roles, channels and tags below a
 | `#does-it-run` | forum, **site** | one post for each computer: card, system, style, fps. Wanted most: GeForce, Intel, a real Linux, Steam Deck, ARM64 | everybody |
 | **STAFF** | | | |
 | `#staff` | text, hidden | reports, plans | staff |
+| `#reports` | text, hidden | crash reports and numbers of ReDSF from players who said yes (`rebase/telemetry/README.md`) | webhook |
 
 The difference that has to be clear to everybody: **it works, but the game does it differently** goes to `#what-feels-off`; **it is broken** goes to `#bugs`.
 

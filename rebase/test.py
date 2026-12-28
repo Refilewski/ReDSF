@@ -29,7 +29,7 @@ PASSED = RESULTS / "passed.json"  # {group: when it last passed}
 LIMIT = 180  # seconds for a test
 LESS, MORE, INFO = "less", "more", "info"  # what is better; INFO: a change matters, but it is not known whether it is good
 SLACK = {"cost of a step [us]": 0.3}  # a measured time varies; all other numbers repeat to the last digit
-FILES = {"rust": ("engine", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "code": ("code", "common", "missions/luaread.py", "physics/dsflog.py")}
+FILES = {"rust": ("engine", "telemetry", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "code": ("code", "common", "missions/luaread.py", "physics/dsflog.py")}
 MADE = {"target", "bin", "out", "logs", "hd", "nr", "__pycache__", "images"}  # folders with results, not with sources
 
 
@@ -111,6 +111,8 @@ def tests():
         Test("rust", "parts", "engine", ["cargo", "test", "--release", "--lib"], r"^test result: ok\. [1-9]"),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),
+        Test("rust", "telemetry", "engine", [py, "check_telemetry.py"], r"^OK\s*\Z", data=maps),
+        Test("rust", "telemetry server", "telemetry", [shutil.which("node") or "node", "check.mjs"], r"^OK\s*\Z"),
         picture("modern"), picture("original", "--style", "look=original"), picture("no-rays", "--style", "rays=0 film=2 mood=Fog"),
         Test("film", "MCP and recording", "film", [py, "check_mcp.py"], r"^OK\s*\Z", data=maps),
         Test("film", "DaVinci Resolve", "film", [py, "check_resolve.py"], r"^OK\s*\Z", data=[Path("C:/Program Files/Blackmagic Design/DaVinci Resolve/fuscript.exe")]),

@@ -22,6 +22,11 @@ enum Trash { Buffer(VkBuffer, Place), Image(VkImage, Vec<VkImageView>, Place, u3
 #[derive(Default)] struct Inner { blocks: Vec<Block>, frames: Vec<Frame>, now: usize, slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, scratch: Option<Buffer>, scratch_used: u64, late: Option<Flat>, fault: Option<String>, gate: Vec<(VkSemaphore, u64)>, shown: Option<Instant>, every: Duration }
 /// A picture to be shown in the window
 #[derive(Clone, Copy)] struct Flat { image: VkImage, w: u32, h: u32, tex: u32 }
+/// The card and its driver in words, once there is one. Also after a mistake, when nothing may be asked of the card any more
+static ABOUT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+pub fn about() -> String { ABOUT.get().cloned().unwrap_or_default() }
+/// NVIDIA and Intel (on Windows) put the numbers of a driver together in their own way
+fn driver(vendor: u32, v: u32) -> String { match vendor { 0x10DE => format!("{}.{:02}", v >> 22, v >> 14 & 0xFF), 0x8086 if cfg!(windows) => format!("{}.{}", v >> 14, v & 0x3FFF), _ => format!("{}.{}.{}", v >> 22, v >> 12 & 0x3FF, v & 0xFFF) } }
 
 pub struct Gpu {
     pub i: Instance, pub d: Device, pub vk: VkInstance, pub phys: VkPhysicalDevice, /* who made the card */ pub vendor: u32, pub dev: VkDevice, pub queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, /* the card can take many draws at once from a buffer (cull.rs) */ pub many: bool, pub lag: bool, pub share: bool, /* can a window have the screen alone */ whole: bool, pub luid: [u8; 8], /* which bits of its clock count */ clock: u64, /* pictures and buffers may not lie in the same block of memory */ apart: bool, tick: f64, align: u64, /* sizes of ray structures, see Accel::measure */ press: [VkQueryPool; 2],
@@ -117,7 +122,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let info = VkDescriptorSetAllocateInfo { descriptorPool: pool, descriptorSetCount: 1, pSetLayouts: &sl, ..Default::default() }; let mut set = 0; ok(d.vkAllocateDescriptorSets(dev, &info, &mut set), "descriptors")?;
     let push = VkPushConstantRange { stageFlags: VK_SHADER_STAGE_ALL as u32, offset: 0, size: PUSH as u32 }; let info = VkPipelineLayoutCreateInfo { setLayoutCount: 1, pSetLayouts: &sl, pushConstantRangeCount: 1, pPushConstantRanges: &push, ..Default::default() }; let mut layout = 0; ok(d.vkCreatePipelineLayout(dev, &info, null(), &mut layout), "pipelines")?;
 
-    let ready = ready(&d, dev); let v = p.driverVersion; let about = format!("{}, Vulkan {}.{}.{}{}", text(&p.deviceName), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, if can { ", ray tracing" } else { "" }); let _ = v;
+    let ready = ready(&d, dev); let v = p.driverVersion; let about = format!("{}, Vulkan {}.{}.{}{}", text(&p.deviceName), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, if can { ", ray tracing" } else { "" }) + &format!(", driver {}", driver(p.vendorID, v)); let _ = ABOUT.set(about.clone());
     let press = [0; 2].map(|_: u64| { let mut q = 0; if can { d.vkCreateQueryPool(dev, &VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, queryCount: Accel::PRESS as u32, ..Default::default() }, null(), &mut q); } q });
     if !clock > 0 && clock > 0 || p.limits.bufferImageGranularity > NEAR { crate::log::note(&format!("the card: clock of {} bits, pictures and buffers {} bytes apart", clock.count_ones(), p.limits.bufferImageGranularity)); }
     let g = Gpu { clock, apart: p.limits.bufferImageGranularity > NEAR, press, i, d, vk, phys, dev, queue, family, types, about, vendor: p.vendorID, ray: can, many: many > 0, lag, share, whole, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, ready, inner: Mutex::default(), window: Mutex::default() };

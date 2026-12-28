@@ -1,6 +1,6 @@
 """Makes the files for a release on GitHub: python rebase/release.py -> rebase/engine/target/ReDSF-<version>-windows-x64.zip
 
-The program, SDL3.dll for pads, NRD.dll and nvngx_dlss.dll with NVIDIA's licence, a note, our licence (LICENSE.md) and those of others. The version is in engine/Cargo.toml.
+The program, SDL3.dll for pads, NRD.dll and nvngx_dlss.dll with NVIDIA's licence, a note, our licence (LICENSE.md) and those of others. The version is in engine/Cargo.toml (and Cargo.lock). A small release after 0.1.2 is 0.1.2-r1, tag v0.1.2-r1, title "ReDSF 0.1.2 r1"; not "+r1", which the telemetry server refuses.
 --others FOLDER: also packs the programs for other systems that GitHub built (gh run download RUN -D FOLDER; see .github/workflows/build.yml).
 It stops when anything of the game or of this computer would get inside.
 """
@@ -21,6 +21,7 @@ Another folder later: Esc, About, "Choose the folder of the game".
 
 {needs}
 There are no missions yet.
+ReDSF asks once whether it may send crash reports and a few numbers to its author. Without a yes it sends nothing; later: Esc, About.
 For your own use only: do not publish it, sell it or use its code for something else (ReDSF-LICENCE.txt).
 When something is wrong: the folder "logs" beside the program has a file for every start.
 """

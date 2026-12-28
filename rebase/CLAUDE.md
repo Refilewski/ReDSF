@@ -12,7 +12,8 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 | `physics/` | a logger of the game's physics, MCP `dsf-physics`, how the game drives | works; `record.bat` not yet tried with the game |
 | `ui/` | the game's interface read from its files: `scenes.py` (pages, objects, animations, `draw` to a picture), `check.py` (all packages); the pattern for `engine/src/scenes.rs` | works since 2026-12-28; what is played in the engine: `../TODO.md`, "New wishes" |
 | `missions/` | the original Lua scripts on stand-ins; `luaread.py` writes them as readable text; `save.py` reads the user's save | mission 1 runs to its end |
-| `release.py` | the packages for a release on GitHub; the other systems are built there (`.github/workflows/build.yml`) | 0.1.2 of 2026-12-28; Discord waits for the number of an application |
+| `telemetry/` | crash reports and numbers from the program to Discord, only after a yes: the server between them (Cloudflare) and its test | on since 2026-12-28, reaches players with the next release: `telemetry/README.md` |
+| `release.py` | the packages for a release on GitHub; the other systems are built there (`.github/workflows/build.yml`) | 0.1.2 of 2026-12-28 |
 | `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
 | `FORMATS.md` | everything known about the game's files | |
 | `lib/` | copies of other people's code (driversf-forza, only the part that is used; worldlod from dsf-enhanced; Lua 5.1.2; all MIT) | |

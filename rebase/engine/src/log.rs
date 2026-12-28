@@ -11,6 +11,7 @@ static LOG: OnceLock<Log> = OnceLock::new();
 static BEAT: AtomicU64 = AtomicU64::new(0); // when the window's thread last said that it lives, in ms; 0: nobody looks
 static DRIVES: AtomicBool = AtomicBool::new(false); // loading is over
 static ASKS: AtomicBool = AtomicBool::new(false); // a question to the user is open, so standing still is right
+pub const STOPPED: &str = "the program stops here"; // after a PANIC that was not caught, for telemetry.rs
 static THREAD: AtomicU32 = AtomicU32::new(0); static STAGE: Mutex<String> = Mutex::new(String::new());
 
 fn born() -> Instant { static T: OnceLock<Instant> = OnceLock::new(); *T.get_or_init(Instant::now) }
@@ -39,7 +40,7 @@ pub fn start(kind: &str) {
     std::panic::set_hook(Box::new(move |i| {
         note(&format!("PANIC: {i}\n{}", here())); old(i); if thread() != THREAD.load(Relaxed) || TRIES.get() > 0 { return; } // somebody else deals with it
         // The program ends here and now. Tidying up after a mistake would wait for the graphics card, for ever if it was the card's work that was cut short
-        rest(); if window { let text = format!("ReDSF had to stop because of a mistake in the program:\n{i}\n\nIt is written down in:\n{}", self::path().map_or(String::new(), |p| p.display().to_string())); if cfg!(target_os = "macos") { crate::system::complain(&text); /* only the main thread may */ } else { let _ = std::thread::spawn(move || crate::system::complain(&text)).join(); } } crate::system::end(101)
+        note(STOPPED); let sends = crate::telemetry::stopped(); rest(); if window { let text = format!("ReDSF had to stop because of a mistake in the program:\n{i}\n\nIt is written down in:\n{}", self::path().map_or(String::new(), |p| p.display().to_string())); if cfg!(target_os = "macos") { crate::system::complain(&text); /* only the main thread may */ } else { let _ = std::thread::spawn(move || crate::system::complain(&text)).join(); } } crate::telemetry::wait(sends); crate::system::end(101)
     })); watch();
 }
 thread_local! { static TRIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }

@@ -30,6 +30,7 @@ A plan, `rebase/film/plans/<name>.py`, holds shots, cuts and captions; `showcase
 |---|---|---|
 | 1. song | `python rebase/film/song.py` (list), `… "Go-Go Train" --beats [tempo]` | tempo, `BEATS`, where it gets louder. The program offers related tempos too (3/4, half, double): check the one you take with the strengths it prints |
 | 2. drives | `ReDSF.exe --takes [name]` tells where a drive drifts, jumps, and what it touches (`touches: nothing` is what a film needs); `--drive name --wild 1 --at x,z,heading` makes one | action exactly where the shot is |
+| 2b. scenes | Shift, boost, instruments, menu, police: `play(…)` in the plan (`rebase/film/plans/news.py`), words at the top of `engine/src/play.rs`; `ReDSF.exe --play x.play --out p --still 1,2,3 --draft` | does it happen, and when |
 | 3. stills | `S --stills [shot,shot]` | every beginning and end: is the car there, bright enough, not behind a wall or smoke. It names the shots in which the car hits something |
 | 4. record | `S --record [film]`, in the background | only what changed is recorded. A shot added later gets `film="extra"`, or the whole long film is recorded again |
 | 5. sound, captions | `S --music`, `S --captions` | both in some seconds, after the recording: what plays backwards (`back=True`) is cut out of it |
