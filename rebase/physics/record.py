@@ -1,6 +1,6 @@
 """One click to record the physics of the game (rebase/record.bat): a copy of the saves, the game, the logger, a summary.
 
-The user starts it. When the game already runs (for example from START-GAME.bat), only the logger is attached.
+The user starts it. When the game already runs, only the logger is attached.
 Driver.exe starts twice, so the newest process is watched: when it has no logger, it gets one.
 A log that does not grow proves nothing, because the logger does not write in the main menu. A test without the game: python check_record.py
 """

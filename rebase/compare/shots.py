@@ -6,7 +6,6 @@
 Exit code: 0 nothing changed, 1 something changed (that may be what you wanted: look at the sheet), 2 nothing saved to compare with.
 """
 import argparse, sys, tempfile, time
-from pathlib import Path
 
 import numpy as np
 from PIL import Image

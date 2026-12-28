@@ -7,7 +7,7 @@
 
 The places come from Driver.exe 1.04 (`profile`, `progress`, `statistics` in ../code/names.txt): 0x507500 fills a new save, 0x505A10 checks one, and each Get... of ProfileSettings reads one field at (place + 0xA4) of the profile, game+0x36C.
 """
-import re, struct, sys
+import struct, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
 

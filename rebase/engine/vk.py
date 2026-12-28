@@ -2,7 +2,7 @@
 
     python vk.py [SDK folder]      after using a new Vk..., VK_... or vk... name in src/
 """
-import os, re, sys
+import re, sys
 from pathlib import Path
 from xml.etree import ElementTree
 

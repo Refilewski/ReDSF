@@ -14,7 +14,7 @@
 
 The database and the pseudo-C are the game's code: they stay in %USERPROFILE%/ghidra/index (DSF_INDEX), never publish them. Our own names are in names.txt; a change there works at once.
 """
-import bisect, functools, os, re, sqlite3, struct, subprocess, sys, time
+import functools, os, re, sqlite3, struct, subprocess, sys, time
 from collections import Counter, defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -452,7 +452,7 @@ class Code:
 
     @staticmethod
     def documents():
-        skip = {"out", "target", "lib", "bin", "logs", "hd", "nr", "films", "images", "reference", "__pycache__", "backups", "node_modules", "opennr-test", "screenshots", "nr-0.7.1"}
+        skip = {"out", "target", "lib", "bin", "logs", "hd", "nr", "films", "images", "reference", "__pycache__", "backups", "node_modules", "screenshots"}
         for top in (REBASE, ROOT / "mod", ROOT / ".claude/skills"):
             for folder, sub, files in os.walk(top):
                 sub[:] = [d for d in sub if d not in skip and not d.startswith("_")]

@@ -8,7 +8,7 @@
 There are no notes for the bot alone: it takes the chapters of SOURCES and the groups of rebase/code/names.txt, one post in a forum for each, from what is already public (origin/main). What changed is put right in the old messages, and one reply to the post says what is new.
 What was sent stands in posted.json beside the token, in C:/discord-mcp (DSF_BOT_DIR), after every message: a batch that broke off goes on where it stopped.
 """
-import argparse, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import argparse, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]; HOME = Path(os.environ.get("DSF_BOT_DIR", "C:/discord-mcp")); API = "https://discord.com/api/v10"

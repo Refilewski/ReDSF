@@ -1,6 +1,6 @@
 # Mods for ReDSF
 
-Written on 2026-12-28, not judged by the user yet. Code: `src/mods.rs`. This is about our engine; the graphics mod for the original game is in `../../mod/`.
+Written on 2026-12-28, not judged by the user yet. Code: `src/mods.rs`. This is about our engine.
 
 A mod is a folder with data, never a program: whoever takes one cannot catch anything with it. It lies in `mods/` beside `ReDSF.exe` or in any folder above it (`DSF_MODS_DIR` names another one). The menu lists them under "Mods", with a switch each, and opens the folder; a change counts from the next start. What is on stands in `mods.txt` beside the program. Pictures and films from the command line take only the mods named in `--mods a,b`.
 

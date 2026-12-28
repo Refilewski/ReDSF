@@ -1,12 +1,10 @@
-# ReDSF: a monorepo for Driver: San Francisco, two separate projects
+# ReDSF: a new engine for Driver: San Francisco, and tools for the original game
 
 Answer the user in Polish. **Everything written in the repository is in English** (user's decision, 2026-12-27).
-The user has a limited quota: read only the files of the project the request is about.
+The user has a limited quota: read only the files the request is about.
 
-| Project | Folder | Start with |
-|---|---|---|
-| **Mod**: a nicer original game on a Radeon (FSR, NR, AO/GI/SSR, menu) | `mod/` | `mod/CLAUDE.md`, then `mod/STATUS.md` |
-| **Rebase** (formerly remaster): a new engine that reads the game's files | `rebase/` | `rebase/CLAUDE.md`, then `rebase/engine/README.md` |
+Everything is in `rebase/` (formerly remaster): the engine that reads the game's files, and the tools and MCP servers that start, drive and measure the original game. Start with `rebase/CLAUDE.md`, then `rebase/engine/README.md`.
+**The graphics mod for the original game is gone from here** (the user, 2026-12-28): the last version is the tag `mod-final`, the folder with everything lies at `../ReDSF-mod`. It is not developed any more; do not touch it without being asked.
 
 **First command of a session: `python tools/dev.py`** (half a second: git, what is running, mods on or off, stale builds, last tests, next step).
 
@@ -17,16 +15,15 @@ The user has a limited quota: read only the files of the project the request is 
 | `python rebase/test.py --changed` | after a change in rebase: only the groups whose files changed |
 | `python rebase/compare/shots.py` | after a change in the engine's picture: 17 pictures against the saved ones |
 | `python tools/redsf_bot.py` | after a push with new findings about the original game: shows what the ReDSF bot would put on Discord; `--send` sends it (rule 9) |
-| `mod/tools/build-mod.ps1` | after a change in the mod: builds and runs its 13 tests |
 
-**What to do next: `TODO.md`.** Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.
-Repository: https://github.com/Refilewski/ReDSF (public since 2026-12-27: whatever is pushed, everybody sees), branch `main`. The game, `opennr-test`, copies, recordings and build results are only on the disk (`.gitignore`).
-The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` scripts in `_backup` need it. Do not delete it.
+**What to do next: `TODO.md`.** Shared: `Driver San Francisco/` (the game), `.mcp.json`, `tools/dev.py`.
+Repository: https://github.com/Refilewski/ReDSF (public since 2026-12-27: whatever is pushed, everybody sees), branch `main`. The game, copies, recordings and build results are only on the disk (`.gitignore`).
+The hidden `opennr-test` is a link to `../ReDSF-mod/opennr-test`: older `undo.ps1` scripts in `_backup` of the game need it. Do not delete it.
 
-## Rules for both
+## Rules
 
-1. The projects are separate: do not make one depend on the other. Rebase has its own copies of parsers in `rebase/lib`.
-2. Delete nothing in the game's folder. Rebase only reads it. The mod changes files after a copy to `_backup/<label>-<date>/` with an `undo.ps1`.
+1. Nothing here depends on the mod. Copies of other people's parsers are in `rebase/lib`.
+2. Delete nothing in the game's folder and change nothing: it is only read. The one exception are copies of the saves in `_backup`.
 3. Before every start of the game copy the saves (`Documents\Ubisoft\Driver San Francisco`). An autosave was lost once.
 4. The game and the keyboard belong to the user. Claude only starts and closes the game and reads logs.
 5. Downloads, commits, pushes and registry changes only with the user's consent.

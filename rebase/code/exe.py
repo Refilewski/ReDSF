@@ -2,7 +2,7 @@
 
 Used by gamecode.py. Everything here is read from the file; what is a guess is called so.
 """
-import bisect, ctypes, functools, re, struct, sys
+import ctypes, functools, re, struct, sys
 from pathlib import Path
 import capstone, pefile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))

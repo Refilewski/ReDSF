@@ -10,7 +10,7 @@ the user's graphics driver crashed on 2026-12-26. When Real-ESRGAN gives an erro
 
 It needs the built engine (`check textures` takes the textures out of the game) and Real-ESRGAN in %USERPROFILE%/realesrgan. Do not run it together with the game or the tests.
 
-The way is the same as in the mod (mod/tools/hd-textures.py): AI gives sharpness, the original gives brightness and colour, so made smaller again it is the same as in the game.
+The way: AI gives sharpness, the original gives brightness and colour, so made smaller again it is the same as in the game.
 Colour is corrected only in spots larger than a few pixels, because small ones are traces of compression. Alpha goes without AI; when it is a cutout (leaves, fences)
 it gets a smooth outline with the same area, and the colour is drawn in under the holes. Masks, pictures in which every channel means something else, go through AI channel by channel.
 The file is a DDS with the levels 4x and 2x, followed by the game's own levels byte for byte, so from far away the picture does not change.

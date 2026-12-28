@@ -1,6 +1,5 @@
 """Draws a page of the game's interface at a frame of its animations (scenes.py has the reader). A slow painter in numpy: it is the pattern the engine's player is measured against."""
 import io, struct, sys, zlib
-from functools import cached_property
 from pathlib import Path
 import numpy as np
 from PIL import Image

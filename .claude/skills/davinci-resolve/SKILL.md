@@ -5,7 +5,7 @@ description: How to edit films in the free DaVinci Resolve through our own MCP d
 
 # Films in DaVinci Resolve
 
-State, finished films and the user's songs: `rebase/film/README.md`. Here is the order of work and what went wrong before. Run commands in `ROOT` (the folder with `START-GAME.bat`); films lie in `rebase/engine/films`, only on the disk.
+State, finished films and the user's songs: `rebase/film/README.md`. Here is the order of work and what went wrong before. Run commands in `ROOT` (the main folder, with `TODO.md`); films lie in `rebase/engine/films`, only on the disk.
 
 ## 1. Before anything
 

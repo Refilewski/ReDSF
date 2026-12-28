@@ -16,6 +16,7 @@ $ico = Join-Path $PSScriptRoot "..\..\docs\icon.ico"; $res = Join-Path $PSScript
 if (-not (Test-Path $res) -or (Get-Item $res).LastWriteTime -lt ((Get-Item $ico, $toml | Measure-Object LastWriteTime -Maximum).Maximum)) {
     $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
     if ($rc) {
+        New-Item -ItemType Directory -Force (Split-Path $res) | Out-Null  # not there in a fresh copy of the repository
         $v = [regex]::Match((Get-Content $toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value; $n = ($v -replace "-.*") -replace "\.", ","; $n += ",0"; $of = $res -replace "res$", "rc"
         @("1 ICON `"$($ico -replace '\\', '\\')`"", "1 VERSIONINFO FILEVERSION $n PRODUCTVERSION $n FILEOS 0x40004 FILETYPE 1", "BEGIN", 'BLOCK "StringFileInfo" BEGIN BLOCK "040904B0" BEGIN',
             'VALUE "FileDescription", "ReDSF"', 'VALUE "ProductName", "ReDriver San Francisco"', "VALUE `"FileVersion`", `"$v`"", "VALUE `"ProductVersion`", `"$v`"", 'END END', 'BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END', "END") | Set-Content $of -Encoding ascii

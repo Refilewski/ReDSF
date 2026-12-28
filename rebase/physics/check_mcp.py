@@ -1,5 +1,5 @@
 """Test of the MCP server and of dsflog on the recording made by build.py, without the game: python check_mcp.py"""
-import os, sys
+import sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
 from stdio_mcp import Client

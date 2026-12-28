@@ -9,7 +9,6 @@ In short: use it and change it for yourself, and propose changes. Do not publish
 The engine: the folder `rebase/` of https://github.com/Refilewski/ReDSF and the ReDSF programs built from it, also the versions that were published before this text. It does not cover:
 
 - parts made by others, which keep their own licences: `lib/`, `engine/third_party/`, the surfaces from ambientCG in `engine/src/maps/`, the libraries built into the program (`LICENCES.txt` in every package) and NVIDIA's files (`NVIDIA-LICENCE.txt`, where they are in the package);
-- the mod in `mod/`, which has a licence of its own;
 - the game Driver: San Francisco, which belongs to Ubisoft. This licence gives no rights to it.
 
 ## You may

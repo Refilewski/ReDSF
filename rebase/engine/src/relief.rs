@@ -1,4 +1,4 @@
-//! Height of the building walls. The game has no height maps, so the height is guessed from the drawing of each facade tile; the method comes from mod/tools/facade-relief.py (mine).
+//! Height of the building walls. The game has no height maps, so the height is guessed from the drawing of each facade tile; the method comes from facade-relief.py of our former graphics mod (tag mod-final).
 //!   cornice: bright edge above, dark below (light comes from above): the brightness added up from top to bottom      frame: next to the glass, in another colour than the wall
 //!   stripe: sheet metal and railings, bright is higher      joint: a thin dark line, lower      glass: set back into the wall
 use crate::{gpu::*, pack::Dds, vk::VK_FORMAT_R8_UNORM};

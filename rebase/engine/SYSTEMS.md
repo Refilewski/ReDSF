@@ -122,7 +122,6 @@ Going down to Vulkan 1.2 with extensions would be a second way through `gpu.rs`:
 5. **Weak computers.** The goal of 60 fps at 720p in Original is reached on the card above (12 ms, 2026-12-28). Modern has the step Potato (at first called Lowest) since 2026-12-28: 37 instead of 50 ms, so 27 fps; the shapes (9.7 ms), reflections (4.8), rays (7.4), smoothing (8) and lens (4) are what is left. Where the time goes there: `--frames 60` with `DSF_GPU`. Ideas: a shorter view, fewer cars and people by the time of the processor, BC textures as they are; the first start asks for nothing and chooses the quality by a short measurement.
 6. **Strong computers.** Max and more: `GRAPHICS.md`, "Cinematic Ultra"; more than one generated picture; HDR is there; screens of 21:9 and 32:9, 4K and 8K were not tried.
 7. **ARM64, old devices, Android:** the section above. First its table (it helps old computers as well), then the ARM64 build with GitHub's machines, then the profile for them together with point 5, then testers with GameNative and Winlator. Pads and SDL3 (point 1) come before Android.
-8. **The mod** (`../../mod`). It sits on DXVK, so its base is Vulkan and works on Linux through Proton in principle. DLAA on every RTX and DLSS 5 on an RTX 50 come from its author; our own steps (facades, AO, GI, reflections) run in a helper with DirectX 12 and were tried only on a Radeon. To look at: the helper under vkd3d-proton, FSR 3 where FSR 4 is not, `opennr-test` only for a Radeon.
 
 ## VR
 

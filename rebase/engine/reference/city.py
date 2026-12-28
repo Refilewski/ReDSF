@@ -16,7 +16,7 @@ from collections import Counter
 
 import numpy as np
 from dsfworld import materials
-from dsfworld.formats import gebi, modl
+from dsfworld.formats import gebi, modl  # gebi: for check_data.py
 from dsfworld.formats.archive import Archive, kid, walk
 
 BOX = 16  # f32 numbers per solid: type, centre, three axes, half sizes

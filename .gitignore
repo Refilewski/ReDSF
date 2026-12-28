@@ -13,7 +13,7 @@ opennr-test/
 /rebase/engine/nr-*/
 *.onnx
 
-# Binaries and build results (except third_party, needed to build the mod)
+# Binaries and build results (except third_party)
 *.dll
 *.exe
 *.asi
@@ -23,13 +23,10 @@ opennr-test/
 !**/third_party/**
 
 # Working copies, pictures, logs
-/mod/backups/
-/mod/zrzuty/
 /rebase/screenshots/
 /rebase/compare/bin/
 /rebase/compare/out/
 /rebase/ui/out/
-/mod/src/
 *.log
 
 # A Lua mod menu by someone else, put here by the user
@@ -39,9 +36,6 @@ opennr-test/
 __pycache__/
 .venv/
 .claude/settings.local.json
-
-# mod/tools/build-mod.ps1
-/mod/build/
 
 # Films and takes made with the engine (studio.rs)
 /rebase/engine/films/

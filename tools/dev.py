@@ -1,4 +1,4 @@
-"""The workplace at a glance, for both projects. Reads only, changes nothing.
+"""The workplace at a glance, of ReDSF. Reads only, changes nothing.
 
     python tools/dev.py            state: git, what is running, mods on or off, stale builds, last tests, next step
     python tools/dev.py check      links in the documents, syntax of the scripts, Polish left in the code, files that must not be in git
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]; REBASE = ROOT / "rebase"; GAME = ROOT / "Driver San Francisco"
 sys.stdout.reconfigure(encoding="utf-8")
-OTHERS = ("rebase/lib/", "mod/dsf-enhanced/")  # other people's code
+OTHERS = ("rebase/lib/",)  # other people's code
 MB = 1 << 20
 
 
@@ -32,7 +32,7 @@ def processes():
 def stale():
     """Programs older than their sources"""
     pairs = [("engine", "engine/build.ps1", REBASE / "engine/target/release/ReDSF.exe", [REBASE / "engine/src"]), ("bridge", "compare/build.py", REBASE / "compare/bin/dsf_bridge.dll", [REBASE / "compare/src", REBASE / "common/inject.h"]),
-             ("logger", "physics/build.py", REBASE / "physics/bin/dsf_logger.dll", [REBASE / "physics/src", REBASE / "common/inject.h"]), ("mod", "mod/tools/build-mod.ps1", ROOT / "mod/build/dsf_enhanced.asi", [ROOT / "mod/dsf-enhanced/src"])]
+             ("logger", "physics/build.py", REBASE / "physics/bin/dsf_logger.dll", [REBASE / "physics/src", REBASE / "common/inject.h"])]
     for name, how, made, sources in pairs:
         if not made.exists(): yield f"{name}: not built ({how})"; continue
         newest = max((f.stat().st_mtime for s in sources for f in ([s] if s.is_file() else s.rglob("*")) if f.is_file()), default=0)
@@ -42,8 +42,8 @@ def stale():
 def state():
     changed = git("status", "--porcelain", "-unormal").splitlines(); ahead = git("rev-list", "--count", "@{u}..HEAD").strip()
     print(f"git       {git('branch', '--show-current').strip()}, last commit {git('log', '-1', '--format=%h %s (%cr)').strip()}\n          {len(changed)} files not committed, {ahead or '?'} commits not pushed")
-    on = processes(); print("running   " + (", ".join(n for n, p in (("game", "driver.exe"), ("our engine", "redsf.exe"), ("mod's helper", "dsf-dlss5-helper.exe")) if p in on) or "nothing of ours"))
-    print("mods      " + ("no game in " + str(GAME) if not GAME.is_dir() else "on in the game" if (GAME / "winmm.dll").exists() else "off: the clean game (how to switch: mod/STATUS.md)"))
+    on = processes(); print("running   " + (", ".join(n for n, p in (("game", "driver.exe"), ("our engine", "redsf.exe"), ("helper of DLSS 5", "dsf-dlss5-helper.exe")) if p in on) or "nothing of ours"))
+    print("mods      " + ("no game in " + str(GAME) if not GAME.is_dir() else "on in the game" if (GAME / "winmm.dll").exists() else "off: the clean game"))
     old = list(stale()); print("builds    " + ("\n          ".join(old) if old else "all newer than their sources"))
     logs = sorted((Path(tempfile.gettempdir()) / "redsf-test").glob("*.log"))
     if logs:
@@ -55,9 +55,8 @@ def state():
 
 def steps():
     """The next step as the documents give it"""
-    for f, pattern in (("TODO.md", r"^- \[[ ~]\] (.+)"), ("mod/STATUS.md", r"^\*\*Next step:\*\* (.+)")):
-        m = re.search(pattern, (ROOT / f).read_text("utf-8"), re.M)
-        if m: t = m[1].replace("**", ""); yield f, t[:150] + ("..." if len(t) > 150 else "")
+    m = re.search(r"^- \[[ ~]\] (.+)", (ROOT / "TODO.md").read_text("utf-8"), re.M)
+    if m: t = m[1].replace("**", ""); yield "TODO.md", t[:150] + ("..." if len(t) > 150 else "")
 
 
 # --- check
@@ -82,7 +81,7 @@ def names(f, text):
     """Paths of our files named in `...`: they get old when something is renamed"""
     for word in dict.fromkeys(re.findall(r"`([\w./\\-]*[\w-]\.(?:py|ps1|bat|sh|rs|cpp|java))(?: [^`]*)?`", re.sub(r"```.*?```", "", text, flags=re.S))):
         w = word.replace("\\", "/")
-        if w not in THEIRS and "_backup/" not in w and not any((base / w).exists() for base in ((ROOT / f).parent, ROOT, REBASE, REBASE / "engine", ROOT / "mod", ROOT / "mod/dsf-enhanced", ROOT / "mod/dsf-enhanced/dlss5", REBASE / "engine/src", REBASE / "engine/src/shaders", REBASE / "lib/driversf-forza")) and not ("/" not in w and w in NAMES): yield f"{f}: names {word}, which is not there"
+        if w not in THEIRS and "_backup/" not in w and not any((base / w).exists() for base in ((ROOT / f).parent, ROOT, REBASE, REBASE / "engine", REBASE / "engine/src", REBASE / "engine/src/shaders", REBASE / "lib/driversf-forza")) and not ("/" not in w and w in NAMES): yield f"{f}: names {word}, which is not there"
 
 
 def script(f, text):
@@ -124,9 +123,9 @@ def check():
 
 # --- space
 
-PLACES = [("rebase/engine/DriverSF.exe", "ReDSF.exe --pack"), ("rebase/engine/target", "engine/build.ps1"), ("rebase/engine/hd", "engine/hd.py, hours of the card"), ("rebase/engine/nr", "downloaded OpenNR"), ("rebase/engine/nr-0.7.1", "the OpenNR before 0.8.2"), ("rebase/engine/films", "drives and films of the user: cannot be made again"), ("rebase/engine/photos", "pictures of the user: cannot be made again"), ("rebase/physics/logs", "recorded drives: cannot be made again"), ("rebase/physics/bin", "physics/build.py"),
-          ("rebase/missions/out", "missions/run.py"), ("rebase/compare/out", "working pictures"), ("mod/build", "mod/tools/build-mod.ps1"), ("mod/backups", "reports and old documents"), ("mod/opennr-test", "OpenNR, used by the game"), ("mod/dsf-enhanced/build", "do not delete"), ("mod/dsf-enhanced/dlss5", "do not delete"),
-          ("Driver San Francisco/_backup", "copies of saves and files: do not delete"), ("Driver San Francisco/dsf_enhanced", "HD textures of the mod"), (".git", "")]
+PLACES = [("rebase/engine/target", "engine/build.ps1"), ("rebase/engine/hd", "engine/hd.py, hours of the card"), ("rebase/engine/nr", "downloaded OpenNR"), ("rebase/engine/films", "drives and films of the user: cannot be made again"), ("rebase/engine/photos", "pictures of the user: cannot be made again"), ("rebase/physics/logs", "recorded drives: cannot be made again"), ("rebase/physics/bin", "physics/build.py"),
+          ("rebase/missions/out", "missions/run.py"), ("rebase/compare/out", "working pictures"),
+          ("Driver San Francisco/_backup", "copies of saves and files: do not delete"), ("Driver San Francisco/dsf_enhanced", "HD textures of our former mod"), (".git", "")]
 
 
 def size(p):

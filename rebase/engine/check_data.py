@@ -5,7 +5,7 @@
 Compares meshes, textures, materials, paints, wheels and driving parameters of the cars, and meshes, materials and collisions of the city, and the skies.
 `check dump` writes the engine's data to a temporary folder, which is removed at the end.
 """
-import collections, os, re, shutil, struct, subprocess, sys, tempfile
+import os, re, shutil, struct, subprocess, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 

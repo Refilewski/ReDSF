@@ -1,28 +1,26 @@
 ---
 name: driver-sf
-description: How to work on Driver San Francisco in this folder, for both projects - graphics (mod - FSR, NR, AO, GI, SSR, HD textures, menu) and rebase, formerly remaster (new engine, physics, logger, Lua, reverse engineering of Driver.exe). Use it when the user says "kontynuuj", "wznów", "wznów m5", "odpal grę", "włącz logger", "Ghidra", "kto to zapisuje", "jak gra to robi", "znajdź w kodzie gry", "inżynieria wsteczna", "test w grze", "sprawdź logi", "wgraj", "cofnij", "co dalej", "zapisz stan", "zdjęcia do readme", "wydanie", "release", or asks for a change in the graphics, physics or engine of this game.
+description: How to work on Driver San Francisco in this folder - rebase, formerly remaster (new engine, physics, logger, Lua, reverse engineering of Driver.exe). Use it when the user says "kontynuuj", "wznów", "wznów m5", "odpal grę", "włącz logger", "Ghidra", "kto to zapisuje", "jak gra to robi", "znajdź w kodzie gry", "inżynieria wsteczna", "test w grze", "sprawdź logi", "wgraj", "cofnij", "co dalej", "zapisz stan", "zdjęcia do readme", "wydanie", "release", or asks for a change in the graphics, physics or engine of this game.
 ---
 
 # Working on Driver San Francisco
 
-Facts and paths are in the `CLAUDE.md` and `STATUS.md` files. Here is only the order of work. Documents are written in English, answers to the user in Polish.
-`ROOT` = the folder with `START-GAME.bat`, `GAME` = `ROOT\Driver San Francisco`.
+Facts and paths are in the `CLAUDE.md` and `README.md` files. Here is only the order of work. Documents are written in English, answers to the user in Polish.
+`ROOT` = the main folder, with `TODO.md`; `GAME` = `ROOT\Driver San Francisco`.
 
 ## 1. Start
 
 1. `python tools/dev.py`: git, what is running, mods on or off, stale builds, last tests, next step.
    Then `TODO.md`: the plan in waves; for "kontynuuj" and "co dalej" take the first open point.
-2. Choose the project and read only its files:
+2. Read only the files of the subject:
 
 | The request is about | Read, in this order |
 |---|---|
-| how the game looks, FPS, NR, effects, textures | `mod/CLAUDE.md`, `mod/STATUS.md` |
 | the new engine, driving, collisions, Lua, the logger | `rebase/CLAUDE.md`, then the README of the folder it names; in `engine/` only the one file of the subject beside it |
 | how the original game does something, a value in the running game | `rebase/code/README.md` |
 | a film, editing, DaVinci Resolve | the skill `davinci-resolve` |
 
-Only "kontynuuj" without a project: take the one from the last conversation or memory. If that is not clear, ask.
-Do not read the archive `mod/backups/md-*` without need.
+The graphics mod for the original game is not here any more (`ROOT/../ReDSF-mod`, not developed).
 
 ## 2. A change
 
@@ -33,11 +31,9 @@ Do not read the archive `mod/backups/md-*` without need.
 | Changed | Run |
 |---|---|
 | rebase | `python rebase/test.py --changed`; the engine's picture also `python rebase/compare/shots.py` and look at its sheet |
-| mod | `mod/tools/build-mod.ps1` (13 tests), `build-helper.ps1` for the helper |
 | names, documents | `python tools/dev.py check` |
 
-4. Installing in the game (mod only): `mod/tools/install-postfx-test.ps1`. It makes a copy and an `undo.ps1` in `GAME\_backup`.
-5. Commit and push only with the user's consent, after `dev.py check`.
+4. Commit and push only with the user's consent, after `dev.py check`.
 
 ### The engine's picture
 
@@ -59,7 +55,7 @@ The user drives. Do not send keys or mouse. First make sure that the user is at 
 |---|---|
 | rebase, comparison with our engine | MCP `dsf-pair`: `start_game` (copies the saves itself), `car`, `teleport`, `photos`, `drive`. The mods must be off. Description: `rebase/compare/README.md` |
 | rebase, recording physics | the user starts `rebase/record.bat`: saves, game, logger, a summary at the end |
-| mod | the user starts `START-GAME.bat` (NR strength, with a copy of the saves), or Claude: `python -c "import sys; sys.path.insert(0, 'rebase/common'); import game; print(game.start('test'))"` |
+| only the game, with a copy of the saves | `python -c "import sys; sys.path.insert(0, 'rebase/common'); import game; print(game.start('test'))"` |
 
 Say in a few points what to check and with which key, then wait for the user's word. Close the game only when asked. Read the logs from that start on, and keep what the logs show apart from the user's verdict on the picture.
 
@@ -83,13 +79,9 @@ Partly chosen from the add-on `universal-modder` (MIT).
 - **Old forums about formats**: XeNTaX and ZenHAX are on archive.org. Descriptions may be read; do not download stolen code, SDKs or game files.
 - **Notes about other games and techniques** (the add-on is off here, its files are on the disk): search in `%USERPROFILE%\.claude\plugins\cache\universal-modder\universal-modder\*\knowledge`.
 
-## 5. When something breaks
+## 5. Finishing (always, also before a break)
 
-Close the game and run `undo.ps1` from the newest `GAME\_backup\<label>-<date>\`. Do not repair blindly in the game's folder.
-
-## 6. Finishing (always, also before a break)
-
-1. `TODO.md` first: tick what is written, add what is left and every new wish, move waves only at the user's word. Then update the state **in place**: `mod/STATUS.md`, or the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
+1. `TODO.md` first: tick what is written, add what is left and every new wish, move waves only at the user's word. Then update the state **in place**: the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
 2. Write down what works, what was not checked, the user's verdict in their own words and one next step.
 3. Clean up after yourself: test results, working pictures. Other people's or unclear files go to the Recycle Bin only with consent. Do not touch `_backup` in the game or copies of the code.
 4. `python tools/dev.py check`.

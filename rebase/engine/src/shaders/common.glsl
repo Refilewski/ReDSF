@@ -63,12 +63,6 @@ const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FX
 #define SPECDIR (PLAIN?PLAINSPEC:f.sunDir)
 const vec3 AMBDIR=normalize(vec3(.25,.76,.6)), PLAINSPEC=normalize(vec3(.384,.768,-.512)), CITYSPEC=normalize(vec3(1.5,.9,-4.)); // SPECDIR: for cars in the game
 #define ambient(n) (f.air.half_*dot(n,PLAIN?AMBDIR:vec3(0.,1.,0.))+f.air.around) // the modern look: more from above
-// A smooth sky: only for the light from around, see skyLight
-vec3 clearSky(vec3 d){
-  vec3 s = mix(vec3(.75,.80,.86), vec3(.20,.33,.58), pow(clamp(d.y,0.,1.),.55));
-  vec3 g = mix(vec3(.20,.18,.16), vec3(.07,.065,.06), clamp(-d.y*2.,0.,1.));
-  return mix(g, s, smoothstep(-.03,.03,d.y));
-}
 float turn(vec3 d){ return atan(d.x,d.x==0.&&d.z==0.?1.:d.z)/6.283185; } // straight up there is no direction, and every graphics card would answer something else
 float luma(vec3 c){ return dot(c,vec3(.2125,.7154,.0721)); }
 // The sky of the game: a dome with a picture. Its shape and formula are in skies.sp (Sky_PS), what a mood does to it in Driver.exe (0x595260). d: at the horizon or above it, cone: how wide the seen part is

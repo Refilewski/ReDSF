@@ -146,7 +146,7 @@ The error is against the true frame of the same moment, 1600x900, TAA. FSR is th
   | lmxxf small, full | 8.0, 12.1 with the transfer (small, optimized: 7.4) | 3.0, 3.0 | `NrBackend=lmxxf`, `LmxxfFitLarge=true`; it works inside at 1080p and refuses a larger picture without that switch |
 
   0.8.2 is no faster than 0.7.1 with the same model. Optimized models make their weights at the first use (about 7 s; sometimes the helper ends and the second start works). With the user's own look settings small and small optimized differ by 0.8.
-- Version 0.8.2 is **in `nr/` since 2026-12-27** (the user's word), with the optimized small model; the one before is in `nr-0.7.1/`. Sources, 588 MB, ask before downloading again: OptiScaler-0.8.2-opennr.zip (github.com/MatheusFerreiraS/OpenNR-OptiScaler, GPL-3.0) and, from huggingface.co/datasets/zmodelerlover/amd-nr, mochizuki-0.8.2-opennr.zip (MIT), and only for lmxxf native-game-tiled-assets.zip and lmxxf-weights-small-1.zip. The weights are made from NVIDIA's models: never into the repository or a release.
+- Version 0.8.2 is **in `nr/` since 2026-12-27** (the user's word), with the optimized small model. Sources, 588 MB, ask before downloading again: OptiScaler-0.8.2-opennr.zip (github.com/MatheusFerreiraS/OpenNR-OptiScaler, GPL-3.0) and, from huggingface.co/datasets/zmodelerlover/amd-nr, mochizuki-0.8.2-opennr.zip (MIT), and only for lmxxf native-game-tiled-assets.zip and lmxxf-weights-small-1.zip. The weights are made from NVIDIA's models: never into the repository or a release.
 - A copy of `nr/` for tests must not lie in the folder `TEMP` points to: OpenNR then takes the helper for a part of itself and does nothing.
 
 **Parallax of the walls** (`city.frag` `wall()`, `relief.rs`): a ray through the height map, 22 cm deep, with its own shadow. A switch of its own since 2026-12-27 (`relief=0`, "Depth of walls" under every effect).
@@ -158,7 +158,7 @@ The error is against the true frame of the same moment, 1600x900, TAA. FSR is th
 
 - Needs Vulkan 1.3 (GTX 900 and newer). Modern needs ray tracing; without it the picture is the original one. On a slow card: Potato in the menu. Memory: about 1.3 GB at 720p with Potato, 2.5 GB at 1440p with High (2026-12-28).
 - Choice of card (`gpu.rs`): a separate one before a built-in one, with ray tracing, with the most memory. `DSF_GPU=nvidia` (a part of the name) forces another.
-- **"DLSS 5" in the menu on an RTX 50 is NVIDIA's**: `nr/` must hold only `dsf-dlss5-helper.exe` and `nvngx_dlssnr.dll` (from where: `mod/dsf-enhanced/docs/dlss5-dlaa.md`), without the OpenNR files.
+- **"DLSS 5" in the menu on an RTX 50 is NVIDIA's**: `nr/` must hold only `dsf-dlss5-helper.exe` and `nvngx_dlssnr.dll` (from where: `docs/dlss5-dlaa.md` of [dsf-enhanced](https://github.com/xob0t/dsf-enhanced)), without the OpenNR files.
 - There is no DLSS upscaling, DLAA or Reflex. Anti-Lag 2 does nothing on a GeForce.
 - Checked on an RX 9070 without AMD's extensions (`DSF_NO_AMD=1`) and with the profile `VP_LUNARG_desktop_baseline_2024`: 0 errors, same picture. The way of the picture to DLSS 5 and back (`DSF_NR_TONE=1`): mean difference 0.7 of 255.
 

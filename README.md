@@ -1,9 +1,6 @@
 <img src="docs/logo-long.png" alt="ReDriver San Francisco" width="560">
 
-Two separate fan projects around the PC version of Driver: San Francisco (2011, patch 1.04):
-
-- **[rebase/](rebase/)**: a new engine in Rust and Vulkan that reads the files of your own copy of the game. This page is mostly about it.
-- **[mod/](mod/)**: a graphics mod for the original game on AMD cards.
+A fan project around the PC version of Driver: San Francisco (2011, patch 1.04): a new engine in Rust and Vulkan that reads the files of your own copy of the game, with the tools that run and measure the original beside it. Everything is in **[rebase/](rebase/)**.
 
 You can drive all 150 cars around the whole city, with traffic, pedestrians, police, damage, the game's sounds and its music, buy its garages and collect its film tokens. **There are no missions and no story.** It is an experiment, not a replacement for the game. The engine is free for your own use, but it is not open source ([licence](#licence)).
 
@@ -153,10 +150,6 @@ Keys: W S A D drive, Space handbrake, Left Ctrl boost, Left Alt ram (hold, let g
 
 On an RX 9070 at 2560 × 1440 a frame takes the card 1.3 to 9.9 ms in Original and 3.3 to 11.5 ms in Modern, depending on the quality.
 
-## The mod
-
-It works inside the original game and shares nothing with the engine. It is built on [dsf-enhanced](https://github.com/xob0t/dsf-enhanced) and was made for an RX 9070: FSR 4, ambient occlusion and bounced light, reflections on glass and paint, depth of facades, less grain, and a menu in the game (Insert). Building and installing: [mod/CLAUDE.md](mod/CLAUDE.md).
-
 ## The code
 
 | Folder | What is in it |
@@ -165,7 +158,6 @@ It works inside the original game and shares nothing with the engine. It is buil
 | [rebase/compare](rebase/compare/) | runs the game and the engine side by side and measures the difference |
 | [rebase/physics](rebase/physics/) | records the forces of the running game; notes on how it drives |
 | [rebase/missions](rebase/missions/) | runs the game's mission scripts without an engine |
-| [mod/dsf-enhanced](mod/dsf-enhanced/), [mod/tools](mod/tools/) | the code of the mod, its installer and texture tools |
 
 `python tools/dev.py` shows the state of everything and `python rebase/test.py` runs the tests that do not need the game running (about two minutes).
 
@@ -173,7 +165,7 @@ It works inside the original game and shares nothing with the engine. It is buil
 
 | Project | Used for | Licence |
 |---|---|---|
-| [dsf-enhanced](https://github.com/xob0t/dsf-enhanced) by xob0t | the base of the mod, the parser of the city | MIT |
+| [dsf-enhanced](https://github.com/xob0t/dsf-enhanced) by xob0t | the parser of the city, the helper that runs DLSS 5 | MIT |
 | [driversf-forza](https://github.com/xob0t/driversf-forza) by xob0t | parsers and documentation of the cars, their sounds and the traffic | MIT |
 | [ambientCG](https://ambientcg.com) | roughness of roads and walls in Modern | CC0 1.0 |
 | [Lua 5.1.2](https://www.lua.org) | running the game's scripts | MIT |
@@ -184,6 +176,6 @@ It works inside the original game and shares nothing with the engine. It is buil
 
 ## Licence
 
-The engine (`rebase/`) has [a licence of its own](rebase/LICENSE.md), which is not open source: you may download and change it for yourself and propose changes, but not publish it, use it commercially or use its code for anything else. It may change. The mod is under the [MIT licence](mod/dsf-enhanced/LICENSE), and the projects above keep theirs.
+The engine (`rebase/`) has [a licence of its own](rebase/LICENSE.md), which is not open source: you may download and change it for yourself and propose changes, but not publish it, use it commercially or use its code for anything else. It may change. The projects above keep theirs.
 
 A fan project, not connected with Ubisoft. The repository has no files of the game, only pictures for comparison; the logos are drawn from scratch. ReDSF is free; if you want to support it, there is a [Ko-fi](https://ko-fi.com/refilewski).

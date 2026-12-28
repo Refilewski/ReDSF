@@ -4,7 +4,7 @@
             ram@0x2A010000              one of several, or any address with a kind; 0x1D726E0 is an address alone
             game+688*+4   ram.charge    a field: its name or +offset, * goes where a pointer leads
 """
-import bisect, ctypes, re, struct, sys, time
+import ctypes, re, struct, sys, time
 from ctypes import wintypes as w
 import numpy as np
 import gamecode

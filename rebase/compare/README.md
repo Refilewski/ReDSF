@@ -1,6 +1,6 @@
 # The real game and our engine in the same place
 
-Goal: picture and driving 1:1 with the game. The reference is the clean game without mods (how to switch them off and back on: `mod/STATUS.md`).
+Goal: picture and driving 1:1 with the game. The reference is the clean game without mods (they have been off since 2026-12-26).
 
 - **For Claude:** MCP `dsf-pair` (`mcp_server.py`): `start_game`, `state`, `cars`, `car`, `teleport`, `photos`, `drive`, `traffic`, `engine` (an order for our engine), `lua` (Lua in the game), `stop_game`.
 - **For the user:** "The same place in the real game" in the engine's menu takes the real game to the same place and car. If the game is not running, it is started (about 1 min).
