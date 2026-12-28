@@ -181,7 +181,7 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 
 - **Which:** models made only of the materials `prop_*` or of traffic lights, up to 7 m wide and 15 m tall, standing on the ground: bollards, bins, benches, lamp posts, signs, phone boxes, bus shelters, traffic lights. The game has a list of its own in `Driver.exe`; 129 of the 130 models compared stand in it (`../FORMATS.md`, "Props").
 - **They go to pieces** (2026-12-28, not judged; `Bit`, `breaking` and `wreck` in `map.rs`, `shatter` in `props.rs`, `Wreck` and `strew` in `city.rs`): the game's own list has 335 pieces with their places (`../FORMATS.md`, "Props"), so shelters, booths, masts, benches and hydrants come apart as they do there, and a stump stays in the ground. The masts with an arm over the street fall too, although they are wider than 7 m. How the pieces fly is ours: with the blow, away from it and up, the near ones fastest.
-  The picture of the pieces is made when a thing breaks (0.05-0.25 ms on an M1); 48 broken things keep theirs, then the oldest are cleared away. Takes and films show them. Sound: the material of each piece, four falls in a step at most. Dust and sparks: `Smoke::dust`, `strike`.
+  The picture of the pieces is made when a thing breaks (0.05-0.25 ms on an M1); 48 broken things keep theirs, then the oldest are cleared away. Takes and films show them. Sound: the material of each piece, four falls in a step at most. Dust and sparks: `Smoke::dust`, `strike`. Bits of metal and wood, splinters of glass, newspapers and rubbish by its material: `debris.rs`, with the game's pictures and numbers.
 - **Ours, not the game's:** masses (from the size, 10-250 kg), what a hit costs (test: 3-4 km/h for a bollard, 3-10 for a lamp post; the game takes 3-6), how they fly. Below 1.5 m/s a thing stops the car.
 - They lie where they fell until their cell is read again (farther than 1.2 km). A street lamp goes out. Cars of the traffic knock them over only when they slide after a hit.
 - They are drawn by writing their points anew, so the picture, the shadows and the rays need nothing special.
@@ -191,7 +191,7 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 
 **Indicators of the player's car:** in the menu under Cars, left, right or both; they go out after the turn. Green arrows beside the speed are ours, because old American cars hardly show them from behind. They tick; that sound is ours, none was found in the game's banks.
 
-**2026-12-28, not judged:** a hydrant's water lifts a car that stands on it (11 500 N, ours); what lies on the ground is written into takes and shown in films (older takes simply have nothing there). **Missing:** a puddle round the hydrant, splinters of glass and paper (the game has effects for them: `propglass`, `Collision_NewsPaper_Frags`), sounds of some materials; masses are still guesses (`Spot::mass` in `map.rs`).
+**2026-12-28, not judged:** a hydrant's water lifts a car that stands on it (11 500 N, ours); what lies on the ground is written into takes and shown in films (older takes simply have nothing there). **Missing:** a puddle round the hydrant, sounds of some materials; masses are still guesses (`Spot::mass` in `map.rs`).
 
 ## Tokens, garages, money, the map (written 2026-12-28, not judged by the user yet)
 

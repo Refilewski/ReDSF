@@ -9,7 +9,10 @@ impl Random { pub fn next(&mut self) -> f64 { self.0 ^= self.0 << 13; self.0 ^= 
 
 struct Puff { p: V3, v: V3, t: f64, life: f64, r: f64, grow: f64, turn: f64, spin: f64, kind: f64, a: f64, /* pulled down, m/s² */ fall: f64 }
 /// A spark: how long it glows, and how high the ground is under it
-struct Spark { p: V3, v: V3, t: f64, life: f64, floor: f64 }
+/// streak: it leaves its way in the air for a moment
+struct Spark { p: V3, v: V3, t: f64, life: f64, floor: f64, streak: bool }
+/// How long the way of a streak is seen, s
+const TRAIL: f64 = 0.1;
 pub struct Smoke { sparks: VecDeque<Spark>, line: Pipe, /* parts of a drop or a flake still owed: the hydrants, what falls off the car */ due: [f64; 3], pipe: Pipe, tex: Image, list: VecDeque<Puff>, owed: Vec<f64>, rnd: Random, dry: bool, /* seconds without a wheel on the road, how fast it fell */ air: (f64, f64), wave: f64 }
 impl Smoke {
     pub fn new(img: &png::Image) -> Res<Smoke> {
@@ -19,10 +22,16 @@ impl Smoke {
     }
     pub fn clear(&mut self) { self.list.clear(); self.sparks.clear(); }
     /// Metal hits something: sparks fly from there. how: the push in N s, as for the sound; along: the speed of the thing that hits
+    /// Two effects of the game together (`SfxParticles.fchunk`, both called Collision_Car_Sparks): orange drops that live 0.15 to 0.35 s and are pulled down with 20 m/s², and streaks of 0.02 to 0.06 s at 30 to 50 m/s whose dotted trail stays 0.1 s. How many and which way is ours, after a film of the game
     pub fn strike(&mut self, at: V3, how: f64, along: V3, floor: f64) {
-        let hard = how / 750.; if hard < 1.8 { return; } let r = &mut self.rnd; for _ in 0..((hard - 1.) * 7.).min(70.) as usize {
-            if self.sparks.len() >= 420 { self.sparks.pop_front(); } let mut w = |a: f64| (r.next() - 0.5) * 2. * a; let far = 1.6 + hard.min(12.) * 0.35; let v = add([w(far), 0.6 + w(0.5) + far * 0.55 * (w(0.5) + 0.5), w(far)], along, 0.45 + w(0.3)); let (x, y, z, l) = (w(0.12), w(0.10), w(0.12), w(0.5) + 0.5);
-            self.sparks.push_back(Spark { p: [at[0] + x, (at[1] + y).max(floor + 0.03), at[2] + z], v, t: 0., life: 0.22 + 0.75 * l * l, floor });
+        let hard = how / 750.; if hard < 1.6 { return; } let r = &mut self.rnd; let fast = len(along); let back = if fast > 3. { mulk(along, -1. / fast) } else { [0.; 3] };
+        for _ in 0..((hard - 1.) * 6.).min(50.) as usize {
+            if self.sparks.len() >= 420 { self.sparks.pop_front(); } let mut w = |a: f64| (r.next() - 0.5) * 2. * a; let far = 2. + hard.min(12.) * 0.45; let v = add([w(far), 1.2 + w(0.8) + far * 0.6 * (w(0.5) + 0.5), w(far)], along, 0.45 + w(0.3)); let (x, y, z) = (w(0.12), w(0.10), w(0.12));
+            self.sparks.push_back(Spark { p: [at[0] + x, (at[1] + y).max(floor + 0.03), at[2] + z], v, t: 0., life: 0.25 + w(0.1), floor, streak: false });
+        }
+        for _ in 0..(4. + hard * 2.6).min(30.) as usize {
+            if self.sparks.len() >= 420 { self.sparks.pop_front(); } let mut w = |a: f64| (r.next() - 0.5) * 2. * a; let v = add(add([w(13.), 9. + w(10.), w(13.)], back, 27. + w(15.)), along, 0.25); let (x, y, z) = (w(0.2), w(0.2), w(0.2));
+            self.sparks.push_back(Spark { p: [at[0] + x, (at[1] + y).max(floor + 0.05), at[2] + z], v, t: 0., life: 0.04 + w(0.02), floor, streak: true });
         }
     }
     /// Dust from a place: a thing on the street breaks, a car comes down. The game has the effects prop_dust, collision_dust and Landing_dust; how much and how it moves is ours. much: 0 to 1
@@ -50,8 +59,8 @@ impl Smoke {
         }
         let drag = (-1.6 * dt).exp();
         for q in &mut self.list { q.t += dt; q.turn += q.spin * dt; q.v[0] *= drag; q.v[2] *= drag; q.v[1] -= q.fall * dt; q.p = add(q.p, q.v, dt); }
-        for q in &mut self.sparks { q.t += dt; q.v[1] -= 9.8 * dt; let k = (-0.9 * dt).exp(); q.v = mulk(q.v, k); q.p = add(q.p, q.v, dt); if q.p[1] < q.floor + 0.01 && q.v[1] < 0. { q.p[1] = q.floor + 0.01; q.v = [q.v[0] * 0.6, -q.v[1] * 0.42, q.v[2] * 0.6]; } }
-        self.sparks.retain(|q| q.t < q.life);
+        for q in &mut self.sparks { q.t += dt; if q.streak { continue; } q.v[1] -= 20. * dt; let k = (-0.9 * dt).exp(); q.v = mulk(q.v, k); q.p = add(q.p, q.v, dt); if q.p[1] < q.floor + 0.01 && q.v[1] < 0. { q.p[1] = q.floor + 0.01; q.v = [q.v[0] * 0.6, -q.v[1] * 0.42, q.v[2] * 0.6]; } }
+        self.sparks.retain(|q| q.t < q.life + if q.streak { TRAIL } else { 0. });
         self.list.retain(|q| q.t < q.life);
     }
     /// A broken hydrant: a column of water about seven metres high that falls apart into drops and mist
@@ -90,7 +99,9 @@ impl Smoke {
     /// rich: the modern look, only there are sparks
     pub fn draw(&self, eye: V3, f: u64) {
         if !self.sparks.is_empty() {
-            let d: Vec<f32> = self.sparks.iter().flat_map(|q| { let v = mulk(q.v, 0.024); [q.p[0], q.p[1], q.p[2], v[0], v[1], v[2], 1. - q.t / q.life].map(|v| v as f32) }).collect();
+            let d: Vec<f32> = self.sparks.iter().flat_map(|q| {
+                if q.streak { let head = q.t.min(q.life).max(0.012); let v = mulk(q.v, head); let p = add(q.p, v, 0.5); return [p[0], p[1], p[2], v[0], v[1], v[2], 1. - (q.t - q.life).max(0.) / TRAIL, 1.].map(|v| v as f32); }
+                let v = mulk(q.v, 0.024); [q.p[0], q.p[1], q.p[2], v[0], v[1], v[2], 1. - q.t / q.life, 0.].map(|v| v as f32) }).collect();
             #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, at: u64 } let g = gpu(); g.bind(&self.line); g.push(&Push { f, at: g.put(bytes(&d)).2 }); g.draw(4, self.sparks.len() as u32);
         }
         if self.list.is_empty() { return; }

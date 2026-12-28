@@ -64,6 +64,13 @@ Confirmed (all 9 cells of the first version read to the last byte; `engine` read
 
 Guess: type 1 in GEPM is a cylinder; names of the other types.
 
+## Effects: `Media/SfxParticles.fchunk` (read on 2026-12-28)
+
+- 218 effects (sparks, dust, glass, papers, water, explosions). Each is a list of records without gaps: key (u32, a hash of a name we do not know), length (u32), data. The first key 0xD1A0464F, length 21, is the name, cut off after 20 letters: `Collision_Car_Sparks` stands there twice, the second one is `..._SparksStreaks`. Confirmed on all of them.
+- A picture is found by its id (u64), which stands 16 bytes before its `DDS `; the same id is in the record 0x9F43D599.
+- What the keys mean is **a guess**, from the values and a film of the game: 0x0A73172B life and 0x7ADABBFE how much it varies; 0x38B47E33 size and 0x1CA65DBC the same; 0x22295116 pull (four floats, y is the second); 0xC9EE6D46 speed at four moments and 0x76611667 its spread; 0x4B9E305F four moments of the life and 0x5F8B400B the colours at them (r, g, b, a); 0x956BB1FA how many at most.
+- For the streaks: life 0.04 ± 0.02 s, speed (0, 50 falling to 10, 30) ± (50 falling to 15, 15, 15); 0xA377013F = 0.1 is how long the trail stays, 0x6083922A = 0.03 the gap between its dots. In the film such a streak is there for one picture in fifteen a second, as it should be.
+
 ## Props: what falls over (confirmed on the files, 2026-12-27)
 
 - `Driver.exe` holds a list of 178 models (0xF333D0, 8 bytes each) and beside it their kinds (0xF33960, a hash each); read by 0x82C380.

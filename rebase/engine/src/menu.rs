@@ -319,11 +319,11 @@ impl Menu {
         let p = self.pen(letters, size); let a = seen as f32; let w = size.0 as f64 / p.k; p.band(w, 70., -310., 28., [0., 0., 0., 0.32 * a]); let t = dsf::progress::commas(n); p.text(&t, w - 147. - p.wide(&t, 18.), 93., 18., 1e4, white(0.92 * a));
         let d = |r: f64, c: [f32; 4]| p.put(p.white, [w - 126., 84. - r], [r, r, -r, r], [0., 0., 1., 1.], c); d(19., [0.07, 0.62, 0.93, a]); d(14.5, [0.06, 0.07, 0.09, a]); p.text("WP", w - 126. - p.wide("WP", 9.) / 2., 88.5, 9., 40., white(a));
     }
-    /// What the player is just earning money with (stunts.rs), under what he has: the newest four, the game's words in blue
+    /// What the player is just earning money with (stunts.rs), under what he has: the newest four, as in the game: its word in white, what it brings in blue
     pub fn feats(&self, letters: &Font, size: (i32, i32), all: &[dsf::stunts::Line], names: &std::collections::HashMap<u32, String>) {
         let p = self.pen(letters, size); let w = size.0 as f64 / p.k; for (i, l) in all.iter().rev().take(4).rev().enumerate() {
-            let a = l.left.map_or(1., |t| (t * 2.).min(1.)) as f32; let y = 104. + 27. * i as f64; let n = if l.metres { format!("{} m", l.n) } else { format!("+{}", l.n) }; let name = names.get(&l.text).map_or("", |s| s); p.band(w, y, -330., 24., [0., 0., 0., 0.32 * a]);
-            let x = w - 107. - p.wide(&n, 17.); p.text(&n, x, y + 18.5, 17., 1e4, white(0.95 * a)); p.text(name, x - 12. - p.wide(name, 17.), y + 18.5, 17., 1e4, [0.25, 0.74, 0.98, a]);
+            let a = l.left.map_or(1., |t| (t * 2.).min(1.)) as f32; let y = 104. + 27. * i as f64; let n = format!("+ {}", l.n); let name = names.get(&l.text).map_or("", |s| s); p.band(w, y, -330., 24., [0., 0., 0., 0.32 * a]);
+            let x = w - 147. - p.wide(&n, 17.); p.text(&n, x, y + 18.5, 17., 1e4, [0.16, 0.62, 0.86, a]); p.text(name, x - 7. - p.wide(name, 17.), y + 18.5, 17., 1e4, white(0.95 * a));
         }
     }
     /// What has to be done now, under the round map

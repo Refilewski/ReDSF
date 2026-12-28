@@ -15,7 +15,7 @@ impl Game {
     /// Once a picture while the city's time runs
     pub fn seek(&mut self, dt: f64) {
         let won = self.stunts.paid(); if won > 0 { self.goals.got.money = self.goals.got.money.saturating_add(won); self.write_goals(); }
-        if self.goals.purse.0 != self.goals.got.money { self.goals.purse = (self.goals.got.money, 4.); } self.goals.purse.1 -= dt;
+        if self.goals.purse.0 != self.goals.got.money { self.goals.purse = (self.goals.got.money, 4.); } self.goals.purse.1 -= dt; if !self.stunts.lines.is_empty() { self.goals.purse.1 = self.goals.purse.1.max(1.); }
         if self.studio.is_some() || self.above.is_some() || self.fly.is_some() { self.goals.last = None; return; }
         let now = self.car.pos; let from = self.goals.last.filter(|p| len(sub(now, *p)) < 30.).unwrap_or(now); self.goals.last = Some(now);
         let n = self.goals.got.collect(&self.media.tokens, from, now);
