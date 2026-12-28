@@ -71,6 +71,24 @@ vec3 soaked(vec3 c, vec3 R, vec3 P, vec3 E, vec3 n, vec3 g, float far, float ope
   return mix(c,seen,F*open)+shine*open*mix(.045,.09,pool);
 }
 #endif
+#ifdef MAP
+// How much of the sun gets to a point by one of its maps: 4x4 of its points, weighed so that the edge is even
+float reached(uint t, vec2 uv, float z){
+  float n=float(textureSize(tex2[t],0).x), s=0.; vec2 q=uv*n-.5; ivec2 i=ivec2(floor(q)); vec2 r=q-vec2(i); vec4 x=vec4(1.-r.x,1.,1.,r.x), y=vec4(1.-r.y,1.,1.,r.y);
+  for(int j=0;j<2;j++) for(int k=0;k<2;k++){ vec4 g=textureGather(TEX(t,POINT),(vec2(i)+vec2(k*2,j*2))/n); vec4 on=vec4(lessThanEqual(g,vec4(z))); s+=y[j*2]*(x[k*2]*on.w+x[k*2+1]*on.z)+y[j*2+1]*(x[k*2]*on.x+x[k*2+1]*on.y); }
+  return s/9.;
+}
+// The same as below for cards without rays: the maps of shadow.rs. The city and the cars have their own, because a car takes no shadow from itself
+const uint CITY=1u, CAR=2u;
+float close_(ivec2 p, vec3 R, vec3 g, float far, float deep, float old, uint mask, float off){
+  float gone=clamp((deep-42.)/18.,0.,1.); if(gone>=1.) return old; if(off<=0.&&dot(g,SUNDIR)<=0.) return old*gone;
+  for(int i=0;i<2;i++){
+    vec4 a=f.sunAt[i]; float dot_=a.z*2./float(textureSize(tex2[f.sunMaps[i]],0).x); vec3 Q=R+g*(dot_*2.+.01)+SUNDIR*max(off,dot_); vec2 q=(vec2(dot(Q,f.sunX.xyz),dot(Q,f.sunY.xyz))-a.xy)/a.z; if(max(abs(q.x),abs(q.y))>.985) continue;
+    float z=dot(Q,f.sunZ.xyz)+f.sunZ.w, s=reached(f.sunMaps[i],vec2(q.x*.5+.5,.5-q.y*.5),z); if((mask&CAR)!=0u) s=min(s,reached(f.sunMaps[i+2],vec2(q.x*.5+.5,.5-q.y*.5),z)); return mix(s,old,gone);
+  }
+  return old;
+}
+#endif
 #ifdef NEAR
 // The sun close to the camera. The game has a shadow map there, up to 42-60 m, and further away only the light baked into the city (old). Here up to four rays (two when the first two agree), always from the same places inside the pixel, so nothing flickers
 // off: how far towards the sun it starts; in the game a car takes no shadow from what is closer than 1.53 m, and it does not matter which way its side is turned
@@ -178,7 +196,7 @@ void main(){
     if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),24.); // from the game: see lamp
 #else
     Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(P.xz-e.corner+44.)/600.,0.).rg; ao=k.z*(.6+.4*l.r); dir=m.sharp.w>0.?1.:1.+.66*(k.z-1.); // the city takes at most 40 % of the light around
-#ifdef NEAR
+#if defined(NEAR)||defined(MAP)
     dir*=close_(p,R,g,far,0.,1.,CITY,1.53); // no shadow of the car's own parts
 #else
     dir*=min(l.g*2.,1.);
@@ -203,7 +221,7 @@ void main(){
       } // windows
     }
 #else
-#ifdef NEAR
+#if defined(NEAR)||defined(MAP)
     if((m.flags&SHADOWED)!=0){ float nl=(m.flags&FACING)!=0?1.:max(dot(n,SUNDIR),0.); bool angle=m.light<2; // FACING: patches and marks on the road, lit as if they faced the sun
       s.sun=close_(p,R,g,far,f.near/z,angle?(nl>.02?min(s.sun/nl,1.):0.):s.sun,CITY|CAR,0.)*(angle?nl:1.); } // houses, trees and small things have only the baked light
 #endif

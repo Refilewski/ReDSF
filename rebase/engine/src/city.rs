@@ -40,7 +40,7 @@ struct Loose { piece: Piece, points: Vec<u8>, spans: Vec<(u32, u32, u32)>, stale
 enum Near { None, Asked, Sending(Baked, Buffer, usize), Ready(Buffer, Piece, Option<Loose>) }
 struct Cell { min: [f64; 2], plain: [Piece; 2], near: Near } // plain: always there, only without the full detail
 
-pub struct City { /* cells whose ray structures the card measures, to press them, and since how many frames */ press: Option<(Vec<usize>, u32)>, loosened: Vec<usize>, /* cells read since the last look */ pub fresh: Vec<usize>, /* the street lamps */ heads: Vec<[f32; 3]>, beat: u32, cube: Option<Image>, solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
+pub struct City { /* solid things and ones with holes, for the maps of the sun */ cast: [Pipe; 2], /* cells whose ray structures the card measures, to press them, and since how many frames */ press: Option<(Vec<usize>, u32)>, loosened: Vec<usize>, /* cells read since the last look */ pub fresh: Vec<usize>, /* the street lamps */ heads: Vec<[f32; 3]>, beat: u32, cube: Option<Image>, solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
 
 /// The larger textures: read by a thread of their own, the one being sent, the ones already there
 struct Fine { back: Receiver<(Uid, Dds)>, now: Option<(Uid, Slow)>, tex: HashMap<Uid, u32> }
@@ -90,11 +90,11 @@ fn sides(d: &Dds) -> Res<(usize, usize, Vec<u8>)> {
     for i in 0..6 { let mut b = d.bytes[..128].to_vec(); b.extend(d.bytes.get(128 + i * one..128 + (i + 1) * one).ok_or("the picture for the windows is not a cube")?); let s = Dds { bytes: b }.rgba()?; for y in 0..n { px[(y * 6 + i) * n * 4..][..n * 4].copy_from_slice(&s.px[y * n * 4..][..n * 4]); } } Ok((n * 6, n, px))
 }
 /// Planes around what is seen, from the matrix (row 4 ± row k); the last two: in front of the camera
-struct Planes([[f64; 4]; 6]);
+pub struct Planes([[f64; 4]; 6]);
 impl Planes {
     fn new(c: &Cam) -> Planes {
         let row = |r: usize| [c.vp[r], c.vp[4 + r], c.vp[8 + r]]; let w = row(3);
-        Planes(std::array::from_fn(|i| { let q = if i < 4 { row(i / 2) } else { [0.; 3] }; let s = if i % 2 == 0 { 1. } else { -1. }; let n: V3 = std::array::from_fn(|k| w[k] + s * q[k]); [n[0], n[1], n[2], -dot(n, c.eye)] }))
+        Planes(std::array::from_fn(|i| { let q = if i < 4 { row(i / 2) } else { [0.; 3] }; let s = if i % 2 == 0 { 1. } else { -1. }; let n: V3 = std::array::from_fn(|k| w[k] + s * q[k]); [n[0], n[1], n[2], -dot(n, c.eye) + c.vp[15] + if i < 4 { s * c.vp[12 + i / 2] } else { 0. }] })) // the last ones are 0 except in the sun's view, where nothing gets smaller with the distance
     }
     fn see(&self, min: &V3, max: &V3) -> bool { self.0.iter().all(|q| q[3] + (0..3).map(|i| q[i] * if q[i] > 0. { max[i] } else { min[i] }).sum::<f64>() > 0.) }
 }
@@ -140,7 +140,7 @@ impl City {
         let list_ = map.lamps()?; let heads = list_.clone(); const N: usize = 320; let mut squares: Vec<Vec<u32>> = vec![vec![]; N * N]; for (i, p) in list_.iter().enumerate() { let at = |x: f32, d: f32| ((x + d) / 32.).floor() as i32 + 160; for z in at(p[2], -30.)..=at(p[2], 30.) { for x in at(p[0], -30.)..=at(p[0], 30.) { if (0..N as i32).contains(&x) && (0..N as i32).contains(&z) { squares[z as usize * N + x as usize].push(i as u32); } } } }
         let mut words: Vec<u32> = vec![]; let mut from = (N * N + 1) as u32; for s in &squares { words.push(from); from += s.len() as u32; } words.push(from); words.extend(squares.iter().flatten()); let lamps_at = words.len() as u32; words.extend(list_.iter().flatten().map(|x| x.to_bits())); let lamps = Buffer::new(words.len() as u64 * 4)?; g.write(&lamps, 0, bytes(&words)); g.wait();
         let sea_id = map.materials.iter().position(|m| m.path.starts_with("water/lowpolysea")).unwrap_or(0) as u32;
-        Ok(City { press: None, loosened: vec![], fresh: vec![], heads, beat: 0, rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
+        Ok(City { cast: { let own = |fs| g.graphics(&Look { vs: spv!("cast.vert"), fs, cull: false, ..Look::default() }); [own(spv!("cast.frag.solid"))?, own(spv!("cast.frag"))?] }, press: None, loosened: vec![], fresh: vec![], heads, beat: 0, rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
             heights: map.materials.iter().find(|m| m.atlas()).and_then(|m| map.textures.get(&m.texture("g_texDiffuseMap")).copied()).map(|e| { let map = map.clone(); std::thread::spawn(move || relief::heights(&map.texture(e)?)) }), list: materials, own, srgb, fine: None, large: false, cells, at, map, jobs, send, back, asked: 0, kinds, pieces, lit: lit_buf, materials: mats, around, _around: hills, _plain: all, _pictures: pictures })
     }
     pub fn about(&self) -> String {
@@ -248,6 +248,14 @@ impl City {
     pub fn view(&self, c: &Cam) -> View<'_> { View(self.seen(&Planes::new(c), c.eye, true)) }
     /// Before each of the two rounds of `sifted`: the graphics card looks which chunks are seen. hiz: see `Cull::chunks`
     pub fn sift(&self, cull: &Cull, v: &View, f: u64, hiz: u32) { cull.chunks(v.0.iter().filter(|q| q.1.cuts != [0; 2]).map(|(_, p)| (p.base + p.split[2], p.base + p.commands(hiz != !0), p.cuts[0] + p.cuts[1])), f, hiz); }
+    /// The pieces that throw a shadow into one of the sun's maps
+    pub fn sunlit(&self, c: &Cam) -> View<'_> { View(self.seen(&Planes::new(c), c.eye, false)) }
+    /// Draws them there. sifted: `sift` with `cull::ALL` has been over them
+    pub fn cast(&self, c: &Cam, v: &View, f: u64, sifted: bool) {
+        let g = gpu(); let planes = Planes::new(c); for (kind, pipe) in self.cast.iter().enumerate() { g.bind(pipe); for (k, p) in &v.0 { if p.cuts[kind] == 0 { continue; } g.push(&Go { f, piece: *k, pad: 0 }); g.index(p.buf, p.split[0]);
+            if sifted { g.draw_list(p.buf, p.commands(true) + (kind * p.cuts[0]) as u64 * CMD, p.cuts[kind] as u32, CMD as u32); } else { for i in if kind == 0 { 0..p.solid } else { p.solid..p.solid + p.holes } { if planes.see(&p.boxes[i].0, &p.boxes[i].1) { let d = &p.draws[i]; g.draw_indexed(d.count, d.first, i as u32); } } }
+        } }
+    }
     /// Everything solid that `sift` has left
     pub fn sifted(&self, v: &View, f: u64, second: bool) {
         let g = gpu();

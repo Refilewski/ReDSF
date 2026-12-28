@@ -18,7 +18,7 @@ pub mod vk;
 #[cfg(metal)] #[path = "metal.rs"] pub mod gpu;
 pub mod system; pub mod font; pub mod win;
 pub mod relief;
-pub mod render; pub mod sky;
+pub mod render; pub mod shadow; pub mod sky;
 pub mod clouds; pub mod mods; pub mod hd; pub mod nr; pub mod d3d; pub mod regen; pub mod nrd; #[cfg(not(metal))] pub mod fsr; #[cfg(metal)] #[path = "fx.rs"] pub mod fsr; pub mod dlss;
 pub mod city; pub mod cull;
 pub mod carmodel;

@@ -11,6 +11,9 @@ use crate::{gpu::*, spv, vk::*};
 pub const CHUNK: u64 = size_of::<Chunk>() as u64; pub const CMD: u64 = size_of::<Cmd>() as u64;
 #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, list: u64, cmds: u64, n: u32, hiz: u32 }
 
+/// Instead of the smaller depth: one round for everything in sight
+pub const ALL: u32 = !1;
+
 pub struct Cull { chunks: Pipe, bodies: Pipe, hiz: Pipe }
 impl Cull {
     /// None: not possible here, or not wanted

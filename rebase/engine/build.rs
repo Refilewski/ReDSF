@@ -8,7 +8,7 @@ fn metal() -> bool { env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" && env:
 fn kinds(file: &str) -> &'static [(&'static str, &'static [&'static str])] {
     match file {
         "city.frag" => &[("", &[]), (".forward", &["-DFORWARD"])], "car.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".rays", &["-DFORWARD", "-DTRACE"])],
-        "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"]), (".day", &["-DDAY"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.frag" => &[("", &[]), (".chart", &["-DCHART"])], _ => &[("", &[])],
+        "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"]), (".day", &["-DDAY"]), (".map", &["-DMAP"]), (".map.day", &["-DMAP", "-DDAY"])], "cast.vert" => &[("", &[]), (".body", &["-DBODY"])], "cast.frag" => &[("", &[]), (".solid", &["-DSOLID"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.frag" => &[("", &[]), (".chart", &["-DCHART"])], _ => &[("", &[])],
     }
 }
 fn when(p: &Path) -> SystemTime { fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH) }
