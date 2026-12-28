@@ -101,7 +101,7 @@ Not checked:
 
 - **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but it has only run on Radeons and on the software driver of Linux. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
 - **Linux on a real graphics card.** It runs in Debian under WSL, where the processor draws: the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
-- **ARM64 and macOS.** The ARM64 programs are built on GitHub's machines and pass the tests that need no game there, but nobody has driven with one. For macOS only the code is ready, there is no program to download, and it would have no ray tracing.
+- **ARM64 and macOS.** The programs are built on GitHub's machines and pass the tests that need no game there, but nobody has driven with one. The one for macOS is not among the downloads, and it would have no ray tracing.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - Driving against the game in cars other than the Challenger, and the picture in motion (all comparisons were made standing still).
 
@@ -127,7 +127,7 @@ Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Wi
 | linux-x64 | only in Debian under WSL, without a real graphics card |
 | windows-arm64, linux-arm64 | only the tests without the game, on GitHub's machines |
 
-AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. For DLSS you have to put NVIDIA's `nvngx_dlss.dll` beside the program yourself. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
+AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. DLSS needs NVIDIA's `nvngx_dlss.dll` beside the program: in 0.1.2-alpha.1 you have to put it there yourself, later packages for Windows x64 have it. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
 
 **From the source on Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
 **On Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
@@ -164,5 +164,9 @@ It works inside the original game and shares nothing with the engine. It is buil
 | [rfd](https://github.com/PolyMeilex/rfd) | the system's questions and folder windows | MIT |
 | [SDL3](https://github.com/libsdl-org/SDL) | pads, wheels, sound on Linux | zlib |
 | [NRD](https://github.com/NVIDIA-RTX/NRD) and [DLSS](https://github.com/NVIDIA/DLSS) by NVIDIA | an optional denoiser; optional scaling on GeForce RTX | NVIDIA RTX SDKs, not in the repository |
+
+## Licence
+
+The engine (`rebase/`) has [a licence of its own](rebase/LICENSE.md), which is not open source: you may download and change it for yourself and propose changes, but not publish it, use it commercially or use its code for anything else. It may change. The mod is under the [MIT licence](mod/dsf-enhanced/LICENSE), and the projects above keep theirs.
 
 A fan project, not connected with Ubisoft. The repository has no files of the game, only pictures for comparison; the logos are drawn from scratch. ReDSF is free; if you want to support it, there is a [Ko-fi](https://ko-fi.com/refilewski).

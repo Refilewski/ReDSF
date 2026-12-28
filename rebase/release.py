@@ -1,13 +1,15 @@
 """Makes the files for a release on GitHub: python rebase/release.py -> rebase/engine/target/ReDSF-<version>-windows-x64.zip
 
-The program, SDL3.dll for pads, NRD.dll with NVIDIA's licence, a note and the licences. The version is in engine/Cargo.toml.
+The program, SDL3.dll for pads, NRD.dll and nvngx_dlss.dll with NVIDIA's licence, a note, our licence (LICENSE.md) and those of others. The version is in engine/Cargo.toml.
 --others FOLDER: also packs the programs for other systems that GitHub built (gh run download RUN -D FOLDER; see .github/workflows/build.yml).
 It stops when anything of the game or of this computer would get inside.
 """
-import argparse, io, json, re, subprocess, sys, tarfile, zipfile
+import argparse, hashlib, io, json, re, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/public/release/ReDSF.exe"; SDL = ENGINE / "third_party/SDL3"; NRD = ENGINE / "nr/NRD.dll"; NVIDIA = [ENGINE / f"nr/sdk/{n} licence.txt" for n in ("DLSS", "NRD")]
+HERE = Path(__file__).resolve().parent; ENGINE = HERE / "engine"; EXE = ENGINE / "target/public/release/ReDSF.exe"; SDL = ENGINE / "third_party/SDL3"; NRD = ENGINE / "nr/NRD.dll"; DLSS = ENGINE / "nr/sdk/nvngx_dlss.dll"; NVIDIA = [ENGINE / f"nr/sdk/{n} licence.txt" for n in ("DLSS", "NRD")]
+# 310.9.16 from github.com/NVIDIA/DLSS, tag v310.9.16, lib/Windows_x86_64/rel; never the one from the folder dev
+DLSS_SUM = "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"
 NOTE = """ReDSF {v} (ReDriver San Francisco), {system}
 A fan-made engine for the PC version of Driver: San Francisco (1.04). Not connected with Ubisoft.
 
@@ -19,6 +21,7 @@ Another folder later: Esc, About, "Choose the folder of the game".
 
 {needs}
 There are no missions yet.
+For your own use only: do not publish it, sell it or use its code for something else (ReDSF-LICENCE.txt).
 When something is wrong: the folder "logs" beside the program has a file for every start.
 """
 STEPS = """1. Put all files in a folder of their own, for example {place}. ReDSF keeps its settings there.
@@ -29,7 +32,7 @@ LINUX = "Needs a system from 2022 or later (glibc 2.35) and a graphics driver wi
 SYSTEMS = { # folder of GitHub: system, Rust's name of it, what is known, how to start, what it needs
     "windows-x64": ("Windows x64", "x86_64-pc-windows-msvc", "It was made and tried on a Radeon RX 9070. GeForce and Intel cards were never tried.", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="""
 
-DLSS (GeForce RTX, never tried on one): put nvngx_dlss.dll beside ReDSF.exe (github.com/NVIDIA/DLSS, lib/Windows_x86_64/rel), then choose DLSS under Graphics, Anti-aliasing.
+nvngx_dlss.dll is NVIDIA's DLSS, for GeForce RTX, never tried on one: choose it under Graphics, Anti-aliasing. ReDSF runs without the file too.
 NRD.dll is NVIDIA's denoiser, for Custom, Advanced. It is off, and ReDSF runs without the file too. This software contains NVIDIA DLSS and NVIDIA RTX NRD; the licence is in NVIDIA-LICENCE.txt.""")),
     "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
     "linux-x64": ("Linux x64", "x86_64-unknown-linux-gnu", "It was tried only in Debian under WSL, where the processor draws: never on a real graphics card. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX),
@@ -65,9 +68,15 @@ def checked(f):
     return data
 
 
+def dlss():
+    data = checked(DLSS)
+    if hashlib.sha256(data).hexdigest() != DLSS_SUM: sys.exit(f"{DLSS} is not the file that was checked")
+    return data
+
+
 def pack(key, files):
     """files: name in the package, content"""
-    system, target, state, steps, needs = SYSTEMS[key]; v = version(); files = [*files, ("README.txt", NOTE.format(v=v, system=system, state=state, steps=steps, needs=needs).encode()), ("LICENCES.txt", licences(target, any(n == "SDL3.dll" for n, _ in files)).encode())]
+    system, target, state, steps, needs = SYSTEMS[key]; v = version(); files = [*files, ("README.txt", NOTE.format(v=v, system=system, state=state, steps=steps, needs=needs).encode()), ("ReDSF-LICENCE.txt", (HERE / "LICENSE.md").read_bytes()), ("LICENCES.txt", licences(target, any(n == "SDL3.dll" for n, _ in files)).encode())]
     if key.startswith("windows"):
         out = ENGINE / f"target/ReDSF-{v}-{key}.zip"
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -82,7 +91,7 @@ def pack(key, files):
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--others", type=Path); a = a.parse_args()
     subprocess.run(["pwsh", "-NoProfile", "-File", str(ENGINE / "build.ps1"), "-Public"], check=True)
-    pack("windows-x64", [("ReDSF.exe", checked(EXE)), ("SDL3.dll", (SDL / "SDL3.dll").read_bytes()), ("NRD.dll", checked(NRD)), ("NVIDIA-LICENCE.txt", b"\n\n\n".join(f.stem.encode() + b"\n\n" + f.read_bytes() for f in NVIDIA))])
+    pack("windows-x64", [("ReDSF.exe", checked(EXE)), ("SDL3.dll", (SDL / "SDL3.dll").read_bytes()), ("NRD.dll", checked(NRD)), ("nvngx_dlss.dll", dlss()), ("NVIDIA-LICENCE.txt", b"\n\n\n".join(f.stem.encode() + b"\n\n" + f.read_bytes() for f in NVIDIA))])
     for key in SYSTEMS:
         if a.others and key != "windows-x64" and (d := a.others / key).is_dir(): f = d / ("ReDSF.exe" if key.startswith("windows") else "ReDSF"); pack(key, [(f.name, checked(f))])
 
