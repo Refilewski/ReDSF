@@ -12,6 +12,8 @@ const TRIM: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x3b, 0x12, 0xfe, 0x10, 0x27]), id
 const TYRE: [Uid; 2] = [id([0x00, 0x12, 0x83, 0x37, 0xb2, 0xfd, 0x10, 0x27]), id([0x10, 0x12, 0x2b, 0x9b, 0x53, 0xb1, 0x4e, 0x2a])];
 const CHROME: [Uid; 2] = [id([0xa0, 0x12, 0xf0, 0x13, 0x06, 0xd5, 0x7a, 0x2a]), id([0x00, 0x12, 0x83, 0x38, 0xd7, 0xfd, 0x10, 0x27])];
 
+/// Where dirt gathers on the panels, in alpha; laid out as the next sheet
+const GRIME: Uid = id([0x00, 0x12, 0x51, 0x56, 0x0b, 0x05, 0xe5, 0x28]);
 /// Bent metal in the colours, a mask of scratches in alpha (driversf-forza, research/damage.md)
 const SCRATCHES: Uid = id([0x00, 0x12, 0x2b, 0x6d, 0xb3, 0xfa, 0x12, 0x27]);
 
@@ -52,7 +54,7 @@ pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub h
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
 /// shade: triangles (points only) of the simpler body that throws the shadow in the game
-pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* where the driver and the one beside him sit, and the hub of the steering wheel (markers 10, 11, 47) */ pub seats: [Option<V3>; 3] }
+pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub grime: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* where the driver and the one beside him sit, and the hub of the steering wheel (markers 10, 11, 47) */ pub seats: [Option<V3>; 3] }
 
 /// The rim of a steering wheel in the car: its middle, the way it looks (to the driver), its radius and how thick it is (half)
 #[derive(Clone, Copy, Debug)] pub struct Rim { pub mid: V3, pub axis: V3, pub r: f64, pub thick: f64 }
@@ -218,7 +220,7 @@ impl Garage {
     /// The bank of tyres, wind and knocks that all cars share
     pub fn common_voice(path: &Path) -> Res<Vec<u8>> { let s = Pack::open(path)?; let e = *root(&s)?.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; Ok(e.down(&s, &["NONR", "VSRT", "SBAK"])?.read(&s)?.into_owned()) }
     /// body: which version of the body; ALL: all of them at once, for the tests
-    pub fn load(&self, car: u32, body: usize) -> Res<Car> { guarded(&format!("Car {car}"), || self.read(car, body)) }
+    pub fn load(&self, car: u32, body: usize) -> Res<Car> { guarded(&format!("Car {car}"), || self.read(car, body).map(|mut c| { crate::mods::tune(car, &mut c.drive); c })) }
     fn read(&self, car: u32, body: usize) -> Res<Car> {
         let entry = |kind: u32| self.slots.get(&(car + kind * 1000)).and_then(|&i| self.root.get(i)).copied(); let main = entry(0).ok_or("not in the game")?; let clean = entry(2).ok_or("no exterior")?;
         let mut parts = vec![]; for e in [Some(main), entry(1), Some(clean)] { parts.push(match e { Some(e) => Some((e, self.pack.part(&e)?)), None => None }); }
@@ -348,10 +350,11 @@ impl Garage {
         let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
         let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell };
         let scratches = match self.shared.get(&SCRATCHES) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
+        let grime = match self.shared.get(&GRIME) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let mut shade = vec![]; if let Some((e, s)) = &parts[0] { let m = shape(s, *e)?; for q in m.shade.iter().map(|&i| &m.subs[i]) { // set 8 of the first part, no wheels: of all the shapes in the file only this one gives the game's shadow (measured on car 62, 0.04 % of the points differ)
             let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shadow without vertices")?, m.ibs.get(&q.ib).ok_or("a shadow without indices")?); let pos = vb.has(0).ok_or("a shadow without positions")?;
             for t in ib[q.first..q.first + q.count].chunks_exact(3) { let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().all(|&i| i < vb.count) { for i in t { shade.extend(vb.get(pos, i)[..3].iter().map(|x| x / 4096.)); } } }
         } }
-        Ok(Car { seats, shade, panels, scratches, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+        Ok(Car { seats, shade, panels, scratches, grime, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
     }
 }

@@ -20,10 +20,10 @@ bool shut(vec3 P, vec3 d, float to){ rayQueryEXT q; rayQueryInitializeEXT(q,acce
 // The sun on a thing that a ray has met. The light baked by the game is only right for the hour of the game
 bool rough_=false; // in a reflection on a weak card: no second ray to the sun, as if most of it got there
 float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if(rough_) return max(nl,0.)*.6; if(CLOSED&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
-struct Hit { float t; vec3 P, n, albedo, light, glow; }; // t: -1 when there is only the sky
+struct Hit { float t; vec3 P, n, albedo, light, glow; bool sign_; }; // t: -1 when there is only the sky
 // cone: how much wider the ray gets with each metre
 Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
-  Hit h; h.t=-1.; h.n=-d; h.albedo=vec3(0.); h.light=vec3(0.); h.glow=vec3(0.); rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsNoneEXT,mask,P,from,d,to); WALK(q);
+  Hit h; h.t=-1.; h.n=-d; h.albedo=vec3(0.); h.light=vec3(0.); h.glow=vec3(0.); h.sign_=false; rayQueryEXT q; rayQueryInitializeEXT(q,accelerationStructureEXT(f.world),gl_RayFlagsNoneEXT,mask,P,from,d,to); WALK(q);
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT) return h;
   h.t=rayQueryGetIntersectionTEXT(q,true); h.P=P+d*h.t; Piece p=Pieces(f.pieces).p[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)]; Draw r=p.draws.d[rayQueryGetIntersectionGeometryIndexEXT(q,true)];
   uvec3 c=corners(p,r,rayQueryGetIntersectionPrimitiveIndexEXT(q,true)); vec2 b=rayQueryGetIntersectionBarycentricsEXT(q,true); vec3 w=vec3(1.-b.x-b.y,b); bool front=rayQueryGetIntersectionFrontFaceEXT(q,true);
@@ -40,7 +40,7 @@ Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
   h.n=dot(s.n,d)>0.?-s.n:s.n; if((f.mode&SNOW)!=0&&m.light!=4&&(m.flags&WATER)==0) s.albedo=mix(s.albedo,vec3(.80,.84,.90),(leaf?.35:ASPHALT?.45:.9)*smoothstep(.35,.75,s.n.y)*smoothstep(.15,.45,s.amb)); h.albedo=s.albedo; h.light=m.light==4?vec3(1.):s.amb*ambient(s.n)+(PLAIN?baked(m,s):leaf?clamp(dot(s.n,SUNDIR)*.5+.4,0.,1.)*s.extra*step(.01,sunny(h.P,SUNDIR)):sunny(h.P,h.n))*SUN*shade(f,h.P);
   if(!PLAIN){
     if((m.flags&WATER)!=0){ h.albedo=vec3(.05,.09,.10); h.n=vec3(0.,1.,0.); }
-    if(f.night>0.){ vec3 no; if(m.light==4) h.light*=.45; else h.light+=lamps(f,h.P,h.n,-d,1.,no); if(abs(h.n.y)<.5){ if((m.flags&ATLAS)!=0&&s.gloss>.42) h.glow=room(f,h.P,h.n,.42,d,h.t+60.)*smoothstep(.42,.8,s.gloss)*(.35+2.2*luma(s.albedo)); else if((m.flags&WINDOW)!=0) h.glow=room(f,h.P,h.n,.7,d,h.t+60.)*s.extra; } }
+    if(f.night>0.){ vec3 no; if(m.light==4){ h.light*=.45; h.sign_=true; } else h.light+=lamps(f,h.P,h.n,-d,1.,no); if(abs(h.n.y)<.5){ if((m.flags&ATLAS)!=0&&s.gloss>.42) h.glow=room(f,h.P,h.n,.42,d,h.t+60.)*smoothstep(.42,.8,s.gloss)*(.35+2.2*luma(s.albedo)); else if((m.flags&WINDOW)!=0) h.glow=room(f,h.P,h.n,.7,d,h.t+60.)*s.extra; } }
   } return h;
 }
 // What is seen in a mirror. P: on the surface, g: its real direction, cone: how much the mirror spreads the picture, for example because it is bent

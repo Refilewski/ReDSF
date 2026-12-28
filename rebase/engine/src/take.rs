@@ -27,7 +27,7 @@ impl<'a> Get<'a> {
 #[derive(Clone, Copy)] pub struct Hit { pub at: V3, pub how: f64, pub car: bool, /* the material of a prop, 0: none. Not kept in files */ pub prop: u8 }
 /// brake: how bright the brake lights are; dust: on the paint
 #[derive(Clone, Default)] pub struct Moment { pub t: f64, pub pos: V3, pub x: V3, pub y: V3, pub z: V3, pub vel: V3, pub ang: V3, pub steer: f64, pub stick: f64, pub gear: i32, pub rpm: f64, pub pedal: [f64; 2], pub time: f64, pub bump: f64, pub afloat: f64, pub rough: f64, pub brake: f64, pub dust: f64, pub lights: f64, pub walked: f64, pub total: f64,
-    pub wheels: Vec<Rolls>, pub parts: Vec<Part>, pub hits: Vec<Hit>, pub others: Vec<Other>, pub people: Vec<Walker> }
+    pub wheels: Vec<Rolls>, pub parts: Vec<Part>, pub hits: Vec<Hit>, pub others: Vec<Other>, pub people: Vec<Walker>, /* what was knocked over (props.rs, `poses`) */ pub fallen: Vec<(u32, V3, V3, V3)> }
 impl Moment {
     /// late: how long ago the last step of the car was
     pub fn of(t: f64, late: f64, c: &Vehicle, d: &Damage) -> Moment {
@@ -38,13 +38,13 @@ impl Moment {
         let mut o = Put::default(); o.n(self.t); o.p(self.pos); for v in [self.x, self.y, self.z, self.vel, self.ang] { o.v(v); } for x in [self.steer, self.stick, self.gear as f64, self.rpm, self.pedal[0], self.pedal[1], self.time, self.bump, self.afloat, self.rough, self.brake, self.dust, self.lights, self.walked, self.total] { o.n(x); }
         o.n(self.wheels.len() as f64); for w in &self.wheels { for x in [w.up, w.spin, w.flex, w.smoke, w.slip, w.ratio, w.rim, w.roll] { o.n(x); } o.b(w.touch); o.b(w.ground.is_some()); if let Some(g) = w.ground { o.n(g.h); o.v(g.n); o.n(g.kind as f64); } o.b(w.spot.is_some()); if let Some(s) = w.spot { o.p(s); } }
         o.n(self.parts.len() as f64); let hurt: Vec<_> = self.parts.iter().enumerate().filter(|p| !p.1.whole()).collect(); o.n(hurt.len() as f64); for (i, p) in hurt { o.n(i as f64); p.write(&mut o); }
-        o.n(self.hits.len() as f64); for h in &self.hits { o.p(h.at); o.n(h.how); o.b(h.car); } o.n(self.others.len() as f64); for c in &self.others { c.write(&mut o); } o.n(self.people.len() as f64); for w in &self.people { w.write(&mut o); } o.0
+        o.n(self.hits.len() as f64); for h in &self.hits { o.p(h.at); o.n(h.how); o.b(h.car); } o.n(self.others.len() as f64); for c in &self.others { c.write(&mut o); } o.n(self.people.len() as f64); for w in &self.people { w.write(&mut o); } o.n(self.fallen.len() as f64); for (i, at, x, y) in &self.fallen { o.id(*i as u64); o.p(*at); o.v(*x); o.v(*y); } o.0
     }
     pub fn read(d: &[f32], old: bool) -> Option<Moment> {
         let r = &mut Get::new(d); r.old = old; let mut m = Moment { t: r.n(), pos: r.p(), x: r.v(), y: r.v(), z: r.v(), vel: r.v(), ang: r.v(), steer: r.n(), stick: r.n(), gear: r.n() as i32, rpm: r.n(), pedal: [r.n(), r.n()], time: r.n(), bump: r.n(), afloat: r.n(), rough: r.n(), brake: r.n(), dust: r.n(), lights: r.n(), walked: r.n(), total: r.n(), ..Moment::default() };
         for _ in 0..r.many() { let mut w = Rolls { up: r.n(), spin: r.n(), flex: r.n(), smoke: r.n(), slip: r.n(), ratio: r.n(), rim: r.n(), roll: r.n(), touch: r.b(), ground: None, spot: None }; if r.b() { w.ground = Some(Surface { h: r.n(), n: r.v(), kind: r.n() as i32 }); } if r.b() { w.spot = Some(r.p()); } m.wheels.push(w); }
         m.parts = vec![Part::default(); r.many()]; for _ in 0..r.many() { let i = r.n() as usize; let p = Part::read(r); *m.parts.get_mut(i)? = p; }
-        for _ in 0..r.many() { m.hits.push(Hit { at: r.p(), how: r.n(), car: r.b(), prop: 0 }); } for _ in 0..r.many() { m.others.push(Other::read(r)); } for _ in 0..r.many() { m.people.push(Walker::read(r)); } if r.short { None } else { Some(m) }
+        for _ in 0..r.many() { m.hits.push(Hit { at: r.p(), how: r.n(), car: r.b(), prop: 0 }); } for _ in 0..r.many() { m.others.push(Other::read(r)); } for _ in 0..r.many() { m.people.push(Walker::read(r)); } if r.at < d.len() { for _ in 0..r.many() { m.fallen.push((r.id() as u32, r.p(), r.v(), r.v())); } } /* takes before 2026-12-28 end here */ if r.short { None } else { Some(m) }
     }
 }
 

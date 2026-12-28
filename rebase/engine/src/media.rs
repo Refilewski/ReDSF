@@ -1,6 +1,6 @@
 //! Small things from the game's media folder: fonts, car names and plates, garages, the picture's colour tables and grain, the moods, smoke and the map's arrow.
 //! Fonts, texts and scripts: formats from driversf-forza (MIT, Copyright (c) 2026 xob0t), game/{gui_assets,game_data}.py and formats/lua_scripts.py; the rest from our former exporters.
-use crate::{pack::*, png::Image, render::Air};
+use crate::{pack::*, png::Image, progress::{Depot, Offer, Token}, render::Air};
 use std::{collections::HashMap, path::Path};
 
 /// A letter or a picture on a sheet: x, y, width, height; where it stands on the line and the step to the next one
@@ -19,7 +19,7 @@ const TABLES: [[u8; 3]; 29] = [[0x07, 0xcd, 0xd7], [0x09, 0xa4, 0xd8], [0x35, 0x
 /// A dome of the sky as light: half precision RGBA, 2048 x 512, from 72 degrees above the horizon (`dome` in common.glsl) down to it. turn: where it starts, in turns; sun: direction of its brightest place; clear: 64 x 64, the same light without the painted clouds, from the horizon up to 90 degrees
 pub struct Sky { pub name: &'static str, pub px: Vec<u16>, pub clear: Vec<u16>, pub turn: f32, pub sun: [f32; 3] }
 /// moods: in the order of MOODS, with the colour table (16^3, RGBA, blue slowest); noise: 128 x 128, one channel; spots: how much each window pane differs, spots on the ground
-pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, pub garages: Vec<(String, [f64; 2])>, /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
+pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub offers: Vec<Offer>, /* the game's picture of a token, a clapper board, in blue */ pub token: Image, /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
 
 fn fonts(game: &Path) -> Res<HashMap<String, Font>> {
     let s = Pack::open(&game.join("media/Fonts.fchunk"))?; let mut out = HashMap::new();
@@ -48,7 +48,9 @@ impl Made {
     fn deep(&self, t: usize, key: &str) -> Option<&Value> { self.get(t, key).or_else(|| self.tables[t].iter().find_map(|e| if let Value::Table(t) = e.1 { self.deep(t, key) } else { None })) }
 }
 /// Runs a script that only builds tables of constants. Numbers become text, vector(x, y, z, w) a table with the keys 1 to 4
-fn script(b: &[u8]) -> Res<Made> {
+fn script(b: &[u8]) -> Res<Made> { made(b, false) }
+/// loose: other calls count for nothing, and it ends without a mistake where the tables end and a real program begins
+fn made(b: &[u8], loose: bool) -> Res<Made> {
     if !b.starts_with(b"\x1bLuaQ") || b[6] != 1 || b[7..11] != [4, 4, 4, 4] { return Err("not a compiled script of the game".into()); }
     let mut at = 12; let string = |at: &mut usize| { let n = u32_(b, *at) as usize; *at += 4 + n; if n == 0 { String::new() } else { text(&b[*at - n..*at]) } };
     string(&mut at); at += 8; let stack = b[at + 3] as usize; at += 4; let n = u32_(b, at) as usize; let code: Vec<u32> = (0..n).map(|i| u32_(b, at + 4 + i * 4)).collect(); at += 4 + n * 4; let n = u32_(b, at); at += 4; let mut k = vec![];
@@ -62,9 +64,11 @@ fn script(b: &[u8]) -> Res<Made> {
         match op {
             0 => r[a] = r[b].clone(), 1 => r[a] = k[bx].clone(), 2 => r[a] = Value::Text((b != 0).to_string()), 3 => r[a..=b].fill(Value::Nil), 7 => if let (Value::Text(n), Value::Table(t)) = (&k[bx], &r[a]) { names.insert(n.clone(), *t); },
             5 => { let Value::Text(n) = &k[bx] else { return Err("a global without a name".into()) }; r[a] = names.get(n).map_or(Value::Text(n.clone()), |t| Value::Table(*t)); } 6 => r[a] = match (&r[b], rk(&r, c)) { (Value::Table(t), Value::Text(n)) => tables[*t].iter().rev().find(|e| e.0 == n).map_or(Value::Nil, |e| e.1.clone()), (_, n) => n },
+            28 if loose && !matches!(&r[a], Value::Text(n) if n == "vector") => r[a] = Value::Nil,
             28 => { if b == 0 || !matches!(&r[a], Value::Text(n) if n == "vector") { return Err("a script that is not only constants".into()); } tables.push((1..b).map(|i| (i.to_string(), r[a + i].clone())).collect()); r[a] = Value::Table(tables.len() - 1); }
             9 => { let (Value::Table(t), Value::Text(n)) = (&r[a], rk(&r, b)) else { return Err("a script that is not only constants".into()) }; let v = rk(&r, c); tables[*t].push((n, v)); } 10 => { tables.push(vec![]); r[a] = Value::Table(tables.len() - 1); } 36 => r[a] = Value::Nil, 30 => break,
             34 => { let Value::Table(t) = r[a] else { return Err("a list outside a table".into()) }; if b == 0 || c == 0 || a + b >= r.len() { return Err("a list of unknown length".into()); } for i in 1..=b { let v = r[a + i].clone(); tables[t].push((((c - 1) * 50 + i).to_string(), v)); } }
+            _ if loose => break,
             _ => return Err(format!("instruction {op} in a table of constants")),
         }
     }
@@ -75,6 +79,23 @@ fn shades(b: &[u8]) -> Res<Vec<f32>> {
     let made = script(b)?; let t = *made.names.get("lightOffsetsTable").ok_or("no lightOffsetsTable")?; let mut out = vec![];
     for i in 1..=20 { let Some(Value::Table(row)) = made.get(t, &i.to_string()) else { return Err("a table of shadows of an unknown size".into()) }; for j in 1..=20 { let Some(Value::Text(v)) = made.get(*row, &j.to_string()) else { return Err("a table of shadows of an unknown size".into()) }; out.push(v.parse().map_err(|_| "a table of shadows without numbers")?); } }
     Ok(out)
+}
+/// Tokens and garages from the game's scripts. A table without what it needs is a mistake: then the program does without, but says so in the log
+fn point(m: &Made, t: usize, key: &str) -> Option<[f64; 3]> { let Some(Value::Table(v)) = m.get(t, key) else { return None }; let n = |k: &str| match m.get(*v, k) { Some(Value::Text(s)) => s.parse::<f64>().ok(), _ => None }; Some([n("1")?, n("2")?, n("3")?]) }
+fn tokens(b: &[u8]) -> Res<Vec<Token>> {
+    let m = made(b, true)?; let all = *m.names.get("collectableLookupTable").ok_or("no list of tokens")?; let mut out = vec![];
+    for (_, v) in &m.tables[all] { let Value::Table(chapter) = v else { continue }; for (id, v) in &m.tables[*chapter] { if let Value::Table(t) = v { out.push(Token { id: id.parse().map_err(|_| "a token without a number")?, at: point(&m, *t, "position").ok_or("a token without a place")? }); } } }
+    out.sort_by_key(|t| t.id); if out.windows(2).any(|w| w[0].id == w[1].id) { return Err("two tokens with one number".into()); } if out.is_empty() { return Err("no tokens".into()); } Ok(out)
+}
+fn depots(b: &[u8]) -> Res<Vec<Depot>> {
+    let m = made(b, true)?; let all = *m.names.get("locations").ok_or("no list of garages")?;
+    let out = m.tables[all].iter().filter_map(|(_, v)| if let Value::Table(t) = v { Some(*t) } else { None }).map(|t| { let said = |k: &str| match m.get(t, k) { Some(Value::Text(s)) => Some(s.clone()), _ => None }; let n = |k: &str| said(k)?.parse::<f64>().ok(); Some(Depot { id: n("ID")? as u32, name: said("name")?, at: point(&m, t, "position")?, out: point(&m, t, "spawnPosition")?, heading: n("heading")?.to_degrees(), price: n("price")? as u32 }) }).collect::<Option<Vec<_>>>().ok_or("a garage without its numbers")?;
+    if out.is_empty() { Err("no garages".into()) } else { Ok(out) }
+}
+/// The token's picture: 1024 x 512 without compression, blue, green, red, alpha. Red and blue change places: in the city it is blue (the user), on the sheet yellow
+fn clapper(gui: &[u8]) -> Res<Image> {
+    let mut o = 0; loop { let q = find(gui, b"DDS \x7c\0\0\0", o).ok_or("no picture of a token")?; if gui.len() > q + 128 + 1024 * 512 * 4 && (u32_(gui, q + 12), u32_(gui, q + 16), u32_(gui, q + 84)) == (512, 1024, 0) {
+        let (x0, y0, n) = (310usize, 333usize, 90usize); let px = (0..n * n).flat_map(|i| { let p = q + 128 + ((y0 + i / n) * 1024 + x0 + i % n) * 4; [gui[p], gui[p + 1], gui[p + 2], gui[p + 3]] }).collect(); return Ok(Image { w: n, h: n, px }); } o = q + 4; }
 }
 /// The values of `name[number].key`, as text
 fn table(b: &[u8], name: &str) -> Res<HashMap<u32, HashMap<String, String>>> {
@@ -142,10 +163,13 @@ impl Media {
         let scripts = file("ScriptsLuaScripts.fchunk")?; let part = |name: &str| -> Res<&[u8]> { let mut o = 0; loop { let q = find(&scripts, format!("{name}\0").as_bytes(), o).ok_or(format!("no {name} in the scripts"))?; if let Some(h) = scripts[q.saturating_sub(400)..q].windows(5).rposition(|w| w == b"\x1bLuaQ") { return Ok(&scripts[q.saturating_sub(400) + h..]); } o = q + 4; } };
         let stats = table(part("vehiclestats\\vehiclestats.lua")?, "vehicleStats")?; let made = script(part("moods\\data\\moods.lua")?)?; let moods = MOODS.iter().map(|m| { let (air, i) = mood(&made, m.0)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>()?;
         let (plates, texts, skies) = (font("vehicles_font")?, strings(game)?, skies(game).map_err(|e| format!("skies.sp: {e}"))?);
+        let or = |what: &str, e: String| crate::log::note(&format!("{what}: {e}")); let tokens = part("collectableprogression.lua").and_then(tokens).unwrap_or_else(|e| { or("tokens", e); vec![] }); let depots = part("garages\\data\\data.lua").and_then(depots).unwrap_or_else(|e| { or("garages", e); vec![] });
+        let mut offers: Vec<Offer> = stats.iter().filter_map(|(id, s)| { let n = |k: &str| s.get(k)?.parse::<f64>().ok(); (s.get("Selectable").is_some_and(|v| v == "true")).then_some(())?; Some(Offer { car: *id, price: n("Price").filter(|p| *p > 0.)? as u32, garage: n("UnlockedInGarage").unwrap_or(0.) as u32 }) }).collect(); offers.sort_by_key(|o| (o.price, o.car)); let token = clapper(&gui)?;
         let labels = stats.into_iter().map(|(id, s)| {
             let said = |k: &str| s.get(k).and_then(|v| v.strip_prefix("ID:")).and_then(|n| n.parse().ok()).and_then(|n: u32| texts.get(&n)).cloned().unwrap_or_default(); let plate = |k: &str| s.get(k).and_then(|v| v.parse().ok()).and_then(|n: u32| plates.glyphs.get(&n)).copied().filter(|g| g.from[2] > 0. && g.from[3] > 0.);
             (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model") })
         }).collect();
-        Ok(Media { spots, blob, moods, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: font("Agency")?, plates: plates.sheet, arrows, smoke, garages: garages(&scripts)?, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
+        let heights = ["Zap", "TopZap2", "TopZap3", "TopZap4"].iter().map(|m| { let (air, i) = mood(&made, m)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>().unwrap_or_else(|e| { or("moods of Shift", e); vec![] });
+        Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: font("Agency")?, plates: plates.sheet, arrows, smoke, garages: garages(&scripts)?, tokens, depots, offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
     }
 }

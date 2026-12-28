@@ -11,6 +11,7 @@ Facts and paths are in the `CLAUDE.md` and `STATUS.md` files. Here is only the o
 ## 1. Start
 
 1. `python tools/dev.py`: git, what is running, mods on or off, stale builds, last tests, next step.
+   Then `TODO.md`: the plan in waves; for "kontynuuj" and "co dalej" take the first open point.
 2. Choose the project and read only its files:
 
 | The request is about | Read, in this order |
@@ -88,7 +89,7 @@ Close the game and run `undo.ps1` from the newest `GAME\_backup\<label>-<date>\`
 
 ## 6. Finishing (always, also before a break)
 
-1. Update the state **in place**: `mod/STATUS.md`, or the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
+1. `TODO.md` first: tick what is written, add what is left and every new wish, move waves only at the user's word. Then update the state **in place**: `mod/STATUS.md`, or the README in the rebase folder you worked on and the table in `rebase/CLAUDE.md`. Correct old sentences instead of adding a diary: what is done leaves "Next". Each piece of information has one place.
 2. Write down what works, what was not checked, the user's verdict in their own words and one next step.
 3. Clean up after yourself: test results, working pictures. Other people's or unclear files go to the Recycle Bin only with consent. Do not touch `_backup` in the game or copies of the code.
 4. `python tools/dev.py check`.

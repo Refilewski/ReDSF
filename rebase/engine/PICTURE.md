@@ -171,4 +171,3 @@ The error is against the true frame of the same moment, 1600x900, TAA. FSR is th
 
 - Relief of roads and walls close to the camera comes only partly from the game's pictures.
 - HDR is written but was not seen on a screen. The neural upscaler of FSR 4 is not there.
-- The game's own fine dents as normals, and dirt (`WORLD.md`, "Damage").

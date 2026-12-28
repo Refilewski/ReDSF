@@ -458,6 +458,19 @@ fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) 
     let good = good && dead < 60 && side(1.) > side(-1.) + 20.; println!("roads: {}", if good { "cars and people get along" } else { "something is wrong" }); Ok(good)
 }
 /// Shift in the real city: the eye at its lowest height stays out of the houses and above the ground, the car that was left keeps to its lane, a car that joins the traffic drives on
+/// Chases of 40 s over the whole city: the player drives along the streets at 20 m/s, a police car begins 110 m behind or on a street beside. Does it get there, and does it stay on the road
+fn chase(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map) -> Res {
+    use dsf::{police::*, roads::*, shift::Hands, traffic::COPS}; let r = Roads::read(game)?; let world = World::new(map.collision(|_| true)?); let streets: Vec<u32> = (0..r.roads.len() as u32).filter(|i| r.drives(*i) && r.roads[*i as usize].long > 60.).collect(); let own = g.load(62, 0)?.drive; let cops = COPS.iter().map(|m| Ok(g.load(*m, 0)?.drive)).collect::<Result<Vec<_>, String>>()?;
+    const N: usize = 48; let clock = Instant::now(); let all = dsf::jobs::all(N, |i| { let q = streets[i * streets.len() / N]; let s = r.roads[q as usize].long / 2.; let l = r.lanes(q, s).iter().find(|l| matches!(l.way, 1 | 2) && l.wide > 2.4).copied()?; let (p, t) = r.beside(q, s, l.mid); let z = mulk(t, if l.way == 1 { 1. } else { -1. });
+        let mut me = Vehicle::new(&own, &world); me.place(&world, p, z[0].atan2(z[2]) * 180. / PI); me.vel = mulk(me.z, 18.); me.settle(&world); let mut hands = Hands::default(); let mut input = NONE; let mut law = Police::new(); law.begin(); let mut from = None; let mut again = 0; let (mut met, mut close, mut idle, mut n, mut cost) = (None, 0, 0, 0, 0f64);
+        for k in 0..(40. / STEP) as usize { if k % 4 == 0 { input = hands.drive(&r, &me, &[], 0.); if input.brake < 0.1 && me.speed() < 20. { input.gas = 1.; } } me.step(&world, input); law.watch(me.pos, 20., STEP); law.chase = true; let gone = law.lost(me.pos); if !gone.is_empty() { law.cops.clear(); again += 1; }
+            if law.cops.is_empty() { if let Some((at, z)) = law.wants(&r, me.pos, 0., &|_| false) { if from.is_none() { from = Some((k, len(sub(at, me.pos)))); } law.cops.push(chaser(1, &cops[i % 3], &world, at, z)); } continue; }
+            let t = Instant::now(); let input = law.drive(0, &r, &me); let c = &mut law.cops[0].car; c.step(&world, input); cost += t.elapsed().as_secs_f64(); let d = len(sub(c.pos, me.pos)); n += 1; close += (d < 25.) as usize; idle += (c.speed().abs() < 1.) as usize; if d < 15. && met.is_none() { met = Some((k - from.unwrap().0) as f64 * STEP); } if d < 4.5 { c.vel = me.vel; } }
+        if law.cops.is_empty() { law.cops.push(chaser(1, &cops[0], &world, me.pos, me.z)); } Some((from.map(|f| (again, f.1)), met, close as f64 / n.max(1) as f64, idle as f64 / n.max(1) as f64, cost / n.max(1) as f64, p, len(sub(law.cops.first()?.car.pos, me.pos)))) }); let all: Vec<_> = all.into_iter().flatten().collect();
+    let mut times: Vec<f64> = all.iter().filter_map(|q| q.1).collect(); times.sort_by(f64::total_cmp); let mean = |f: fn(&(Option<(usize, f64)>, Option<f64>, f64, f64, f64, V3, f64)) -> f64| all.iter().map(f).sum::<f64>() / all.len().max(1) as f64;
+    for q in all.iter().filter(|q| q.1.is_none()) { println!("  never there: from {:.0?}, at the end {:.0} m away, standing {:.0} %", q.5, q.6, q.3 * 100.); }
+    println!("chases: {} of {} reached the player, median after {:.1} s; within 25 m {:.0} % of the time, standing {:.1} %; {:.3} ms a step, {} replaced ({:.0} s)", times.len(), all.len(), times.get(times.len() / 2).copied().unwrap_or(0.), mean(|q| q.2) * 100., mean(|q| q.3) * 100., mean(|q| q.4) * 1e3, all.iter().filter_map(|q| q.0).map(|q| q.0).sum::<usize>(), clock.elapsed().as_secs_f64()); let good = all.len() > 40 && times.len() * 5 >= all.len() * 4; println!("police: {}", if good { "they catch up" } else { "TOO MANY GET LOST" }); Ok(good)
+}
 fn shift(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map) -> Res {
     use dsf::{roads::*, shift::*, traffic::*}; let r = Roads::read(game)?; let world = World::new(map.collision(|_| true)?); let n = r.roads.len() as u32; let streets: Vec<u32> = (0..n).filter(|i| r.drives(*i) && r.roads[*i as usize].long > 60.).collect(); let mut good = true;
     // the eye: from the middle of a street in six directions, three seconds as fast as it goes. Looked at every 0.1 m of its way, finer than it looks itself
@@ -535,7 +548,7 @@ fn main() {
             "beat" => { let file = std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?; beat_by_beat("beat", &drive(id(2))?, &beats(&file)?, &mut vec![], true); Ok(true) }
             "hits" => blows(&drive(id(1))?, &data::map(&game)?, &a[2..]),
             "walls" => in_walls(&garage, &World::new(data::map(&game)?.collision(|_| true)?), arg(1), &a[2.min(a.len())..]),
-            "game" => recorded(&drive, &data::map(&game)?), "shift" => shift(&game, &garage, &data::map(&game)?),
+            "game" => recorded(&drive, &data::map(&game)?), "police" => chase(&game, &garage, &data::map(&game)?), "shift" => shift(&game, &garage, &data::map(&game)?),
             _ => Err("check game | beat FILE [car] | hits CAR FILES | walls FOLDER [drives] | track [car] | city [car] [seed] | turn [cars] | kerb [car] | cars | looks | roads [PNG] | sounds [WAV] [car] [city] | textures FOLDER [PART] | dump FOLDER [n]".into()),
         }
     };

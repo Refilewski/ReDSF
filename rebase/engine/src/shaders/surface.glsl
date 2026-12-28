@@ -134,12 +134,14 @@ void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
   s.albedo=mix(s.albedo,vec3(.2,.2,.205),bare); s.gloss*=1.-.75*bare; s.back*=1.-bare;
 }
 // How bright a lamp of the original game is by day: its running lights are always on. The numbers are from Driver.exe (driversf-forza, research/lights.md), times the mood's vehColourBoost
+bool siren(uint kind){ kind&=31u; return kind==9u||(kind>=13u&&kind<=15u); }
 float lamp(Frame f, CarMaterial m, uint kind){
-  float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; int w=int(m.coat.w+.5); // reverse 1, indicators: lit on the left 2, right 4, blinking there 8, 16
+  float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; int w=int(m.coat.w+.5); // reverse 1, indicators: lit on the left 2, right 4, blinking there 8, 16, lamps on the roof of the police 32, their first half 64, the second 128
+  if(siren(kind)) return (w&32)==0?0.:(w&(kind==9u||kind==14u?64:128))!=0?f.air.boost*7.:.15;
   int side=kind==4u||kind==6u||kind==20u||kind==25u||kind==27u?1:kind==5u||kind==7u||kind==21u||kind==26u||kind==28u?2:0; if((w>>3&side)!=0) return (w>>1&side)!=0?f.air.boost*4.:0.; // which kinds are indicators: seen from where they sit on the cars; how bright is mine
   return f.air.boost*(kind==2u?brake:kind==3u?2.:kind==6u||kind==7u?.5*brake:kind==8u?float(w&1):kind==18u?3.:kind==19u?10.:kind>=20u&&kind<=23u?1.:kind>=24u&&kind<=28u?max(.2,brake):kind==29u?1.:0.);
 }
-const vec3 LAMPS[5]=vec3[5](vec3(.588,0.,0.),vec3(1.,.229,.001),vec3(1.,.361,0.),vec3(1.,.958,.76),vec3(.876,.892,1.));
+const vec3 LAMPS[6]=vec3[6](vec3(.588,0.,0.),vec3(1.,.229,.001),vec3(1.,.361,0.),vec3(1.,.958,.76),vec3(.876,.892,1.),vec3(.03,.12,1.)); // the last one is ours: the blue half of the lamps on a police car
 // What the player's car reflects in the original game: the picture of the scene, laid on half a ball turned to the camera (paint-re.md)
 vec3 shown(Frame f, vec3 r){
   if(f.scene==NONE) return sky(r); vec2 q=vec2(dot(r,f.right)*.5+.5,.5-dot(r,f.up)*.5-.5*clamp(-normalize(f.rz).y,0.,1.)); return min(textureLod(TEX(f.scene,EDGE),q,1.).rgb,6.);

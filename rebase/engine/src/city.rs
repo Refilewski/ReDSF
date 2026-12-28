@@ -109,7 +109,7 @@ impl City {
         let (around, sun) = map.around()?; want.push(((n * 2 + 3) as u64, sun, false)); let white = Image::picture(1, 1, &[255, 128, 255, 255], RGBA8, false)?; let mut lit: Vec<Lit> = map.cells.iter().map(|c| Lit { top: white.tex, walls: white.tex, corner: c.min.map(|x| x as f32) }).collect(); lit.extend([Lit { top: white.tex, walls: white.tex, corner: [0.; 2] }; 2]); // full light, and what lies around the city
         let (mut tex, mut pictures) = (HashMap::new(), vec![white]); let (send, files) = sync_channel::<(usize, Res<Dds>)>(32); let mut bad = None;
         std::thread::scope(|s| {
-            for t in 0..8 { let (send, want, map) = (send.clone(), &want, &map); s.spawn(move || for i in (t..want.len()).step_by(8) { if send.send((i, map.texture(want[i].1))).is_err() { break; } }); } drop(send);
+            for t in 0..8 { let (send, want, map) = (send.clone(), &want, &map); s.spawn(move || for i in (t..want.len()).step_by(8) { if send.send((i, if i < shared { crate::mods::texture(want[i].0.min(!want[i].0)) } else { None }.map_or_else(|| map.texture(want[i].1), Ok))).is_err() { break; } }); } drop(send);
             for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 12 + 1) == 0 { tell(0.6 * done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
         });
         if let Some(e) = bad { return Err(e); }
@@ -202,7 +202,7 @@ impl City {
         let mut dress = on != self.large; self.large = on; let g = gpu();
         if on && self.fine.is_none() {
             let (send, back) = sync_channel(4); self.fine = Some(Fine { back, now: None, tex: HashMap::new() });
-            if let Some(dir) = hd::folder() { let mut want: Vec<Uid> = self.srgb.keys().copied().collect(); want.sort(); std::thread::spawn(move || for u in want { if let Some(d) = hd::read(&dir, u) { if send.send((u, d)).is_err() { return; } } }); }
+            if let Some(dir) = hd::folder() { let mut want: Vec<Uid> = self.srgb.keys().copied().collect(); want.sort(); std::thread::spawn(move || for u in want { if crate::mods::texture(u).is_some() { continue; } if let Some(d) = hd::read(&dir, u) { if send.send((u, d)).is_err() { return; } } }); }
         }
         if let Some(f) = self.fine.as_mut().filter(|_| on) { let mut room = LARGE; loop {
             if f.now.is_none() { let next = if all { f.back.recv().ok() } else { f.back.try_recv().ok() }; let Some((u, d)) = next else { break }; f.now = Slow::new(d, self.srgb[&u]).unwrap_or_else(|e| { crate::log!("{e}"); None }).map(|s| (u, s)); }

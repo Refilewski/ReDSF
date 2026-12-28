@@ -17,6 +17,9 @@ pub const MOVE: u32 = hash("Menu_move"); pub const SELECT: u32 = hash("Menu_sele
 /// Who listens: the player's own car and all the others
 const PLAYER: u32 = hash("PLAYER"); const OTHERS: u32 = 0xA34E9EB1;
 const FRONT_REAR: u32 = 0xD2D77B8F; const DISTRICT: [u32; 4] = [0xC34E8574, 0x78DB9AA2, 0x1EB039C1, 0xB84168CC];
+const SIREN: u64 = 1 << 50; const WAIL: [u32; 2] = [hash("Veh_Cop_Siren_Play"), hash("Veh_Cop_Siren_Stop")];
+/// Single sounds of the bank with everything small, by the game's own names
+pub const SINGLE: [u32; 9] = [WAIL[0], WAIL[1], hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable")];
 const UI: u64 = 1; const CITY: u64 = 2; const HIT: u64 = 1 << 40;
 /// The mask of every car in the table of hits, and that of the ground and walls
 const CAR: u64 = 1 << 9; const WORLD: u64 = 1 << 1;
@@ -48,7 +51,7 @@ impl Motion {
 /// Where the ears are. inside: 0 behind the car, 1 bonnet, 2 bumper
 #[derive(Clone, Copy, Default)] pub struct Ears { pub at: V3, pub ahead: V3, pub vel: V3, pub inside: usize }
 /// What the window says. cars: the first is the player's. hits: place, how hard (N·s), with another car
-#[derive(Default)] struct Scene { ears: Ears, cars: Vec<(u64, Motion)>, hits: Vec<(V3, f32, bool, u8)>, /* ticks of the indicator: does it light up; broken hydrants */ ticks: Vec<bool>, water: Vec<V3>, ui: Vec<u32>, voices: Vec<(u32, Arc<Voice>)>, banks: Vec<(usize, Arc<Bank>)>, pairs: Option<Vec<Pair>>, horns: Vec<u64>, claps: Vec<f64>, still: bool }
+#[derive(Default)] struct Scene { ears: Ears, cars: Vec<(u64, Motion)>, hits: Vec<(V3, f32, bool, u8)>, /* ticks of the indicator: does it light up; broken hydrants */ ticks: Vec<bool>, water: Vec<V3>, ui: Vec<u32>, voices: Vec<(u32, Arc<Voice>)>, banks: Vec<(usize, Arc<Bank>)>, pairs: Option<Vec<Pair>>, horns: Vec<u64>, claps: Vec<f64>, still: bool, /* police cars with the siren on: number, place, speed */ sirens: Vec<(u64, V3, V3)> }
 /// A song of the game's own music: where its samples lie in media/WWiseDefault.pck
 #[derive(Clone)] pub struct Song { at: u64, size: usize, pub seconds: u32, pub artist: String, pub title: String }
 /// The music player. turn: grows with every change, so that what was read for the song before is thrown away
@@ -94,6 +97,7 @@ impl Sound {
     pub fn tick(&self, on: bool) { self.tell(|s| if s.ticks.len() < 4 { s.ticks.push(on); }); }
     /// Where water shoots out of the ground now
     pub fn water(&self, at: Vec<V3>) { self.tell(|s| s.water = at); }
+    pub fn sirens(&self, all: Vec<(u64, V3, V3)>) { self.tell(|s| s.sirens = all); }
     pub fn horn(&self, car: u64) { self.tell(|s| s.horns.push(car)); }
     /// The sounds of a kind of car, read once
     pub fn know(&mut self, g: &Garage, model: u32) { if self.had.insert(model) { if let Ok(v) = g.voice(model) { let v = Arc::new(v); self.tell(|s| s.voices.push((model, v))); } } }
@@ -118,7 +122,7 @@ fn package(file: &Path, want: &[u32]) -> Res<Vec<Bank>> {
 fn shared(game: &Path) -> (Vec<(usize, Arc<Bank>)>, Vec<Pair>, String) {
     let (mut out, mut pairs, mut news) = (vec![], vec![], vec![]); let file = |f: &str| -> PathBuf { crate::system::real(&game.join(f)) }; let books = std::fs::read(file("Driver.exe")).map_err(|e| e.to_string()).and_then(Books::read); if let Err(e) = &books { news.push(format!("Driver.exe: {e}")); } let books = books.ok();
     match Garage::common_voice(&file("Install/dngvehicles.sp")).and_then(|b| Bank::read(&b)) { Ok(mut b) => { b.ready(None, None); out.push((1, Arc::new(b))); } Err(e) => news.push(e) }
-    match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let want = [AMBIENCE, MOVE, SELECT, BACK, GRAIN[0], GRAIN[1]]; let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
+    match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let mut want = vec![AMBIENCE, MOVE, SELECT, BACK, GRAIN[0], GRAIN[1]]; want.extend(SINGLE); let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
     match hits(&file("media/WWiseCollisions.fchunk")) { Ok((mut b, p)) => { b.ready(None, books.as_ref()); out.push((3, Arc::new(b))); pairs = p; } Err(e) => news.push(e) } (out, pairs, news.join("; "))
 }
 
@@ -173,15 +177,15 @@ fn reel(s: &Shared, file: &Path, send: SyncSender<(u32, Vec<i16>)>) {
 struct Heard { model: u32, load: f32, idle: f32, was: f32, blown: bool, popping: bool, wait: f32, gear: i32, press: [f32; 2], knock: [f32; 2], rub: f32, grain: bool }
 /// One thunder: seconds since it began (below 0: the sound is still on its way), metres from it
 struct Clap { t: f64, far: f64, seed: f64 }
-struct Mix { /* how dull the street sounds: wanted, now, and the filter of both sides */ dull: [f32; 4], /* the howling wind: how loud it should be and is, its filter */ gale: [f64; 2], howl: [f64; 4], /* the hiss of the boost: wanted, now, filter */ rush: [f64; 4], /* seconds since the last tick, does the lamp light up */ tick: (f64, bool), jets: Vec<V3>, /* how loud the water is left and right, its filters */ flood: [f64; 2], froth: [f64; 3], rnd: Random, claps: Vec<Clap>, rain: f64, low: [f64; 4], hiss: [f64; 2], wave: f64, player: Player, voices: HashMap<u32, Arc<Voice>>, heard: HashMap<u64, Heard>, pairs: Vec<Pair>, cars: Vec<(u64, Motion)>, ears: Ears, still: bool, hush: f32, beat: f32, city: bool, next: u64, shut: f32, gain: f32, /* the music: what was read, how far it is played, how loud it is and should be */ tape: Option<Receiver<(u32, Vec<i16>)>>, part: Vec<i16>, played: usize, turn: u32, music: [f32; 2] }
+struct Mix { /* how dull the street sounds: wanted, now, and the filter of both sides */ dull: [f32; 4], /* the howling wind: how loud it should be and is, its filter */ gale: [f64; 2], howl: [f64; 4], /* the hiss of the boost: wanted, now, filter */ rush: [f64; 4], /* seconds since the last tick, does the lamp light up */ tick: (f64, bool), jets: Vec<V3>, /* how loud the water is left and right, its filters */ flood: [f64; 2], froth: [f64; 3], rnd: Random, claps: Vec<Clap>, rain: f64, low: [f64; 4], hiss: [f64; 2], wave: f64, player: Player, voices: HashMap<u32, Arc<Voice>>, heard: HashMap<u64, Heard>, pairs: Vec<Pair>, cars: Vec<(u64, Motion)>, sirens: Vec<(u64, V3, V3)>, wails: Vec<u64>, ears: Ears, still: bool, hush: f32, beat: f32, city: bool, next: u64, shut: f32, gain: f32, /* the music: what was read, how far it is played, how loud it is and should be */ tape: Option<Receiver<(u32, Vec<i16>)>>, part: Vec<i16>, played: usize, turn: u32, music: [f32; 2] }
 impl Mix {
-    fn new() -> Mix { let mut player = Player::new(); player.emitters.insert(UI, Emitter::default()); Mix { dull: [0.; 4], rush: [0.; 4], gale: [0.; 2], howl: [0.; 4], tick: (9., false), jets: vec![], flood: [0.; 2], froth: [0.; 3], rnd: Random(0x9E3779B97F4A7C15), claps: vec![], rain: 0., low: [0.; 4], hiss: [0.; 2], wave: 0., player, voices: HashMap::new(), heard: HashMap::new(), pairs: vec![], cars: vec![], ears: Ears::default(), still: true, hush: 0., beat: 0., city: false, next: HIT, shut: 1., gain: 1., tape: None, part: vec![], played: 0, turn: 0, music: [0.; 2] } }
+    fn new() -> Mix { let mut player = Player::new(); player.emitters.insert(UI, Emitter::default()); Mix { dull: [0.; 4], rush: [0.; 4], gale: [0.; 2], howl: [0.; 4], tick: (9., false), jets: vec![], flood: [0.; 2], froth: [0.; 3], rnd: Random(0x9E3779B97F4A7C15), claps: vec![], rain: 0., low: [0.; 4], hiss: [0.; 2], wave: 0., player, voices: HashMap::new(), heard: HashMap::new(), pairs: vec![], cars: vec![], sirens: vec![], wails: vec![], ears: Ears::default(), still: true, hush: 0., beat: 0., city: false, next: HIT, shut: 1., gain: 1., tape: None, part: vec![], played: 0, turn: 0, music: [0.; 2] } }
     fn add(&mut self, far: f64) { let seed = self.rnd.next() * 100.; if self.claps.len() < 4 { self.claps.push(Clap { t: -far / 343., far, seed }); } }
     /// Takes the news from the window
     fn hear(&mut self, s: &Shared) {
         if let Ok(d) = s.deck.lock() { self.music[1] = if d.on { s.music.load(Relaxed) as f32 / 1000. } else { 0. }; if d.turn != self.turn { self.turn = d.turn; self.part.clear(); self.played = 0; } }
         let Ok(mut q) = s.scene.lock() else { return }; for (i, b) in q.banks.drain(..) { self.player.bank(i, Some(b)); } if let Some(p) = q.pairs.take() { self.pairs = p; } for (id, v) in q.voices.drain(..) { self.player.bank(8 + id as usize, Some(v.bank.clone())); self.voices.insert(id, v); }
-        self.cars.clone_from(&q.cars); self.ears = q.ears; self.still = q.still; self.dull[0] = s.dull.load(Relaxed) as f32 / 1000.; self.gale[0] = s.gale.load(Relaxed) as f64 / 1000.; self.rush[0] = s.rush.load(Relaxed) as f64 / 1000.; for on in q.ticks.drain(..) { self.tick = (0., on); } self.jets.clone_from(&q.water); let (hits, ui, claps, horns) = (std::mem::take(&mut q.hits), std::mem::take(&mut q.ui), std::mem::take(&mut q.claps), std::mem::take(&mut q.horns)); drop(q);
+        self.cars.clone_from(&q.cars); self.ears = q.ears; self.still = q.still; self.dull[0] = s.dull.load(Relaxed) as f32 / 1000.; self.gale[0] = s.gale.load(Relaxed) as f64 / 1000.; self.rush[0] = s.rush.load(Relaxed) as f64 / 1000.; for on in q.ticks.drain(..) { self.tick = (0., on); } self.jets.clone_from(&q.water); self.sirens.clone_from(&q.sirens); let (hits, ui, claps, horns) = (std::mem::take(&mut q.hits), std::mem::take(&mut q.ui), std::mem::take(&mut q.claps), std::mem::take(&mut q.horns)); drop(q);
         for far in claps { self.add(far); } for e in ui { self.player.event(UI, e, false, &mut self.rnd); } for h in hits { self.hit(h.0, h.1, h.2, h.3); }
         for id in horns { if let Some(v) = self.heard.get(&id).and_then(|h| self.voices.get(&h.model)) { let e = v.head[0x54 / 4]; self.player.event(id * 4 + 1, e, false, &mut self.rnd); } }
     }
@@ -225,6 +229,8 @@ impl Mix {
             if rub > 0. && was_rub == 0. { if let Some(e) = self.event_for(WORLD, 50., true) { post.push((c, e, true)); } } else if rub == 0. && was_rub > 0. { self.player.drop(c); } if let Some(e) = self.player.emitters.get_mut(&c) { e.values.insert(IMPULSE, (m.speed * 2.5).min(60.)); }
             for (em, e, hold) in post { if e != 0 { self.player.event(em, e, hold, &mut self.rnd); } }
         } self.cars = cars;
+        let on: Vec<_> = self.sirens.iter().map(|(id, at, vel)| (SIREN | id, self.place(*at, *vel))).collect(); for id in std::mem::take(&mut self.wails) { if on.iter().any(|q| q.0 == id) { self.wails.push(id); } else { self.player.event(id, WAIL[1], false, &mut self.rnd); self.player.drop(id); } }
+        for (id, (at, nearing)) in on { let e = self.player.emitters.entry(id).or_default(); (e.at, e.nearing) = (Some(at), nearing); if !self.wails.contains(&id) { self.wails.push(id); self.player.event(id, WAIL[0], true, &mut self.rnd); } }
         // the city: the four kinds are the game's, where each of them plays is a guess
         if self.player.knows(AMBIENCE) { let p = self.ears.at; let far = (p[0] + 400.).hypot(p[2] - 2000.); let kind = if p[0] < -3300. && p[2] < -1500. { 3 } else if far < 1300. { 0 } else if far < 3200. { 1 } else { 2 }; let e = self.player.emitters.entry(CITY).or_default(); e.switches.insert(PLACE, DISTRICT[kind]); e.values.extend([(0x446AE38B, 0.), (0x798F9FB1, 0.), (0x5201E4BD, 0.)]); if !self.city { self.city = true; self.player.event(CITY, AMBIENCE, true, &mut self.rnd); } }
     }
@@ -292,6 +298,13 @@ pub fn trial_songs(game: &Path) -> Res<(usize, u32, f64, String)> { let p = game
     #[test] fn names() { assert_eq!((hash("IMPULSE"), hash("vehicle_rpm"), hash("front"), hash("rear")), (IMPULSE, RPM, 0x4B21A032, 0x99C183C7)); assert_eq!((engine(2), engine(8), surface(5), surface(4)), (0x5B770C73, 0x218871DE, 0x7DD0624F, 0x5848E08E)); }
 }
 #[cfg(test)] mod street { use super::*;
+    /// The sirens, the map, a token and Shift: each is heard, and a siren ends with the chase. Needs the game
+    #[test] fn single_ones() {
+        let Some(game) = crate::data::find_game() else { println!("no game here"); return }; let (banks, _, news) = shared(&game); assert_eq!(news, ""); let mut silent = vec![];
+        let run = |s: &Shared, m: &mut Mix, k: usize| { let mut e = 0f64; let mut b = [0i16; BLOCK * 2]; for _ in 0..k { m.hear(s); m.still = false; m.hush = 1.; m.fill(&mut b, 0., 1.); e += b.iter().map(|x| (*x as f64).powi(2)).sum::<f64>(); } (e / (k * BLOCK * 2) as f64).sqrt() };
+        for e in &SINGLE[2..] { let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks.clone(); q.ui = vec![*e]; } let mut m = Mix::new(); m.city = true; let l = run(&s, &mut m, 60); println!("{e:08x}: {l:.0}"); if l < 5. { silent.push(format!("{e:08x}")); } }
+        let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks; q.sirens = vec![(7, [0., 0., 12.], [0.; 3])]; } let mut m = Mix::new(); m.city = true; let on = run(&s, &mut m, 160); s.scene.lock().unwrap().sirens.clear(); run(&s, &mut m, 200); let off = run(&s, &mut m, 40); println!("siren {on:.0}, after it {off:.0}"); if on < 20. { silent.push("siren".into()); } assert!(silent.is_empty(), "silent: {silent:?}"); assert!(off < on * 0.05, "the siren goes on: {off}");
+    }
     /// Every material of the game's things on the street is heard when a car hits it and when it falls; water, the ticking and the wind too, and silence without them. Needs the game
     #[test] fn heard() {
         let Ok(g) = crate::data::need_game() else { return }; let s = Shared::default(); let (banks, pairs, _) = shared(&g); { let mut q = s.scene.lock().unwrap(); q.banks = banks; q.pairs = Some(pairs); q.ears = Ears { at: [0., 1.5, -5.], ahead: [0., 0., 1.], ..Ears::default() }; } let mut m = Mix::new(); m.city = true; m.hear(&s); m.still = false; m.hush = 1.;

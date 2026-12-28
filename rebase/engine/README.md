@@ -133,6 +133,7 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 
 ## Tests
 
+- **A crash when the graphics are changed** (reported by the user on 2026-12-28, in 0.1.2-alpha.1 and alpha.2 too): with generated pictures the real one waits for its turn (`late` in `gpu.rs`) and was remembered only by its number; new settings deleted it and `Gpu::second` still showed it, 0xc0000005 in `amdvlk64.dll`. Now a deleted picture is forgotten (`Drop for Image`). The old build fell after 3 rounds of changes, the new one stood 25; `check_window.py` does it every time.
 - **"Not responding" after the start** (found through the log on 2026-12-27): a frame had room for 5 parts, but DLSS 5, FSR 4, a generated picture and the picture that waits for its turn need more (`quality=best`). The panic was hidden, because tidying up waited for the graphics card for ever. Now there are as many parts as needed (`Gpu::more`), and `check_window.py` also tries the best settings and a mistake made on purpose (`DSF_BREAK`).
   The first start of a new build loads for about 8 s instead of 1 s: the card's driver translates the shaders. **They are kept since 2026-12-27** (the user's wish; `Gpu::ready`, `keep`): `cache/shaders.bin` next to the program, about 1 MB, with a checksum; one of another card or a broken one is ignored. `DSF_CACHE`: another folder, `0`: none.
 - `python ../test.py rust`: everything at once. The look: `python ../compare/shots.py`. Separately: `check.exe` (list in `src/bin/check.rs`), `python check_data.py 1` (the whole city and all cars), `cargo test --release --lib`.
@@ -142,64 +143,4 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 
 ## Next
 
-**Released on 2026-12-28 as 0.1.2-alpha.1, and the same engine with DLSS and the licence as 0.1.2-alpha.2**: everything below is committed and public. The window on winit, Linux, ARM64, macOS, NVIDIA and Intel: `SYSTEMS.md`, "State". **Next:** the user drives and judges what waits below; testers with a GeForce, an Intel card, a real Linux and ARM64; then point 3 of the to-do list. VR is put aside at the user's word (`SYSTEMS.md`, "VR": works with a pretended headset, the cabin is too dark).
-
-**Waiting for the user's verdict** (written on 2026-12-27 and 28; details in `WORLD.md` and `PICTURE.md`):
-
-| What | Try |
-|---|---|
-| **the new order of the menu** (new) | is everything where you look for it; the first screen, Cars, Controls, the film editor; mouse and pad |
-| **the new graphics menu** (new) | Mode, Quality, Advanced with Custom; **Resolution on the real screen**: Fullscreen in another resolution, Alt+Tab out and back, Borderless, Windowed, F11 |
-| **keys, mouse, pad** (new) | the camera with the mouse without a click: speed, how soon it goes back; in Shift the mouse flies; the pad: steering, triggers, right stick, how it shakes |
-| **Tanner** (new) | he and the other drivers now sit in the cars in every style, also after Shift; before only in Modern |
-| **Shift** (new) | Left Shift up, fly with W S A D and the mouse, up and down or the wheel for the height, Left Shift takes the car when let go, Z back to the own one; from 6 m up to 6 km |
-| **Modern, the user's list** (new) | motion blur at speed, "Colour grade" in Graphics, Custom, Advanced (five of them; is "Warm film" right as the default?), headlights in the air at night and in rain, sparks at a wall, smoke of a drift, people close up; `PICTURE.md`, "2026-12-28, the user's list" |
-| the square shadow from the film | gone? Drive in rain and storm and look at the road around the car |
-| **speed** (new) | does anything vanish, blink or appear late: houses at corners, far cars and people, cars behind glass; is the jerk at a crash gone |
-| walls and ramps | barriers of the motorway (they threw the car up), the entrance of the Golden Gate (an invisible wall, also in four other places), tunnel mouths, ramps and the ramp truck |
-| other cars | dents, changing lanes and overtaking, lights at night, blows that no longer throw them through walls, the big crossing by the freeway |
-| our car | the wheel after a hard front hit, indicators and their ticking, boost, the ram (Left Alt), state of the car |
-| the city | traffic lights, things that fall over and their sounds, water from a hydrant, music, traffic, people |
-| weather | snow and water that fall off while driving, snow that covers a standing car, blizzard, fog in the settings. Snow only changes the look and stays so (the user) |
-| picture | Modern as a whole ("like a game from 2027"), real materials, FSR 4 and frame generation, "Best settings"; Original and Console with night, rain and snow; no yellow block in the sea beside a car on its side |
-| the program | the menu with the mouse, levels of quality, the free camera, the photo mode, films (`../film/README.md`). With which style should a new person start: now Modern |
-
-**To do: the user's wishes of 2026-12-28**, in this order:
-
-1. Controls: `CONTROLS.md`, from point 7 of its plan on. VR (`SYSTEMS.md`, "VR") when the user asks for it again.
-2. Systems: `SYSTEMS.md`. Written for Linux, macOS, ARM64, NVIDIA and Intel; left: real devices, FSR 4 through Vulkan, old devices, Android through GameNative and Winlator, the mod.
-
-3. **What LARecomp has and we have not** (the user, 2026-12-28: "I want such features as they have, add to the to-do what we do not have yet"). LARecomp is a recompilation of Midnight Club: Los Angeles; this is its own announcement, pasted by the user, nothing of it was tried or read as code. The order inside each row is a proposal.
-
-| | Already here | To do |
-|---|---|---|
-| Picture | Vulkan, rays for shadows, bounced light and reflections, HDR, FSR 4, FSR frame generation, sun shafts, Anti-Lag 2, DLSS and NRD (not checked on a GeForce), 50 to 200 % drawn size | XeSS, FSR 3.1 without Direct3D 12 for Linux, NVIDIA Reflex, DLSS frame generation; very wide screens (21:9, 32:9) and where the instruments stand on them; sizes down to 128x72 for fun; own textures from a folder, and writing the game's out to be changed (`hd.rs` already reads larger ones) |
-| Speed | physics apart from the picture (the same at any fps), loading in 1.3 s | |
-| Online | nothing | all of it, and only after missions and traffic: driving together, a server anybody can run, a list of servers, chat, friends, traffic that is the same for all, number plates with names, leaderboards, tournaments, checks for fair play |
-| Cars | 150 cars, paint, body, damage | own garage with names and order, number plate, height, camber and place of the wheels, tyres, colour of the lights, stickers and carbon, saving and sharing a look as a file |
-| Cameras | chase, bonnet, bumper, free, photo mode, film editor | a mirror, the driver's eyes with hands on the wheel, distance, height and angle of every camera in the menu ("All cameras of the game 1:1" below comes first) |
-| Controls | the game's keys and the user's changes to them, mouse look, pads with rumble, triggers of DualSense and Xbox, wheels with force, gears by hand | changing keys and pad buttons in our own menu (now only in the original's); speed of the mouse; the whole menu tried on a television |
-| Comfort | pause menu, km/h and mph, the game's music, a log, Discord (off: no application number yet) | several saves and copies of them (there is nothing to save before missions), colour of the interface as HEX, own music from a folder (MP3, FLAC, OGG), loading mods from a folder with order and switches, difficulty |
-| Installing | finds the game by itself, one zip | a program that updates itself, with a copy of the settings and the way back to the version before; a list of mods to choose from; the same on Linux |
-
-   First, because small and seen by everybody: keys in the menu, the driver's eyes and mirror, very wide screens, own music, own textures from a folder. Then the garage. Online last.
-
-4. **Cars from Forza, ported into the engine** (the user, 2026-12-28: "we do it"). Begin with driversf-forza (MIT): its converter `forza2dsf` puts Forza's cars into the original game; whole copy: `git show 11a3d25:rebase/lib/driversf-forza/<file>`. Everybody uses the files of their own copy of Forza: no model, texture or sound of it goes into the repository or a release. The source is Forza Horizon 2 for Xbox One (the user, 2026-12-28). `forza2dsf` and its parser know only the Xbox 360 files, so they help with the parts of a car and the materials, not with reading; the format comes from what the FH2 modding community knows. Proposal: the engine takes the cars directly, not through Driver's format, so that shape and materials stay whole. First step: one standing car (shape, paint, glass) beside the same car of Driver.
-   **How it is built (the user agreed on 2026-12-28; the work itself is for later):** no program of its own. In the menu, Cars, "Add cars from Forza": choose the folder with the unpacked files (remembered like the game's), tick cars or take all, a bar shows the progress while one can drive on, finished cars appear in the list. The work is done by a second copy of ReDSF in the background, as with the small pictures of the cars, so a mistake there does not stop the game.
-   Each car is one file in `cars/` beside the program, in a format of ours with the version of the importer (old ones are offered to be made again); deleting the file removes the car. Other sources, for example Blender, can write the same format later.
-   Order: the command alone first (`ReDSF --import-car`) with one car, then lamps, wheels, the cabin and driving, the menu only when the cars look right, damage last. The program does not unpack Forza's files, and the text for players has to say so.
-5. **Textures made in Blender, for Modern** (the user, 2026-12-28: "later"). An idea, not worked out: make or bake better surfaces (colour, roughness, relief) in Blender and use them only in Modern. Original and Console stay as they are. The user once saw no change from 4x textures, so try it first on what the chase camera sees: road, facades.
-
-**After that** (the order of 2026-12-27, without what is written):
-
-1. Driving against the game: `../compare/README.md`, "Next: driving". Moving on along a wall with the throttle on: the game's code is found, `contact.change` 0x894600 (`../code/README.md`, "Next", 1).
-2. The wheel after damage, and hanging bonnets, boots, doors and bumpers with the game's own springs and stops (ours are made up): `WORLD.md`, "Damage".
-3. Smoke of the tyres ends in a straight hard line on the road: repaired in Modern (2026-12-28), still so in Original and Console.
-4. Traffic and sounds: the game's own animations of people (AGRA in `character_global.fchunk`), sitting and standing people, hands of the driver along the rim; sirens, horn, reverb, tunnels, voices, the game's model of wind; ambience by the game's own zones instead of the guessed ones (`beat` in `sound.rs`).
-5. The roadmap: hints, colour of the speedometer, the map that unfolds (it and its interface differ from the game's), all animations, garages, the whole interface, missions and their engine, cutscenes, a framework for mods, what Shift still misses (`WORLD.md`, "Shift"), "znaczki" (ask what the user means: tokens or signs on the map), the whole story.
-6. The picture: `PICTURE.md`, "Still missing", then `GRAPHICS.md`. Original and Console stay as they are.
-7. **All cameras of the game 1:1** (the user, 2026-12-28: "for later"): every view of the car (chase, further chase, bonnet, bumper, the driver's eyes), looking left, right and back, the camera of the ram, jumps, hard hits and Shift, the replay, the helicopter. Ours: `camera.rs`, measured only for the chase camera (`../physics/README.md`).
-   Where to begin: `visuals/camera/` in the game's scripts (`camera_functions.lua`, `cameraselection.lua`, `intelligentcamera/`), then `find Camera_` and `live` of `dsf-code`, then `photos` of `dsf-pair` side by side.
-8. Tools for the game's code: `../code/README.md`, "Next" (the first try with the running game, then a trial of naming functions with Haiku agents).
-
-Before any download: say what, from where, how big and under which licence, and wait for the user's yes. Long work on the graphics card only in small batches and after asking (it crashed the driver once).
+The plan, in waves, and what waits for the user's verdict: `../../TODO.md`. Nothing to be done is written here any more.

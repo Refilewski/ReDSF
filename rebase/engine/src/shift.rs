@@ -167,7 +167,7 @@ impl Hands {
         for t in things { let q = sub(t.at, c.pos); let far = dot(q, flat); if !(0. ..70.).contains(&far) || q[1].abs() > 3. { continue; } let (p, z) = at(far); let side = dot(sub(t.at, p), right(z)).abs(); if side < t.wide + 1.3 { want = want.min(room(far - t.long - c.hi[2] - 2.5, dot(t.vel, z).max(0.))); } }
         if !over && (next.is_none() || roads.lights(r, end) && !roads.green(r, end, time)) && left > c.hi[2] * next.is_some() as u8 as f64 { want = want.min(room(left - c.hi[2] - 1., 0.)); }
         let q = sub(at(5. + v.max(0.) * 0.6).0, c.pos); let side = dot(q, c.x).atan2(dot(q, c.z)); if side.abs() > 1. { want = want.min(5.); }
-        Input { gas: clamp((want - v) * 0.2, 0., 0.55 + clamp(c.z[1] * 2., 0., 0.45)), brake: if want < 0.5 && v < 0.5 { 0.3 } else { clamp((v - want - 0.6) * 0.16, 0., 1.) }, steer: clamp(side * 2.4, -1., 1.), ..Default::default() }
+        Input { gas: clamp((want - v) * 0.2, 0., 0.55 + clamp(c.z[1] * 2., 0., 0.45)), brake: if want < 0.5 && v < 0.5 { 0.3 + c.z[1].abs() * 2.5 } else { clamp((v - want - 0.6) * 0.16, 0., 1.) }, steer: clamp(side * 2.4, -1., 1.), ..Default::default() }
     }
 }
 

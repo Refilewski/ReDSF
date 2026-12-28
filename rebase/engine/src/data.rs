@@ -20,6 +20,9 @@ pub fn style() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name
 pub fn window() -> crate::win::Show { env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("window.txt")).ok()).map_or(Default::default(), |t| crate::win::Show::read(&t)) }
 pub fn keep_window(s: crate::win::Show) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("window.txt"), s.text()); } }
 
+/// Money, tokens, garages and cars of the player (progress.rs), next to the program
+pub fn progress() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("progress.txt")) }
+
 /// The settings the user has kept as the best ones
 pub fn best() -> Option<PathBuf> { Some(env::current_exe().ok()?.with_file_name("best.txt")) }
 /// Films and the drives they are cut from: engine/films of the project, the folder that DSF_FILMS names, or a folder next to the program
@@ -27,12 +30,12 @@ pub fn films() -> PathBuf { if let Some(d) = env::var_os("DSF_FILMS") { return d
 /// Pictures of the photo mode: engine/photos of the project, the folder that DSF_PHOTOS names, or a folder next to the program
 pub fn photos() -> PathBuf { env::var_os("DSF_PHOTOS").map_or_else(|| films().with_file_name("photos"), PathBuf::from) }
 /// How loud everything is, how loud the music is, how many cars and how many people there are, 0-1, next to the program
-/// Sound, music, traffic, people, how strongly a pad shakes
-pub fn loudness() -> [f64; 5] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("sound.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0.7, 0.5, 0.6, 0.6, 0.7].map(|d| v.next().unwrap_or(d)) }
+/// Sound, music, traffic, people, how strongly a pad shakes, is there police (0 or 1)
+pub fn loudness() -> [f64; 7] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("sound.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0.7, 0.5, 0.6, 0.6, 0.7, 1., 0.].map(|d| v.next().unwrap_or(d)) }
 /// Settings of the controls: gears by hand (0 or 1), strength of the wheel's force, does the depth of a key count (0 or 1)
 pub fn hands() -> [f64; 3] { let t = env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("controls.txt")).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0., 0.6, 1.].map(|d| v.next().unwrap_or(d)) }
 pub fn keep_hands(v: [f64; 3]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("controls.txt"), v.map(|x| x.to_string()).join(" ")); } }
-pub fn keep_loudness(v: [f64; 5]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("sound.txt"), v.map(|x| x.to_string()).join(" ")); } }
+pub fn keep_loudness(v: [f64; 7]) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("sound.txt"), v.map(|x| x.to_string()).join(" ")); } }
 
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
 pub fn find_game() -> Option<PathBuf> {
@@ -80,7 +83,7 @@ pub fn logs() -> PathBuf {
 }
 
 /// CHALLENGER R/T -> Challenger R/T: short words and those with digits stay as they are
-fn plain(s: &str) -> String {
+pub fn plain(s: &str) -> String {
     let word = |w: &str| if w.chars().count() < 4 || w.chars().any(|c| c.is_ascii_digit()) { w.to_string() } else { let mut c = w.chars(); c.next().into_iter().chain(c.as_str().to_lowercase().chars()).collect() };
     s.split(' ').map(|w| w.split('-').map(word).collect::<Vec<_>>().join("-")).collect::<Vec<_>>().join(" ")
 }

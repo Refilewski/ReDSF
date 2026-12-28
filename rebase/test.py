@@ -107,7 +107,7 @@ def tests():
         Test("rust", "build", "engine", [shutil.which("pwsh") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"], r"^\s*Finished"),
         rust("game", data=maps + logs, good=r"^Agrees with the recordings of the game", numbers=recordings), rust("track", "62", numbers=track), rust("city", "62", "1", numbers=city), rust("turn", "62", "171", numbers=turns),
         rust("kerb", "62", good=r"^made up .*rocking: 0$", numbers=kerbs), rust("cars", good=r"^cars: 150 of 150 drive"), rust("looks", good=r"^looks: written and read back the same"),
-        rust("roads", good=r"^roads: cars and people get along"), rust("shift", good=r"^shift: the eye stays outside, cars change hands"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
+        rust("roads", good=r"^roads: cars and people get along"), rust("police", good=r"^police: they catch up"), rust("shift", good=r"^shift: the eye stays outside, cars change hands"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
         Test("rust", "parts", "engine", ["cargo", "test", "--release", "--lib"], r"^test result: ok\. [1-9]"),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),

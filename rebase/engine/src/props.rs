@@ -7,7 +7,7 @@ const SQUARE: f64 = 8.; const BEAT: f64 = 1. / 120.;
 /// Speed (m/s) needed to break a thing off, and what the breaking alone costs
 const BREAKS: f64 = 1.5; const COST: f64 = 0.7;
 /// A thing that was knocked over. turn: where the axes of the world went; own: its sides before that; from: its middle then
-struct Body { from: V3, at: V3, turn: [V3; 3], own: [V3; 3], half: V3, vel: V3, ang: V3, mass: f64, age: f64, still: f64, sleeps: bool, told: bool, /* since it last made a sound, and the hardest blow of this beat (N·s) */ quiet: f64, blow: f64 }
+struct Body { from: V3, at: V3, turn: [V3; 3], own: [V3; 3], half: V3, vel: V3, ang: V3, mass: f64, age: f64, still: f64, sleeps: bool, told: bool, /* stands again: forgotten after the next look */ back: bool, /* since it last made a sound, and the hardest blow of this beat (N·s) */ quiet: f64, blow: f64 }
 /// For the picture: which one, its middle before and now, how it is turned, has it come to rest
 pub struct Moved { pub cell: usize, pub n: u32, pub from: V3, pub at: V3, pub turn: [V3; 3], pub rests: bool }
 pub struct Props { all: Vec<Spot>, grid: HashMap<(i32, i32), Vec<u32>>, down: HashMap<u32, Body>, rest: f64, /* where water shoots up, since when */ jets: Vec<(u32, V3, f64)> }
@@ -54,7 +54,7 @@ impl Props {
             }
             let base = s.m[3][1] + s.lo[1]; let tall = s.hi[1] - s.lo[1]; if base > high || base + tall < low || base + tall < low + 0.05 { continue; } let Some(o) = overlap(body, &s.foot()) else { continue }; let n = [-o.n[0], 0., -o.n[1]]; let into = dot(vel, n); if into <= 0. { continue; }
             let at = [o.at[0], base + (tall * 0.6).min(0.55), o.at[1]]; if fast < BREAKS { slows(at, n, 0., 0., Some(o.depth), s.kind); continue; }
-            let mid = s.middle(); let mut b = Body { from: mid, at: mid, turn: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], own: [0, 1, 2].map(|k| norm(s.m[k])), half: [0, 1, 2].map(|k| (s.hi[k] - s.lo[k]) / 2. * len(s.m[k])), vel: [0.; 3], ang: [0.; 3], mass: s.mass(), age: 0., still: 0., sleeps: false, told: false, quiet: 0., blow: 0. };
+            let mid = s.middle(); let mut b = Body { from: mid, at: mid, turn: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], own: [0, 1, 2].map(|k| norm(s.m[k])), half: [0, 1, 2].map(|k| (s.hi[k] - s.lo[k]) / 2. * len(s.m[k])), vel: [0.; 3], ang: [0.; 3], mass: s.mass(), age: 0., still: 0., sleeps: false, told: false, back: false, quiet: 0., blow: 0. };
             let d = norm(add([vel[0] / fast, 0.1, vel[2] / fast], n, 0.5)); let r = sub(at, mid); let j = fast * 1.1 / b.gives(r, d); b.push(r, mulk(d, j)); self.down.insert(i, b); if s.wet { self.jets.push((i, [mid[0], base, mid[2]], 0.)); } slows(at, n, (COST + j / mass).min(fast * 0.8), j, None, s.kind);
         }
     }
@@ -80,9 +80,17 @@ impl Props {
     /// Broken hydrants: where the water comes out and for how many seconds it has
     pub fn jets(&self) -> impl Iterator<Item = (V3, f64)> + '_ { self.jets.iter().map(|j| (j.1, j.2)) }
     /// Everything that moved since the last look
-    pub fn moved(&mut self) -> Vec<Moved> { let all = &self.all; self.down.iter_mut().filter(|b| !b.1.told).map(|(i, b)| { b.told = b.sleeps; let s = &all[*i as usize]; Moved { cell: s.cell, n: s.n, from: b.from, at: b.at, turn: b.turn, rests: b.sleeps } }).collect() }
+    pub fn moved(&mut self) -> Vec<Moved> { let all = &self.all; let out = self.down.iter_mut().filter(|b| !b.1.told).map(|(i, b)| { b.told = b.sleeps; let s = &all[*i as usize]; Moved { cell: s.cell, n: s.n, from: b.from, at: b.at, turn: b.turn, rests: b.sleeps } }).collect(); self.down.retain(|_, b| !b.back); out }
     /// This part of the city was read again: everything in it stands
     pub fn whole(&mut self, cell: usize) { let all = &self.all; self.down.retain(|i, _| all[*i as usize].cell != cell); self.jets.retain(|j| all[j.0 as usize].cell != cell); }
+    /// Everything knocked over near a place, for the takes: which one, its middle, how it is turned
+    pub fn poses(&self, near: V3) -> Vec<(u32, V3, V3, V3)> { let mut l: Vec<_> = self.down.iter().filter(|b| !b.1.back && len(sub(b.1.at, near)) < 150.).map(|(i, b)| (*i, b.at, b.turn[0], b.turn[1])).collect(); l.sort_by_key(|q| q.0); l }
+    /// Shows a moment of a take: these lie or fly like this, everything else stands
+    pub fn show(&mut self, all: &[(u32, V3, V3, V3)]) {
+        for (i, b) in &mut self.down { if !all.iter().any(|q| q.0 == *i) && !b.back { (b.at, b.turn, b.sleeps, b.told, b.back) = (b.from, [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], true, false, true); } }
+        for &(i, at, x, y) in all { let Some(s) = self.all.get(i as usize) else { continue }; let (x, y) = (norm(x), norm(y)); let turn = [x, y, norm(cross(x, y))]; let b = self.down.entry(i).or_insert_with(|| { let mid = s.middle(); Body { from: mid, at: mid, turn: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], own: [0, 1, 2].map(|k| norm(s.m[k])), half: [0, 1, 2].map(|k| (s.hi[k] - s.lo[k]) / 2. * len(s.m[k])), vel: [0.; 3], ang: [0.; 3], mass: s.mass(), age: 0., still: 0., sleeps: true, told: false, back: false, quiet: 0., blow: 0. } });
+            if len(sub(b.at, at)) > 1e-3 || len(sub(b.turn[0], turn[0])) > 1e-3 || len(sub(b.turn[1], turn[1])) > 1e-3 || b.back { (b.at, b.turn, b.told, b.sleeps, b.back) = (at, turn, false, true, false); } }
+    }
     pub fn fallen(&self) -> usize { self.down.len() }
 }
 #[cfg(test)]

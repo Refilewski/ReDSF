@@ -45,6 +45,8 @@ Without driving: `ReDSF.exe --shot p.png --car 62 --place 2 --look "2.2,-0.25" -
 **Missing:** dents from the game's sheet as normals (RGB of `00122b6db3fa1227`, flat = 126, 87, 255), dirt, a test in `check`.
 **Not checked:** crashes in real driving, parts lying on the road, other cars, frame time at the moment of a hit.
 
+**Bent metal and dirt from the game** (2026-12-28, not judged): the sheet `00122b6db3fa1227` holds the directions of dents for every kind of panel, its alpha the scratches. `dents()` in `car.frag` bends the light by it, as strong as the panel is hurt (times 1.6 at most to the full sheet: ours), in every style. A whole car does not change. The sheet `001251560b05e528`, laid out the same way, says where dirt gathers; so far only Modern has dirt. Seen on two pictures (`--hit`), not beside the real game.
+
 ## Boost and state of the car (2026-12-27, not judged yet)
 
 Code: `boost.rs` (the bar), `vehicle.rs` (`blast`), `hud.rs` (`bars`), `Smoke::fumes`. Key: Shift, a new press for every start.
@@ -84,10 +86,19 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 - **How the game does it, for traffic 1:1** (2026-12-28; found by driversf-forza, MIT, the radius, the limit and the carriers read in `Driver.exe` too, the counts are its measurements): every road that comes within **350 m** of the player is switched on whole and its cars appear along its full length, so new cars show up 318-666 m away and vanish at 311-656 m. About **86 cars within 250 m** (77-98 in most looks), 500 at most. Cars hang on carriers that go round each lane by a clock, so the same time gives the same traffic. Ours: up to 60 cars, appearing at 70-230 m, gone at 280 m (`NEAR`, `FAR`, `GONE` in `traffic.rs`).
   **Rare cars**: beside the 14-18 models of the chapter the game keeps up to 10 more (at most 3 cars of each, made 128-256 m away). Their models come from the list of the first of 17 circles on the map that holds the player (`interestingVehicles` in each chapter's `traffic/trafficspoolingdata.lua`): number in the list = N * (1 - cos(r * 90°)), so the first half gets two thirds of the draws; a new model at most once a minute. The draw was read in `Driver.exe` (0x7EB970).
   Where: `traffic` in `../code/names.txt`; the documents of driversf-forza `draw-distance.md` (1), `traffic.md` (which cars, "interesting" cars) and `runtime-traffic-pools.md`: `python ../code/others.py read driversf-forza traffic.md`.
-- **Missing:** no police (how the game does it: next chapter). The longest wait at a crossing in `check roads` is 23 s.
+- Police: next chapter. The longest wait at a crossing in `check roads` is 23 s.
 - Tests: `check roads [map.png]`. Pictures: `--traffic 36 --people 36`, one person from near: `--portrait 0`, the player's driver: `--portrait driver` or `side`.
 
-## Police: how the game does it (2026-12-28, nothing of it is in our engine)
+## Police (written 2026-12-28, not judged by the user yet)
+
+`police.rs`: the rules, the way through the streets, the wheel. `patrol.rs`: what it does to the traffic, the player, the lamps and the sirens. Switch: "Police" on the page Weather and traffic.
+
+- At most two patrol cars in the traffic. A hit on one begins a chase when it is hard enough (2500 from the front, 5000 from the side, 20000 always: the game's numbers; in which unit the game counts is a guess, ours is N·s). Up to three cars; a new one comes after 5-10 s from at least 100 m away.
+- Ends: 100 m away from all for 10 s, or slower than 10 m/s with one within 25 m for 10 s. Both are the game's. Caught costs nothing yet. Going into another car with Shift ends it too.
+- Ways (the shortest over the roads), steering, ramming and what a stuck car does are ours.
+- **Tested:** `check police` (in `test.py`): 42 of 48 chases reach the player, half of them within 13 s. The test wants 80 %. The sirens and the other new sounds really play and end (`sound::street::single_ones`), but nobody has listened to them. **Missing:** barricades, helicopter, voices, felony that grows, police that sees speeding.
+
+### How the game does it
 
 Read in the game's scripts `gamelogic/felony/*.lua`; the program does the driving (`Getaway`, `Chase`, `PatrollingVehicleManager`).
 - **Only a hit on a patrol car starts a chase**, never speed: force 2500 with the player's front, 5000 with the side, and the player must have been the faster one; 20000 always. A weaker hit from 5000 on makes it sound the siren once; a second one while it warns starts the chase.
@@ -107,8 +118,9 @@ Up from the car, over the city, down into another car or back into the own one. 
 - **Another car:** place, direction, speed (faster, by the game's rule), paint and dents stay, our driving takes over with the car's own numbers. The own car joins the traffic, turns back into a lane and drives on; while the player is above, it is driven too. A wreck throws the player up after 2.2 s; 1 s without damage after coming back.
 - From higher up the streets are filled where the player comes down, and no car appears where he looks.
 - **Tested:** `check shift` (in `test.py`): 798 flights without a moment in a house, closer than 0.9 m to one in 5 % of the pictures; the car that was left 63 times 25 s, 95 % within 0.74 m of the middle of its lane; 24 of 24 cars change hands. Pictures: `--shift level,seconds ahead,right,down,1` (the last number takes the nearest car over): Original and Modern, High and Potato, night and rain, Vulkan errors 0. Nobody has flown it in the window yet.
-- **Missing:** the game's moods for each height, its sounds and the trail of light on the own car; the big map from 6000 m on; locked cars (there are no missions); height 75 m, as in the single game.
-- Seen, not repaired: on one very steep street (sutro_8l_north_01) the car that was left rolls back; from 6 km a large white plate stands in the upper right corner in every style, so it comes from the game's files.
+- The game's mood for every height in Original and Console (`Screen::aloft`; Modern keeps its own light), and three of its sounds (up, down, not possible), not heard yet: 2026-12-28.
+- **Missing:** the trail of light on the own car; the big map from 6000 m on; locked cars (there are no missions); height 75 m, as in the single game.
+- Seen, not repaired: on one very steep street (sutro_8l_north_01) the car that was left rolled back (it now brakes harder the steeper it stands, not tried on that street again); from 6 km a large white plate stands in the upper right corner in every style, so it comes from the game's files.
 
 ### How the game does it
 
@@ -144,6 +156,19 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 - To see it: `ReDSF.exe --shot p.png --bare --place 1 --prop 25 --nth 6 --frames 55` (drives into the seventh nearest thing at 25 m/s; `--tall 8`: only so tall ones; `--hydrant`: only hydrants). `--jet 3,9`: water beside the car.
 
 **Indicators of the player's car:** in the menu under Cars, left, right or both; they go out after the turn. Green arrows beside the speed are ours, because old American cars hardly show them from behind. They tick; that sound is ours, none was found in the game's banks.
+
+**2026-12-28, not judged:** a hydrant's water lifts a car that stands on it (11 500 N, ours); what lies on the ground is written into takes and shown in films (older takes simply have nothing there). **Missing:** a puddle round the hydrant, bits that break off, sounds of some materials; masses are still guesses (`Spot::mass` in `map.rs`).
+
+## Tokens, garages, money, the map (written 2026-12-28, not judged by the user yet)
+
+`progress.rs`: what the player has, in `progress.txt` beside the program. `goals.rs`: what happens near a token or a garage. `hud.rs`: signs and the map.
+
+- **Film tokens** ("znaczki" in the user's list: the blue ones): the game's 130 at the game's places, taken within 3.5 m, 2000 each. On the round map only close ones.
+- **Garages:** the game's ten with its prices; bought by driving there. Each brings more cars to buy (the game's list and prices), repairs the car and pays 100 a minute. All cars stay free under Cars.
+- **The map** (Tab, held): opens out of the round one in 0.22 s, streets from the game's roads, tokens, garages with names, police. How it leans and how far it reaches are the game's (`minimapsupport.lua`).
+- **Hints** (the key above Tab): one at a time, about what can be done now. The texts are ours.
+- **Pictures:** `--unfold` (needs `--traffic`, which reads the roads), `--hint n`, `--police`, `--chase n`, `--menu garages|shop|mods`.
+- **Missing:** the game's own films behind the tokens, challenges, garages' upgrades, money from driving well.
 
 ## Sound and music (2026-12-27, not heard by the user yet)
 

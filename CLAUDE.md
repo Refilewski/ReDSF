@@ -18,7 +18,7 @@ The user has a limited quota: read only the files of the project the request is 
 | `python rebase/compare/shots.py` | after a change in the engine's picture: 17 pictures against the saved ones |
 | `mod/tools/build-mod.ps1` | after a change in the mod: builds and runs its 13 tests |
 
-Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.
+**What to do next: `TODO.md`.** Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.
 Repository: https://github.com/Refilewski/ReDSF (public since 2026-12-27: whatever is pushed, everybody sees), branch `main`. The game, `opennr-test`, copies, recordings and build results are only on the disk (`.gitignore`).
 The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` scripts in `_backup` need it. Do not delete it.
 
@@ -30,6 +30,7 @@ The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` script
 4. The game and the keyboard belong to the user. Claude only starts and closes the game and reads logs.
 5. Downloads, commits, pushes and registry changes only with the user's consent.
 6. Move unneeded files to the Recycle Bin, do not delete them for good. Keep temporary files outside the project.
-7. **After every finished task** (the user, 2026-12-28) write everything needed to resume (state, findings, the user's decisions, the next step) into the project's text documents and into memory, without being asked. Then **always end the answer by reminding the user of `/clear`**: say that the state is saved and that `/clear` is safe now, or what is still missing.
+7. **The plan is `TODO.md`** (the user, 2026-12-28): everything still to be done stands there, in waves, and nowhere else; new wishes go there at once.
+8. **After every finished task** (the user, 2026-12-28) update `TODO.md` first, then write everything needed to resume (state, findings, the user's decisions, the next step) into the project's text documents and into memory, without being asked. Then **always end the answer by reminding the user of `/clear`**: say that the state is saved and that `/clear` is safe now, or what is still missing.
 
 How to work (resuming, testing in the game, finishing): the skill `driver-sf`.

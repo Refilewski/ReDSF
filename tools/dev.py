@@ -55,7 +55,7 @@ def state():
 
 def steps():
     """The next step as the documents give it"""
-    for f, pattern in (("rebase/engine/README.md", r"^## Next\n+(?:1\. )?(.+)"), ("mod/STATUS.md", r"^\*\*Next step:\*\* (.+)")):
+    for f, pattern in (("TODO.md", r"^- \[[ ~]\] (.+)"), ("mod/STATUS.md", r"^\*\*Next step:\*\* (.+)")):
         m = re.search(pattern, (ROOT / f).read_text("utf-8"), re.M)
         if m: t = m[1].replace("**", ""); yield f, t[:150] + ("..." if len(t) > 150 else "")
 

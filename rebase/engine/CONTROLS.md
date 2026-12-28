@@ -56,7 +56,8 @@ Not looked up: which action turns the car back on its wheels (`selfRighting` in 
 - Ours, not the game's: 0.7 s, the speed of the mouse (also in Shift: 1100 pixels a second are full speed), how fast the arrows turn (9 a second, 90 degrees). Looking back is a cut to the view from the front.
 - In Shift the mouse moves the player over the city, as in the game (the user, 2026-12-28); the wheel changes the height too, which is ours.
 - Our own keys are gone. What they did is in the menu (new there: Indicators). F11 stays for the full screen. The film editor keeps its keys (`key`, `picture_key`), it has no counterpart in the game. Free camera: W S A D, arrows and mouse, C up, Ctrl down, Shift faster, Space time, B back.
-- **Missing:** horn (H), focus (`), boot (Enter), swapping cars (X): the engine has none of these yet. Speed of the mouse in the menu; the game keeps its own in the profile (+0x4D98).
+- The key ` gives a hint and Tab held unfolds the map (2026-12-28, `WORLD.md`, "Tokens, garages, money, the map"). A pad has no button for the hint.
+- **Missing:** horn (H), boot (Enter), swapping cars (X): the engine has none of these yet. Speed of the mouse in the menu; the game keeps its own in the profile (+0x4D98).
 - **Tested:** `cargo test --lib controls`, and `check_window.py` presses the new keys and the old ones, which must do nothing. Not tested: the held mouse, because the tests run beside the screen, where the window never takes it.
 
 ## Plan

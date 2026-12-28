@@ -13,7 +13,7 @@ from paths import GAME
 user = ctypes.windll.user32; user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # otherwise Windows scales the places of the clicks
 user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t)
 UP, DOWN, LEFT, RIGHT, ENTER, ESC, F2, W, B, E, Z, SPACE, SHIFT, CTRL, ALT, M = 0x148, 0x150, 0x14B, 0x14D, 0x1C, 0x01, 0x3C, 0x11, 0x30, 0x12, 0x2C, 0x39, 0x2A, 0x1D, 0x38, 0x32
-MAIN = ["Resume", "Shift", "Repair the car", "Back to start", "Cars", "Places", "Weather and traffic", "Photo and film", "Graphics", "Sound and music", "Controls", "View and instruments", "About", "Exit"]  # the menu while driving
+MAIN = ["Resume", "Shift", "Repair the car", "Back to start", "Cars", "Garages", "Places", "Weather and traffic", "Photo and film", "Graphics", "Sound and music", "Controls", "View and instruments", "Mods", "About", "Exit"]  # the menu while driving
 bad = []
 
 
@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         press(h, *[DOWN] * 3, ENTER, DOWN, LEFT, ESC); time.sleep(1); check("Advanced opens and changes the drawn size", done()[-2] == "Go(More)" and "scale=1\n" in part("modern2"), done()[-3:]); press(h, UP, UP, UP, LEFT, LEFT); time.sleep(1); check("down to Ultra; what was set in Custom is kept", "level=ultra" in part("modern2") and "detail=3" in part("own modern2"), saved.read_text())
         press(h, *[DOWN] * 4, ENTER, RIGHT); check("nothing changes before Apply", not (Path(tmp) / "window.txt").exists()); press(h, DOWN, DOWN, ENTER); time.sleep(.5); check("fullscreen is kept", stands() == ["way=full", "size=auto"], done()[-3:]); press(h, UP, UP, LEFT, DOWN, DOWN, ENTER); time.sleep(.5); check("a window again", stands() == ["way=window", "size=auto"], stands())
         press(h, UP, ENTER); time.sleep(.2); press(h, DOWN, ENTER, ENTER); time.sleep(.5); check("a size from the list, then Apply", re.fullmatch(r"size=\d+x\d+", stands()[1]) and "Go(Sizes)" in done()[-3:], (stands(), done()[-4:])); press(h, UP, ENTER); time.sleep(.2); press(h, UP, ENTER, ENTER); time.sleep(.5); check("and back to all of the desktop", stands()[1] == "size=auto", (stands(), done()[-4:])); press(h, ESC)
-        was = title(h).split("|")[1]; press(h, ESC, *[UP] * 4, ENTER); time.sleep(.3); press(h, DOWN, ENTER); time.sleep(.3); press(h, ENTER); time.sleep(1.5); now = title(h).split("|")[1]; check("another car from its tile", now != was, now)
+        was = title(h).split("|")[1]; press(h, ESC, *[UP] * 5, ENTER); time.sleep(.3); press(h, DOWN, ENTER); time.sleep(.3); press(h, ENTER); time.sleep(1.5); now = title(h).split("|")[1]; check("another car from its tile", now != was, now)
         press(h, ESC, ESC, ESC); press(h, W, hold=1.5); check("back to the car and driving", p.poll() is None)
         done = lambda: re.findall(r"the menu or a key: (.+)", log(p)); n = len(done()); menu(h, "Photo and film"); press(h, DOWN, ENTER); press(h, W, hold=.4); press(h, SPACE, B); check("free camera there and back", done()[n:] == ["Go(Create)", "Fly", "Fly"], done()[n:])
         kept = lambda: sorted((Path(tmp) / "photos").glob("*.png")); set_ = lambda: saved.read_text(); n, before = len(done()), set_(); menu(h, "Photo and film"); press(h, ENTER); time.sleep(.3); press(h, SPACE, Z); press(h, W, hold=.2); click(h, 640, 300); time.sleep(1.5)
@@ -88,9 +88,10 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         n = len(done()); click(h, 640, 300); time.sleep(1.5); press(h, SHIFT); time.sleep(.5); check("the mouse goes up too, the second press takes", done()[n:] == ["Shift", "Shift"], done()[n:]); press(h, Z); time.sleep(3)
         n, was = len(done()), look(); press(h, F2, 0x2E, 0x13, 0x25, 0x26, 0x2F, 0x23, 0x31, 0x58); check("our old keys do nothing", done()[n:] == [] and look() == was, done()[n:])
         n = len(done())
-        for row in MAIN[4:13]: menu(h, row); press(h, ESC, ESC)
-        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Places", "World", "Create", "Graphics", "Music", "Controls", "View", "About") for x in (f"Go({p})", "Close")], done()[n:])
-        press(h, ESC); click(h, 200, 398); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look()); press(h, ESC, ESC); time.sleep(.7); print("      " + title(h))
+        for row in MAIN[4:15]: menu(h, row); press(h, ESC, ESC)
+        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Graphics", "Music", "Controls", "View", "Mods", "About") for x in (f"Go({p})", "Close")], done()[n:])
+        n = len(done()); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); time.sleep(5); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); check("time passes, then stands again", done()[n:] == ["Go(World)", "Loud(6, 10)", "Close", "Go(World)", "Loud(6, 0)", "Close"] and p.poll() is None and "light of the hour" not in log(p), done()[n:])
+        press(h, ESC); click(h, 200, 426); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look()); press(h, ESC, ESC); time.sleep(.7); print("      " + title(h))
         lines = [m[1]["args"]["activity"] for m in told if m[0] == 1]; check("the status for Discord", told and told[0] == (0, {"v": 1, "client_id": "123"}) and len(lines) > 1 and lines[0]["details"] == "Looking at the city" and lines[-1]["details"] != lines[0]["details"], told)
         # the page of the music is longer than the screen: a slider goes where it is clicked, the mouse chooses a row without a click, the wheel scrolls and the row under the mouse is the one that is clicked
         menu(h, "Sound and music"); click(h, 358, 172); point(h, 200, 200); point(h, 200, 172); press(h, RIGHT); user.PostMessageW(h, 0x20A, (-240 & 0xFFFF) << 16, 0); time.sleep(.2); click(h, 200, 594); press(h, ESC, ESC)
@@ -111,6 +112,11 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         press(h, ENTER); end = time.time() + 6
         while time.time() < end and p.poll() is None: seen.add(title(h)); time.sleep(.25)
         text = log(p); check("and go on drawing", p.poll() is None and len(seen) > 5 and "PANIC" not in text and "HANG" not in text, f"{len(seen)} titles; {text[-900:]}"); print("      " + title(h))
+        menu(h, "Graphics")  # a generated picture waits for its turn while the pictures are replaced: until 2026-12-28 this crashed in the graphics driver
+        for n in range(9):
+            press(h, DOWN, LEFT, LEFT, RIGHT, RIGHT, UP); time.sleep(.25 + n % 5 * .03)
+            if p.poll() is not None: break
+        check("changing the quality again and again while it draws", p.poll() is None and "CRASH" not in log(p), log(p)[-900:])
     finally:
         if p.poll() is None: p.kill(); p.wait()
     p = subprocess.Popen([exe], env={**env, "DSF_BREAK": "1"}, cwd=tmp, stderr=subprocess.DEVNULL)

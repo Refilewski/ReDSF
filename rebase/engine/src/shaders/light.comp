@@ -165,7 +165,7 @@ void main(){
     ao=mix(1.,k.z,.5); /* the rays know the rest */ dir=(1.+.66*(ao-1.))*sun; vec3 env=vec3(0.); if(m.prog==0||m.reflect_.x*s.back>.01) { float k=bent(p,n,id); vec3 r=reflect(-E,n); vec2 e=dots(f,p,7u).xy-.5; mat3 b=around(r); env=mirror(P,g,normalize(r+(b[0]*e.x+b[1]*e.y)*min(k,.05)),far,k,CITY|CAR); } // spread over the pixel, the next frames smooth it
     c=carLight(f,m,s,n,E,m.prog==0?1.:ao,m.prog==0?mix(.75,1.,dir):dir,ao*about+max(dot(n,SUNDIR),0.)*SUN*dir+extra,env,about)+(m.prog<2?shine*.05*s.gloss:vec3(0.));
     if(m.prog==4&&far<60.){ float skin=flesh(s.albedo)*smoothstep(60.,35.,far); if(skin>.02) c+=skin*s.albedo*under(P,E,n,g,sun,cloudy,dots(f,p,23u).x); }
-    if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),4)]*(k.x*k.x*8.),24.); // from the game: see lamp
+    if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),24.); // from the game: see lamp
 #else
     Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(P.xz-e.corner+44.)/600.,0.).rg; ao=k.z*(.6+.4*l.r); dir=m.sharp.w>0.?1.:1.+.66*(k.z-1.); // the city takes at most 40 % of the light around
 #ifdef NEAR
@@ -173,7 +173,7 @@ void main(){
 #else
     dir*=min(l.g*2.,1.);
 #endif
-    vec3 more=vec3(0.), shine=vec3(0.); if(f.night>0.) more=lit(P,n,g,E,.3,true,shine); c=carLight(f,m,s,n,E,ao,dir,ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir+more,shown(f,reflect(-E,n)),vec3(0.))+(m.prog<2?shine*.05*s.gloss:vec3(0.)); if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),4)]*(k.x*k.x*8.),6.);
+    vec3 more=vec3(0.), shine=vec3(0.); if(f.night>0.) more=lit(P,n,g,E,.3,true,shine); c=carLight(f,m,s,n,E,ao,dir,ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir+more,shown(f,reflect(-E,n)),vec3(0.))+(m.prog<2?shine*.05*s.gloss:vec3(0.)); if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),6.);
     c=haze(f,c,f.near/z,-E);
 #endif
   } else {

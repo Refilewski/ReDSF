@@ -14,32 +14,32 @@ impl Deref for Held { type Target = HashSet<u16>; fn deref(&self) -> &HashSet<u1
 impl DerefMut for Held { fn deref_mut(&mut self) -> &mut HashSet<u16> { &mut self.keys } }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Action { Gas, Brake, Left, Right, Hand, Boost, Ram, Map, Shift, View, LookLeft, LookRight, LookBack, LookOff, LookUp, LookDown, Ahead, Back, AsideLeft, AsideRight, TurnLeft, TurnRight, Higher, Lower, Home, Next, Previous, Song, GearUp, GearDown, Pause }
+pub enum Action { Gas, Brake, Left, Right, Hand, Boost, Ram, Map, Shift, View, LookLeft, LookRight, LookBack, LookOff, LookUp, LookDown, Ahead, Back, AsideLeft, AsideRight, TurnLeft, TurnRight, Higher, Lower, Home, Next, Previous, Song, GearUp, GearDown, Hint, Pause }
 use Action::*;
 /// The parts of the list of keys in the menu, in their order
 pub const GROUPS: [&str; 5] = ["Driving", "Camera and map", "Shift", "Music", "Menu"];
-impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | GearUp | GearDown => 0, Map | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] } }
+impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | GearUp | GearDown => 0, Map | Hint | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] } }
 
 /// For each action, in the order of the enum: what it does, for the menu; the game's names for it, with the place in the pair of an axis; the keys when the file does not say.
 /// Without a name the file is not asked: the user wants W S A D to drive and the arrows to turn the camera (2026-12-28), the other way round than the game, and M for the music, because W is the gas
 type Line = (Action, &'static str, &'static [(&'static str, usize)], &'static [u16]);
-const TABLE: [Line; 31] = [
+const TABLE: [Line; 32] = [
     (Gas, "Gas", &[], &[0x11]), (Brake, "Brake and reverse", &[], &[0x1F]), (Left, "Steer left", &[], &[0x1E]), (Right, "Steer right", &[], &[0x20]),
-    (Hand, "Handbrake", &[("Vehicle_HandBrake", 0)], &[0x39]), (Boost, "Boost", &[("Activate_Boost", 0)], &[0x1D]), (Ram, "Ram: hold, let go", &[("Activate_Ram", 0)], &[0x38]), (Map, "Minimap shows more, while held", &[("Zoom_Minimap", 0)], &[0x0F]),
+    (Hand, "Handbrake", &[("Vehicle_HandBrake", 0)], &[0x39]), (Boost, "Boost", &[("Activate_Boost", 0)], &[0x1D]), (Ram, "Ram: hold, let go", &[("Activate_Ram", 0)], &[0x38]), (Map, "The map unfolds, while held", &[("Zoom_Minimap", 0)], &[0x0F]),
     (Shift, "Up, and into another car", &[("Zap_In", 0), ("Zap_In_Ext", 0)], &[0x2A, MOUSE + 1]),
     (View, "Next camera", &[("Camera_Change", 0)], &[0x30]), (LookLeft, "Look left", &[], &[0x14B]), (LookRight, "Look right", &[], &[0x14D]), (LookBack, "Look back", &[], &[0x150]), (LookOff, "Mouse does not turn the camera", &[("Camera_DisableControl", 0)], &[MOUSE + 2]), (LookUp, "Look, camera up", &[], &[0x148]), (LookDown, "Look, camera down", &[], &[]),
     (Ahead, "Ahead", &[("Zap_Move_BackForward", 1)], &[0x11]), (Back, "Back", &[("Zap_Move_BackForward", 0)], &[0x1F]), (AsideLeft, "To the left", &[("Zap_Move_LeftRight", 0)], &[0x1E]), (AsideRight, "To the right", &[("Zap_Move_LeftRight", 1)], &[0x20]),
     (TurnLeft, "Turn left", &[("Zap_Look_LeftRight", 0)], &[0x14B]), (TurnRight, "Turn right", &[("Zap_Look_LeftRight", 1)], &[0x14D]), (Higher, "Higher", &[("Zap_Up", 0)], &[0x148]), (Lower, "Lower", &[("Zap_Down", 0)], &[0x150]), (Home, "Back to your car", &[("Zap_Return", 0)], &[0x2C]),
-    (Next, "Next song", &[("Jukebox_NextTrack", 0)], &[0x12]), (Previous, "Song before", &[("Jukebox_PrevTrack", 0)], &[0x10]), (Song, "Music on or off", &[], &[0x32]), (GearUp, "Gear up, by hand", &[], &[0x13]), (GearDown, "Gear down, by hand", &[], &[0x21]), (Pause, "This menu", &[("PauseButton", 0)], &[0x01]),
+    (Next, "Next song", &[("Jukebox_NextTrack", 0)], &[0x12]), (Previous, "Song before", &[("Jukebox_PrevTrack", 0)], &[0x10]), (Song, "Music on or off", &[], &[0x32]), (GearUp, "Gear up, by hand", &[], &[0x13]), (GearDown, "Gear down, by hand", &[], &[0x21]), (Hint, "Hint", &[], &[0x29]), (Pause, "This menu", &[("PauseButton", 0)], &[0x01]),
 ];
 
 /// The same for a pad, in the same order: the game's names, the buttons when the file does not say
 type PadLine = (&'static [(&'static str, usize)], &'static [u16]);
-const PADS: [PadLine; 31] = [
+const PADS: [PadLine; 32] = [
     (&[("Vehicle_Accelerate", 0)], &[RTRIGGER]), (&[("Vehicle_Reverse", 0)], &[LTRIGGER]), (&[("Vehicle_Steer", 0)], &[half(0)]), (&[("Vehicle_Steer", 1)], &[half(1)]), (&[("Vehicle_HandBrake", 0)], &[PAD + 1]), (&[("Activate_Boost", 0)], &[half(2)]), (&[("Activate_Ram", 0)], &[PAD + 9]), (&[("Zoom_Minimap", 0)], &[PAD + 3]),
     (&[("Zap_In", 0)], &[PAD]), (&[("Camera_Change", 0)], &[PAD + 4]), (&[("Camera_LookLeft", 0)], &[half(4)]), (&[("Camera_LookRight", 0)], &[half(5)]), (&[("Camera_LookBack", 0)], &[PAD + 8]), (&[("Camera_DisableControl", 0)], &[PAD + 10]), (&[("Camera_LookUp", 0)], &[half(7)]), (&[("Camera_LookDown", 0)], &[half(6)]),
     (&[("Zap_Move_BackForward", 1)], &[half(2)]), (&[("Zap_Move_BackForward", 0)], &[half(3)]), (&[("Zap_Move_LeftRight", 0)], &[half(0)]), (&[("Zap_Move_LeftRight", 1)], &[half(1)]), (&[("Zap_Look_LeftRight", 0)], &[half(4)]), (&[("Zap_Look_LeftRight", 1)], &[half(5)]),
-    (&[("Zap_Up", 0), ("Zap_Up", 1)], &[half(6), RTRIGGER]), (&[("Zap_Down", 0), ("Zap_Down", 1)], &[half(7), LTRIGGER]), (&[("Zap_Return", 0)], &[PAD + 10]), (&[("Jukebox_NextTrack", 0)], &[PAD + 14]), (&[("Jukebox_PrevTrack", 0)], &[PAD + 13]), (&[("Jukebox_Pause", 0)], &[PAD + 12]), (&[], &[PAD + 10]), (&[], &[PAD + 2]), (&[("PauseButton", 0)], &[PAD + 6]),
+    (&[("Zap_Up", 0), ("Zap_Up", 1)], &[half(6), RTRIGGER]), (&[("Zap_Down", 0), ("Zap_Down", 1)], &[half(7), LTRIGGER]), (&[("Zap_Return", 0)], &[PAD + 10]), (&[("Jukebox_NextTrack", 0)], &[PAD + 14]), (&[("Jukebox_PrevTrack", 0)], &[PAD + 13]), (&[("Jukebox_Pause", 0)], &[PAD + 12]), (&[], &[PAD + 10]), (&[], &[PAD + 2]), (&[], &[]), (&[("PauseButton", 0)], &[PAD + 6]),
 ];
 /// The game's names of the buttons, without BUTTON_XI_, in SDL's order (GUIDE is SDL's), then the names on an Xbox pad, on Sony's
 const BUTTONS: [(&str, &str, &str); 15] = [("A", "A", "Cross"), ("B", "B", "Circle"), ("X", "X", "Square"), ("Y", "Y", "Triangle"), ("BACK", "Back", "Share"), ("GUIDE", "Guide", "PS"), ("START", "Start", "Options"), ("LEFT_THUMB", "Left stick pressed", "L3"), ("RIGHT_THUMB", "Right stick pressed", "R3"), ("LEFT_SHOULDER", "LB", "L1"), ("RIGHT_SHOULDER", "RB", "R1"),

@@ -432,7 +432,8 @@ impl Image {
         g.d.vkCmdCopyImageToBuffer(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, b.buf, 1, &r); g.wait(); g.flush()?; Ok(b.read().to_vec())
     }
 }
-impl Drop for Image { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; let t = Trash::Image(self.image, std::mem::take(&mut self.views), self.place, self.tex, std::mem::take(&mut self.store)); l.frames[n].trash.push(t); } }
+impl Drop for Image { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; if l.late.as_ref().is_some_and(|f| f.image == self.image) { l.late = None; crate::log::note("the picture that waited for its turn went with the old ones"); } // new settings replace the pictures: showing this one afterwards crashed in the driver
+    let t = Trash::Image(self.image, std::mem::take(&mut self.views), self.place, self.tex, std::mem::take(&mut self.store)); l.frames[n].trash.push(t); } }
 
 // ---- ray tracing
 /// Triangles of one material: addresses of the points (three f32 first) and of the numbers of the points. solid: without holes

@@ -5,7 +5,7 @@ The user's wish of 2026-12-27: a list of ten subjects and a preset "Cinematic Ul
 
 ## Order
 
-**Finished since this was written** (2026-12-27, state in `PICTURE.md`): steps 1, 4 (edges and frame generation of FSR 4; the network for noise measured worse than ours and is off) and 5 (not seen on a HDR screen), wind-blown leaves, wet paint, a part of the life in the city. **Between steps 1 and 2 comes sound** (the user, 2026-12-27; `README.md`, "Next", 4). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
+**Finished since this was written** (2026-12-27, state in `PICTURE.md`): steps 1, 4 (edges and frame generation of FSR 4; the network for noise measured worse than ours and is off) and 5 (not seen on a HDR screen), wind-blown leaves, wet paint, a part of the life in the city. **Between steps 1 and 2 comes sound** (the user, 2026-12-27; `../../TODO.md`). The rest follows the order of the pasted list: materials and geometry give more than more bounces of light.
 
 | | Step | First thing to do | Size |
 |---|---|---|---|
@@ -19,11 +19,11 @@ The user's wish of 2026-12-27: a list of ten subjects and a preset "Cinematic Ul
 | 8 | Trees | wind first (below), then more leaves | small, then large |
 | 9 | More bounces of light | measure first whether 8 differ from 3 at all (below) | small |
 
-Life in the city (traffic, pedestrians, a driver, things that break, moving signs) is not a step here: it is points 1 and 4 of the user's roadmap.
+Life in the city (traffic, pedestrians, a driver, things that break, moving signs) is not a step here: it is in `../../TODO.md`.
 
 **Small gaps found in the code, good for any free hour:**
 - Leaves do not move in Modern: `city.vert` has wind only for Original. The movement for TAA (`was`) must get the same wind.
-- Glowing signs (`m.light==4`) light nothing around them when light is path-traced: the loop in `bounce.comp` adds only `glow`, which is set for windows. The car's own lamps (`own()`) are missing there too.
+- Glowing signs shine on the street at night since 2026-12-28 (`sign_` in `trace.glsl`). The car's own lamps (`own()`) are still missing in `bounce.comp`.
 - Rooms behind windows exist only at night: `room()` returns black by day.
 - Rain wets the road; walls only get darker (`c*=.86`) and the car's paint does not change at all.
 
@@ -31,16 +31,16 @@ Life in the city (traffic, pedestrians, a driver, things that break, moving sign
 
 | Subject | Already there | Missing |
 |---|---|---|
-| 1. Path tracing | 2 bounces in Ultra, 3 in Max; bounced light takes the colour of walls; lit windows give light | shadows of street lamps, light from signs, more rays: now one for 2x2 pixels |
-| 2. Materials | paint with flakes and clear coat, chrome, scratches from hits, used asphalt, film of water and puddles | true roughness and normals, fine scratches, dirt, wet paint and walls, normals of dents |
+| 1. Path tracing | 2 bounces in Ultra, 3 in Max; bounced light takes the colour of walls; lit windows give light | shadows of street lamps, more rays: now one for 2x2 pixels |
+| 2. Materials | paint with flakes and clear coat, chrome, scratches from hits, used asphalt, film of water and puddles | true roughness and normals, fine scratches, wet walls (normals of dents: 2026-12-28) |
 | 3. Interiors | rooms with walls, furniture, people, curtains and blinds (interior mapping) | rooms by day, movement, glass that bends the picture. Full geometry of rooms: not worth it, they are seen from a moving car |
 | 4. Geometry | full detail of the game up to 900 m; parallax of walls, 22 cm | real edges, kerbs, bricks. Something like Nanite has no use yet: the game's models are simple, and it pays off only with much denser ones. Photogrammetry needs somebody's scans with a licence |
 | 5. Water | waves shared with the physics, foam, wake, rings of rain, splash of a falling car, spray of wheels | drops on glass, caustics, waves pushed by the car, splash of a puddle |
-| 6. Air | scattering in the atmosphere (`sky.rs`), volumetric clouds, sunset, shafts of sun, haze around lamps | banks of fog that drift in from the bay, glow of the city over a clear night, time that passes by itself |
+| 6. Air | scattering in the atmosphere (`sky.rs`), volumetric clouds, sunset, shafts of sun, haze around lamps | glow of the city over a clear night. Since 2026-12-28: banks of fog that drift, when Mist or more is chosen (`banks()` in `common.glsl`), and time that passes by itself (`clock.rs`, a switch on the page of the weather) |
 | 7. Picture | automatic exposure that also adapts by place, glow, depth of field (off by default), blur of each moving thing, lens flares, our own tone curve | HDR on the screen; AgX or ACES as one more curve to compare with ours; wide (anamorphic) flares |
 | 8. Scaling and AI | own TAA with upscaling, own frame generation (one extra frame), DLSS 5 / OpenNR, FSR 4 only together with it | FSR 4 by itself, a denoiser with a network, more than one extra frame |
 | 9. Trees | light through leaves, ray-traced shadows of trees | wind, denser crowns |
-| 10. Life | nothing | everything; see the roadmap |
+| 10. Life | nothing | see `../../TODO.md` |
 
 ## AMD
 

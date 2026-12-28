@@ -24,7 +24,7 @@ layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Cells {
 const uint LEAF=1, ATLAS=2, TWO=4, BLEND=8, GROUND=16, SHADOWED=32, WINDOW=64, STAINED=128, TINTED=256, WORLD=512, ABOVE=1024, EVEN=2048, DULL=4096, MASKED=8192, SHAPED=16384, FACING=32768, WATER=65536, SIGNAL=131072; // SHADOWED: the game puts its shadow map on it, WINDOW: glass that reflects a picture, STAINED: large spots on the ground, TINTED: its points have a colour, ABOVE: the plain ground far away, in the original look with the picture of the whole city from above in lines2 and its light in filters, EVEN: leaves (grass) that the game lights without asking where they are turned
 struct Material { uint diffuse, diffuse2, lines, marks, detail, flags; int light; float alphaRef; vec4 detailUv; vec3 tint; float push; vec3 spec; float shine; vec2 fade; uint height, lines2, filters; float sharper; uint map, kinds; float often; }; // lines2: the lines read as the game does it, as sRGB. Leaves have in detailUv: height of the middle of the crown, how much higher it is than the lowest leaves, wind: pace and metres
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Materials { Material m[]; };
-struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; vec4 shine, sharp; uint filters; float sharper; vec3 c2; uint cell; vec3 c3; uint marks; vec4 paint; vec4 coat; vec4 soil; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal, 4 people. From c2 on it belongs to one car on the road: its paint, the light map it stands in (cell), the sheet of scratches; coat: sheen, its power, brake lights (3: on), reverse; soil: how dusty (0-1), height of its lowest point, snow that lies on it (0.5 while driving, 1.2 snowed under), drops of water (0-1)
+struct CarMaterial { uint tex, prog, packed_, inside; vec4 spec; vec3 reflect_; float push; vec3 base; uint lamp; vec4 shine, sharp; uint filters; float sharper; vec3 c2; uint cell; vec3 c3; uint marks; vec4 paint; vec4 coat; vec4 soil; uint grime; }; // prog: 0 paint, 1 glass, 2 the rest, 3 decal, 4 people. From c2 on it belongs to one car on the road: its paint, the light map it stands in (cell), the sheet of scratches; coat: sheen, its power, brake lights (3: on), reverse; soil: how dusty (0-1), height of its lowest point, snow that lies on it (0.5 while driving, 1.2 snowed under), drops of water (0-1)
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer CarMaterials { CarMaterial m[]; };
 struct Move { mat4 now, old; }; // places of the car's body and wheels, seen from the camera now and a frame ago
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Moves { Move m[]; };
@@ -191,9 +191,14 @@ mat3 around(vec3 n){ float s=n.z>=0.?1.:-1., a=-1./(s+n.z), b=n.x*n.y*a; return 
 // The light a ray brings when it meets nothing: the sky with an even veil of cloud, below it the sunlit ground
 vec3 skyLight_(Frame f, vec3 d){ vec3 up=f.air.around+f.air.half_, g=(up+SUN*SUNDIR.y)*.16; return mix(g,mix(clearDome(f,d),vec3(1.08,1.,.88)*luma(up)*1.2,.5),smoothstep(-.04,.04,d.y)); }
 #define skyLight(d) skyLight_(f,d)
+// Banks of fog that drift in from the bay, when fog was chosen: how thick the air is on the way, about 1 on average
+float knot(vec2 c){ vec3 q=fract(vec3(c.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float puff(vec2 u){ vec2 c=floor(u), k=u-c; k=k*k*(3.-2.*k); return mix(mix(knot(c),knot(c+vec2(1.,0.)),k.x),mix(knot(c+vec2(0.,1.)),knot(c+vec2(1.,1.)),k.x),k.y); }
+float banks(Frame f, vec3 d, float far){ float s=0., reach=min(far,1600.); for(int i=0;i<4;i++){ vec2 p=f.eye.xz+d.xz*reach*(float(i)+.5)*.25-f.time*vec2(5.5,2.); s+=puff(p/210.)*.65+puff(p/71.)*.35; } return .25+1.5*smoothstep(.25,.75,s*.25); }
 // The air of the modern look: thicker close to the ground, bright towards the sun. d: from the camera, far: metres
 vec3 misty(Frame f, vec3 c, vec3 d, float far){
   float up=clamp(d.y*far/220.,-6.,60.), low=abs(up)<1e-3?1.:(1.-exp(-up))/up, deep=f.fog*f.air.hazeMost*far*(2.4e-5+7.5e-5*exp(-max(f.eye.y,0.)/220.)*low), s=dot(d,SUNDIR);
+  if(f.fog>1.) deep*=mix(1.,banks(f,d,far),smoothstep(1.,4.,f.fog));
   vec3 lit=clearDome(f,normalize(vec3(d.x,max(d.y,0.)+.06,d.z))); lit=mix(lit,vec3(1.10,1.,.86)*luma(lit),.45)*f.air.haze; if(f.fog>1.) lit=mix(lit,vec3(.97,1.,1.03)*luma(lit)*.95,1.-1./f.fog); lit+=SUN*(.030*(1.-.45)/pow(1.+.45-1.342*s,1.5)*.6);
   return mix(lit,c,exp(-deep*vec3(.80,1.,1.22)));
 }
