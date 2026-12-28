@@ -420,3 +420,10 @@ car +0x133c slipBody
 
 # The song of the main menu, read 2026-12-28 (FORMATS.md, "Sounds")
 0x544830 music.frontEndState ; sets FrontEnd_State: MainMenu_Light while the progress in the story (game +0x36C, there +0x160) is below 2, else MainMenu_Dark
+
+# The sounds of Shift, read 2026-12-28 (engine/WORLD.md, "Shift"). `zapSound` is the object
+0x54BBB0 zapSound.begin ; what is heard all the time above: event 0xBAD29893 with one player, 0xAE78213E with two
+0x54BC60 zapSound.end ; events 0x640669B7 and 0xF1161FCF
+0x54BFC0 zapSound.flight ; how fast the eye flies, up to 2500, as the parameter 0x3D8374A2; the loop 0xD782C7DF from 0.8 m/s on, 0xB92F3BFD ends it
+0x54C920 zapSound.goal ; a new height is wanted (1-5): higher 0x08222E4E, to the top 0x795B11BA, lower 0x34516EB3, from the top 0x55F50607
+0x54CAB0 zapSound.height ; every frame: the parameter ZAP_Zoom_Level (0x446AE38B) = height - 1, and a fifth of the height as 0xABDCACE7; the metres above the ground as 0x07DE8284

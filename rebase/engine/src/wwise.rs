@@ -56,7 +56,8 @@ struct Layer { rules: Vec<Rule>, by: u32, fades: Vec<(u32, Curve)> }
 struct Node { base: Base, kind: Kind }
 /// uses: which curve gives the loudness, the dullness and how wide the sound is with distance
 struct Far { uses: [Option<usize>; 3], curves: Vec<Curve> }
-#[derive(Clone, Copy)] enum Deed { Play(u32), Stop(u32) }
+/// Stop: after how many seconds; until then it fades, as the bank does it with a second deed that turns it down
+#[derive(Clone, Copy)] enum Deed { Play(u32), Stop(u32, f32) }
 pub struct Clip { rate: f32, ch: usize, data: Vec<i16> }
 
 #[derive(Default)] pub struct Bank { nodes: HashMap<u32, Node>, far: HashMap<u32, Far>, events: HashMap<u32, Vec<Deed>>, clips: HashMap<u32, Arc<Clip>>, raw: HashMap<u32, Vec<u8>>, /* bus: loudness with all the ones above it */ buses: HashMap<u32, f32>, /* switches that follow a parameter */ follow: HashMap<u32, (u32, Vec<(f32, u32)>)>, normal: HashMap<u32, f32> }
@@ -71,7 +72,7 @@ impl Bank {
             let (t, n, id) = (u32_(h, at), u32_(h, at + 4) as usize, u32_(h, at + 8)); let mut r = Read { b: &h[at + 12..at + 8 + n], at: 0 }; at += 8 + n; let r = &mut r;
             match t {
                 2 => { let (plugin, stream, media) = (r.u32(), r.u32(), r.u32()); r.u32(); if stream != 1 { r.skip(8); } r.u8(); let blob = if matches!(plugin & 15, 2 | 5) { r.bytes() } else { vec![] }; let base = base(r, more); let loops = r.u16(); k.nodes.insert(id, Node { base, kind: Kind::Sound { plugin, media, blob, loops } }); }
-                3 => { let (what, to) = (r.u32(), r.u32()); if what >> 12 == 4 { acts.insert(id, Deed::Play(to)); } else if what >> 12 == 1 { acts.insert(id, Deed::Stop(to)); } }
+                3 => { let (what, to) = (r.u32(), r.u32()); if what >> 12 == 4 { acts.insert(id, Deed::Play(to)); } else if what >> 12 == 1 { acts.insert(id, Deed::Stop(to, if r.b.len() >= 12 { r.u32() as f32 / 1000. } else { 0. })); } }
                 4 => events.push((id, r.list())),
                 5 => { let base = base(r, more); let loops = r.u16(); let every = r.f32() / 1000.; r.skip(10); let (mode, shuffle, order) = (r.u8(), r.u8() == 1, r.u8() == 1); r.skip(3); let goes = r.u8() == 1; r.u8(); r.list(); let items = (0..r.u16()).map(|_| (r.u32(), r.u8())).collect(); k.nodes.insert(id, Node { base, kind: Kind::List { goes, in_order: order, shuffle, loops, every, mode, items } }); }
                 6 => { let base = base(r, more); r.u32(); let (group, normal, follows) = (r.u32(), r.u32(), r.u8() == 1); r.list(); let cases = (0..r.u32()).map(|_| (r.u32(), r.list())).collect(); k.nodes.insert(id, Node { base, kind: Kind::Switch { group, normal, follows, cases } }); }
@@ -135,9 +136,10 @@ fn filter(kind: u32, db: f32, hz: f32, q: f32) -> [f32; 5] {
 }
 enum Source { Clip(Arc<Clip>, f64, u32), Tone { phase: f32, t: f32 }, Wind([f32; 5]), Quiet(f32), Grain { now: usize, pos: f32, old: Option<(usize, f32)> }, Over }
 struct Voice { node: u32, src: Source, gain: [f32; 2], fresh: bool, eq: [[Pole; 2]; 3], low: [f32; 2], side: f32 }
-/// One playing node. dying: fades out, 1 to 0
+/// One playing node. dying: fades out, 1 to 0, and in how many seconds
 enum Play { Voice(Box<Voice>), Many(u32, Vec<Play>), Switch { node: u32, case: u32, kids: Vec<Play>, old: Vec<Play>, fade: f32 }, List { node: u32, kids: Vec<Play>, left: u32, order: Vec<usize>, wait: f32 }, Over }
-struct Root { from: u64, target: u32, play: Play, hold: bool, dying: Option<f32> }
+const FADE: f32 = 0.06;
+struct Root { from: u64, target: u32, play: Play, hold: bool, dying: Option<(f32, f32)> }
 /// What the nodes above have added up
 #[derive(Clone, Copy, Default)] struct Sum { db: f32, cents: f32, dull: f32, fx: Option<u32>, far: Option<u32> }
 struct Space<'a> { banks: &'a [Option<Arc<Bank>>], globals: &'a HashMap<u32, f32>, e: &'a Emitter }
@@ -163,21 +165,21 @@ impl Player {
     /// hold: a sound that lasts until it is stopped, also when it is silent now (a tyre in the air)
     pub fn event(&mut self, from: u64, event: u32, hold: bool, rnd: &mut Random) {
         let Some(e) = self.emitters.get(&from) else { return }; let Some(acts) = find(&self.banks, |b| b.events.get(&event)) else { return }; let s = Space { banks: &self.banks, globals: &self.globals, e };
-        for a in acts { match *a { Deed::Play(n) => { let play = start(&s, n, &mut self.last, rnd); if self.roots.len() < 400 { self.roots.push(Root { from, target: n, play, hold, dying: None }); } } Deed::Stop(n) => for r in self.roots.iter_mut().filter(|r| r.from == from && r.target == n && r.dying.is_none()) { r.dying = Some(1.); } } }
+        for a in acts { match *a { Deed::Play(n) => { let play = start(&s, n, &mut self.last, rnd); if self.roots.len() < 400 { self.roots.push(Root { from, target: n, play, hold, dying: None }); } } Deed::Stop(n, after) => for r in self.roots.iter_mut().filter(|r| r.from == from && r.target == n && r.dying.is_none()) { r.dying = Some((1., after.max(FADE))); } } }
     }
     /// Ends everything one emitter plays, and forgets it
-    pub fn drop(&mut self, from: u64) { for r in self.roots.iter_mut().filter(|r| r.from == from && r.dying.is_none()) { r.dying = Some(1.); } if !self.roots.iter().any(|r| r.from == from) { self.emitters.remove(&from); } else { self.emitters.entry(from).or_default().values.insert(0, 1.); } }
+    pub fn drop(&mut self, from: u64) { for r in self.roots.iter_mut().filter(|r| r.from == from && r.dying.is_none()) { r.dying = Some((1., FADE)); } if !self.roots.iter().any(|r| r.from == from) { self.emitters.remove(&from); } else { self.emitters.entry(from).or_default().values.insert(0, 1.); } }
     /// The same, but what it plays now may end first
     pub fn drop_later(&mut self, from: u64) { if let Some(e) = self.emitters.get_mut(&from) { e.values.insert(0, 1.); } }
     pub fn busy(&self, from: u64) -> bool { self.emitters.get(&from).is_some_and(|e| e.values.contains_key(&0)) }
-    /// Adds BLOCK samples, left and right in turns: those of the emitter `apart` to `other`, the rest to `out`, unless everything else stands still
-    pub fn fill(&mut self, out: &mut [f32], other: &mut [f32], apart: u64, go: bool, rnd: &mut Random) {
+    /// Adds BLOCK samples, left and right in turns: those of the emitter `apart` to `other`, the rest to `out`, unless everything else stands still. clear: one more for `other`, and how loud; it stands still with the rest
+    pub fn fill(&mut self, out: &mut [f32], other: &mut [f32], apart: u64, clear: (u64, f32), go: bool, rnd: &mut Random) {
         for r in &mut self.roots {
-            let out = if r.from == apart { &mut *other } else if go { &mut *out } else { continue };
+            let out = if r.from == apart || go && r.from == clear.0 { &mut *other } else if go { &mut *out } else { continue };
             let Some(e) = self.emitters.get(&r.from) else { r.play = Play::Over; continue }; let s = Space { banks: &self.banks, globals: &self.globals, e };
             let mut above = vec![]; let mut at = s.node(r.target).map_or(0, |n| n.base.parent); while let Some(n) = s.node(at) { above.push((at, n)); at = n.base.parent; if above.len() > 32 { break; } }
             let mut bus = above.iter().map(|a| a.1).chain(s.node(r.target)).map(|n| n.base.bus).find(|b| *b != 0).unwrap_or(0); if bus == 0 { bus = 1; } let mut sum = Sum { db: find(&self.banks, |b| b.buses.get(&bus).copied()).unwrap_or(0.), ..Sum::default() }; for (id, n) in above.iter().rev() { sum = s.add(sum, *id, n); }
-            let k = r.dying.unwrap_or(1.); let live = run(&mut r.play, &s, sum, k, out, &self.noise, &mut self.last, rnd); if let Some(d) = &mut r.dying { *d -= STEP / 0.06; if *d <= 0. { r.play = Play::Over; } } else if !live && !r.hold { r.play = Play::Over; }
+            let k = r.dying.map_or(1., |d| d.0) * if r.from == clear.0 { clear.1 } else { 1. }; let live = run(&mut r.play, &s, sum, k, out, &self.noise, &mut self.last, rnd); if let Some((d, long)) = &mut r.dying { *d -= STEP / *long; if *d <= 0. { r.play = Play::Over; } } else if !live && !r.hold { r.play = Play::Over; }
         }
         self.roots.retain(|r| !matches!(r.play, Play::Over)); let roots = &self.roots; self.emitters.retain(|id, e| !e.values.contains_key(&0) || roots.iter().any(|r| r.from == *id));
     }

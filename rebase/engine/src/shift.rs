@@ -9,6 +9,8 @@ pub type View = (V3, V3, f64);
 pub struct Level { pub up: f64, pub speed: f64, pub near: f64, pub far: f64, pub tilt: f64, pub fov: f64 }
 /// Read in the running game on 2026-12-28 (table at +0xB58 of `shift`: Height, DistanceFromTarget, angle) and measured there at seven places: the eye stands so high over the place in the middle and so far behind it (25, 100, 835 and 3100 m) and looks right at it. The angle of the game is across, on a 16:9 picture: 90, 65, 75 and 70 degrees.
 /// The four that the single game opens. Its fifth one, at 75 m, stays shut there
+/// Which of the game's heights these are, counted from 0
+const GAME: [f64; 4] = [0., 2., 3., 4.];
 pub const LEVELS: [Level; 4] = [
     Level { up: 6., speed: 64.8, near: 9.6, far: 19.2, tilt: 0.235545, fov: 58.7155 }, Level { up: 380., speed: 116.2, near: 35., far: 50., tilt: 1.313473, fov: 39.4243 },
     Level { up: 2000., speed: 357.6, near: 0., far: 0., tilt: 1.175311, fov: 46.6959 }, Level { up: 3500., speed: 1341., near: 0., far: 0., tilt: 0.845947, fov: 43.0005 },
@@ -58,6 +60,8 @@ impl Shift {
     pub fn dir(&self) -> V3 { ahead(self.yaw, -self.tilt()) }
     /// Metres above the ground
     pub fn high(&self) -> f64 { self.up }
+    /// For the sound: the game's height 0-4 (ours have no second one) as a number that goes through all between, and how fast it flies [m/s]
+    pub fn air(&self) -> [f32; 3] { let h = self.up.ln(); let i = (1..LEVELS.len()).find(|i| h <= LEVELS[*i].up.ln()).unwrap_or(LEVELS.len() - 1); let (a, b) = (LEVELS[i - 1].up.ln(), LEVELS[i].up.ln()); [mix(GAME[i - 1], GAME[i], clamp((h - a) / (b - a), 0., 1.)) as f32, self.go[0].hypot(self.go[1]) as f32, self.up as f32] }
     pub fn still(&self) -> bool { self.stage == Stage::Above && (self.up / LEVELS[self.level].up).ln().abs() < 0.2 }
     pub fn view(&self) -> View {
         let fov = shape(self.up).1; let Some([e, m]) = self.late else { return (self.eye, add(self.eye, self.dir(), 1.), fov) }; let eye = [e[0], self.eye[1], e[1]]; let (x, z) = (m[0] - e[0], m[1] - e[1]); let far = self.reach();
@@ -85,8 +89,6 @@ impl Shift {
     pub fn much(&self) -> f64 { match self.stage { Stage::Above => 1., Stage::Up => self.part, Stage::Down => 1. - self.part } }
     /// The cosine of the angle from the middle of the picture to its corner: what lies further out is not seen
     pub fn edge(&self, wide: f64) -> f64 { if self.stage != Stage::Above { return 0.55; } let t = (shape(self.up).1.to_radians() / 2.).tan() * wide.hypot(1.); 1. / (1. + t * t).sqrt() - 0.02 }
-    /// How much wind there is, 0-1: on the way, and while it flies
-    pub fn wind(&self) -> f64 { if self.stage == Stage::Above { 0.4 * (self.go[0].hypot(self.go[1]) / LEVELS[self.level].speed).min(1.) } else { 0.8 * (PI * self.part).sin() } }
     /// How far away the street sounds, 0-1
     pub fn dull(&self) -> f64 { self.much() * clamp(0.45 + 0.45 * (self.up / 6.).ln() / 4., 0., 0.95) }
     /// Back in a car

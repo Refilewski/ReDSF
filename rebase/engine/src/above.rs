@@ -25,10 +25,10 @@ impl Game {
     }
     pub fn rise(&mut self) -> Res<()> {
         if self.roads.is_none() { self.toast = ("Shift needs the roads of the game, and they could not be read".into(), 4.); return Ok(()); } if self.fly.is_some() || self.studio.is_some() || self.above.is_some() { return Ok(()); }
-        let from = self.seen_now(); let own = self.me().at; self.above = Some(Above { shift: Shift::new(from, own, &*self.world), hands: Hands::default(), auto: Input::default(), glow: 0., was: None }); self.wreck = 0.; self.blink = (0, 0., 0.); if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapOut_OneShot")); } Ok(())
+        let from = self.seen_now(); let own = self.me().at; self.above = Some(Above { shift: Shift::new(from, own, &*self.world), hands: Hands::default(), auto: Input::default(), glow: 0., was: None }); self.wreck = 0.; self.blink = (0, 0., 0.); Ok(())
     }
     pub fn climb(&mut self, by: i32) {
-        let Some(a) = &mut self.above else { return }; let was = a.shift.level; if !a.shift.climb(by, self.roads.as_ref(), &*self.world) { return; } let (now, spot) = (a.shift.level, a.shift.spot); if let Some(s) = &self.sound { s.ui(sound::MOVE); }
+        let Some(a) = &mut self.above else { return }; let was = a.shift.level; if !a.shift.climb(by, self.roads.as_ref(), &*self.world) { return; } let (now, spot) = (a.shift.level, a.shift.spot); if let Some(s) = &self.sound { let top = dsf::shift::LEVELS.len() - 1; s.ui(if now == top { sound::UP_TOP } else if now > was { sound::UP } else if was == top { sound::DOWN_TOP } else { sound::DOWN }); }
         if was > 1 && now == 1 { let hub = self.traffic.hub.unwrap_or(self.car.pos); if len(sub(hub, spot)) > 120. { self.streets(Some(spot)); } } // from higher up nobody sees the cars: the streets are filled where the player comes down
     }
     /// The middle of the living city: None is the player's car. Fills the streets there

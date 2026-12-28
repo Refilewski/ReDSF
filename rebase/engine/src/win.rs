@@ -31,7 +31,7 @@ pub enum Event { Down(u16), Again(u16), Up(u16), Lost, Grab(bool, i32, i32), Mov
 /// The mouse while driving. Led: hidden, and led back to the middle of the window after every move; Locked: the system holds it and tells how far the hand went
 #[derive(Clone, Copy, PartialEq)] enum Held { No, Led, Locked }
 /// What winit calls. at: where the mouse is; pressed: is its left button down; rest: parts of a pixel and of a notch that were too small to count yet
-struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, front: bool, rest: [f64; 3] }
+struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, rest: [f64; 3] }
 fn middle(w: &Own) -> (i32, i32) { let s = w.inner_size(); (s.width as i32 / 2, s.height as i32 / 2) }
 fn lead_back(w: &Own) { let (x, y) = middle(w); let _ = w.set_cursor_position(PhysicalPosition::new(x, y)); }
 /// The whole part of a sum that grows by little; what is left waits
@@ -56,11 +56,12 @@ impl ApplicationHandler for Ears {
             WindowEvent::MouseInput { state, button, .. } => { let on = state == ElementState::Pressed; match button { MouseButton::Left if on => { self.pressed = true; self.all.push(Event::Grab(true, self.at.0, self.at.1)); } MouseButton::Left => self.up(), MouseButton::Right | MouseButton::Middle => { let k = MOUSE + if button == MouseButton::Right { 2 } else { 3 }; self.all.push(if on { Event::Down(k) } else { Event::Up(k) }); } _ => {} } }
             WindowEvent::CursorMoved { position: p, .. } => self.moved((p.x as i32, p.y as i32)),
             WindowEvent::MouseWheel { delta, .. } => { let n = match delta { MouseScrollDelta::LineDelta(_, y) => y as f64, MouseScrollDelta::PixelDelta(p) => p.y / 40. }; let n = whole(&mut self.rest[2], n); if n != 0 { self.all.push(Event::Wheel(n)); } }
-            WindowEvent::Focused(on) => { self.front = on; if !on { self.up(); self.all.push(Event::Lost); } }
+            WindowEvent::Focused(on) => { if !on { self.up(); self.all.push(Event::Lost); } }
             WindowEvent::CloseRequested => self.all.push(Event::Close), _ => {}
         }
     }
-    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, e: DeviceEvent) { if let (DeviceEvent::MouseMotion { delta: (x, y) }, Held::Locked, true) = (e, self.held, self.front) { let m = (whole(&mut self.rest[0], x), whole(&mut self.rest[1], y)); if m != (0, 0) { self.all.push(Event::Move(m.0, m.1)); } } }
+    /// The window itself is asked whether it is in front: macOS sends no `Focused(true)` for a window that comes up in front (measured on 2026-12-28), and with a flag of our own the mouse was dead there
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, e: DeviceEvent) { if let (DeviceEvent::MouseMotion { delta: (x, y) }, Held::Locked, true) = (e, self.held, self.own.as_ref().is_some_and(|w| w.has_focus())) { let m = (whole(&mut self.rest[0], x), whole(&mut self.rest[1], y)); if m != (0, 0) { self.all.push(Event::Move(m.0, m.1)); } } }
 }
 fn looks(icon: bool) -> WindowAttributes {
     let a = Own::default_attributes().with_title("ReDSF").with_visible(false).with_inner_size(PhysicalSize::new(1600, 900)); let a = if aside() { a.with_position(PhysicalPosition::new(20000, 100)).with_inner_size(PhysicalSize::new(1280, 720)).with_active(false).with_window_level(WindowLevel::AlwaysOnBottom) } else { a };
@@ -98,7 +99,7 @@ pub struct Window { turn: RefCell<EventLoop<()>>, ears: RefCell<Ears>, pub now: 
 impl Window {
     /// The window appears only after `show`
     pub fn new(title: &str) -> Result<Window, String> {
-        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, front: false, rest: [0.; 3] };
+        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, rest: [0.; 3] };
         for _ in 0..50 { turn.pump_app_events(Some(Duration::ZERO), &mut ears); if ears.own.is_some() { break; } if !ears.bad.is_empty() { return Err(ears.bad); } std::thread::sleep(Duration::from_millis(2)); } let Some(own) = &ears.own else { return Err("Cannot open a window".into()) }; own.set_title(title);
         gpu::start(Some(own.display_handle().map_err(|e| e.to_string())?.as_raw()))?;
         Ok(Window { turn: RefCell::new(turn), ears: RefCell::new(ears), now: Show::default(), last: [Show { way: Way::Borderless, size: None }, Show::default()], #[cfg(windows)] screen: Default::default() })
