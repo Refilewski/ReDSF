@@ -9,8 +9,8 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 |---|---|
 | Windows x64 | everything is tried here (RX 9070, and the card inside the Ryzen) |
 | Linux x64 | runs in Debian 13 under WSL on Mesa's software driver (lavapipe): the tests, pictures of Original, Console and Modern with rays, 0 Vulkan errors, the window on Wayland (about 1.3 pictures a second, the processor draws). **Not tried:** a real graphics card, X11 (stopped here because `libxkbcommon-x11.so` is missing), sound, pads, folder window |
-| Windows ARM64 | `build.ps1 -Arm` makes the program; never started |
-| Linux ARM64 | the code is checked by the compiler; never started |
+| Windows ARM64 | built here (`build.ps1 -Arm`) and on GitHub's ARM64 machine, where the 75 tests without the game pass; the game itself was never started there |
+| Linux ARM64 | the same, on GitHub's machine |
 | macOS | the code is checked by the compiler; never started. Needs MoltenVK. No rays there: spirv-cross cannot translate the 8 shaders that ask rays, so Original, and Modern with the light of Original |
 | GeForce | never tried. Nothing of a maker is needed any more; DLSS is written |
 | Intel | never tried. Its clock (36 bits), its rule for pictures beside buffers in memory and the missing 64-bit integers are taken care of |
@@ -33,7 +33,7 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 
 - **NVIDIA's licence was accepted by the user on 2026-12-28**, for both. It wants: no file of theirs in an open repository, their names on the loading screen and in About (`lent` in `menu.rs`), the licence text with the program, their written word before advertising with them, and a notice before anything is sold. `third_party/` is **not** ignored by git, `nr/` is.
 - **DLSS** (`dlss.rs`): in the menu only when a GeForce, the file and the driver say yes; Auto does not choose it, because nobody has seen it. On the RX 9070 it was only seen refusing (0xBAD00001, "not supported"), and TAA took over. `DSF_DLSS=1` asks on any card. Its structures were measured with the C++ compiler. To check on a GeForce: the direction of movement and jitter, the log lines `NGX:`.
-- **NRD** built here: `cmake` with `NRD_EMBEDS_SPIRV_SHADERS=ON`, without DXBC and DXIL, static runtime, `SHADERMAKE_FIND_DXC=OFF` with the `dxc` of the Vulkan SDK (else it downloads 74 MB by itself).
+- **NRD** built here: `cmake` with `NRD_EMBEDS_SPIRV_SHADERS=ON`, without DXBC and DXIL, static runtime, `SHADERMAKE_FIND_DXC=OFF` with the `dxc` of the Vulkan SDK (else it downloads 74 MB by itself), `CMAKE_SHARED_LINKER_FLAGS_RELEASE="/INCREMENTAL:NO /PDBALTPATH:NRD.pdb"` (else the path of this computer stays in it).
 - Looked at and left out: `ash` (our `vk.rs` is made from the headers), `serde_json`, `png` and sound decoders (ours are small and work), a physics engine (ours follows the game). Open Image Denoise would fit the photo mode only.
 
 ## The choice: Vulkan stays

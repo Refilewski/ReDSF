@@ -17,23 +17,23 @@ You need your own copy of the game: none of it is in this file.
 {steps}
 Another folder later: Esc, About, "Choose the folder of the game".
 
-{needs} The Modern style also needs ray tracing.
+{needs}
 There are no missions yet.
 When something is wrong: the folder "logs" beside the program has a file for every start.
 """
 STEPS = """1. Put all files in a folder of their own, for example {place}. ReDSF keeps its settings there.
 2. Start {name}. If it does not find the game, choose the folder with Driver.exe{by}. ReDSF only reads it and changes nothing in it.
 3. Enter: drive. Esc: menu (style, quality, cars, places, keys)."""
-WINDOWS = "Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver.{more}\nWindows may warn that it does not know the program: it is not signed."
-LINUX = "Needs a driver with Vulkan 1.3 and libxkbcommon (X11: also libxkbcommon-x11). Pads and sound need SDL3 (libsdl3), the window for choosing a folder needs a desktop portal."
+WINDOWS = "Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver. The Modern style also needs ray tracing.{more}\nWindows may warn that it does not know the program: it is not signed."
+LINUX = "Needs a system from 2022 or later (glibc 2.35) and a graphics driver with Vulkan 1.3 and libxkbcommon (X11: also libxkbcommon-x11). The Modern style also needs ray tracing. Pads and sound need SDL3 (libsdl3), the window for choosing a folder needs a desktop portal."
 SYSTEMS = { # folder of GitHub: system, Rust's name of it, what is known, how to start, what it needs
     "windows-x64": ("Windows x64", "x86_64-pc-windows-msvc", "It was made and tried on a Radeon RX 9070. GeForce and Intel cards were never tried.", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="""
 
 DLSS (GeForce RTX, never tried on one): put nvngx_dlss.dll beside ReDSF.exe (github.com/NVIDIA/DLSS, lib/Windows_x86_64/rel), then choose DLSS under Graphics, Anti-aliasing.
 NRD.dll is NVIDIA's denoiser, for Custom, Advanced. It is off, and ReDSF runs without the file too. This software contains NVIDIA DLSS and NVIDIA RTX NRD; the licence is in NVIDIA-LICENCE.txt.""")),
-    "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "Nobody has started this build yet: it was only built, on GitHub's machines. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
+    "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
     "linux-x64": ("Linux x64", "x86_64-unknown-linux-gnu", "It was tried only in Debian under WSL, where the processor draws: never on a real graphics card. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX),
-    "linux-arm64": ("Linux ARM64", "aarch64-unknown-linux-gnu", "Nobody has started this build yet: it was only built, on GitHub's machines. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX)}
+    "linux-arm64": ("Linux ARM64", "aarch64-unknown-linux-gnu", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX)}
 
 
 def version(): return re.search(r'(?m)^version = "([^"]+)"', (ENGINE / "Cargo.toml").read_text("utf8"))[1]

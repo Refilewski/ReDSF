@@ -101,7 +101,7 @@ Not checked:
 
 - **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but it has only run on Radeons and on the software driver of Linux. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
 - **Linux on a real graphics card.** It runs in Debian under WSL, where the processor draws: the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
-- **ARM64 and macOS.** The programs are built, nobody has started one. macOS would have no ray tracing.
+- **ARM64 and macOS.** The ARM64 programs are built on GitHub's machines and pass the tests that need no game there, but nobody has driven with one. For macOS only the code is ready, there is no program to download, and it would have no ray tracing.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - Driving against the game in cars other than the Challenger, and the picture in motion (all comparisons were made standing still).
 
@@ -125,7 +125,7 @@ Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Wi
 |---|---|
 | windows-x64 | yes, on a Radeon RX 9070 and the small card inside a Ryzen |
 | linux-x64 | only in Debian under WSL, without a real graphics card |
-| windows-arm64, linux-arm64 | never started, only built |
+| windows-arm64, linux-arm64 | only the tests without the game, on GitHub's machines |
 
 AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. For DLSS you have to put NVIDIA's `nvngx_dlss.dll` beside the program yourself. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
 
