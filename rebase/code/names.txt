@@ -428,6 +428,23 @@ car +0x133c slipBody
 0x54C920 zapSound.goal ; a new height is wanted (1-5): higher 0x08222E4E, to the top 0x795B11BA, lower 0x34516EB3, from the top 0x55F50607
 0x54CAB0 zapSound.height ; every frame: the parameter ZAP_Zoom_Level (0x446AE38B) = height - 1, and a fifth of the height as 0xABDCACE7; the metres above the ground as 0x07DE8284
 
+# Horns, voices, passing cars, parts of the city, read 2026-12-28 (FORMATS.md, "Voices, horns, parts of the city")
+0x555C00 carSounds.honk ; (car, why): why 1: hit by the player
+0x555C80 carSounds.passed ; why 3 when the player keeps to his side of the road, 4 when not
+0x5422F0 horn.start ; rolls dice: 80, 70, 6, 80 % for the reasons 1 to 4; nothing new for 0.3 to 0.8 s
+0x542400 horn.stop
+0x54EB10 scriptSounds.start ; horns, alarms and sirens of the missions
+0x5540C0 carSound.setClass ; 0 the player's, 1 near, 2 named by a script, 3 silent
+0x5535C0 carSound.startFull ; classes 0 and 2
+0x551EF0 carSound.startNear ; class 1
+0x554230 carSound.beatNear ; what class 1 tells its sounds
+0x84C450 soundPlace.speeds ; the parameters 0xD4E9EA67 and 0xC0DFB1CD
+0x84C740 soundPlace.distance ; the parameter 0x83449B11, up to 200 m
+0x81B160 voices.want ; (person, place, event), at most 16
+0x81B490 voices.beat ; the nearest three
+0x53B7D0 ambience.regionAt ; the list AMBV
+0x53B750 ambience.change ; stops the old part of the city, starts the new one
+
 # Money for driving well, read 2026-12-28 (engine/WORLD.md, "Tokens, garages, money"). Only in the free ride of one player (flag +0x63A)
 0x5088F0 progress.setWillpower ; (total, kind): kind 2 is money from driving
 0x788740 drift.step ; over 10 degrees and 13 m/s until below 7 degrees or 8.9 m/s; limits set in 0x7882A0

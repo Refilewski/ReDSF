@@ -267,6 +267,10 @@ fn back(roads: &Roads, land: &dyn Land, pos: V3, z: V3, speed: f64) -> Option<Wh
     }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
 }
 /// The lane that a car stands on, more or less along it: which road, how far, how far to the right, along it (1) or against it (-1)
+/// Does somebody who drives here and looks along z keep to the side of the road that leads his way? Away from every lane: yes
+pub fn own_side(roads: &Roads, pos: V3, z: V3) -> bool {
+    roads.around(pos[0], pos[2], 14.).into_iter().filter_map(|(r, s)| { let (a, x) = roads.along(r, s, pos); let (p, t) = roads.at(r, a); let k = dot(t, z); if (p[1] - pos[1]).abs() > 2. || k.abs() < 0.7 { return None; } roads.lanes(r, a).iter().filter(|l| matches!(l.way, 1 | 2)).map(|l| ((l.mid - x).abs(), (l.way == 1) == (k > 0.), l.wide)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|l| l.0 < l.2 * 0.5 + 1.) }).min_by(|a, b| a.0.total_cmp(&b.0)).is_none_or(|l| l.1)
+}
 fn lane_under(roads: &Roads, pos: V3, z: V3) -> Option<(u32, f64, f64, f64)> {
     roads.around(pos[0], pos[2], 14.).into_iter().filter_map(|(r, s)| { let mut s = s; for _ in 0..4 { let (p, t) = roads.at(r, s); s = clamp(s + dot(sub(pos, p), t), 0., roads.roads[r as usize].long); } let (p, t) = roads.at(r, s); let x = dot(sub(pos, p), right(t)); let dir = if dot(t, z) > 0. { 1. } else { -1. }; let l = roads.lane(r, s, if dir > 0. { 1 } else { 2 }, x)?; let off = (l.mid - x).abs(); (off < 2.2 && dot(t, z).abs() > 0.94 && (p[1] - pos[1]).abs() < 2.).then_some((off, r, s, x, dir)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| (b.1, b.2, b.3, b.4))
 }

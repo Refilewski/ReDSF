@@ -73,13 +73,13 @@ pub fn need_game() -> Res<PathBuf> { find_game().ok_or_else(|| "The game was not
 pub fn garage(game: &Path) -> Res<Garage> { Garage::open(&game.join("Install/dngvehicles.sp")) }
 /// The original map, also when a mod has changed the installed one and left a copy
 pub fn map(game: &Path) -> Res<Map> { Map::open(&map_file(game), &game.join("Install/MegaMesh.sp")) }
-fn map_file(game: &Path) -> PathBuf {
+pub fn map_file(game: &Path) -> PathBuf {
     let kept = game.join("_backup/oryginal-mapy/san_francisco.dngc"); env::var_os("DSF_MAP").map(PathBuf::from).unwrap_or(if kept.is_file() { kept } else { game.join("Install/san_francisco.dngc") })
 }
 /// Everything the program reads, for bundle.rs: the path inside and the file
 pub fn everything(game: &Path) -> Res<Vec<(String, PathBuf)>> {
     let mut all: Vec<_> = NEEDED.iter().map(|f| (f.to_string(), if f.ends_with(".dngc") { map_file(game) } else { game.join(f) })).collect(); let dir = crate::hd::folder().ok_or("no larger textures: folder hd")?;
-    for f in ["media/san_franciscoAI.fchunk", "Install/character_global.fchunk", "media/WWiseCollisions.fchunk"] { if game.join(f).is_file() { all.push((f.into(), game.join(f))); } } // traffic, people, hits: the game also runs without them
+    for f in ["media/san_franciscoAI.fchunk", "Install/character_global.fchunk", "media/WWiseCollisions.fchunk", "Install/WWiseAmbient.sp"] { if game.join(f).is_file() { all.push((f.into(), game.join(f))); } } // traffic, people, hits: the game also runs without them
     for f in (1..crate::lang::ALL.len()).map(crate::media::locale) { if game.join(&f).is_file() { all.push((f.clone(), game.join(f))); } } // the other languages
     let mut big: Vec<_> = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|f| f.ok()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "dds")).collect(); big.sort();
     all.extend(big.into_iter().filter_map(|p| Some((format!("hd/{}", p.file_name()?.to_str()?), p)))); Ok(all)

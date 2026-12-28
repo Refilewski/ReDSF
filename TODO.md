@@ -86,8 +86,10 @@ First versions of all ten are written: hints, speedometer, map, garages, mods, t
 ## Wave 4: a city that lives, the interface
 
 - [x] The game's own animations read (AGRA, `rebase/FORMATS.md`, "Animations"); people walk, run and stand with them (`rebase/engine/src/moves.rs`)
-- [ ] The rest of the game's animations: people who jump aside, turn round, take fright at a horn; feet on slopes; Tanner steering hand over hand and looking back in reverse, blows from the side, passengers; birds; sitting people
-- [ ] Horns, reverb, tunnels, voices, the game's model of wind; ambience by the game's own zones instead of the guessed ones (`beat` in `sound.rs`)
+- [x] People jump aside with the game's animations, never through a wall, and shout (2026-12-28, not judged)
+- [ ] The rest of the game's animations: people who turn round and take fright at a horn; feet on slopes; Tanner steering hand over hand and looking back in reverse, blows from the side, passengers; birds; sitting people
+- [x] Horns of the drivers, the air of a car that is passed, voices of the people, ambience by the game's own zones (2026-12-28, not judged)
+- [ ] Reverb, tunnels, the game's model of wind; the player's own horn (H)
 - [ ] The rest of the game's interface
 
 ## Wave 5: missions and the story

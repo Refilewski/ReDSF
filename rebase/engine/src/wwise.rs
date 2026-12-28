@@ -9,7 +9,8 @@ const STEP: f32 = BLOCK as f32 / RATE;
 /// Parameters and switches of the game (hashes of names)
 pub const RPM: u32 = 0x9C4D0121; pub const LOAD: u32 = 0x623BCC90; pub const SPEED: u32 = 0x5979CECB; pub const GEAR: u32 = 0x2324D4E3; pub const DAMAGE: u32 = 0x70D23559; pub const RPM_PART: u32 = 0xD70E7AE8; pub const SPEED_PART: u32 = 0x6114A57A; pub const SIDE_SLIP: u32 = 0xB4FE0658; pub const LONG_SLIP: u32 = 0x8815DF72; pub const BUMP: u32 = 0x556A58A0; pub const IMPULSE: u32 = 0xDD846A12;
 pub const GRANULAR_LOAD: u32 = 0xBE567793; pub const PLAYER_RPM: u32 = 0x453DD047; pub const PLAYER_LOAD: u32 = 0x654A9706; pub const PLAYER_SPEED: u32 = 0x651A92C1; pub const PLAYER_CAR: u32 = 0xB1A08B47;
-const APPROACH: u32 = 0xC0DFB1CD; const LISTENER: u32 = 0xD4E9EA67; const DISTANCE: u32 = 0x83449B11;
+/// From 0x84C450 of Driver.exe: how fast a sound goes away from the ears as a part of the speed of sound (330 m/s; below 0 it comes closer, and its pitch rises), and how fast the two pass each other, m/s up to 75
+const APPROACH: u32 = 0xC0DFB1CD; const PASSING: u32 = 0xD4E9EA67; const DISTANCE: u32 = 0x83449B11;
 pub const CAMERA: u32 = 0x99405A28; pub const WHOSE: u32 = 0xBF71C30C; pub const GROUND: u32 = 0x2914C481; pub const ENGINE: u32 = 0x24B047F7; pub const PLACE: u32 = 0x82D838CD;
 /// The hash Wwise makes of a name
 pub const fn hash(s: &str) -> u32 { let b = s.as_bytes(); let mut h = 2166136261u32; let mut i = 0; while i < b.len() { h = h.wrapping_mul(16777619) ^ b[i].to_ascii_lowercase() as u32; i += 1; } h }
@@ -94,10 +95,11 @@ impl Bank {
     pub fn ready(&mut self, events: Option<&[u32]>, books: Option<&Books>) -> usize {
         let mut want: HashSet<u32> = HashSet::new(); let mut list: Vec<u32> = match events { Some(e) => e.iter().flat_map(|e| self.events.get(e).into_iter().flatten()).filter_map(|d| match d { Deed::Play(n) => Some(*n), _ => None }).collect(), None => self.nodes.keys().copied().collect() }; let mut seen = HashSet::new();
         while let Some(n) = list.pop() { if !seen.insert(n) { continue; } match self.nodes.get(&n).map(|n| &n.kind) { Some(Kind::Sound { media, .. }) => { want.insert(*media); } Some(Kind::List { items, .. }) => list.extend(items.iter().map(|i| i.0)), Some(Kind::Switch { cases, .. }) => list.extend(cases.iter().flat_map(|c| &c.1)), Some(Kind::Layers { kids, .. }) => list.extend(kids), _ => {} } }
-        let mut bad = 0; for (id, b) in std::mem::take(&mut self.raw) { if want.contains(&id) { match crate::pack::guarded("a sound", || clip(&b, books)) { Ok(c) => { self.clips.insert(id, Arc::new(c)); } Err(_) => bad += 1 } } } bad
+        /* without a list all of it: the bank all cars share holds 36 recordings (horns, pops, turbo) that only the banks of the cars ask for */ let mut bad = 0; for (id, b) in std::mem::take(&mut self.raw) { if events.is_none() || want.contains(&id) { match crate::pack::guarded("a sound", || clip(&b, books)) { Ok(c) => { self.clips.insert(id, Arc::new(c)); } Err(_) => bad += 1 } } } bad
     }
     /// The one sound an event plays
     pub fn plays(&self, event: u32) -> Option<u32> { self.events.get(&event)?.iter().find_map(|d| match d { Deed::Play(n) => match self.nodes.get(n)?.kind { Kind::Sound { media, .. } => Some(media), _ => None }, _ => None }) }
+    pub fn has(&self, event: u32) -> bool { self.events.contains_key(&event) }
     pub fn counts(&self) -> (usize, usize, usize) { (self.nodes.len(), self.events.len(), self.clips.len()) }
 }
 const STEPS: [i32; 89] = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
@@ -120,8 +122,8 @@ pub struct Grains(pub Vec<(f32, f32, Vec<i16>)>); // rpm, samples per second; in
 
 // ------------------------------------------------------------------------------------------------ playing
 
-/// Where a sound comes from. at: metres to the right, up and ahead of the listener; None: from everywhere. nearing: how fast it comes closer, m/s
-#[derive(Default)] pub struct Emitter { pub at: Option<[f32; 3]>, pub nearing: f32, pub values: HashMap<u32, f32>, pub switches: HashMap<u32, u32>, pub grains: Option<Arc<Grains>> }
+/// Where a sound comes from. at: metres to the right, up and ahead of the listener; None: from everywhere. nearing: how fast it comes closer, passing: how fast the two move against each other, m/s
+#[derive(Default)] pub struct Emitter { pub at: Option<[f32; 3]>, pub nearing: f32, pub passing: f32, pub values: HashMap<u32, f32>, pub switches: HashMap<u32, u32>, pub grains: Option<Arc<Grains>> }
 /// The state of one filter (two poles)
 #[derive(Clone, Copy, Default)] struct Pole { x: [f32; 2], y: [f32; 2] }
 impl Pole { fn go(&mut self, c: &[f32; 5], v: f32) -> f32 { let y = c[0] * v + c[1] * self.x[0] + c[2] * self.x[1] - c[3] * self.y[0] - c[4] * self.y[1]; self.x = [v, self.x[0]]; self.y = [y, self.y[0]]; y } }
@@ -150,7 +152,7 @@ impl Space<'_> {
     fn node(&self, id: u32) -> Option<&Node> { find(self.banks, |b| b.nodes.get(&id)) }
     fn value(&self, id: u32) -> f32 {
         if let Some(v) = self.e.values.get(&id).or_else(|| self.globals.get(&id)) { return *v; } let far = self.e.at.map_or(0., |a| a.iter().map(|x| x * x).sum::<f32>().sqrt());
-        match id { APPROACH => (343. / (343. - self.e.nearing.clamp(-90., 90.))).log2(), LISTENER | DISTANCE => far, _ => find(self.banks, |b| b.normal.get(&id).copied()).unwrap_or(0.) }
+        match id { APPROACH => (-self.e.nearing / 330.).clamp(-4., 4.), PASSING => self.e.passing.min(75.), DISTANCE => far.min(200.), _ => find(self.banks, |b| b.normal.get(&id).copied()).unwrap_or(0.) }
     }
     fn switch(&self, group: u32, normal: u32) -> u32 { if let Some((by, p)) = find(self.banks, |b| b.follow.get(&group)).filter(|f| self.e.values.contains_key(&f.0)) { let v = self.value(*by); return p.iter().rev().find(|q| v >= q.0).or(p.first()).map_or(normal, |q| q.1); } self.e.switches.get(&group).copied().unwrap_or(normal) }
     fn rule(&self, rules: &[Rule], fx: u32, param: u32) -> f32 { rules.iter().filter(|r| r.fx == fx && r.param == param).map(|r| r.curve.at(self.value(r.by))).sum() }
@@ -162,6 +164,9 @@ impl Player {
     pub fn bank(&mut self, slot: usize, b: Option<Arc<Bank>>) { if self.banks.len() <= slot { self.banks.resize(slot + 1, None); } self.banks[slot] = b; let banks = &self.banks; self.roots.retain(|r| find(banks, |b| b.nodes.get(&r.target)).is_some()); }
     pub fn knows(&self, event: u32) -> bool { find(&self.banks, |b| b.events.get(&event)).is_some() }
     pub fn count(&self) -> usize { self.roots.len() }
+    #[cfg(test)] pub fn hush(&mut self, from: u64) { self.roots.retain(|r| r.from != from); }
+    #[cfg(test)] pub fn silence(&mut self) { self.roots.clear(); }
+    #[cfg(test)] pub fn roots_of(&self, from: u64) -> usize { self.roots.iter().filter(|r| r.from == from).count() }
     /// hold: a sound that lasts until it is stopped, also when it is silent now (a tyre in the air)
     pub fn event(&mut self, from: u64, event: u32, hold: bool, rnd: &mut Random) {
         let Some(e) = self.emitters.get(&from) else { return }; let Some(acts) = find(&self.banks, |b| b.events.get(&event)) else { return }; let s = Space { banks: &self.banks, globals: &self.globals, e };
@@ -252,8 +257,8 @@ fn voice(v: &mut Voice, s: &Space, sum: Sum, k: f32, out: &mut [f32], noise: &[f
             let g = 10f32.powf(gain / 20.); for x in &mut raw[0] { let e = if steady { 1. } else if *t < attack { *t / attack } else { let q = 1. - (*t - attack) / decay; if q <= 0. { live = false; break; } q * q }; let h = match hz2 { Some(b) if !steady => hz * (b.max(1.) / hz.max(1.)).powf((*t / (attack + decay)).min(1.)), _ => hz }; *phase = (*phase + h * speed / RATE).fract(); *t += 1. / RATE; *x = (*phase * std::f32::consts::TAU).sin() * e * g * 0.5; }
         }
         Source::Wind(w) => { // the game has a model of air around a body (SoundSeed Air); here: noise around a pitch that rises with speed
-            let v = s.value(SPEED).abs(); let hz = (90. + v * 9.) * speed; let a = 1. - (-std::f32::consts::TAU * hz / RATE).exp(); let b = 1. - (-std::f32::consts::TAU * hz * 0.25 / RATE).exp(); if quiet { return true; }
-            for x in &mut raw[0] { let q = noise[w[0] as usize % noise.len()]; w[0] = (w[0] + 1.) % 65536.; w[1] += (q - w[1]) * a; w[2] += (w[1] - w[2]) * a; w[3] += (w[2] - w[3]) * b; *x = (w[2] - w[3]) * 0.9; }
+            /* the air between two cars that pass each other, or around the car */ let passed = n.base.rules.iter().any(|r| r.by == PASSING); /* how loud this noise is next to the recordings is ours */ let (v, loud) = if passed { (s.value(PASSING), 2.7) } else { (s.value(SPEED).abs(), 0.9) }; let hz = (90. + v * 9.) * speed; let a = 1. - (-std::f32::consts::TAU * hz / RATE).exp(); let b = 1. - (-std::f32::consts::TAU * hz * 0.25 / RATE).exp(); if quiet { return true; }
+            for x in &mut raw[0] { let q = noise[w[0] as usize % noise.len()]; w[0] = (w[0] + 1.) % 65536.; w[1] += (q - w[1]) * a; w[2] += (w[1] - w[2]) * a; w[3] += (w[2] - w[3]) * b; *x = (w[2] - w[3]) * loud; }
         }
         Source::Grain { now, pos, old } => {
             let Some(g) = &s.e.grains else { return false }; let list = &g.0; if list.len() < 2 { return false; } if quiet { return true; } let rpm = s.value(RPM);
@@ -283,4 +288,11 @@ pub fn grains(b: &[u8]) -> Res<Vec<Grains>> {
             g.sort_by(|a, b| a.0.total_cmp(&b.0)); out.push(Grains(g));
         } if out.len() < 2 { return Err("no grains".into()); } Ok(out)
     })
+}
+#[cfg(test)] mod speeds { use super::*;
+    /// The curve of every sound that knows it: -4 gives four octaves more. So what comes closer has to be below 0
+    #[test] fn what_comes_closer_sounds_higher() {
+        let curve = Curve { pts: vec![(-4., 4800., 4), (4., -4800., 4)], db: false }; let e = |nearing: f32, passing: f32| Emitter { at: Some([0., 0., 10.]), nearing, passing, ..Emitter::default() }; let globals = HashMap::new();
+        let get = |e: &Emitter, id: u32| Space { banks: &[], globals: &globals, e }.value(id); let cents = |v: f32| curve.at(get(&e(v, v.abs()), APPROACH)); assert!(cents(33.) > 100. && cents(0.).abs() < 1. && cents(-33.) < -100., "{} {}", cents(33.), cents(-33.)); assert_eq!((get(&e(20., 40.), PASSING), get(&e(20., 400.), PASSING), get(&e(20., 40.), DISTANCE)), (40., 75., 10.));
+    }
 }

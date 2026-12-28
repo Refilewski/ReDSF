@@ -11,8 +11,8 @@ pub const TEXTS: [u32; 11] = [DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERS
 const EXTRA: [u32; 6] = [0, 0, 100, 150, 250, 500]; fn extra(far: f64) -> u32 { EXTRA[((far / 50.) as usize).min(5)] }
 /// A line in the corner. metres: it counts them, otherwise money; left: seconds after its end, None: it still grows
 #[derive(Clone, Debug, PartialEq)] pub struct Line { pub text: u32, pub n: u32, pub metres: bool, pub left: Option<f64> }
-/// What the sound has to do: the counter begins and ends, a car was passed
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Heard { Count, Stop, Passed }
+/// What the sound has to do: the counter begins and ends, a car was passed for money, and which car was passed at all
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Heard { Count, Stop, Passed, Beside(u64) }
 #[derive(Default)] pub struct Stunts {
     pub lines: Vec<Line>, owed: u32, rest: f64, /* no money for so long after a crash */ shut: f64, was: Option<V3>, head: f64, drift: Option<f64>, jump: Option<V3>, boost: (f64, f64),
     /* which side of the car the others were on; metres above those flown over */ side: HashMap<u64, bool>, over: Vec<u64>, passed: [(u32, f64); 2],
@@ -71,8 +71,8 @@ impl Stunts {
         for o in &near {
             let d = sub(c.pos, o.pos); let along = if dot(o.z, c.z) < 0. { -1. } else { 1. }; let now = dot(d, o.z) * along > 0.; let was = self.side.insert(o.id, now); let (aside, up) = (dot(d, o.x).abs(), d[1]);
             if c.down == 0 && up > (o.size.hi[1] - o.size.lo[1]) * 0.6 && aside < o.size.hi[0] && dot(d, o.z).abs() < o.size.hi[2] && !self.over.contains(&o.id) { self.over.push(o.id); }
-            if was != Some(false) || !now || c.down == 0 { continue; } let wide = o.size.hi[0] + c.hi[0]; if dot(o.z, c.z).abs() <= 0.707 || aside < wide || aside > 5. || dot(c.vel, c.z) < 1. { continue; }
-            let (k, much, more) = if along > 0. { (0, 5, dot(sub(c.vel, o.vel()), c.z)) } else { (1, 10, f64::MAX) }; if more < 20. / 2.23694 { continue; }
+            if was != Some(false) || !now || c.down == 0 { continue; } let wide = o.size.hi[0] + c.hi[0]; if dot(o.z, c.z).abs() <= 0.707 || aside < wide || aside > 5. && along > 0. || dot(c.vel, c.z) < 1. { continue; }
+            let (k, much, more) = if along > 0. { (0, 5, dot(sub(c.vel, o.vel()), c.z)) } else { (1, 10, f64::MAX) }; if more < 20. / 2.23694 { continue; } if !o.led { out.push(Heard::Beside(o.id)); } if aside > 5. { continue; }
             self.passed[k].0 += much; self.passed[k].1 = 3.; let n = self.passed[k].0; self.line([OVERTAKE, CLOSE][k], n, false); out.push(Heard::Passed);
         }
         for k in 0..2 { if self.passed[k].0 > 0 { self.passed[k].1 -= BEAT; if self.passed[k].1 <= 0. { self.owed += std::mem::take(&mut self.passed[k]).0; self.end([OVERTAKE, CLOSE][k]); } } }

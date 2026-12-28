@@ -174,6 +174,18 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 - **0x108 sets of lanes** (first, count), **0x110 lanes**, 16 bytes: left and right edge in metres to the right of the middle line, +8 kind: 1 cars along the road, 2 against it, 3 people, 0 the rest.
 - Which cars drive where: `lib/driversf-forza/research/traffic.md`.
 
+### Voices, horns, parts of the city (2026-12-28)
+
+Confirmed on the files and in the program, unless it says guess.
+
+- **Bank `Pedestrian`** (4158179814): 59 recordings in three lists: event 0x71B0FD98 all of them, 0x738809FB 41 of men, 0x8E98046A 18 of women. In the record of a person (`PDMD`, 72 bytes) +0x40 is his event: 44 men, 29 women. At most 3 are heard at once, the nearest ones.
+- **`VSVH`, more fields:** +0x44 the air of a car that is passed (never for the player's own), +0x54 horn, +0x5C its end, +0x58 horn for two more reasons, +0x7C its own wind if it has one.
+- **The shared bank** of `SSIC` holds 36 recordings that nothing in it uses: the banks of the cars play them (horns, pops), 3873 times in all.
+- **Four classes of cars** (parameter 0xBF71C30C): 0 the player's, with everything; 1 the nearest others, up to six: engine, exhaust and the air of passing; 2 cars that a script names, with everything; 3 silent.
+- **Two parameters for every sound at a place:** 0xD4E9EA67 how fast it moves against the ears, 0 to 75 m/s; 0xC0DFB1CD the same along the line between them, divided by 330, below 0 when it comes closer.
+- **`Install/WWiseAmbient.sp`:** 13 pieces `AMBR` / `NONR` / `SBAK`, a bank each (`Amb_Region_001` and so on); seven of them are the same.
+- **`AMBV`** in `san_francisco.dngc` (GEGR / NONR): 128 records of 32 bytes: x, z of one corner and of the other, +0x10 event that starts, +0x14 that stops, +0x18 number, +0x1A rank, +0x1C hash of the name. The highest rank counts; event 0: not used. After +0x1000 lies a second list of rectangles, for the reverb (guess).
+
 ## People (2026-12-27)
 
 `Install/character_global.fchunk`, PCKG with MDXN and NONR, confirmed on the file.
