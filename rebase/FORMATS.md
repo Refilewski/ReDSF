@@ -144,7 +144,7 @@ From xob0t/driversf-forza (MIT; our copy in `lib/` is from 6 December, the datab
 ## Sounds (2026-12-27)
 
 Confirmed on files, unless marked. The layout of the banks is from driversf-forza (MIT), its parser of Wwise banks is in our git history before `c05edf3`; notes in `lib/driversf-forza/research/engine-sound.md`. Names are hashed with FNV-1 of the small letters.
-- **Cars:** `Install/dngvehicles.sp`, NONR/VSRT: `VSVH` (table of events), `SBAK` (Wwise bank, version 48), `GRBK` (grains of 19 cars: 4-bit differences, the first sample is given, each grain is two turns of the shaft; the low half of the last number is its rpm).
+- **Cars:** `Install/dngvehicles.sp`, NONR/VSRT: `VSVH` (table of events), `SBAK` (Wwise bank, version 48), `GRBK` (grains of 19 cars: 4-bit differences, the first sample is given, each grain is two turns of the shaft; the low half of the last number is its rpm; read from `Driver.exe`, 0x546B20 and 0x546C70: every sample is multiplied by 8 / 32768).
 - **Shared by all cars:** SSIC/NONR/VSRT, bank `8ecb2282`; `VSCH` has its events: rolling, skidding (start, stop), two empty, knock, wind (start, stop).
 - **`media/WWiseDefault.pck`** (AKPK): header, languages, list of banks, list of streams; an entry is 24 bytes: number, alignment, size, 0, block, language. Banks: `HUD` (menu, ambience), `Collision`, `Pedestrian`, `Music_01` to `Music_08`, and one with the buses and what every parameter is at the start.
 - **Hits:** `media/WWiseCollisions.fchunk`: CPAR (two masks of materials, event, least and largest push, 1 = scraping), SFAD (mask of surfaces, switch for the tyres). Roads are 1 and 5, grass 4 and 7, gravel 2 and 3.

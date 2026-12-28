@@ -111,7 +111,8 @@ fn clip(b: &[u8], books: Option<&Books>) -> Res<Clip> {
     let data = match kind { 2 => ima(d, ch), 0xFFFE | 1 => d.chunks_exact(2).map(|b| u16_(b, 0) as i16).collect(), 0xFFFF => vorbis::decode(parts.get(&b"vorb"[..]).ok_or("no head")?, d, ch, books.ok_or("no codebooks")?)?, k => return Err(format!("sounds of the kind {k:#x}")) }; Ok(Clip { rate, ch, data })
 }
 
-/// The engines of 19 cars are made of single turns of the shaft, played one after another
+/// The engines of 19 cars are made of single turns of the shaft, played one after another. The game makes them so much louder before its rules quieten them (0x546B20, 0x546C70); without it only the low tone under the engine was heard
+const GRAIN_GAIN: f32 = 8.;
 pub struct Grains(pub Vec<(f32, f32, Vec<i16>)>); // rpm, samples per second; in the order of rpm
 
 // ------------------------------------------------------------------------------------------------ playing
@@ -252,7 +253,7 @@ fn voice(v: &mut Voice, s: &Space, sum: Sum, k: f32, out: &mut [f32], noise: &[f
         }
         Source::Grain { now, pos, old } => {
             let Some(g) = &s.e.grains else { return false }; let list = &g.0; if list.len() < 2 { return false; } if quiet { return true; } let rpm = s.value(RPM);
-            let get = |i: usize, p: f32| { let d = &list[i].2; let a = p as usize; if a + 1 >= d.len() { 0. } else { let t = p - a as f32; (d[a] as f32 * (1. - t) + d[a + 1] as f32 * t) / 32768. } }; const JOIN: f32 = 96.;
+            let get = |i: usize, p: f32| { let d = &list[i].2; let a = p as usize; if a + 1 >= d.len() { 0. } else { let t = p - a as f32; (d[a] as f32 * (1. - t) + d[a + 1] as f32 * t) / 32768. * GRAIN_GAIN } }; const JOIN: f32 = 96.;
             for x in &mut raw[0] {
                 let (own, rate, d) = &list[*now]; let step = rate / RATE * (rpm / own.max(1.)).clamp(0.5, 2.) * speed; let mix = (*pos / JOIN).min(1.); *x = get(*now, *pos) * mix; if let Some((i, p)) = old { *x += get(*i, *p) * (1. - mix); *p += step; if mix >= 1. { *old = None; } } *pos += step;
                 if *pos + JOIN >= d.len() as f32 { *old = Some((*now, *pos)); *pos = 0.; let best = list.partition_point(|g| g.0 < rpm).min(list.len() - 1); let jump = [0i32, 1, -1, 2, -2][(noise[(*now * 7919 + d.len()) % noise.len()].abs() * 4.99) as usize]; *now = (best as i32 + jump).clamp(0, list.len() as i32 - 1) as usize; if old.is_some_and(|o| o.0 == *now) { *now = if *now + 1 < list.len() { *now + 1 } else { now.saturating_sub(1) }; } }
