@@ -11,7 +11,7 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 | Linux x64 | runs in Debian 13 under WSL on Mesa's software driver (lavapipe): the tests, pictures of Original, Console and Modern with rays, 0 Vulkan errors, the window on Wayland (about 1.3 pictures a second, the processor draws). **Not tried:** a real graphics card, X11 (stopped here because `libxkbcommon-x11.so` is missing), sound, pads, folder window |
 | Windows ARM64 | built here (`build.ps1 -Arm`) and on GitHub's ARM64 machine, where the 75 tests without the game pass; the game itself was never started there |
 | Linux ARM64 | the same, on GitHub's machine |
-| macOS | the code is checked by the compiler; never started. Needs MoltenVK. No rays there: spirv-cross cannot translate the 8 shaders that ask rays, so Original, and Modern with the light of Original |
+| macOS | the code is checked by the compiler; never started. GitHub's job for it was still waiting for a machine on 2026-12-28 in the evening: look under Actions whether it builds. Needs MoltenVK. No rays there: spirv-cross cannot translate the 8 shaders that ask rays, so Original, and Modern with the light of Original |
 | GeForce | never tried. Nothing of a maker is needed any more; DLSS is written |
 | Intel | never tried. Its clock (36 bits), its rule for pictures beside buffers in memory and the missing 64-bit integers are taken care of |
 
@@ -19,6 +19,7 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 - **A mistake only Linux could show:** with a single kind of memory (cards inside processors, Macs, lavapipe) the engine wrote into a block that the processor cannot reach, and stopped (`Gpu::take`).
 - **How to try it here:** `wsl -d Debian`, Rust from rustup in the home folder, `CARGO_TARGET_DIR` outside `/mnt/c`, `cargo build --release --locked`; shaders come from `target/spv` when Windows built them before (or a new `glslc` there; the package of Ubuntu 24.04 is too old and fails with "OpSampledImage ... different basic block", seen on GitHub on 2026-12-28). Reading the game through `/mnt/c` takes minutes: `ReDSF --pack FILE` once, then start that file. `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` chooses lavapipe.
 - **Without devices:** `.github/workflows/build.yml` builds all five on GitHub's machines and runs the tests without the game.
+- **A release:** the version in `Cargo.toml` and `Cargo.lock`, commit, push, `gh workflow run build.yml`, `gh run download RUN -n linux-x64 -D FOLDER/linux-x64` (also linux-arm64, windows-arm64), `python ../release.py --others FOLDER`, tag, `gh release create --prerelease`.
 - Needed on Linux: Vulkan 1.3 driver, `libsdl3` for pads and sound (without it neither), `libxkbcommon` (X11: also `libxkbcommon-x11`), the desktop portal for the folder window, zenity for questions (they are written to the console too).
 
 ## Libraries of others
