@@ -2,6 +2,16 @@
 #[derive(Clone)]
 pub struct Image { pub w: usize, pub h: usize, pub px: Vec<u8> } // RGBA, alpha not multiplied in
 
+impl Image {
+    /// Brought down to w x h: every new pixel is the mean of what it covers
+    pub fn smaller(&self, w: usize, h: usize) -> Image {
+        if (w, h) == (self.w, self.h) { return self.clone(); } let spans = |n: usize, of: usize| -> Vec<Vec<(usize, f32)>> { let k = of as f32 / n as f32; (0..n).map(|i| { let (a, b) = (i as f32 * k, (i + 1) as f32 * k); (a as usize..(b.ceil() as usize).min(of)).map(|j| (j, (b.min(j as f32 + 1.) - a.max(j as f32)).max(0.) / k)).collect() }).collect() };
+        let (across, down) = (spans(w, self.w), spans(h, self.h)); let mut px = vec![0u8; w * h * 4]; let mut row = vec![[0f32; 4]; w];
+        for (y, d) in down.iter().enumerate() { row.fill([0.; 4]); for &(j, v) in d { for (o, a) in row.iter_mut().zip(&across) { for &(i, u) in a { let p = &self.px[(j * self.w + i) * 4..][..4]; let k = u * v * p[3] as f32; for c in 0..3 { o[c] += p[c] as f32 * k; } o[3] += k; } } }
+            for (o, p) in row.iter().zip(px[y * w * 4..].chunks_exact_mut(4)) { if o[3] > 0. { for c in 0..3 { p[c] = (o[c] / o[3] + 0.5) as u8; } p[3] = (o[3] + 0.5) as u8; } } }
+        Image { w, h, px }
+    }
+}
 pub fn base64(s: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() / 4 * 3); let (mut acc, mut bits) = (0u32, 0);
     for c in s.bytes() {
@@ -146,5 +156,10 @@ mod tests {
         let img = Image { w: 131, h: 190, px: (0..131 * 190 * 4).map(|i| (i * 7 % 251) as u8).collect() };
         let q = read(&write(&img)).unwrap(); assert!(q.w == 131 && q.h == 190 && q.px == img.px);
         assert!(read(b"\x89PNG\r\n\x1a\nxxxx").is_err()); assert_eq!(base64("aGk="), b"hi");
+    }
+    #[test]
+    fn smaller() {
+        let img = Image { w: 4, h: 2, px: [[200, 0, 0, 255], [100, 0, 0, 255], [9, 9, 9, 0], [0, 80, 0, 255]].concat().repeat(2) }; let q = img.smaller(2, 1); assert_eq!(q.px, [150, 0, 0, 255, 0, 80, 0, 128]);
+        let q = img.smaller(3, 1); assert_eq!((q.w, q.h, q.px.len()), (3, 1, 12)); assert_eq!(q.px[..4], [175, 0, 0, 255]);
     }
 }
