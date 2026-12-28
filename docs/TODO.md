@@ -45,6 +45,7 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 - [ ] **The ramp truck 1:1** (the user, 2026-12-28: ours look odd; "lawety", so perhaps car transporters and tow trucks too: ask what exactly is odd, how it looks or how it drives and jumps). Now only model 298 has a deck, four points read from its mesh (`DECK` in `traffic.rs`). To do: the game's own collision shapes (polyhedra, material 22, `FORMATS.md`, "Collision shapes of cars"), whether the ramp moves, how it hangs and drives, the other trucks and trailers; then side by side in `compare/`
 - [~] Damage: how much a blow does and which parts take it is the game's since 2026-12-28 (not judged). Left: scratches from scraping (0x8809F0), the wing on the side of the hit (`WORLD.md`), the game's own springs and stops of bonnets, boots, doors and bumpers (ours are made up), dents beside the real game, the wheel after damage
 - [ ] Props: a puddle round the hydrant, the real masses, sounds of the missing materials
+- [ ] What things throw, measured in the running game: the force behind the three levels (0x583480), the directions, which pictures shine; leaves from trees that are hit (events `TreeLeavesGreen_*`)
 
 - [ ] `check kerb` got worse since the numbers saved at 18:01 on 2026-12-28 (it still passes): in the city 1 rocking instead of 0, largest swing 6.3 mm instead of 1.2. Find which change did it (44bfc6a or f322bee)
 
@@ -86,7 +87,8 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 
 ## 1.7 Money, garages, tokens
 
-- [ ] Garages: their upgrades; tokens: the game's films and challenges behind them
+- [ ] Garages: their upgrades; tokens: the game's films and challenges behind them, the icon over the panel at the tenth (`unlocks_icon`)
+- [ ] Tokens: from how far the game shows them (`TokenDrawDistanceCallback`), and cars in front of the sign
 - [ ] Buying the two upgrades of the boost and the ram (size and refill, three levels each; the numbers are in the game's scripts and work already, chosen in the menu)
 - [ ] Money for driving measured in the running game: limits and sums (read from the program until now); under a trailer is missing
 

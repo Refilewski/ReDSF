@@ -46,6 +46,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | Dented shapes, hinges and bodies of the parts; the sheet of dents and scratches | files | `WORLD.md`, "Damage" |
 | Bollards, bins, lamp posts, shelters, hydrants fall over and break into the game's own 335 pieces | files | `WORLD.md`, "Things that fall over" |
 | They cost the car neither life nor speed | measured | `compare.md`, "Things on the street" |
+| What each of them throws at three strengths of the blow: splinters, papers, sparks, glass, water, leaves, or nothing | files and program; the force of our blow and the directions are guesses | `WORLD.md`, "Things that fall over" |
 | They stand again when the game would have forgotten their square (the 18 nearest are kept) | program | `WORLD.md` |
 
 ## Cameras
@@ -92,6 +93,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | What | How it is known | Document |
 |---|---|---|
 | 130 film tokens and 10 garages at their places, prices, which cars each garage sells | files | `WORLD.md`, "Tokens, garages, money, the map" |
+| The tokens' sign over the street and on the map, the panel with n of 10 and its words, the line at the money, the sound | files, compared with a film of the game | `WORLD.md`, the same chapter |
 | Money for drifts, jumps, overtaking, near misses, boost, turns and rolls | program | `WORLD.md`, the same chapter |
 
 ## Sound and music

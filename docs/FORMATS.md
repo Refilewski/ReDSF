@@ -70,6 +70,15 @@ Guess: type 1 in GEPM is a cylinder; names of the other types.
 - A picture is found by its id (u64), which stands 16 bytes before its `DDS `; the same id is in the record 0x9F43D599.
 - What the keys mean is **a guess**, from the values and a film of the game: 0x0A73172B life and 0x7ADABBFE how much it varies; 0x38B47E33 size and 0x1CA65DBC the same; 0x22295116 pull (four floats, y is the second); 0xC9EE6D46 speed at four moments and 0x76611667 its spread; 0x4B9E305F four moments of the life and 0x5F8B400B the colours at them (r, g, b, a); 0x956BB1FA how many at most.
 - For the streaks: life 0.04 ± 0.02 s, speed (0, 50 falling to 10, 30) ± (50 falling to 15, 15, 15); 0xA377013F = 0.1 is how long the trail stays, 0x6083922A = 0.03 the gap between its dots. In the film such a streak is there for one picture in fifteen a second, as it should be.
+- **Events** (confirmed on the file): 85 lists of effects that start together, each u32 number, u32 id, then for each effect its id (u64), a float and a u32 (both not understood), and behind it the name of the event, filled up with `>`. Two names are misspelt in the file (`EParticle_Event_haybails_*`). An effect's id is the record 0xCD935075, right before its name.
+- **Pictures with many cells** (confirmed on the materials beside them): `g_numFramesX` and `g_numFramesY`, e.g. 25 x 1 for smoke, 16 x 8 for splinters, 4 x 2 for rubbish, 1 x 8 for wood.
+
+### What a thing on the street throws: `ASRD` in `san_francisco.dngc`, GEGR/NONR (2026-12-28)
+
+- u32 at 4: 246 rows, from 0x10 on, 16 bytes each: model (u64), number of records (u32), where they begin, counted from the row (u32). Confirmed: every range fits and the events are those of `SfxParticles.fchunk`.
+- A record has 32 bytes when the upper six bits of the u16 at 6 are 5, else 20. Place: three u16, packed, the upper bits of the second belong to the other two (0x4892B0). At 8 the event. At 12 the turn, two u16 for a quaternion (0xBA8AD0). At 24 the causes as bits, bit 2 is a blow. At 26 perhaps how often it may happen (guess). At 28 the level: 0, 1 or 2.
+- **The level** (read in `Driver.exe`, 0x583480 and 0x5831C0): the push of the blow is compared with 12000, 24000 and 42000 (0xDE434C), and the records with exactly that level and the cause "blow" start. The narrow red and white posts have a row, but nothing in it for a blow: they throw nothing.
+- Leaves of trees (`TreeLeavesGreen_*`) stand there too; our trees do not feel a blow yet.
 
 ## Props: what falls over (confirmed on the files, 2026-12-27)
 

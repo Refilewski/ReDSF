@@ -607,6 +607,11 @@ getaway +0x4a4 timer
 0x582D40 square.setBroken
 0x583120 squares.standAgain ; all of them: simulation.resetLevel
 0x58D230 prop.smash
+0x583480 prop.throws ; level 0, 1 or 2 of a blow against 0xDE434C (FORMATS.md, "What a thing on the street throws")
+0x5831C0 prop.startEvents ; the records of that level with the cause "blow"
+0xDE434C prop.levels ; 12000, 24000, 42000
+0xBA8AD0 quaternion.unpack ; from four bytes
+0x4892B0 place.unpack ; three u16
 0x59EE00 loader.rank ; time to get to each square, 200 m free, at 71.5 m/s
 0x5A2F50 loader.freePlace ; an empty place, or that of the farthest square
 0x5A4830 loader.wanted ; squares up to 2.51 away

@@ -60,7 +60,7 @@ impl Game {
         // a car of the traffic with the camera inside it would fill the whole picture
         let near = |c: &Other| { let d = sub(view.0, c.pos); let l = [dot(d, c.x), d[1], dot(d, c.z)]; (0..3).all(|k| l[k] > c.size.lo[k] - 0.25 && l[k] < c.size.hi[k] + 0.25) }; let cars: Vec<Other> = a.others.iter().map(|o| { let mut c = b.others.iter().find(|p| p.id == o.id).map_or(o.clone(), |p| o.between(p, k)); c.horn = o.horn && a.t > was; c }).filter(|c| !near(c)).collect(); self.props.show(&a.fallen); self.traffic.show(cars, mix(a.lights, b.lights, k));
         if let Some(w) = &mut self.walkers { w.all = a.people.iter().map(|p| b.people.iter().find(|q| q.id == p.id).map_or(p.clone(), |q| p.between(q, k))).collect(); w.time = mix(a.walked, b.walked, k); }
-        if on { let floor = self.car.under_wheels(); for h in take.hits(was, t) { self.smoke.strike(h.at, h.how, self.car.vel, floor); if h.prop == 0 { self.debris.crash(h.how, h.at, self.car.vel, floor); } else { self.debris.prop(h.prop, h.how, h.at, self.car.vel, floor); } } }
+        if on { let floor = self.car.under_wheels(); for h in take.hits(was, t) { self.smoke.strike(h.at, h.how, self.car.vel, floor); if h.prop == 0 { self.debris.crash(h.how, h.at, self.car.vel, floor); } else { self.debris.thrown(&self.props.thrown(h.what), floor); } } }
         if on { if let Some(q) = &self.sound { for h in take.hits(was, t) { q.hit(h.at, h.how, h.car, h.prop); } } } self.pose = Some(pose); self.stage.name = name; self.stage.shot = Some(shot.clone()); self.stage.t = t; self.screen.wind = Some(t as f32);
         if on { Ok(Some(t - was)) } else { self.screen.cut(); self.painter.cut(); self.was = self.car.pos; Ok(None) }
     }

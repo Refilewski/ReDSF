@@ -31,8 +31,8 @@ impl Game {
     }
     /// The game's panel for a token, in the language of the menu; without the game's page a line of ours
     pub fn show_prize(&mut self) {
-        if !std::mem::take(&mut self.goals.prize) { return; } let g = &self.goals.got; let words = dsf::stunts::PANEL.map(|t| self.feats.1.get(&t).cloned().unwrap_or_default());
-        if !self.hud.won([g.in_set(), progress::SET], words) { self.toast = (format!("Film token {} of {}    + {}", g.tokens.len(), self.media.tokens.len(), money(progress::WORTH)), 4.); }
+        if !std::mem::take(&mut self.goals.prize) { return; } let g = &self.goals.got; let (much, words) = dsf::stunts::panel(&self.feats.1, g.tokens.len() as u32, progress::SET);
+        if !self.hud.won(much, words) { self.toast = (format!("Film token {} of {}    + {}", g.tokens.len(), self.media.tokens.len(), money(progress::WORTH)), 4.); }
     }
     pub fn buy_garage(&mut self, i: usize) -> Result<(), String> {
         let Some(d) = self.media.depots.get(i).cloned() else { return Ok(()) };

@@ -6,9 +6,18 @@ use std::{collections::HashMap, f64::consts::PI};
 pub const BEAT: f64 = 1. / 30.;
 /// What is said, by the number of the game's own text
 pub const DRIFT: u32 = 182722; pub const JUMP: u32 = 182723; pub const BONUS: u32 = 245876; pub const OVERTAKE: u32 = 243918; pub const CLOSE: u32 = 243922; pub const BOOST: u32 = 243917; pub const REVERSE: u32 = 245388; pub const HALF: u32 = 245387; pub const ROUND: u32 = 245389; pub const ROLL: u32 = 245390; pub const HOP: u32 = 243920; pub const TOKEN: u32 = 245880;
-/// The two lines over the bar when a token was found
-pub const PANEL: [u32; 2] = [246418, 245966];
-pub const TEXTS: [u32; 14] = [DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERSE, HALF, ROUND, ROLL, HOP, TOKEN, PANEL[0], PANEL[1]];
+/// The two lines over the bar when a token was found: "movie challenge unlock", "progress...". At the tenth the title of the challenge stands there and "unlocked!"
+const PANEL: [u32; 2] = [246418, 245966]; const OPENED: u32 = 245785;
+/// "Movie challenge unlocked" and "unlock a movie challenge": in four languages, Polish too, the first line above is translated as if the challenge were open already
+const DONE: u32 = 236302; const TO_DO: u32 = 221886;
+/// The titles of the 13 film challenges in the order the tokens open them (challengeprogression.lua, missioninfo.lua)
+pub const FILMS: [u32; 13] = [184725, 214712, 214714, 214692, 231197, 231200, 214716, 231199, 231198, 245763, 231196, 214718, 214703];
+pub fn texts() -> impl Iterator<Item = u32> { [DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERSE, HALF, ROUND, ROLL, HOP, TOKEN, PANEL[0], PANEL[1], OPENED, DONE, TO_DO].into_iter().chain(FILMS) }
+/// What the panel says after so many tokens in all, and how many of the ten that open the next challenge
+pub fn panel(all: &HashMap<u32, String>, tokens: u32, set: u32) -> ([u32; 2], [String; 2]) {
+    let say = |t| all.get(&t).cloned().unwrap_or_default(); let (n, films) = (tokens % set, tokens / set); if n == 0 && films > 0 { return ([set, set], [say(FILMS[(films as usize - 1).min(FILMS.len() - 1)]), say(OPENED)]); }
+    ([n, set], [say(if say(PANEL[0]) == say(DONE) { TO_DO } else { PANEL[0] }), say(PANEL[1])])
+}
 /// Extra money for a long drift or jump, for every 50 m (0xE2BDD0, 0xE2BC90)
 const EXTRA: [u32; 6] = [0, 0, 100, 150, 250, 500]; fn extra(far: f64) -> u32 { EXTRA[((far / 50.) as usize).min(5)] }
 /// A line in the corner. metres: it counts them, otherwise money; left: seconds after its end, None: it still grows
@@ -85,6 +94,13 @@ impl Stunts {
 }
 
 #[cfg(test)] mod tests { use super::*; use crate::{collision::*, vehicle::Input};
+    /// "Unlocked" is said only at the tenth token, with the title of its own challenge, in every language
+    #[test] fn the_panel_opens_a_challenge_only_at_the_tenth_token() {
+        let Ok(g) = crate::data::need_game() else { return }; for l in 0..crate::lang::ALL.len() { let all = crate::media::strings(&g, l).unwrap();
+            for t in super::texts() { assert!(all.get(&t).is_some_and(|w| !w.is_empty()), "no text {t}"); } let of = |n| super::panel(&all, n, 10);
+            for n in [1, 5, 9, 11, 129] { let (much, w) = of(n); assert_eq!(much, [n % 10, 10]); assert!(w[0] != all[&DONE] && w[1] == all[&PANEL[1]], "{l}: {w:?}"); }
+            for n in [10, 20, 130] { let (much, w) = of(n); assert_eq!(much, [10, 10]); assert_eq!(w, [all[&FILMS[n as usize / 10 - 1]].clone(), all[&OPENED].clone()]); } }
+    }
     struct Flat; impl Land for Flat { fn ground(&self, _: f64, _: f64, _: f64) -> Option<Surface> { Some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
     fn car() -> Option<Vehicle> { let dir = crate::data::need_game().ok()?; let d = crate::data::garage(&dir).unwrap().load(62, 0).unwrap().drive; let mut c = Vehicle::new(&d, &Flat); c.place(&Flat, [0.; 3], 0.); for _ in 0..60 { c.step(&Flat, Input::default()); } Some(c) }
     /// Moves the car as told, without its physics: angle between nose and way in degrees, speed, seconds

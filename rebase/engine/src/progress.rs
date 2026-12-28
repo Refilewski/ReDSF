@@ -23,8 +23,6 @@ impl Progress {
         for l in t.lines() { let mut w = l.split_whitespace(); let name = w.next().unwrap_or(""); let mut n = w.filter_map(|x| x.parse::<u32>().ok()); match name { "money" => p.money = n.next().unwrap_or(0), "tokens" => p.tokens.extend(n), "garages" => p.garages.extend(n), "cars" => p.cars.extend(n), "told" => p.told = n.next() == Some(1), _ => {} } }
         p
     }
-    /// How many tokens of the set of ten that is being filled; the last one fills it
-    pub fn in_set(&self) -> u32 { match self.tokens.len() as u32 % SET { 0 if !self.tokens.is_empty() => SET, n => n } }
     pub fn text(&self) -> String { let l = |n: &str, s: &BTreeSet<u32>| s.iter().fold(n.to_string(), |a, x| format!("{a} {x}")); format!("money {}\n{}\n{}\n{}\ntold {}\n", self.money, l("tokens", &self.tokens), l("garages", &self.garages), l("cars", &self.cars), self.told as u8) }
     /// Tokens the car touched on its way from one picture to the next
     pub fn collect(&mut self, all: &[Token], from: V3, to: V3) -> usize {
@@ -49,7 +47,6 @@ pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
 #[cfg(test)] mod tests {
     use super::*;
     fn token(id: u32, x: f64) -> Token { Token { id, at: [x, 0., 0.] } }
-    #[test] fn ten_tokens_are_a_set() { let of = |n: u32| Progress { tokens: (0..n).collect(), ..Progress::default() }.in_set(); assert_eq!([0, 1, 9, 10, 11, 130].map(of), [0, 1, 9, 10, 1, 10]); }
     #[test] fn a_token_counts_once_and_also_between_two_pictures() {
         let all = [token(1, 0.), token(2, 50.), token(3, 104.)]; let mut p = Progress::default(); assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 2); assert_eq!((p.money, p.tokens.len()), (4000, 2));
         assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [101., 0., 0.], [101., 0., 0.]), 1);

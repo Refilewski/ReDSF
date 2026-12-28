@@ -30,7 +30,7 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
 fn lines() -> impl Iterator<Item = (&'static str, [&'static str; 6])> { include_str!("words.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| { let mut c = l.split(" | "); let from = c.next()?; let to: Vec<_> = c.collect(); Some((from, to.try_into().ok()?)) }) }
 /// "{#} of {}" -> "", " of ", "" and the two holes
 fn cut(t: &'static str) -> (Vec<&'static str>, Holes) { let (mut parts, mut holes, mut rest) = (vec![], vec![], t); while let Some(i) = rest.find('{') { let Some(j) = rest[i..].find('}') else { break }; parts.push(&rest[..i]); holes.push(&rest[i..i + j] == "{#"); rest = &rest[i + j + 1..]; } parts.push(rest); (parts, holes) }
-fn number(t: &str) -> bool { t.contains(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit() || " .,+-".contains(c)) }
+fn number(t: &str) -> bool { t.contains(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit() || " \u{a0}.,+-".contains(c)) }
 /// What stands in the holes, when the text is made that way
 fn fits<'a>(p: &Pattern, t: &'a str) -> Option<Vec<&'a str>> {
     let mut rest = t.strip_prefix(p.parts[0])?; let mut got = vec![]; let n = p.holes.len();
@@ -62,6 +62,13 @@ pub fn say(t: &str) -> String {
         let de = |t: &str| find(t, 1).unwrap_or("?".into()); assert_eq!(de("Graphics"), "Grafik"); assert_eq!(de("3 of 12"), "3 von 12"); assert_eq!(de("Space: fly"), "Leertaste: fliegen"); assert_eq!(de("60 fps (120 shown)    graphics card 14.0 ms"), "60 Bilder/s (120 gezeigt)    Grafikkarte 14.0 ms"); assert_eq!(de("Enter: choose    Esc: back"), "Enter: wählen    Esc: zurück");
         assert_eq!(de("The closest one is 320 m to the left, higher up. Each is worth 500."), "Die nächste: 320 m links, weiter oben. Jede ist 500 wert."); assert_eq!(de("2560x1440, windowed"), "2560x1440, Fenster"); assert_eq!(find("Dodge Challenger", 5), None);
         assert_eq!((coded("pl-PL"), coded("de_DE.UTF-8"), coded("ja"), named("Русский"), named(" polish\n")), (Some(6), Some(2), None, Some(4), Some(6)));
+    }
+    /// Every hint of the game in every language, with sums that have a gap in them ("2 000", `progress::money`): nothing of it stays English
+    #[test] fn the_hints_are_translated() {
+        let m = crate::progress::money(12000); let mut all: Vec<String> = ["Map", "Film tokens", "Garage for sale", /* "Shift" is a name */ "Boost and ram", "Repair", "Hold Tab: the map unfolds, with tokens and garages.", "F1: up over the city, and down into another car.", "Hold F2 for the boost. Hold F3 and let go to ram.", "Drive into a garage of your own, or choose Repair the car in the menu."].map(String::from).into();
+        for w in ["ahead", "behind you", "to the right", "to the left"] { for h in ["", ", higher up", ", lower down"] { all.push(format!("The closest one is 410 m {w}{h}. Each is worth {m}.")); for p in ["free", &m] { all.push(format!("Downtown, 1120 m {w}{h}: {p}. You have {m}.")); } } }
+        for (a, b) in [("Left stick", "takes the car"), ("W A S D or the mouse", "goes down to the street")] { all.push(format!("{a} to fly. Q and E to turn. R and F for the height. F1 {b}. F2 goes back to your car.")); }
+        for l in 0..6 { for t in &all { let s = find(t, l).unwrap_or_else(|| panic!("{}: {t}", ALL[l + 1].0)); assert!(!["closest", "Each", "You have", " the ", "ahead", "behind", "higher", "lower", "free", "goes", "takes"].iter().any(|w| s.contains(w)), "{}: {s}", ALL[l + 1].0); } }
     }
     /// The names that stand in lists elsewhere
     #[test] fn the_lists_are_translated() {

@@ -1,7 +1,7 @@
 //! Small things on the streets that a car knocks over: bollards, bins, lamp posts, phone boxes, signs. In the game's files they are separate models of the material `prop_*` without any collision; that these are the ones it knocks over is a guess from that.
 //! What stands in the game's list with pieces breaks into them (`map.rs`, `breaking`): shelters, booths, masts, benches, hydrants. Which pieces and where they are is the game's; how they fly apart is ours.
 //! Masses, the speed they cost (3-6 km/h each, seen in the recordings) and how they fly are ours. A thing that lies stays so until its part of the city is read again.
-use crate::{collision::{hull, overlap, Land, P2}, map::Spot, math::*, vehicle::Vehicle};
+use crate::{collision::{hull, overlap, Land, P2}, map::{Shot, Spot}, math::*, vehicle::Vehicle};
 use std::collections::{HashMap, VecDeque};
 
 const SQUARE: f64 = 8.; const BEAT: f64 = 1. / 120.;
@@ -18,7 +18,13 @@ fn chance(i: u32, k: u32) -> f64 { let mut x = (i as u64 ^ (k as u64) << 40).wra
 /// For the picture: which one, its middle before and now, how it is turned, has it come to rest
 /// bit: 0 the thing itself, otherwise one more than the piece of it; hidden: it is not to be seen any more
 pub struct Moved { pub spot: u32, pub bit: usize, pub hidden: bool, pub cell: usize, pub n: u32, pub from: V3, pub at: V3, pub turn: [V3; 3], pub rests: bool }
-pub struct Props { all: Vec<Spot>, grid: HashMap<(i32, i32), Vec<u32>>, down: HashMap<u32, Body>, rest: f64, /* broken things, the oldest first */ wrecks: VecDeque<u32>, /* where water shoots up, since when */ jets: Vec<(u32, V3, f64)> }
+pub struct Props { all: Vec<Spot>, grid: HashMap<(i32, i32), Vec<u32>>, down: HashMap<u32, Body>, rest: f64, /* broken things, the oldest first */ wrecks: VecDeque<u32>, /* where water shoots up, since when */ jets: Vec<(u32, V3, f64)>, /* how often a thing or a piece has thrown each of its things */ thrown: HashMap<(u32, u8), u16> }
+/// What a blow makes a thing throw: which thing or piece, and a bit for each of its `shots`
+pub type Thrown = (u32, u32);
+/// From these forces (N) on a blow counts as light, middling, hard; below the first nothing flies (`Driver.exe`, 0xDE434C, read by 0x583480)
+const HARD: [f64; 3] = [12000., 24000., 42000.];
+/// The push (N s) given in one of the 60 steps a second as a force: a guess. With our masses a bin of 25 kg throws from some 30 km/h on
+const STEPS: f64 = 60.;
 
 fn spin(v: V3, w: V3, dt: f64) -> V3 { let a = len(w) * dt; if a < 1e-9 { return v; } let k = norm(w); let (s, c) = a.sin_cos(); add(add(mulk(v, c), cross(k, v), s), k, dot(k, v) * (1. - c)) }
 impl Body {
@@ -44,6 +50,7 @@ impl Body {
 
 /// The material of a thing or of its piece, for the sound; a piece without one sounds like the whole
 fn kind(all: &[Spot], i: u32) -> u8 { let s = &all[(i & WHOLE) as usize]; match (i >> PART) as usize { 0 => s.kind, k => match s.bits[k - 1].kind { 0 => s.kind, k => k } } }
+fn shots(all: &[Spot], i: u32) -> &[Shot] { let s = &all[(i & WHOLE) as usize]; match (i >> PART) as usize { 0 => &s.shots, k => &s.bits[k - 1].shots } }
 /// A thing or a piece where it was, at rest
 fn resting(s: &Spot, i: u32) -> Body {
     let (m, lo, hi, mass, fixed) = match (i >> PART) as usize { 0 => (s.m, s.lo, s.hi, s.mass(), false), k => { let b = &s.bits[k - 1]; let size = |b: &crate::map::Bit| (0..3).map(|k| (b.hi[k] - b.lo[k]).max(0.05)).product::<f64>(); let all: f64 = s.bits.iter().filter(|b| !b.stays).map(size).sum(); (s.placed(b), b.lo, b.hi, (s.mass() * size(b) / all.max(1e-6)).clamp(1.5, s.mass()), b.stays) } };
@@ -55,24 +62,24 @@ impl Props {
     pub fn new(all: Vec<Spot>) -> Props {
         let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
         for (i, s) in all.iter().enumerate() { let f = s.foot(); let span = |k: usize| { let q = f.iter().map(|p| p[k]); ((q.clone().fold(f64::MAX, f64::min) / SQUARE).floor() as i32, (q.fold(f64::MIN, f64::max) / SQUARE).floor() as i32) }; let (x, z) = (span(0), span(1)); for x in x.0..=x.1 { for z in z.0..=z.1 { grid.entry((x, z)).or_default().push(i as u32); } } }
-        Props { all, grid, down: HashMap::new(), rest: 0., wrecks: VecDeque::new(), jets: vec![] }
+        Props { all, grid, down: HashMap::new(), rest: 0., wrecks: VecDeque::new(), jets: vec![], thrown: HashMap::new() }
     }
     pub fn count(&self) -> usize { self.all.len() } pub fn spots(&self) -> &[Spot] { &self.all }
     fn near(&self, p: V3, r: f64) -> Vec<u32> { let at = |v: f64| (v / SQUARE).floor() as i32; let mut out = vec![]; for x in at(p[0] - r)..=at(p[0] + r) { for z in at(p[2] - r)..=at(p[2] + r) { out.extend(self.grid.get(&(x, z)).into_iter().flatten()); } } out.sort(); out.dedup(); out }
-    /// What an outline between two heights runs into with this speed. hits: hears where, which way the thing stands from the car, how hard it was (N·s; the car itself loses nothing, as measured in the game: compare/things.py); standing: is it met too slowly to break
-    fn meet(&mut self, body: &[P2], mid: V3, r: f64, low: f64, high: f64, vel: V3, hits: &mut dyn FnMut(V3, V3, f64, Option<f64>, u8)) {
+    /// What an outline between two heights runs into with this speed. hits: hears where, which way the thing stands from the car, how hard it was (N·s; the car itself loses nothing, as measured in the game: compare/things.py); standing: is it met too slowly to break; and which thing or piece
+    fn meet(&mut self, body: &[P2], mid: V3, r: f64, low: f64, high: f64, vel: V3, hits: &mut dyn FnMut(V3, V3, f64, Option<f64>, u32)) {
         let fast = vel[0].hypot(vel[2]); if fast < 0.05 { return; }
         for (i, b) in self.down.iter_mut().filter(|b| !b.1.gone && !b.1.fixed && !b.1.back) { // lies there: it is pushed along
             if fast < 2. || b.age < 0.35 && !b.sleeps || len(sub(b.at, mid)) > r + len(b.half) { continue; } let c = b.corners(); if c.iter().all(|p| p[1] > high || p[1] < low - 0.4) { continue; }
             let Some(o) = overlap(body, &hull(c.iter().map(|p| [p[0], p[2]]).collect())) else { continue }; let d = norm(add([vel[0] / fast, 0.12, vel[2] / fast], [o.n[0], 0., o.n[1]], -0.4)); let at = [o.at[0], b.at[1], o.at[1]]; let r = sub(at, b.at); let gap = fast * 0.85 - dot(b.speed(r), d); if gap < 0.5 { continue; }
-            let j = gap / b.gives(r, d); b.push(r, mulk(d, j)); (b.age, b.still, b.sleeps, b.told) = (0., 0., false, false); hits(at, d, j, None, kind(&self.all, *i));
+            let j = gap / b.gives(r, d); b.push(r, mulk(d, j)); (b.age, b.still, b.sleeps, b.told) = (0., 0., false, false); hits(at, d, j, None, *i);
         }
         for i in self.near(mid, r) {
             let s = &self.all[i as usize]; if self.down.contains_key(&i) { continue; }
             let base = s.m[3][1] + s.lo[1]; let tall = s.hi[1] - s.lo[1]; if base > high || base + tall < low || base + tall < low + 0.05 { continue; } let Some(o) = overlap(body, &s.foot()) else { continue }; let n = [-o.n[0], 0., -o.n[1]]; let into = dot(vel, n); if into <= 0. { continue; }
-            let at = [o.at[0], base + (tall * 0.6).min(0.55), o.at[1]]; if fast < BREAKS { hits(at, n, 0., Some(o.depth), s.kind); continue; }
+            let at = [o.at[0], base + (tall * 0.6).min(0.55), o.at[1]]; if fast < BREAKS { hits(at, n, 0., Some(o.depth), i); continue; }
             let mid = s.middle(); let mut b = resting(s, i);
-            let d = norm(add([vel[0] / fast, 0.1, vel[2] / fast], n, 0.5)); let r = sub(at, mid); let j = fast * 1.1 / b.gives(r, d); b.push(r, mulk(d, j)); let whole = s.bits.is_empty(); if !whole { b.gone = true; b.sleeps = true; } self.down.insert(i, b); if !whole { self.shatter(i, at, vel, d); } let s = &self.all[i as usize]; if s.wet { self.jets.push((i, [mid[0], base, mid[2]], 0.)); } hits(at, n, j, None, s.kind);
+            let d = norm(add([vel[0] / fast, 0.1, vel[2] / fast], n, 0.5)); let r = sub(at, mid); let j = fast * 1.1 / b.gives(r, d); b.push(r, mulk(d, j)); let whole = s.bits.is_empty(); if !whole { b.gone = true; b.sleeps = true; } self.down.insert(i, b); if !whole { self.shatter(i, at, vel, d); } let s = &self.all[i as usize]; if s.wet { self.jets.push((i, [mid[0], base, mid[2]], 0.)); } hits(at, n, j, None, i);
         }
     }
     /// A thing goes to pieces, hit at a place by something of this speed. Each piece flies on with the blow, away from it and up, those close to it the fastest
@@ -85,13 +92,23 @@ impl Props {
         self.down.extend(new); self.wrecks.retain(|w| *w != i); self.wrecks.push_back(i); if self.wrecks.len() > WRECKS { let old = self.wrecks.pop_front().unwrap(); for (_, b) in self.down.iter_mut().filter(|b| b.0 & WHOLE == old && b.0 >> PART > 0) { (b.back, b.sleeps, b.told) = (true, true, false); } }
     }
     /// The player's car. Returns where it hit something, how hard and of what material, for the sound. Things that give way cost it neither speed nor life, as measured in the game (`compare/things.py`)
-    pub fn car(&mut self, c: &mut Vehicle) -> Vec<(V3, f64, u8)> {
+    pub fn car(&mut self, c: &mut Vehicle) -> Vec<(V3, f64, u8, Thrown)> {
         let under = c.under(); let body = hull(under.iter().map(|p| [p[0], p[2]]).collect()); let low = under.iter().fold(f64::MAX, |a, p| a.min(p[1])); let (mid, vel) = (c.pos, c.vel); let (mut out, mut hits) = (vec![], vec![]);
-        self.meet(&body, mid, 5., low, mid[1] + c.hi[1], vel, &mut |at, n, j, stands, kind| hits.push((at, n, j, stands, kind)));
-        for (at, n, j, stands, kind) in hits {
+        self.meet(&body, mid, 5., low, mid[1] + c.hi[1], vel, &mut |at, n, j, stands, i| hits.push((at, n, j, stands, i)));
+        for (at, n, j, stands, i) in hits {
             if let Some(depth) = stands { c.solve([at[0], c.pos[1], at[2]], mulk(n, -1.), depth); continue; }
-            out.push((at, j.min(9000.).max(800.), kind));
+            let what = self.throws(i, j); out.push((at, j.min(9000.).max(800.), kind(&self.all, i), what));
         } out
+    }
+    /// Which of its things this one throws after such a push (N s), and that it has
+    fn throws(&mut self, i: u32, j: f64) -> Thrown {
+        let hard = HARD.iter().filter(|h| j * STEPS > **h).count(); let mut bits = 0; for (k, s) in shots(&self.all, i).iter().enumerate().take(32).filter(|s| s.1.level as usize + 1 == hard) { let n = self.thrown.entry((i, k as u8)).or_insert(0); if s.times.is_none_or(|t| *n < t) { *n = n.saturating_add(1); bits |= 1 << k; } } (i, bits)
+    }
+    /// The same with places and axes in the world, where the thing is now
+    pub fn thrown(&self, (i, bits): Thrown) -> Vec<(Shot, V3, [V3; 3])> {
+        let Some(s) = self.all.get((i & WHOLE) as usize).filter(|_| bits != 0) else { return vec![] }; let m = match (i >> PART) as usize { 0 => s.m, k => match s.bits.get(k - 1) { Some(b) => s.placed(b), None => return vec![] } };
+        let b = self.down.get(&i); let way = |v: V3| { let v = add(add(mulk(m[0], v[0]), m[1], v[1]), m[2], v[2]); norm(b.map_or(v, |b| b.turned(v))) };
+        shots(&self.all, i).iter().enumerate().take(32).filter(|q| bits >> q.0 & 1 == 1).map(|(_, q)| { let p = (0..3).fold(m[3], |p, k| add(p, m[k], q.at[k])); (q.clone(), b.map_or(p, |b| add(b.at, b.turned(sub(p, b.from)), 1.)), q.turn.map(way)) }).collect()
     }
     /// Another car that slides after a blow
     pub fn other(&mut self, o: &crate::traffic::Other) { let (mid, vel) = (o.pos, o.vel()); let long = o.size.hi[2] - o.size.lo[2]; let body = o.hull(); self.meet(&body, mid, long / 2. + 1., mid[1] + 0.2, mid[1] + o.size.hi[1] - o.size.lo[1], vel, &mut |_, _, _, _, _| {}); }
@@ -109,11 +126,11 @@ impl Props {
         let all = &self.all; let out = self.down.iter_mut().filter(|b| !b.1.told).map(|(i, b)| { b.told = b.sleeps; let s = &all[(i & WHOLE) as usize]; let bit = (i >> PART) as usize; Moved { spot: i & WHOLE, bit, hidden: if bit > 0 { b.back } else { b.gone && !b.back }, cell: s.cell, n: s.n, from: b.from, at: b.at, turn: b.turn, rests: b.sleeps } }).collect(); self.down.retain(|_, b| !b.back); out
     }
     /// This part of the city was read again: everything in it stands
-    pub fn whole(&mut self, cell: usize) { let all = &self.all; self.down.retain(|i, _| all[(i & WHOLE) as usize].cell != cell); self.wrecks.retain(|i| all[*i as usize].cell != cell); self.jets.retain(|j| all[j.0 as usize].cell != cell); }
+    pub fn whole(&mut self, cell: usize) { let all = &self.all; self.down.retain(|i, _| all[(i & WHOLE) as usize].cell != cell); self.wrecks.retain(|i| all[*i as usize].cell != cell); self.jets.retain(|j| all[j.0 as usize].cell != cell); self.thrown.retain(|i, _| all[(i.0 & WHOLE) as usize].cell != cell); }
     /// The game forgot this square: everything in it stands again, seen from the next `moved` on
     pub fn stand(&mut self, cell: usize) {
         let all = &self.all; let here = |i: u32| all[(i & WHOLE) as usize].cell == cell; for (_, b) in self.down.iter_mut().filter(|b| here(*b.0)) { (b.at, b.turn, b.vel, b.ang, b.sleeps, b.told, b.back) = (b.from, [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], [0.; 3], [0.; 3], true, false, true); }
-        self.wrecks.retain(|i| !here(*i)); self.jets.retain(|j| !here(j.0));
+        self.wrecks.retain(|i| !here(*i)); self.jets.retain(|j| !here(j.0)); self.thrown.retain(|i, _| !here(i.0));
     }
     /// Everything knocked over near a place, for the takes: which one, its middle, how it is turned
     pub fn poses(&self, near: V3) -> Vec<(u32, V3, V3, V3)> { let mut l: Vec<_> = self.down.iter().filter(|b| !b.1.back && len(sub(b.1.at, near)) < 150.).map(|(i, b)| (*i, b.at, b.turn[0], b.turn[1])).collect(); l.sort_by_key(|q| q.0); l }
@@ -135,6 +152,14 @@ impl Props {
 #[cfg(test)]
 mod tests {
     use super::*; use crate::{collision::{Solid, Surface, Wall}, vehicle::Input};
+    /// How fast the car has to be for a light, a middling and a hard blow on the things of the street; everything hit has its effects or none, as the game's table says. Needs the game
+    #[test] fn what_flies_and_when() {
+        let Ok(g) = crate::data::need_game() else { return }; let all = crate::data::map(&g).unwrap().spots().unwrap(); let mut seen = std::collections::BTreeMap::new(); for s in &all { seen.entry((s.shots.len(), s.kind, (s.mass() * 10.) as u32)).or_insert((0, s.clone())).0 += 1; }
+        for ((n, kind, _), (many, s)) in &seen { let b = resting(s, 0); let v = HARD.map(|h| h / STEPS / 1.1 * b.gives([0., (0.5 - b.half[1]).min(0.), 0.], [0., 0., 1.]) * 3.6); println!("{many:5} of material {kind:2}, {:4.0} kg, {n} things to throw: from {:.0}, {:.0}, {:.0} km/h", s.mass(), v[0], v[1], v[2]); }
+        let post = all.iter().position(|s| s.kind == 41 && s.shots.is_empty()).unwrap(); let bin = all.iter().position(|s| s.shots.iter().any(|q| q.event == 0x23251D42)).unwrap(); let mut p = Props::new(all);
+        assert_eq!(p.throws(post as u32, 5000.).1, 0); assert_eq!(p.throws(bin as u32, 100.).1, 0, "too light"); let hit = p.throws(bin as u32, 2000.); assert!(hit.1 != 0); let out = p.thrown(hit); assert!(out.iter().all(|o| len(sub(o.1, p.all[bin].middle())) < 3.));
+        assert_eq!(p.throws(bin as u32, 2000.).1, 0, "a bin throws its rubbish once"); let cell = p.all[bin].cell; p.stand(cell); assert!(p.throws(bin as u32, 2000.).1 != 0, "it stands again");
+    }
     struct Flat; impl Land for Flat { fn ground(&self, _: f64, _: f64, _: f64) -> Option<Surface> { Some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
     /// A bollard, a bin and a lamp post in the way: each falls, comes to rest on the ground and costs 2-8 km/h; a slow car is stopped. Needs the game
     #[test] fn fall_over() {
