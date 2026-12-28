@@ -37,10 +37,12 @@ Measured on an M1 on 2026-12-28, graphics card only:
 | Modern with rays, 1280x720 from 50 % (`DSF_RAYS=1`) | 99, of it 63 for the light from around |
 
 - **Lists of fixed numbers in shaders:** spirv-cross copies them for every pixel; the light took 51 ms at 1920x1080. `once` in `build.rs` reads them from one place, and `light.comp.day` leaves out night and weather: 1.4 ms.
+- **Pictures that no shader writes into** (`Image::drawn`) are packed by the card, all others are not: 5 to 10 % of a frame.
+- Driving with 60 cars and 60 people at 2048x1280 and 67 %: about 11 ms, 2 of 840 frames took longer than 16.7 ms.
 - Rays are on by themselves only where the card has parts for them (M3 and newer); `DSF_RAYS=1` turns them on for an older one. Without rays Modern has the light of Original.
 - Without `graphics.txt` a Mac without such parts starts with Original at 67 %.
 - **ReDSF.app:** `./app.sh` builds it and puts it into /Applications, with SDL3 inside, signed only for this Mac; its own files are in `~/Library/Application Support/ReDSF` (`data::own`), not beside the program. `icon.swift` makes the icon from `docs/icon.png`. Not to be passed on (`LICENSE.md`).
-- To do: an M6 with rays, MetalFX and the frame between; MetalFX's denoiser; HDR. Seen, not repaired: on a 16:10 screen the dark panel of the menu ends before the bottom.
+- To do: an M6 with rays, MetalFX and the frame between; MetalFX's denoiser; HDR.
 
 ## Libraries of others
 

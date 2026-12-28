@@ -231,7 +231,7 @@ impl Menu {
     pub fn draw(&self, g: &Game, letters: &Font, size: (i32, i32)) {
         let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let rows = self.rows(g); let all = places(&rows); let top = self.top(&all);
         const INK: [f32; 4] = [0.05, 0.05, 0.06, 1.]; let from = self.before.last().map(|b| b.0);
-        p.slab(-60., 0., WIDE + 84., 720., 60., [0.02, 0.022, 0.03, 0.86]); p.slab(WIDE + 30., 0., 4., 720., 60., GOLD); if self.page == Page::Start { name(&p); } else { if let Some(b) = from { p.arrow(LEFT, 32.5, -1., GOLD); p.text(&b.title(g), LEFT + 14., 38., 11., 300., GOLD); } p.text(&self.page.title(g), LEFT, 84., 34., WIDE - LEFT, white(1.)); p.slab(LEFT, 100., 90., 4., 2., GOLD); }
+        p.side(-60., WIDE + 84., [0.02, 0.022, 0.03, 0.86]); p.side(WIDE + 30., 4., GOLD); if self.page == Page::Start { name(&p); } else { if let Some(b) = from { p.arrow(LEFT, 32.5, -1., GOLD); p.text(&b.title(g), LEFT + 14., 38., 11., 300., GOLD); } p.text(&self.page.title(g), LEFT, 84., 34., WIDE - LEFT, white(1.)); p.slab(LEFT, 100., 90., 4., 2., GOLD); }
         for (i, (r, q)) in rows.iter().zip(&all).enumerate() {
             let y = FIRST + q[1] - top; if y < FIRST - 1. || y + q[3] > FIRST + TALL + 1. { continue; }
             if let Some(pic) = r.pic {
@@ -328,7 +328,7 @@ impl<'a> Splash<'a> {
         if self.win.is_some_and(|w| w.events().iter().any(|e| matches!(e, Event::Close))) { std::process::exit(0); }
         let size = (self.out.w as i32, self.out.h as i32); gpu().wait(); gpu().pass(&[(&self.out, true)], None, || {
             gpu().bind(&self.pipe); let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: &self.letters }; let wide = size.0 as f64 / p.k;
-            p.slab(0., 0., wide, 720., 0., [0.02, 0.022, 0.03, 1.]); for i in 0..9 { let x = wide - 520. + i as f64 * 62.; p.slab(x, 0., 34., 720., 60., [0.98, 0.66, 0.07, 0.012 + 0.012 * i as f32]); } // stripes of a road
+            p.slab(0., 0., wide, p.high(), 0., [0.02, 0.022, 0.03, 1.]); for i in 0..9 { let x = wide - 520. + i as f64 * 62.; p.side(x, 34., [0.98, 0.66, 0.07, 0.012 + 0.012 * i as f32]); } // stripes of a road
             name(&p); p.text(text, LEFT, 640., 13., 600., white(0.75)); p.slab(LEFT, 656., wide - 2. * LEFT, 4., 0., white(0.12)); p.slab(LEFT, 656., (wide - 2. * LEFT) * part.clamp(0., 1.), 4., 0., GOLD); if let Some(t) = lent() { p.text(&t, LEFT, 690., 10., 600., white(0.45)); }
         }); if self.win.is_some() { if let Err(e) = gpu().end(Some((&self.out, None))) { dsf::log!("{e}"); } }
     }
@@ -360,6 +360,10 @@ impl Pen<'_> {
     fn put(&self, tex: u32, at: [f64; 2], turn: [f64; 4], part: [f64; 4], c: [f32; 4]) { put(&Push { tex, screen: self.screen, at: at.map(|x| (x * self.k) as f32), turn: turn.map(|x| (x * self.k) as f32), part: part.map(|x| x as f32), tint: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]], ..Push::default() }); }
     /// A box whose upper edge lies `lean` further right than the lower one
     fn slab(&self, x: f64, y: f64, w: f64, h: f64, lean: f64, c: [f32; 4]) { self.put(self.white, [x + lean / 2., y], [w, 0., -lean, h], [0., 0., 1., 1.], c); }
+    /// How high the screen is: 720, more where it is less wide than 16:9
+    fn high(&self) -> f64 { (self.screen[1] as f64 / self.k).max(720.) }
+    /// A leaning stripe from the top of the screen to its bottom, with the same slope on every screen
+    fn side(&self, x: f64, w: f64, c: [f32; 4]) { let h = self.high(); let lean = h / 12.; self.slab(x + 30. - lean / 2., 0., w, h, lean, c); }
     /// A box that fades away at its far end; w below 0: to the left
     fn band(&self, x: f64, y: f64, w: f64, h: f64, c: [f32; 4]) { let at = |a: f64, b: f64, k: f32| self.slab(if w < 0. { x + w * b } else { x + w * a }, y, w.abs() * (b - a), h, 0., [c[0], c[1], c[2], c[3] * k]); at(0., 0.6, 1.); for i in 0..40 { let q = i as f64 / 40.; at(0.6 + 0.4 * q, 0.6 + 0.4 * (q + 0.025), 1. - (q + 0.012) as f32); } }
     /// A key of the keyboard or a button of the pad around a point
