@@ -9,6 +9,8 @@ You can drive all 150 cars around the whole city, with traffic, pedestrians, pol
 
 Most of the code and of this page was written by an AI (Claude) that I direct. Where this page says that something matches the game, it was measured against the running game; the numbers, the method and [what was not checked](#what-does-not-work) are below.
 
+**[Discord](https://discord.gg/GfZVqTF85T)**: bugs, what is not like the game, screenshots of the original interface that we miss, and what we have read out of its files.
+
 [![A film on YouTube: one drive, Original on the left of the line, Modern on the right](rebase/compare/images/film.jpg)](https://youtu.be/LpmWz4ZcPQc)
 
 Film (91 s, YouTube): day, night, rain, storm and snow, first in Original, then the same drive with a line that goes over to Modern. The program drives. The film was edited: blended frames, more contrast, colour and glow, the shots in Original alone brightened a little, and DLSS 5 and FSR 4 on in Modern.
@@ -142,7 +144,7 @@ Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Wi
 | linux-x64 | only in Debian under WSL, without a real graphics card |
 | windows-arm64, linux-arm64 | only the tests without the game, on GitHub's machines |
 
-AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64; nobody has seen it work yet. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please [write whether it works](https://github.com/Refilewski/ReDSF/issues); the folder `logs` beside the program helps a lot.
+AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64; nobody has seen it work yet. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please write whether it works, on [GitHub](https://github.com/Refilewski/ReDSF/issues) or [Discord](https://discord.gg/GfZVqTF85T); the folder `logs` beside the program helps a lot.
 
 **From the source on Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
 **On Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.

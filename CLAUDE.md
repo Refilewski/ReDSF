@@ -16,6 +16,7 @@ The user has a limited quota: read only the files of the project the request is 
 | `python tools/dev.py space` | what takes room and what of it can be made again |
 | `python rebase/test.py --changed` | after a change in rebase: only the groups whose files changed |
 | `python rebase/compare/shots.py` | after a change in the engine's picture: 17 pictures against the saved ones |
+| `python tools/redsf_bot.py` | after a push with new findings about the original game: shows what the ReDSF bot would put on Discord; `--send` sends it (rule 9) |
 | `mod/tools/build-mod.ps1` | after a change in the mod: builds and runs its 13 tests |
 
 **What to do next: `TODO.md`.** Shared: `Driver San Francisco/` (the game), `START-GAME.bat` (starts the game with a choice of NR strength), `.mcp.json`, `tools/dev.py`.
@@ -32,5 +33,6 @@ The hidden `opennr-test` is a link to `mod/opennr-test`: older `undo.ps1` script
 6. Move unneeded files to the Recycle Bin, do not delete them for good. Keep temporary files outside the project.
 7. **The plan is `TODO.md`** (the user, 2026-12-28): everything still to be done stands there, in waves, and nowhere else; new wishes go there at once.
 8. **After every finished task** (the user, 2026-12-28) update `TODO.md` first, then write everything needed to resume (state, findings, the user's decisions, the next step) into the project's text documents and into memory, without being asked. Then **always end the answer by reminding the user of `/clear`**: say that the state is saved and that `/clear` is safe now, or what is still missing.
+9. **Findings go to Discord in batches** (the user, 2026-12-28): what was read out of the original game (features, formats, addresses, names) is written into the documents first, as always. After the push at the end of a task run `python tools/redsf_bot.py`, look at the list, then `--send`; no need to ask for each batch. One batch a task, not one message a finding. A new chapter goes into `SOURCES` of the script. No game files, no decompiled code, no names of private people. How: `docs/discord.md`, "The bot".
 
 How to work (resuming, testing in the game, finishing): the skill `driver-sf`.
