@@ -41,6 +41,26 @@ impl Path {
     pub fn moved(&self, m: [f64; 6]) -> Path { Path(self.0.iter().map(|l| l.iter().map(|&(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])).collect()).collect()) }
 }
 
+/// Triangles with a colour at every corner, one over another, as the graphics card would draw them: the flat models of the game's signs. The picture reaches equally far from the middle to all sides, y up
+pub struct Shaded { n: usize, k: f64, px: Vec<Rgba> }
+impl Shaded {
+    pub fn new(n: usize, reach: f64) -> Shaded { Shaded { n, k: n as f64 / 2. / reach, px: vec![[0.; 4]; n * n] } }
+    /// Place, colour and place on the picture that is laid over it, for each corner
+    pub fn triangle(&mut self, c: [([f64; 2], Rgba, [f32; 2]); 3], pic: Option<&Image>) {
+        let mid = self.n as f64 / 2.; let q = c.map(|c| [mid + c.0[0] * self.k, mid - c.0[1] * self.k]); let all = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]); if all.abs() < 1e-9 { return; }
+        let span = |a: usize| { let (lo, hi) = q.iter().fold((f64::MAX, f64::MIN), |s, p| (s.0.min(p[a]), s.1.max(p[a]))); (lo.max(0.) as usize, (hi.max(0.).ceil() as usize).min(self.n)) }; let ((x0, x1), (y0, y1)) = (span(0), span(1));
+        // a pixel on an edge belongs to one of the two triangles only: the edge that is an upper or a left one
+        let keeps = |a: [f64; 2], b: [f64; 2]| { let (dx, dy) = ((b[0] - a[0]) * all.signum(), (b[1] - a[1]) * all.signum()); dy < 0. || dy == 0. && dx > 0. }; let own = [keeps(q[1], q[2]), keeps(q[2], q[0]), keeps(q[0], q[1])];
+        for y in y0..y1 { for x in x0..x1 {
+            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5); let w1 = ((px - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (py - q[0][1])) / all; let w2 = ((q[1][0] - q[0][0]) * (py - q[0][1]) - (px - q[0][0]) * (q[1][1] - q[0][1])) / all; let w = [1. - w1 - w2, w1, w2];
+            if w.iter().zip(own).any(|(w, own)| *w < 0. || *w == 0. && !own) { continue; } let mix = |f: &dyn Fn(usize) -> f32| (0..3).map(|i| f(i) * w[i] as f32).sum::<f32>(); let mut t: Rgba = std::array::from_fn(|k| mix(&|i| c[i].1[k]));
+            if let Some(p) = pic { let at = |a: usize, n: usize| ((mix(&|i| c[i].2[a]).rem_euclid(1.) * n as f32) as usize).min(n - 1); let o = (at(1, p.h) * p.w + at(0, p.w)) * 4; for (k, v) in t.iter_mut().enumerate() { *v *= p.px[o + k] as f32 / 255.; } }
+            let d = &mut self.px[y * self.n + x]; for k in 0..3 { d[k] = d[k] * (1. - t[3]) + t[k] * t[3]; } d[3] = d[3] * (1. - t[3]) + t[3];
+        } }
+    }
+    pub fn done(self) -> Image { Image { w: self.n, h: self.n, px: self.px.iter().flat_map(|p| { let a = p[3].max(1e-6); [p[0] / a, p[1] / a, p[2] / a, p[3]].map(|x| (x.clamp(0., 1.) * 255. + 0.5) as u8) }).collect() } }
+}
+
 /// k: pixels per unit; x, y: the unit coordinates of the top left corner
 pub struct Canvas { pub w: usize, pub h: usize, pub k: f64, x: f64, y: f64, px: Vec<Rgba>, clip: Option<Vec<f32>>, pub alpha: f32 }
 impl Canvas {

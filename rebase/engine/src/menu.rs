@@ -325,7 +325,7 @@ impl Menu {
     /// What the player is just earning money with (stunts.rs), under what he has: the newest four, as in the game: its word in white, what it brings in blue
     pub fn feats(&self, letters: &Font, size: (i32, i32), all: &[dsf::stunts::Line], names: &std::collections::HashMap<u32, String>) {
         let p = self.pen(letters, size); let w = size.0 as f64 / p.k; for (i, l) in all.iter().rev().take(4).rev().enumerate() {
-            let a = l.left.map_or(1., |t| (t * 2.).min(1.)) as f32; let y = 104. + 27. * i as f64; let n = format!("+ {}", l.n); let name = names.get(&l.text).map_or("", |s| s); p.band(w, y, -330., 24., [0., 0., 0., 0.32 * a]);
+            let a = l.left.map_or(1., |t| (t * 2.).min(1.)) as f32; let y = 104. + 27. * i as f64; let n = format!("+ {}", dsf::progress::commas(l.n)); let name = names.get(&l.text).map_or("", |s| s); p.band(w, y, -330., 24., [0., 0., 0., 0.32 * a]); if l.text == dsf::stunts::TOKEN { p.slab(w - 120., y, 120., 24., 0., [0.17, 0.55, 0.94, 0.95 * a]); } // rewards of the story and tokens have a blue end
             let x = w - 147. - p.wide(&n, 17.); p.text(&n, x, y + 18.5, 17., 1e4, [0.16, 0.62, 0.86, a]); p.text(name, x - 7. - p.wide(name, 17.), y + 18.5, 17., 1e4, white(0.95 * a));
         }
     }

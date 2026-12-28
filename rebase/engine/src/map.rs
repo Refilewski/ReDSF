@@ -368,6 +368,28 @@ pub fn streets(game: &Path) -> Res<Streets> {
         if out.cells.is_empty() { return Err("no streets for the map".into()); } Ok(out)
     })
 }
+/// The game's own signs of a film token: over the street (289 in targetstyles.lua) and on the small map (290), flat models with coloured corners in the same file. How far each picture reaches from its middle, in units of the model
+const EMBLEMS: [(Uid, f64); 2] = [(0x2D48F77060211210, 1.3), (0x2D48F8737A211210, 0.75)];
+/// How many metres the sign over the street reaches from its middle: the game draws it at 0.7 of its size
+pub const TOKEN: f64 = EMBLEMS[0].1 * 0.7;
+pub fn emblems(game: &Path) -> Res<[crate::png::Image; 2]> {
+    let p = Pack::open(&game.join("media/NonCityGadgets.fchunk"))?; guarded("the signs of the tokens", || {
+        for e in crate::pack::root(&p)? {
+            if e.kid(&p, "NONR")?.is_none() { continue; } let l = Library::read(&p, e)?; if EMBLEMS.iter().any(|q| !l.parts.contains_key(&q.0)) { continue; }
+            let mut pictures = HashMap::new(); e.walk(&p, "TEXC", &mut |t| { pictures.insert(u64_(&t.down(&p, &["UIDC"])?.read(&p)?, 0), t.down(&p, &["DXTC"])?); Ok(()) })?;
+            let mut mats = HashMap::new(); e.walk(&p, "MACO", &mut |m| { let (_, uid, _, v) = material(&p, m)?; mats.insert(uid, v.get("g_texDiffuseMap").map_or(0, |v| u64_(&v.1, 0))); Ok(()) })?;
+            let draw = |(uid, reach): (Uid, f64)| -> Res<crate::png::Image> {
+                let mut c = crate::canvas::Shaded::new(1024, reach);
+                for s in l.parts[&uid].subs.iter().filter_map(|u| l.subs.get(u)) {
+                    let (v, ix) = (l.vbs.get(&s.vb).ok_or("no corners")?, l.ibs.get(&s.ib).ok_or("no triangles")?); let (at, tint, uv) = (v.attr(POSITION).ok_or("no places")?, v.attr(19).ok_or("no colours")?, v.attr(8).ok_or("no places on the picture")?);
+                    let pic = match mats.get(&s.material).and_then(|t| pictures.get(t)) { Some(t) => Some(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?), None => None };
+                    for t in ix[s.first..s.first + s.count].chunks_exact(3) { c.triangle([0, 1, 2].map(|k| { let n = s.base + t[k] as usize; let (a, c, u) = (at.get(n), tint.get(n), uv.get(n)); ([a[0] as f64, a[1] as f64], c.map(|x| x / 255.), [u[0], u[1]]) }), pic.as_ref()); }
+                } Ok(c.done().smaller(512, 512))
+            };
+            return Ok([draw(EMBLEMS[0])?, draw(EMBLEMS[1])?]);
+        } Err("the game's sign of a token is not there".into())
+    })
+}
 /// What is common to all materials: the list of its values, number, name, values
 type Values = HashMap<String, (u32, [u8; 16])>;
 fn material(s: &impl Source, m: Entry) -> Res<(Entry, Uid, String, Values)> {
@@ -409,3 +431,11 @@ fn prop_kinds(pack: &Pack) -> Res<HashMap<Uid, u8>> {
         let top = crate::pack::root(pack)?; let n = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(pack, &["NONR"])?; let (p, g) = (n.down(pack, &["PROP"])?.read(pack)?.into_owned(), n.down(pack, &["GEPM"])?.read(pack)?.into_owned());
         crate::pack::guarded("Props", || { let mut out = HashMap::new(); for i in 0..u32_(&p, 4) as usize { let r = 0x60 + i * 0x70; if let Some(k) = material_of(&g, u32_(&p, r + 24) as usize) { out.insert(crate::pack::u64_(&p, r), k); } } Ok(out) })
     }
+#[cfg(test)] mod emblem_tests { use super::*;
+    /// The game's own sign of a token: six-sided, blue at the rim and lighter above, almost black inside, a light clapper board in the middle. Needs the game
+    #[test] fn the_sign_of_a_token() {
+        let Ok(g) = crate::data::need_game() else { return }; let [street, map] = emblems(&g).unwrap(); let at = |i: &crate::png::Image, x: f64, y: f64| { let o = ((0.5 - y / 2.) * i.h as f64) as usize * i.w + ((0.5 + x / 2.) * i.w as f64) as usize; <[u8; 4]>::try_from(&i.px[o * 4..o * 4 + 4]).unwrap() };
+        for (i, half, up) in [(&street, 1.08 / 1.3, 0.8), (&map, 0.69 / 0.75, 0.65)] { let (top, low, side) = (at(i, 0., half * up), at(i, 0., -half * up), at(i, half * 0.85, 0.)); for c in [top, low, side] { assert!(c[2] > 150 && c[0] < 60 && c[3] > 200, "no blue rim: {c:?}"); } assert!(top[1] > low[1], "not lighter above"); }
+        let (dark, board) = (at(&street, -0.42, 0.), at(&street, 0., -0.2)); assert!(dark[3] > 150 && dark[..3].iter().all(|c| *c < 50), "not dark inside: {dark:?}"); assert!(board[..3].iter().all(|c| *c > 150), "no clapper board: {board:?}"); assert!(at(&map, 0.97, 0.97)[3] == 0);
+    }
+}

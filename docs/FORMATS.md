@@ -248,6 +248,14 @@ Confirmed on the file and in the running game; read by `streets` in `engine/src/
 - The colour says what it is: white streets, black edges 2 mm lower, grey (106) alleys, brown (171, 127, 79) tracks.
 - How the game looks at them: `minimapsupport.lua`; `WORLD.md`, "The map".
 
+## Signs in the city: `media/NonCityGadgets.fchunk` (2026-12-28)
+
+Confirmed on the file, and the token's sign on a recording of the game. Read by `emblems` in `engine/src/map.rs`.
+
+- Beside the streets of the minimap lie about 180 flat models: signs of activities, challenges, dares, garages, digits, arrows, columns of light. A model has corners with place (four half floats), colour (four bytes, semantic 19) and a place on a small picture that only softens the edge (32 x 4 or 8 x 8): colour times picture, one triangle over another in the order of the list.
+- The game's scripts ask for them by a number of its own (`gadgetID` in `targetstyles.lua`); how that number leads to the model was not looked up. Recognised by eye: 289, a film token over the street, `2D48F77060211210` (2.16 x 1.86 units, a dark shadow behind it); 290, the same on the small map, `2D48F8737A211210` (1.38 x 1.20).
+- A marker of the kind "World" has its scale in the script (0.7 for a token) and an offset (1.5 m up); one of the kind "Minimap" has `radius` in metres for one unit of the model, as measured on a recording (guess).
+
 ## Water (2026-12-27)
 
 Confirmed on files and in the running game. Material program `water/sea_01`: `g_texDiffuseMap` is one picture of the bottom of the whole bay (uv = world xz * 9.3006e-5 + 0.5), `g_texNormalMap` and `g_texNormalMap2` are two maps of waves (uv = xz * 0.1 and xz * 0.006, direction in the channels G and A) that drift by (-0.02, 0.004) and (-0.0016, 0.0016) a second, `g_texCubeMap` holds the clouds it mirrors.
