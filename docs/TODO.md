@@ -26,8 +26,6 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 
 **Nothing half done.** The new README and everything measured again went out with 0.1.2 r1 on 2026-12-28. Next: the mistakes in 1.1, first the ones players meet (people in a clump, damage from pressing against a wall, Shift ending under the map).
 
-- [ ] The branch `pr-1-metal` and its trial folder (214 MB in an old scratchpad, a git worktree) can go: everything of pull request 1 is in `main` since f322bee, compared line by line on 2026-12-28; the lines that differ are ones `main` changed later. Delete it (local, on GitHub, the worktree) when the user says yes
-
 # Part 1: from the real game
 
 ## 1.1 Mistakes against the original
