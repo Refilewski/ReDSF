@@ -37,6 +37,10 @@ pub fn photos() -> PathBuf { env::var_os("DSF_PHOTOS").map_or_else(|| films().wi
 /// How loud everything is, how loud the music is, how many cars and how many people there are, 0-1, next to the program
 /// Sound, music, traffic, people, how strongly a pad shakes, is there police (0 or 1)
 pub fn loudness() -> [f64; 7] { let t = own("sound.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0.7, 0.5, 0.6, 0.6, 0.7, 1., 0.].map(|d| v.next().unwrap_or(d)) }
+/// The music player: does it play, which song, in random order
+pub fn music() -> (bool, usize, bool) { tune(&own("music.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default()) }
+fn tune(t: &str) -> (bool, usize, bool) { let v: Vec<usize> = t.split_whitespace().map_while(|x| x.parse().ok()).collect(); let at = |i: usize| v.get(i).copied().unwrap_or(0); (at(0) > 0, at(1), at(2) > 0) }
+pub fn keep_music((on, now, mixed): (bool, usize, bool)) { if let Some(f) = own("music.txt") { let _ = fs::write(f, format!("{} {now} {}", on as u8, mixed as u8)); } }
 /// Settings of the controls: gears by hand (0 or 1), strength of the wheel's force, does the depth of a key count (0 or 1)
 pub fn hands() -> [f64; 3] { let t = own("controls.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0., 0.6, 1.].map(|d| v.next().unwrap_or(d)) }
 /// The player's own keys, see `Controls::own`
@@ -111,4 +115,7 @@ pub fn names(g: &Garage, labels: &std::collections::HashMap<u32, Label>) -> Vec<
         for (a, _) in all.iter_mut().zip(same).filter(|q| q.1) { if let Some(e) = a.1.get(k) { a.0.model = if k == 0 { format!("{} ({e})", a.0.model) } else { format!("{}, {e})", a.0.model.trim_end_matches(')')) }; } }
     }
     let mut all: Vec<Name> = all.into_iter().map(|a| a.0).collect(); all.sort_by(|a, b| (a.make == OTHER, &a.make, &a.model).cmp(&(b.make == OTHER, &b.make, &b.model))); all
+}
+#[cfg(test)] mod tests { use super::*;
+    #[test] fn the_music_is_read_as_it_was_written() { assert_eq!(tune("1 12 0"), (true, 12, false)); assert_eq!(tune("0 3 1"), (false, 3, true)); assert_eq!(tune(""), (false, 0, false)); assert_eq!(tune("nonsense"), (false, 0, false)); }
 }

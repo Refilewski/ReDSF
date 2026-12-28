@@ -68,9 +68,11 @@ impl Sound {
     pub fn skip(&self, by: i32) { if let Ok(mut d) = self.s.deck.lock() { d.step(by); d.on = !d.songs.is_empty(); } }
     pub fn pause(&self) { if let Ok(mut d) = self.s.deck.lock() { d.on = !d.on && !d.songs.is_empty(); } }
     pub fn mixed(&self) { if let Ok(mut d) = self.s.deck.lock() { d.mixed = !d.mixed; } }
+    /// Goes on as it was when the program ended: does it play, which song, in random order. The songs themselves may come later
+    pub fn resume(&self, (on, now, mixed): (bool, usize, bool)) { if let Ok(mut d) = self.s.deck.lock() { (d.on, d.now, d.mixed, d.turn) = (on, now, mixed, d.turn + 1); } }
     /// Starts the sound; the game's banks come a moment later, from a thread of their own
     pub fn new(game: &Path, loud: f64) -> Sound {
-        let s = Arc::new(Shared::default()); s.loud.store((loud * 1000.) as u32, Relaxed); let (t, u, game) = (s.clone(), s.clone(), game.to_path_buf()); let (send, tape) = sync_channel(6); std::thread::spawn(move || play(&t, tape)); let (t, file) = (s.clone(), game.join("media/WWiseDefault.pck")); std::thread::spawn(move || if let Ok(l) = songs(&file) { if let Ok(mut d) = t.deck.lock() { d.songs = l; } reel(&t, &file, send); });
+        let s = Arc::new(Shared::default()); s.loud.store((loud * 1000.) as u32, Relaxed); let (t, u, game) = (s.clone(), s.clone(), game.to_path_buf()); let (send, tape) = sync_channel(6); std::thread::spawn(move || play(&t, tape)); let (t, file) = (s.clone(), game.join("media/WWiseDefault.pck")); std::thread::spawn(move || if let Ok(l) = songs(&file) { if let Ok(mut d) = t.deck.lock() { if d.now >= l.len() { d.now = 0; } d.songs = l; } reel(&t, &file, send); });
         std::thread::spawn(move || { let (banks, pairs, news) = shared(&game); if let Ok(mut q) = u.scene.lock() { q.banks = banks; q.pairs = Some(pairs); } if let Ok(mut n) = u.news.lock() { *n = news; } }); Sound { s, had: HashSet::new(), own: None, left: vec![] }
     }
     /// One that only gives its samples. The game's songs stay out of it
