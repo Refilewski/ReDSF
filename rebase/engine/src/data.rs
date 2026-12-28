@@ -4,7 +4,7 @@ use std::{env, fs, path::{Path, PathBuf}};
 
 /// What the physics needs to know about a car
 #[derive(Clone)]
-pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3, pub shell: Option<(V3, V3)> } // wheels: hub, radius; shell: the box the game uses in collisions
+pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3, pub shell: Option<(V3, V3)>, pub hull: Vec<V3>, pub pipes: Vec<(V3, V3)> } // pipes: where the exhaust comes out and which way it blows; wheels: hub, radius; shell: the box the game uses in collisions; hull: the corners of the smaller boxes in it, which meet the ground
 
 const NEEDED: [&str; 10] = ["Install/MegaMesh.sp", "Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
 /// The first file of the game that is not there
@@ -47,6 +47,9 @@ pub fn hands() -> [f64; 3] { let t = own("controls.txt").and_then(|f| fs::read_t
 pub fn keys() -> Option<String> { fs::read_to_string(own("keys.txt")?).ok() }
 pub fn keep_keys(text: &str) -> Result<(), String> { let f = own("keys.txt").ok_or("the program does not know where it is")?; fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display())) }
 pub fn keep_hands(v: [f64; 3]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
+/// The level of the boost's bar, 0-3 (boost.rs)
+pub fn bar() -> usize { env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
+pub fn keep_bar(level: usize) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("boost.txt"), level.to_string()); } }
 pub fn keep_loudness(v: [f64; 7]) { if let Some(f) = own("sound.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one

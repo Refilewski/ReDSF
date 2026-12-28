@@ -39,7 +39,28 @@ DRIVES = {
     "slalom": (7, lambda t: (1, 0, 0 if t < 2.5 else math.copysign(1, math.sin((t - 2.5) * 4)), 0)),
     "handbrake": (6, lambda t: (1, 0, 0, 0) if t < 3 else (0, 0, 1, 1) if t < 3.8 else (1, 0, 0, 0)),
     "coasting": (5, lambda t: (0, 0, 0, 0)),
+    "boost": (6, lambda t: (1, 0, 0, 2 if 3 <= t < 4.5 else 0)),
+    "ram": (7.5, lambda t: (1, 0, 0, 4 if 3 <= t < 4.6 else 0)),
 }
+
+
+# Shift: parts of (seconds, ahead, to the right, turn, height of the game or None). Every flight begins with the way up out of a standing car
+FLIGHTS = {
+    "shift-street": [(1.5, 0, 0, 0, 1), (.8, 1, 0, 0, None), (1, 0, 0, 0, None), (.6, 0, 1, 0, None), (1, 0, 0, 0, None), (.6, 0, 0, 1, None), (1, 0, 0, 0, None)],
+    "shift-high": [(1, 0, 0, 0, 1), (1.7, 0, 0, 0, 3), (1, 1, 0, 0, None), (.8, 0, 0, 0, None), (1, 0, 1, 0, None), (.8, 0, 0, 0, None), (1.7, 0, 0, 0, 4), (1, 1, 1, 0, None), (1, 0, 0, 0, None)],
+    "shift-down": [(1, 0, 0, 0, 1), (2, 0, 0, 0, 3), (3, 0, 0, 0, 1)],
+    "shift-top": [(1, 0, 0, 0, 1), (1.5, 0, 0, 0, 3), (1.5, 0, 0, 0, 4), (2.6, 0, 0, 0, 5), (.5, 0, 0, 0, None), (3.2, 0, 0, 0, 4), (1.7, 0, 0, 0, 3)],
+}
+VIEWS = ["Normal", "Bonnet", "Bumper", "DriverEye"]  # the game's names of the cameras of the car, in the order of our engine
+SPRING = {0: (2, 1), 3: (3, .5)}  # cameras that feel a blow: how fast they come back, how much of it they get
+def clean(t): return (1., 0, 0, 0) if t < 3 else (.6, 0, .3 if t < 3.6 else -.3 if t < 4.8 else .3 if t < 5.4 else 0, 0) if t < 6 else (0, 1, 0, 0)
+def wall(t): return (1., 0, 0, 0) if t < 3 else (.6, 0, .6 if t < 4 else -.6 if t < 5 else 0, 0) if t < 5.5 else (0, 1, 0, 0)
+def around(t): return (1, 0, 0) if t < .8 else (0, 0, 0) if t < 1.6 else (-1, 0, 0) if t < 2.4 else (0, 0, 0) if t < 3 else (0, -1, 0) if t < 3.6 else (0, 0, 0) if t < 4.4 else (.5, .5, 0) if t < 5.2 else (0, 0, 1) if t < 5.8 else (0, 0, 0)
+def ahead(t): return 0, 0, 0
+DRIVES = {"clean": (clean, ahead, 7.5), "wall": (wall, ahead, 7), "look": (lambda t: (.5, 0, 0, 0), around, 6.8)}  # the cameras of the car: driving, looking, seconds
+
+ROW = 40  # numbers for each step of the camera of Shift, from the bridge
+HEIGHT = {1: 0, 3: 1, 4: 2, 5: 3}  # the game's heights and ours; its second one stays shut
 
 
 def plan(seconds, f):
@@ -53,7 +74,10 @@ def track(raw, early=False):
     """early: the game writes the motion of the car from before the step, we from after it, so it comes from the next entry. Steering, throttle and angle of the wheels are already from this one"""
     r = np.frombuffer(raw, "<f4").reshape(-1, STEP // 4).astype(float)
     if early: r, then = r[:-1].copy(), r[1:]; c = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, *range(16, 23)]; r[:, c] = then[:, c]
-    return {"pos": r[:, 12:15], "z": r[:, 8:11], "y": r[:, 4:7], "vel": r[:, 16:19], "ang": r[:, 20:23], "wheel": r[:, 23] * 180 / 2048, "stick": r[:, 3], "gas": r[:, 7]}
+    return {"pos": r[:, 12:15], "z": r[:, 8:11], "y": r[:, 4:7], "vel": r[:, 16:19], "ang": r[:, 20:23], "wheel": r[:, 23] * 180 / 2048, "stick": r[:, 3], "gas": r[:, 7], "rpm": r[:, 15], "gear": r[:, 19]}  # the last two only from our engine
+
+
+ABILITY = {2: "nitro", 4: "ram"}  # bits of the last number of a plan; 1 is the handbrake
 
 
 def table(rows):
@@ -183,7 +207,7 @@ class Pair:
                 if not was: self.lua("DSF.time(1)")
             game["dist"] = np.where(alpha > 1e-4, NEAR / (alpha + FAR), 0); h, w = full.shape[:2]
             self.ours(f"style {self.style} mood={self.lua('return DSF.mood()')} film={0 if self.console else 2} frame=1")
-            self.ours("grain {} {}".format(*console.GRAIN if self.console else (.5, .5))); self.same(); self.ours("eye " + " ".join(f"{v:.7f}" for v in eye)); pre = f"{tmp}/n".replace("\\", "/")
+            self.ours("grain {} {}".format(*console.GRAIN if self.console else (.5, .5))); self.same(); self.ours("air 3"); self.ours("eye " + " ".join(f"{v:.7f}" for v in eye)); pre = f"{tmp}/n".replace("\\", "/")
             for l in need:
                 self.ours(f"light {l}"); self.ours(f"shot {w}x{h} {pre}{l}"); ours[l] = views.half(views.load(f"{pre}{l}-light.raw")[..., :3])
                 if l == "all": ours["picture"] = views.half(views.load(f"{pre}{l}-frame.raw")[..., :3]); d = views.load(f"{pre}{l}-depth.raw")[::2, ::2, 0]; ours["dist"] = np.where(d > 0, .2 / np.maximum(d, 1e-9), 0)
@@ -198,10 +222,22 @@ class Pair:
         Rows: (time, metres apart, game, ours), where game and ours are (km/h, heading, angle of the wheels, turning per second)"""
         raw, n = plan(seconds, f); OUT.mkdir(exist_ok=True); self.lua("return DSF.quiet(true)"); self.lua("DSF.time(1)")
         try:
-            wait(self.still, 4, "The car in the game is moving, teleport first."); self.same(); bridge.ask(bridge.PLAN, raw + raw[-16:])
-            wait(lambda: len(bridge.ask(bridge.TRACK)) >= (n + 1) * STEP, n * .04 * 2 + 5, "The game did not finish the whole drive.")
+            wait(self.still, 4, "The car in the game is moving, teleport first."); self.same(); e = np.frombuffer(raw, "<u4").reshape(-1, 4).copy(); keys = e[:, 3].copy(); e[:, 3] &= 1; clean = e.tobytes(); bridge.ask(bridge.PLAN, clean + clean[-16:]); done = [0]; pressed = []
+
+            def driven():  # the boost and the ram have no place in the plan of the bridge: Lua presses and lets go when their time comes
+                at = len(bridge.ask(bridge.TRACK)) // STEP; now = int(keys[min(at, n - 1)])
+                for bit, name in ABILITY.items():
+                    if (now ^ done[0]) & bit: self.lua(f'return tostring(AbilityController.startAbility("{name}", function() end, localPlayer.localID))' if now & bit else f'return tostring(AbilityController.stopAbility("{name}", localPlayer.localID))')
+                if now != done[0]: pressed.append(at)
+                done[0] = now; return at >= n + 1
+            wait(driven, n * .04 * 2 + 5, "The game did not finish the whole drive.")
             game = track(bridge.ask(bridge.TRACK)[:(n + 1) * STEP], early=True); self.whole = bridge.ask(bridge.WHOLE)  # the whole body before each step and after it, 0x1400 bytes each
         finally: bridge.ask(bridge.PLAN); self.lua("DSF.quiet(false)")
+        if keys.max() > 1:  # Lua comes a beat or two late, so ours starts and ends exactly when the game did: the pressure of the boost (+0xAC), the throw of the ram
+            blow = np.frombuffer(self.whole, "<f4").reshape(-1, 0x500)[1::2, 0xAC // 4]; fast = np.linalg.norm(game["vel"], axis=1); e[:, 3] = keys & 1
+            e[:len(blow), 3] |= (blow[:n] >= .99).astype("<u4") * 2
+            if (keys & 4).any(): e[pressed[0]:int(np.argmax(np.diff(fast))) + 1, 3] |= 4
+            raw = e.tobytes()
         with tempfile.TemporaryDirectory(prefix="dsf-pair-") as tmp:
             a, b = (f"{tmp}/{x}".replace("\\", "/") for x in ("plan", "track"))
             with open(a, "wb") as o: o.write(raw)
@@ -210,6 +246,76 @@ class Pair:
         self.track = game, ours
         at = lambda c, i: (np.linalg.norm(c["vel"][i]) * 3.6, math.degrees(math.atan2(c["z"][i][0], c["z"][i][2])), c["wheel"][i], math.degrees(c["ang"][i] @ c["y"][i]))
         return [((i + 1) * .04, float(np.linalg.norm(game["pos"][i] - ours["pos"][i])), at(game, i), at(ours, i)) for i in [*range(0, n, max(1, n // 12)), n - 1]]
+
+    def flight(self, parts):
+        """The same flight in Shift from the same car in both programs, step by step every 1/120 s. The stick is put in by the bridge, the heights by Lua; ours changes them in exactly the step in which the game did.
+        Rows: (time, metres between the eyes, degrees between the directions, game, ours), where game and ours are (metres above the middle, behind it, angle of view across, lean)"""
+        stick, keys = [], []
+        for seconds, ahead, side, turn, height in parts: keys += [(len(stick), height)] * (height is not None); stick += [(ahead, side, turn)] * round(seconds * 120)
+        self.lua("return DSF.quiet(true)"); self.lua("DSF.time(1)")
+        try:
+            wait(self.still, 4, "The car in the game is moving, teleport first."); self.same(); bridge.ask(bridge.FLY, b"".join(struct.pack("<3f", *s) for s in stick)); self.lua(f"localPlayer:SetZapLevel({keys.pop(0)[1]})")
+            def flown():
+                d = bridge.ask(bridge.FLOWN); at = int(struct.unpack_from("<f", d, len(d) - ROW * 4 + 128)[0]) if d else 0
+                if keys and at >= keys[0][0]: self.lua(f"localPlayer:SetZapLevel({keys.pop(0)[1]})")
+                return at >= len(stick) - 1
+            wait(flown, len(stick) / 120 * 1.5 + 4, "The game did not finish the whole flight."); r = np.frombuffer(bridge.ask(bridge.FLOWN), "<f4").reshape(-1, ROW).astype(float)
+        finally: bridge.ask(bridge.FLY); self.lua("DSF.quiet(false)")
+        level = np.array([HEIGHT.get(int(x), 0) for x in r[:, 25]])
+        for i in np.flatnonzero(np.diff(level)) + 1:  # the wish comes some steps before the first movement
+            moved = np.flatnonzero(np.abs(np.diff(r[i - 1:, 37])) > .01)
+            if len(moved): level[i:i + moved[0]] = level[i - 1]
+        raw = b"".join(struct.pack("<4f", *r[i, 34:37], level[i]) for i in range(len(r)))
+        with tempfile.TemporaryDirectory(prefix="dsf-pair-") as tmp:
+            a, b = (f"{tmp}/{x}".replace("\\", "/") for x in ("plan", "track"))
+            with open(a, "wb") as o: o.write(raw)
+            self.ours(f"fly {a} {b} new")
+            with open(b, "rb") as o: ours = np.frombuffer(o.read(), "<f4").reshape(-1, 12).astype(float)
+        self.ours("ashore"); self.flown = r, ours; apart = np.linalg.norm(r[:, 12:15] - ours[:, :3], axis=1); turned = np.degrees(np.arccos(np.clip((-r[:, 8:11] * ours[:, 3:6]).sum(1), -1, 1)))
+        across = np.degrees(2 * np.arctan(np.tan(np.radians(ours[:, 6]) / 2) * 16 / 9)); game = np.c_[r[:, 13] - r[:, 17], np.hypot(r[:, 12] - r[:, 16], r[:, 14] - r[:, 18]), np.degrees(r[:, 23]), np.degrees(r[:, 22])]
+        mine = np.c_[ours[:, 1] - r[:, 17], np.hypot(ours[:, 0] - r[:, 16], ours[:, 2] - r[:, 18]), across, np.degrees(ours[:, 7])]; self.worst = apart, turned, np.abs(game - mine), r[:, 13] - r[:, 17]
+        return [(i / 120, apart[i], turned[i], game[i], mine[i]) for i in range(0, len(r), 36)]
+
+
+    def gaze(self, camera, plan_, look, seconds):
+        """One of the game's cameras of the car (0 behind it, 1 bonnet, 2 bumper, 3 the driver's eyes) during a drive, step by step every 1/120 s, and ours fed with the same motion of the car: only the cameras are compared, not the driving.
+        plan_: as in drive(); look(t): the stick for looking around (to the side, ahead, 1 = look back)"""
+        raw, n = plan(seconds, plan_); OUT.mkdir(exist_ok=True); self.lua("return DSF.quiet(true)"); self.lua(f'DSF.time(1) setActiveCamera("{VIEWS[camera]}", localPlayer.localID)'); time.sleep(1.2)
+        try:
+            wait(self.still, 4, "The car in the game is moving, teleport first."); self.same()
+            bridge.ask(bridge.GAZE, struct.pack("<f", camera) + b"".join(struct.pack("<3f", *look(i / 120)) for i in range(round(seconds * 120)))); bridge.ask(bridge.PLAN, raw + raw[-16:])
+            wait(lambda: len(bridge.ask(bridge.GAZED)) >= round(seconds * 120) * 320, seconds * 2 + 5, "The game did not finish the drive for its camera."); r = np.frombuffer(bridge.ask(bridge.GAZED), "<f4").reshape(-1, 80).astype(float); m = r[:, 18:34].reshape(-1, 4, 4); r[:, 30:33] += np.einsum("ni,nij->nj", np.tile(self.com[self.car[0]], (len(r), 1)), m[:, :3, :3])  # the pose is that of the model; the physics and our engine count from the centre of mass
+        finally: bridge.ask(bridge.GAZE); bridge.ask(bridge.PLAN); self.lua('DSF.quiet(false) setActiveCamera("Normal", localPlayer.localID)')
+        self.gazed = r, self.again(camera, r); return self.gazed
+
+    def again(self, camera, r):
+        """A recording of the game's camera once more through our engine; the game is not needed. Blows are not guessed from the motion: what the game's own camera felt goes into ours"""
+        q = r.copy(); q[:, 56:59] = 0
+        if camera in SPRING:
+            home, part = SPRING[camera]; at, v = r[:, 56:59], r[:, 59:62]; blow = (v[1:] + home * at[:-1] * .2) / .8 - v[:-1]; blow[np.linalg.norm(blow, axis=1) < .02] = 0
+            q[1:, 56:59] = np.einsum("nji,nj->ni", r[1:, 18:34].reshape(-1, 4, 4)[:, :3, :3], blow / part)
+        with tempfile.TemporaryDirectory(prefix="dsf-pair-") as tmp:
+            a, b = (f"{tmp}/{x}".replace("\\", "/") for x in ("plan", "track")); q.astype("<f4").tofile(a); self.ours(f"gaze {a} {b} {camera}"); return np.fromfile(b, "<f4").reshape(-1, 12).astype(float)
+
+
+def flights(rows, worst):
+    """Rows of Pair.flight as text. The eye's distance also in parts of its height, because a metre at 3500 m is nothing"""
+    apart, turned, rest, up = worst; out = ["   t s | apart m | look deg |     up m      |    behind m   | view across   | lean deg"]
+    for t, a, d, game, ours in rows: out.append(f"{t:6.2f} | {a:7.2f} | {d:8.2f} | " + " | ".join(f"{x:6.1f} {y:6.1f}" for x, y in zip(game, ours)))
+    out.append(f"on average {apart.mean():.2f} m apart ({(apart / np.maximum(up, 6)).mean() * 100:.1f} % of the height), at most {apart.max():.2f} m ({(apart / np.maximum(up, 6)).max() * 100:.1f} %); look {turned.mean():.2f}, at most {turned.max():.2f} degrees; angle of view at most {rest[:, 2].max():.2f}, lean {rest[:, 3].max():.2f} degrees")
+    return "\n".join(out)
+
+
+def gazed(game, ours):
+    """The game's camera of the car and ours, step by step: metres between the eyes, degrees between the directions, lean and angle of view in degrees"""
+    m = game[:, :16].reshape(-1, 4, 4)[:, :3, :3]; to = -m[:, 2]; left = np.cross([0, 1, 0], to); left /= np.linalg.norm(left, axis=1)[:, None]; lean = np.degrees(np.arctan2((m[:, 1] * left).sum(1), (m[:, 1] * np.cross(to, left)).sum(1)))
+    cut = np.linalg.norm(np.cross(to, ours[:, 3:6]), axis=1); look = np.degrees(np.arctan2(cut, (to * ours[:, 3:6]).sum(1))); view = np.degrees(2 * np.arctan(np.tan(np.radians(ours[:, 6]) / 2) * 16 / 9))
+    return np.linalg.norm(game[:, 12:15] - ours[:, :3], axis=1), look, abs(lean - np.degrees(ours[:, 7])), abs(np.degrees(game[:, 16]) - view)
+
+
+def gazes(name, camera, game, ours):
+    parts = [f"{what} {x.mean():.3f}, 95 of 100 below {np.percentile(x, 95):.3f}, at most {x.max():.3f} (at {x.argmax() / 120:.2f} s)" for what, x in zip(("eye m", "look deg", "lean deg", "view deg"), gazed(game, ours))]
+    return f"{name:6}{VIEWS[camera]:10}" + " | ".join(parts)
 
 
 if __name__ == "__main__":
@@ -220,6 +326,24 @@ if __name__ == "__main__":
             if not program.running(): print("Starting the game, this takes about a minute..."); bridge.enter(say=print)
             print("Teleport..."); p.car_in_game(car[0], car[2]); p.place_in_game(*at); print("Done.")
         except Problem as e: print(e); input("Enter closes this window.")
+        sys.exit()
+    if sys.argv[1:2] == ["shift"]:  # python pair.py shift [flight ...]: the camera of Shift, the game must stand in the city
+        try:
+            for name in sys.argv[2:] or FLIGHTS: p.change_car(); p.place(-1706.5, None, -4090.5, 107.5); rows = p.flight(FLIGHTS[name]); np.savez(OUT / f"{name}.npz", game=p.flown[0], ours=p.flown[1]); print(f"== {name}\n{flights(rows, p.worst)}", flush=True)
+        finally: p.close()
+        sys.exit()
+    if sys.argv[1:2] == ["cameras"]:  # python pair.py cameras [again] [drive ...]: the four cameras of the car. again: the recordings kept in out/ through our engine, without the game
+        kept = "again" in sys.argv[2:]; names = [n for n in sys.argv[2:] if n != "again"] or DRIVES
+        try:
+            if not kept: p.change_car()
+            else: p.ours("car 62 0 0")
+            for name in names:
+                for k in range(4):
+                    file = OUT / f"view-{name}-{k}.npz"
+                    if kept: r = np.load(file)["game"]; o = p.again(k, r)
+                    else: p.place(-1706.5, None, -4090.5, 107.5); r, o = p.gaze(k, *DRIVES[name]); np.savez(file, game=r, ours=o)
+                    print(gazes(name, k, r, o), flush=True)
+        finally: p.close()
         sys.exit()
     try: print(p.change_car(), p.place()); print(p.shoot(sys.argv[1:] or ["picture", "light", "shadows", "ao"]))
     finally: p.close()

@@ -42,7 +42,7 @@ impl Game {
     }
     /// The key: the next hint. What is near comes first
     pub fn give_hint(&mut self) {
-        if self.above.is_some() { self.goals.card = Some(("Shift".into(), self.above_help(), 8.)); return; }
+        if self.above.is_some() { let t = self.above_help(); let long = 8f64.max(t.len() as f64 * 0.075); self.goals.card = Some(("Shift".into(), t, long)); self.unfold(); return; }
         let c = &self.controls; let k = |a| c.name(a); let me = self.car.pos; let ahead = self.car.z;
         let way = |p: V3| { let d = sub(p, me); let side = dot(d, dsf::roads::right(norm([ahead[0], 0., ahead[2]]))); let on = d[0] * ahead[0] + d[2] * ahead[2]; format!("{} m {}{}", (d[0].hypot(d[2]) / 10.).round() * 10., if on.abs() > side.abs() { if on > 0. { "ahead" } else { "behind you" } } else if side > 0. { "to the right" } else { "to the left" }, if d[1] > 8. { ", higher up" } else if d[1] < -8. { ", lower down" } else { "" }) };
         let near = |a: &V3, b: &V3| len(sub(*a, me)).total_cmp(&len(sub(*b, me)));
@@ -51,8 +51,9 @@ impl Game {
         if let Some(p) = token { all.push(("Film tokens", format!("The closest one is {}. Each is worth {}.", way(p), money(progress::WORTH)))); }
         if let Some(d) = house { all.push(("Garage for sale", format!("{}, {}: {}. You have {}.", dsf::data::plain(&d.name), way(d.at), if d.price == 0 { "free".into() } else { money(d.price) }, money(self.goals.got.money)))); }
         all.extend([("Shift", format!("{}: up over the city, and down into another car.", k(Action::Shift))), ("Boost and ram", format!("Hold {} for the boost. Hold {} and let go to ram.", k(Action::Boost), k(Action::Ram))), ("Repair", "Drive into a garage of your own, or choose Repair the car in the menu.".into())]);
-        let i = self.goals.hint % all.len(); self.goals.hint += 1; let (t, s) = all.swap_remove(i); self.goals.card = Some((t.into(), s, 8.));
+        let i = self.goals.hint % all.len(); self.goals.hint += 1; let (t, s) = all.swap_remove(i); self.goals.card = Some((t.into(), s, 8.)); self.unfold();
     }
+    fn unfold(&self) { if let Some(s) = &self.sound { s.ui(sound::NOTE[0]); } }
     /// The garages seen from above in Shift, through everything and always as large
     pub fn landmarks(&self, (eye, at, fov): (V3, V3, f64)) -> Vec<Sign> {
         let Some(s) = self.above.as_ref().filter(|a| a.shift.level > 0) else { return vec![] }; let d = norm(sub(at, eye)); let x = dsf::roads::right(norm([d[0], 0., d[2]])); let y = cross(x, d); let y = if y[1] < 0. { mulk(y, -1.) } else { y }; let tall = (fov.to_radians() / 2.).tan(); let (w, h) = self.screen.desk(); let wide = tall * w as f64 / h as f64; let a = s.shift.much();

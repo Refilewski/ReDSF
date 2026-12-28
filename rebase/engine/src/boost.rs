@@ -1,35 +1,40 @@
 //! The boost and its bar. The numbers are the game's own, from its scripts: nitroAbility, abilityConstants ("single"), scoreSystemAbility and zapSettings.
-//! The upgrades bought in the game are left out: bars of 120, 140 and 160 points are used up at 38, 32 and 28 a second, and fill 1.2, 1.4 and 1.6 times faster.
+//! The game sells two upgrades of the bar with three levels each, for its size and for how fast it fills. Here one level stands for both and is chosen in the menu, until they can be bought.
 //! What the pressure does to the car is in vehicle.rs (0x8BBE30).
 use crate::{math::*, vehicle::Vehicle};
-pub const FULL: f64 = 100.;
-/// Points needed to start, and used up in a second
-const START: f64 = 10.; const USE: f64 = 60.;
+/// By level: points in a full bar, points used up in a second, how many times faster it fills
+const SIZE: [f64; 4] = [100., 120., 140., 160.]; const USE: [f64; 4] = [60., 38., 32., 28.]; const FILLS: [f64; 4] = [1., 1.2, 1.4, 1.6];
+/// Points needed to start
+const START: f64 = 10.;
 /// Points that come back in a second, by how many there are
 fn back(points: f64) -> f64 { if points >= 100. { 11. } else if points >= 15. { 9. } else { 7. } }
 
-pub struct Boost { pub points: f64, pub on: bool, held: bool, /* metres in the air */ hop: f64 }
-impl Default for Boost { fn default() -> Boost { Boost { points: FULL, on: false, held: false, hop: 0. } } }
+pub struct Boost { pub level: usize, pub points: f64, pub on: bool, held: bool, /* metres in the air */ hop: f64 }
+impl Default for Boost { fn default() -> Boost { Boost::of(0) } }
 impl Boost {
+    pub fn of(level: usize) -> Boost { let level = level.min(3); Boost { level, points: SIZE[level], on: false, held: false, hop: 0. } }
+    pub fn full(&self) -> f64 { SIZE[self.level] }
+    /// How long a full bar lasts, in seconds
+    pub fn lasts(&self) -> f64 { SIZE[self.level] / USE[self.level] }
     /// held: the key; can: nothing is in the way (a wreck, the sea); air: metres covered in this step without touching the road. Every start needs a new press
     pub fn step(&mut self, held: bool, can: bool, ahead: bool, air: Option<f64>, dt: f64) -> bool {
         self.hop = air.map_or(0., |d| self.hop + d); let new = held && !self.held; self.held = held;
         if self.on && (!held || !can || self.points < 1. || self.hop > 5.) { self.on = false; } else if new && can && ahead && self.points >= START { self.on = true; }
-        self.points = if self.on { (self.points - USE * dt).max(0.) } else { (self.points + back(self.points) * dt).min(FULL) }; self.on
+        self.points = if self.on { (self.points - USE[self.level] * dt).max(0.) } else { (self.points + back(self.points) * FILLS[self.level] * dt).min(self.full()) }; self.on
     }
 }
 
 /// The ram: held it charges, let go it throws the car ahead, then the car is braked back to about the way it would have made anyway.
-/// Numbers: `ramAbility` in the game's scripts; what is done with them: 0x7AB5B0 and 0x7AAE50 in Driver.exe, read, not measured in the running game.
-/// From the code: extraSpeed is in m/s; the throw comes at once; damageScale is missing in the scripts, so it stays 0: the ramming car itself is not damaged (a guess from the name)
-const CHARGE: f64 = 1.5; const EXTRA: f64 = 30.; const THROW: f64 = 0.4; const PULL: f64 = 0.25; const SLOWEST: f64 = 5.; const DAMP: f64 = 0.1; const PARACHUTE: f64 = 2.5; const HOP: f64 = 5.;
+/// Numbers: `ramAbility` in the game's scripts; what is done with them: 0x7AB5B0 and 0x7AAE50 in Driver.exe, read; the speeds measured in the running game on 2026-12-28.
+/// From the code: extraSpeed is in m/s, but the car gets only REAL of it (17.3 m/s at full charge, with two cars, and the same part at a charge of 0.55; why was not found); the throw comes at once; damageScale is missing in the scripts, so it stays 0: the ramming car itself is not damaged (a guess from the name)
+const CHARGE: f64 = 1.5; const EXTRA: f64 = 30. * REAL; const REAL: f64 = 0.577; const THROW: f64 = 0.4; const PULL: f64 = 0.25; const SLOWEST: f64 = 5.; const DAMP: f64 = 0.1; const PARACHUTE: f64 = 2.5; const HOP: f64 = 5.;
 /// Points to start, and for each second of holding
 const PRICE: f64 = 20.; const HOLD: f64 = 8.;
 /// How much harder the hit car is damaged
 pub const HARDER: f64 = 1.2;
 
 #[derive(Clone, Copy, PartialEq, Default, Debug)] pub enum Now { #[default] Idle, Charge, Throw, Brake }
-/// t: seconds in this part; charge: 0 to 1; from: speed before the throw; at: where it began; aim: the speed that the brake goes down to; much: what it takes off
+/// t: seconds in this part; charge: 0 to 1; from: the speed when the charge began, or before the throw if that was lower: it comes back to it (0x7AAE50); at: where it began; aim: the speed that the brake goes down to; much: what it takes off
 #[derive(Default)] pub struct Ram { pub now: Now, pub charge: f64, t: f64, held: bool, from: f64, at: V3, aim: f64, much: f64 }
 impl Ram {
     pub fn busy(&self) -> bool { matches!(self.now, Now::Charge | Now::Throw) }
@@ -39,12 +44,12 @@ impl Ram {
     pub fn step(&mut self, held: bool, can: bool, bar: &mut Boost, car: &mut Vehicle, dt: f64) {
         let new = held && !self.held; self.held = held; self.t += dt; let fast = len(car.vel);
         match self.now {
-            Now::Idle => if new && can && bar.points >= PRICE && car.speed() > SLOWEST { bar.points -= PRICE; *self = Ram { now: Now::Charge, held, ..Ram::default() }; },
+            Now::Idle => if new && can && bar.points >= PRICE && car.speed() > SLOWEST { bar.points -= PRICE; *self = Ram { now: Now::Charge, held, from: fast.max(10.), ..Ram::default() }; },
             Now::Charge => {
                 if !can || bar.hop > 5. { *self = Ram { held, ..Ram::default() }; return; }
                 self.charge = (self.t / CHARGE).min(1.); bar.points = (bar.points - HOLD * dt).max(0.);
                 if self.t <= CHARGE && fast < TOP { car.vel = add(car.vel, car.z, EXTRA * PULL * dt / CHARGE); }
-                if !held || bar.points <= 0. { self.from = fast.max(10.); self.at = car.pos; self.now = Now::Throw; self.t = 0.; car.vel = add(car.vel, car.z, EXTRA * self.charge); }
+                if !held || bar.points <= 0. { self.from = fast.max(10.).min(self.from); self.at = car.pos; self.now = Now::Throw; self.t = 0.; car.vel = add(car.vel, car.z, EXTRA * self.charge); }
             }
             Now::Throw => {
                 // it keeps to its line: turning and sliding sideways die out, a tenth in each 1/120 s
@@ -70,12 +75,13 @@ const TOP: f64 = 71.526;
         for _ in 0..720 { assert!(!b.step(true, true, true, None, dt), "started again without a new press"); } assert!(b.points > 20.);
         b.points = 5.; b.step(false, true, true, None, dt); assert!(!b.step(true, true, true, None, dt), "started with too little");
         b.points = 50.; b.step(false, true, true, None, dt); assert!(b.step(true, true, true, None, dt)); assert!(b.step(true, true, true, Some(4.), dt) && !b.step(true, true, true, Some(4.), dt), "in the air");
-        t = 0.; b.points = 0.; while b.points < FULL { b.step(false, true, true, None, dt); t += dt; } println!("full again in {t:.1} s"); assert!((t - 11.6).abs() < 0.2, "{t}");
+        t = 0.; b.points = 0.; while b.points < b.full() { b.step(false, true, true, None, dt); t += dt; } println!("full again in {t:.1} s"); assert!((t - 11.6).abs() < 0.2, "{t}");
+        for (level, long) in [(1, 3.13), (2, 4.34), (3, 5.68)] { let mut b = Boost::of(level); t = 0.; while b.step(true, true, true, None, dt) { t += dt; } assert!((t - long).abs() < 0.03, "{level}: {t}"); while b.points < b.full() { b.step(false, true, true, None, dt); } assert_eq!(b.points, 100. + 20. * level as f64); }
     }
     /// A miss: charged for 1.5 s, thrown, braked back. Then a short press, too few points and a tie with the steps of the physics. Needs the game
     #[test] fn thrown() {
         use crate::vehicle::*; let Ok(dir) = crate::data::need_game() else { return }; let c = crate::data::garage(&dir).unwrap().load(62, 0).unwrap();
-        for (hold, least) in [(1.5, 29.), (0.75, 14.)] {
+        for (hold, least) in [(1.5, 17.), (0.75, 8.4)] {
             let mut v = Vehicle::new(&c.drive, &Flat); v.rolling(20., 2); v.vel = mulk(v.z, 20.); let (mut b, mut r) = (Boost::default(), Ram::default()); let (mut most, mut before, mut parts) = (0f64, 0., vec![]);
             for i in 0..1200 { let was = r.now; let held = (i as f64) < hold * 240.; if held { before = v.speed(); } r.step(held, true, &mut b, &mut v, STEP); if r.now != was { parts.push((r.now, (i as f64 * STEP * 100.).round() / 100., (v.speed() * 3.6).round())); } v.step(&Flat, Input { gas: 1., ..Input::default() }); most = most.max(v.speed()); }
             println!("held {hold} s: {:.0} km/h before, {:.0} at most, {parts:?}, points left {:.0}", before * 3.6, most * 3.6, b.points); assert!(most > before + least - 2. && most < before + least + 3. && r.now == Now::Idle && parts.len() == 4, "{parts:?}"); assert!((b.points - (80. - 8. * hold)).abs() < 0.2);
@@ -103,6 +109,6 @@ const TOP: f64 = 71.526;
     /// How much of the car's state a head-on crash into a house takes, and a scrape. Needs the game
     #[test] fn crashes() {
         let Ok(dir) = crate::data::need_game() else { return }; let c = crate::data::garage(&dir).unwrap().load(62, 0).unwrap(); let mut was = 0.;
-        for kmh in [20., 50., 100., 160.] { let mut d = crate::damage::Damage::new(&[], &c.drive); d.blow([0., 0.3, 2.3], [0., 0., -1.], kmh / 3.6, None); println!("into a wall at {kmh} km/h: {:.0} % of the car", d.total * 100.); assert!(d.total > was && d.total < 0.8); was = d.total; }
+        for kmh in [20., 50., 100., 160.] { let mut d = crate::damage::Damage::new(&[], &c.drive); d.blow([0., 0.3, 2.3], [0., 0., -1.], kmh / 3.6, false, None); println!("into a wall at {kmh} km/h: {:.0} % of the car", d.total * 100.); assert!(d.total > was && d.total < 0.8); was = d.total; }
     }
 }

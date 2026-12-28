@@ -42,9 +42,9 @@ State tags are set by staff only, and are the same words on the site.
 | `#driver-ui` | Driving, Shift, Missions, Menus, Garage, Film director, Online | Missing, Partly, Complete, In ReDSF |
 | `#how-the-game-works` | Driving, Police, Shift, Missions, Controls, Picture, Cars, City | |
 | `#reverse-engineering` | Files, Driver.exe, Interface, Scripts, Tools, Question | Confirmed, Guess |
-| `#bugs` | Crash, Picture, Driving, Sound, Controls, Menu | Need more info, Confirmed, Fixed in next, Fixed |
+| `#bugs` | Crash, Picture, Driving, Sound, Controls, Menu, Windows, Linux, macOS, Android | Need more info, Confirmed, Fixed in next, Fixed |
 | `#ideas` | Picture, Driving, Cars, Interface, Mods, Online | Planned, Done, Not now |
-| `#does-it-run` | GeForce, Radeon, Intel, Linux, Steam Deck, ARM64 | Works, Problems, Does not start |
+| `#does-it-run` | Windows, Linux, macOS, Android, Steam Deck, ARM64, GeForce, Radeon, Intel | Works, Problems, Does not start |
 
 ## What a post should have
 
@@ -99,6 +99,7 @@ One post in `#driver-ui` for each row, and one pinned post with the whole table.
 | Staff | sets state tags, moderates |
 | UI Hunter | added a missing picture |
 | Tester | wrote in `#does-it-run` or reported a confirmed bug |
+| Windows, Linux, macOS, Android | chosen by everybody at the entrance, "What do you play on?" (the user, 2026-12-28); no rights. At macOS and Android it says "Nothing to download yet": change it when there is something |
 
 ## Texts (posted 2026-12-28; the four rules stand in `#rules`)
 

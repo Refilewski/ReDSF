@@ -1,19 +1,23 @@
 // dsf_bridge.dll: a bridge to the running Driver.exe 1.04 (PC). attach.exe loads it, also a new version in place of an old one without restarting the game; it writes nothing to the game's folder.
-// Five things, all through the pipe \\.\pipe\dsf-bridge (this computer only):
+// Six things, all through the pipe \\.\pipe\dsf-bridge (this computer only):
 //   1. Lua: a text run in the game's Lua, in the game's thread, between its own calls.
 //   2. Picture: a list of the drawing passes of a frame, and any of them or the finished frame saved to a file.
 //   3. Driving: throttle, brake and steering of the player's car put in before the physics step (on request).
 //   4. Menu: straight into the game, and an answer to the message about Ubisoft's server.
 //   5. Which functions of the game run for the first time (code/live.py).
+//   6. Shift: the player's stick put in, the camera written down after each of its steps (1/120 s).
+//   7. The cameras of the car: where to look put in (as a stick), the camera and the car written down after each step (1/120 s).
 // Message: u32 kind, u32 length, content. Answer: u32 state (0 = good), u32 length, content.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <tlhelp32.h>
 #include <d3d9.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#include <initializer_list>
 #include <intrin.h>
 #include <string>
 #include <vector>
@@ -345,6 +349,64 @@ void __fastcall hookSteer(uint32_t self) {
   steering(self);
 }
 
+// ---- 6. Shift: the stick of the player for each step of the input (0x7BA580, 1/120 s), and the camera after each of its own steps (0x5B9BF0), also on the way between two heights ----
+struct Stick { float ahead, side, turn; }; std::vector<Stick> fly_; std::string flown_; volatile LONG flyAt_ = -1; typedef void(__thiscall* PlainFn)(uint32_t); PlainFn stick_, aloft_;
+uint32_t shift() { return rd(rd(kEngine) + 0x678); }           // the part for player 0
+void __fastcall hookStick(uint32_t self) {
+  stick_(self); LONG i = flyAt_; if (i < 0 || self != shift() + 0xC4) return;
+  EnterCriticalSection(&lock_);
+  if (i < (LONG)fly_.size()) { Stick s = fly_[i]; memcpy((void*)(self + 0x28), &s, sizeof s); *(uint8_t*)(self + 0x23) = s.side || s.ahead || s.turn; flyAt_ = i + 1; } else flyAt_ = -1;
+  LeaveCriticalSection(&lock_);
+}
+void __fastcall hookAloft(uint32_t self) {
+  aloft_(self); LONG i = flyAt_; uint32_t s = shift(); if (i < 0 || rd(s + 0xEDC) != self) return;
+  static LARGE_INTEGER hz; LARGE_INTEGER now; if (!hz.QuadPart) QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&now);
+  float r[40]; copy(r, self + 0x108, 64); copy(r + 16, self + 0x49C, 12); copy(r + 19, self + 0x4BC, 12); copy(r + 22, self + 0x4D8, 4); copy(r + 23, self + 0x1E0, 4);
+  r[24] = (float)(int)rd(s + 0x3B0); r[25] = (float)(int)rd(s + 0x3B4); r[26] = (float)(int)rd(s + 0x3B8); copy(r + 27, s + 0x3BC, 4); copy(r + 28, s + 0x420, 12); r[31] = (float)(int)rd(s + 0x440);
+  r[32] = (float)i; r[33] = (float)fmod((double)now.QuadPart / hz.QuadPart, 4096.); copy(r + 34, s + 0xC4 + 0x28, 12); copy(r + 37, s + 0x590, 4); copy(r + 38, s + 0xAF4, 4); copy(r + 39, self + 0x4A0, 4);
+  EnterCriticalSection(&lock_); if (flown_.size() < 120 * 120 * sizeof r) flown_.append((char*)r, sizeof r); LeaveCriticalSection(&lock_);
+}
+
+// ---- 7. The cameras of the car: function 7 of each kind of camera is its step. A stick for looking around is put in where the cameras ask for their controls (0x861BE0; 0 to the side, 1 ahead, 0x8A look back) ----
+constexpr uint32_t kViews[5] = {0x00DE51E0, 0x00DE5290, 0x00DE59E8, 0x00DE52F8, 0x00DE53A8}; constexpr uint32_t kViewSteps[5] = {0x005B0A90, 0x005B0A90, 0x005CD7F0, 0x005B4AF0, 0x005B8D30}; constexpr float kViewNames[5] = {0, 0, 1, 2, 3};   // behind the car, the same, bonnet, bumper, driver's eyes: the numbers of our engine
+struct Gaze { float side, ahead, back; }; std::vector<Gaze> gaze_; std::string gazed_; volatile LONG gazeAt_ = -1; Gaze gazeNow_; float gazeKind_; bool viewed_;
+struct Fake { void** table; float value; } fakes_[4]; float __fastcall fakeValue(Fake* f) { return f->value; } void* fakeTable_[2] = {(void*)fakeValue, (void*)fakeValue};
+typedef void*(__thiscall* ControlFn)(uint32_t, void*, uint32_t); ControlFn control_;
+void* __fastcall hookControl(uint32_t self, void*, void** out, uint32_t id) {
+  uint32_t from = (uint32_t)_ReturnAddress(); int k = id == 0 ? 0 : id == 1 ? 1 : id == 0x8A ? 2 : id == 0x84 ? 3 : -1; // 0x84: the mouse, which stays still during a test
+  if (gazeAt_ < 0 || k < 0 || from < 0x005B0000 || from >= 0x005CF000) return control_(self, out, id);
+  fakes_[k] = {fakeTable_, k == 3 ? 0.f : (&gazeNow_.side)[k]}; *out = &fakes_[k]; return out;
+}
+void __fastcall hookView(uint32_t self) {
+  uint32_t table = rd(self); int k = 0; while (k < 4 && kViews[k] != table) k++;
+  LONG i = gazeAt_; bool mine = i >= 0 && kViewNames[k] == gazeKind_;
+  if (mine) { EnterCriticalSection(&lock_); if (i < (LONG)gaze_.size()) gazeNow_ = gaze_[i]; else { gazeAt_ = -1; mine = false; } LeaveCriticalSection(&lock_); }
+  ((PlainFn)kViewSteps[k])(self); uint32_t car = rd(self + 0x438), body = player(); if (!mine || !car || !body) return;
+  static LARGE_INTEGER hz; LARGE_INTEGER now; if (!hz.QuadPart) QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&now);
+  float r[80] = {}, v[4]; copy(r, self + 0x108, 64); copy(r + 16, self + 0x1E0, 4); r[17] = kViewNames[k];
+  copy(r + 18, ((uint32_t(__thiscall*)(uint32_t))0x008D5100)(car), 64); copy(r + 34, ((uint32_t(__thiscall*)(uint32_t))0x008D4470)(car), 12);
+  ((void(__thiscall*)(uint32_t, float*))0x008D4740)(car, v); memcpy(r + 37, v, 12); uint32_t down = rd(body + 0xDB0); r[40] = (float)(int)down;
+  if (down > 2) { ((void(__thiscall*)(uint32_t, float*))0x008ADCD0)(body, v); memcpy(r + 41, v, 12); }
+  ((void(__thiscall*)(uint32_t, float*))0x008ABC30)(body, v); memcpy(r + 44, v, 12); copy(r + 47, body + 0xD44, 12);
+  r[50] = (float)i; r[51] = (float)fmod((double)now.QuadPart / hz.QuadPart, 4096.); memcpy(r + 52, &gazeNow_, 12); copy(r + 55, body + 0xAC, 4);
+  // from 56 on what the camera remembers. Behind the car and driver's eyes: how far a shock moved it, how fast that goes, then single numbers
+  auto keep = [&](int at, std::initializer_list<uint32_t> fields) { for (uint32_t f : fields) copy(r + at++, self + f, 4); };
+  if (k < 2) keep(56, {0x4F0, 0x4F4, 0x4F8, 0x514, 0x518, 0x51C, 0x5DC, 0x5D0, 0x5F4, 0x62C, 0x53C, 0x56C, 0x55C, 0x600, 0x5E8, 0x614, 0x57C, 0x510, 0x534, 0x5E4, 0x5D8, 0x55C});
+  if (k == 2) keep(56, {0x558, 0x55C, 0x560, 0x57C, 0x580, 0x584, 0x540, 0x54C, 0x518, 0x528, 0x530});
+  if (k == 2 || k == 3) {                                                // when they read the stick again; how far the front is pushed in (its middle)
+    r[78] = (float)*(uint8_t*)(self + (k == 2 ? 0x5A0 : 0x521)); if (uint32_t dent = rd(car + 0x558)) r[79] = (*(float*)(dent + 0x18) + *(float*)(dent + 0x1C)) / 2;
+  }
+  if (k == 3) keep(56, {0x508, 0x51C, 0x4FC, 0x510, 0x47C, 0x480, 0x484});
+  if (k == 4) keep(56, {0x480, 0x484, 0x488, 0x4A4, 0x4A8, 0x4AC, 0x468, 0x4FC, 0x500, 0x43C, 0x440, 0x4C8, 0x474, 0x4A0, 0x4C4, 0x504, 0x470, 0x46C, 0x448, 0x44C, 0x450, 0x188, 0x18C, 0x190});
+  EnterCriticalSection(&lock_); if (gazed_.size() < 120 * 120 * sizeof r) gazed_.append((char*)r, sizeof r); gazeAt_ = i + 1; LeaveCriticalSection(&lock_);
+}
+bool views(bool on) {                                                // their steps in the tables of the classes
+  if (on == viewed_) return true;
+  for (int k = 0; k < 5; k++) if (rd(kViews[k] + 0x1C) != (on ? kViewSteps[k] : (uint32_t)hookView)) return false;
+  for (int k = 0; k < 5; k++) { auto at = (uint32_t*)(kViews[k] + 0x1C); DWORD p; if (!VirtualProtect(at, 4, PAGE_READWRITE, &p)) return false; *at = on ? (uint32_t)hookView : kViewSteps[k]; VirtualProtect(at, 4, p, &p); }
+  viewed_ = on; return true;
+}
+
 // ---- Menu: "the connection to the Ubisoft server was lost" (ID:249127) stops the game until Continue is pressed. We answer for the player, other messages stay. ----
 // Layout of the message page: dsf-enhanced (MIT), AutoAcknowledgeUbisoftServerLostPrompt.
 constexpr uint32_t kMessage = 0x0072AD80;
@@ -470,8 +532,20 @@ bool serve(uint32_t kind, std::string& in, std::string& out) {
     }
     int n = in.size() % 4 ? -1 : cover((uint32_t*)in.data(), in.size() / 4); out = n < 0 ? "bad addresses, or the code cannot be written to" : std::to_string(n); return n >= 0;
   }
+  if (kind == 11) {                                                  // plan of a flight in Shift: an array of Stick, empty = the end
+    static bool hooked; if (!hooked) hooked = !memcmp((void*)0x007BA580, "\x83\xEC\x10\x53\x56", 5) && !memcmp((void*)0x005B9BF0, "\x81\xEC\xB8\x00\x00\x00", 6) && jump(0x007BA580, (void*)hookStick, (void**)&stick_) && jump(0x005B9BF0, (void*)hookAloft, (void**)&aloft_, 0xE9, 6);
+    if (!hooked || in.size() % sizeof(Stick)) { out = "cannot take over the stick of Shift, or a bad plan"; return false; }
+    EnterCriticalSection(&lock_); fly_.assign((Stick*)in.data(), (Stick*)(in.data() + in.size())); if (!in.empty()) flown_.clear(); flyAt_ = fly_.empty() ? -1 : 0; LeaveCriticalSection(&lock_); return true;
+  }
+  if (kind == 12) { EnterCriticalSection(&lock_); out = flown_; LeaveCriticalSection(&lock_); return true; }   // 40 floats for each step of the camera
+  if (kind == 13) {                                                  // the cameras of the car: which one (0-3), then an array of Gaze; empty = the end
+    static bool hooked; if (!hooked) hooked = !memcmp((void*)0x00861BE0, "\x83\xEC\x08\x56\x57", 5) && jump(0x00861BE0, (void*)hookControl, (void**)&control_);
+    if (!hooked || !views(true) || (!in.empty() && in.size() % sizeof(Gaze) != 4)) { out = "cannot take over the cameras of the car, or a bad plan"; return false; }
+    EnterCriticalSection(&lock_); gazeAt_ = -1; gaze_.clear(); if (!in.empty()) { memcpy(&gazeKind_, in.data(), 4); gaze_.assign((Gaze*)(in.data() + 4), (Gaze*)(in.data() + in.size())); gazed_.clear(); gazeAt_ = 0; } LeaveCriticalSection(&lock_); return true;
+  }
+  if (kind == 14) { EnterCriticalSection(&lock_); out = gazed_; LeaveCriticalSection(&lock_); return true; }   // 80 floats for each step
   if (kind == 7) {                                                   // a new version of the bridge waits: give the game its code back and close the pipe. This library stays in memory, because a thread of the game may be in it right now
-    at_ = -1; gone_ = true; WaitForSingleObject(watch_, 2000); undo();
+    at_ = flyAt_ = gazeAt_ = -1; views(false); gone_ = true; WaitForSingleObject(watch_, 2000); undo();
     if (IDirect3DDevice9* d = gameDevice) { listen(d, false); unslot(*(void***)d, 17, (void*)hookPresent, (void*)present_); }
     return true;
   }

@@ -28,7 +28,7 @@ How loud, and the songs of the game | Le volume et les chansons du jeu | Lautst�
 Controls | Commandes | Steuerung | Comandi | Управление | Controles | Sterowanie
 Keys, pad, steering wheel, gears | Touches, manette, volant, vitesses | Tasten, Gamepad, Lenkrad, Gänge | Tasti, pad, volante, marce | Клавиши, геймпад, руль, передачи | Teclas, mando, volante, marchas | Klawisze, pad, kierownica, biegi
 View and instruments | Vue et instruments | Ansicht und Anzeigen | Vista e strumenti | Вид и приборы | Vista e instrumentos | Widok i wskaźniki
-Camera, speed, map, VR | Caméra, vitesse, carte, VR | Kamera, Tempo, Karte, VR | Visuale, velocità, mappa, VR | Камера, скорость, карта, VR | Cámara, velocidad, mapa, VR | Kamera, prędkość, mapa, VR
+Camera, speed, map, the bar of the boost, VR | Caméra, vitesse, carte, barre du turbo, VR | Kamera, Tempo, Karte, Nitro-Balken, VR | Visuale, velocità, mappa, barra del turbo, VR | Камера, скорость, карта, шкала форсажа, VR | Cámara, velocidad, mapa, barra del turbo, VR | Kamera, prędkość, mapa, pasek dopalacza, VR
 Mods | Mods | Mods | Mod | Моды | Mods | Mody
 {#} on | {#} actifs | {#} aktiv | {#} attive | Включено: {#} | {#} activos | Włączone: {#}
 Textures, driving and places made by others | Textures, conduite et lieux faits par d'autres | Texturen, Fahrverhalten und Orte von anderen | Texture, guida e luoghi creati da altri | Текстуры, управление и места от других авторов | Texturas, conducción y lugares hechos por otros | Tekstury, jazda i miejsca od innych autorów
@@ -465,6 +465,10 @@ Behind the car | Derrière la voiture | Hinter dem Auto | Dietro l'auto | Поз
 Chase | Poursuite | Verfolger | Inseguimento | Погоня | Persecución | Pościgowa
 Bonnet | Capot | Motorhaube | Cofano | Капот | Capó | Maska
 Bumper | Pare-chocs | Stoßstange | Paraurti | Бампер | Parachoques | Zderzak
+Driver's eyes | Yeux du conducteur | Augen des Fahrers | Occhi del guidatore | Глаза водителя | Ojos del conductor | Oczami kierowcy
+Upgrade of the bar | Amélioration de la barre | Ausbau des Balkens | Potenziamento della barra | Улучшение шкалы | Mejora de la barra | Ulepszenie paska
+Level {#} | Niveau {#} | Stufe {#} | Livello {#} | Уровень {#} | Nivel {#} | Poziom {#}
+The game sells these upgrades: a full bar lasts longer and fills faster | Le jeu vend ces améliorations : une barre pleine dure plus longtemps et se remplit plus vite | Das Spiel verkauft diesen Ausbau: ein voller Balken hält länger und füllt sich schneller | Il gioco vende questi potenziamenti: una barra piena dura di più e si riempie prima | Игра продаёт эти улучшения: полной шкалы хватает дольше, и она быстрее заполняется | El juego vende estas mejoras: una barra llena dura más y se llena antes | Gra sprzedaje te ulepszenia: pełny pasek starcza na dłużej i szybciej się napełnia
 VR headset | Casque VR | VR-Brille | Visore VR | VR-шлем | Casco de RV | Gogle VR
 The program starts again | Le programme redémarre | Das Programm startet neu | Il programma si riavvia | Программа перезапустится | El programa se reinicia | Program uruchomi się ponownie
 Centre the view | Recentrer la vue | Blick zentrieren | Centra la vista | Центрировать вид | Centrar la vista | Wyśrodkuj widok

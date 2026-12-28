@@ -48,6 +48,7 @@ Readable scripts of the game: `python ../missions/luaread.py` writes 1597 files 
 | Source | Licence | Good for |
 |---|---|---|
 | driversf-forza | MIT | cars, damage, lights, HUD, garage, handling: 3084 addresses, by far the most |
+| driversf-forza-custom | MIT | its offshoot, 1.1.0 of 2026-12-28: escapes, staged chases, sounds: 1988 addresses, 189 of them new. Read as text, nothing of it was run |
 | dsf-enhanced | MIT | distance, regions of the city, vegetation |
 | MenusMaster | none | every page of the menu and HUD and its calls |
 | DriverNGToolkit, toolkit-launcher | none | hooks for loading loose files and Lua |
@@ -109,6 +110,8 @@ Test: `python check.py`, also `python ../test.py code`. Without the database it 
 
 ## Next
 
-1. **What the game does with a contact at a wall**, for `Vehicle.impulse` and `collide` of our engine (the car goes on turning along a wall, `../compare/README.md`, "Next: driving", 1). Found with `first_calls` on 2026-12-27, twice the same: `contact.change` 0x894600 moves the point of contact before the blow is computed, `contact.corner` 0x894060 adds to it at the corners. Read both to the end, then look at the changed points with the running game. `physicsCar.hit` 0x886370 comes after the blow: damage and sounds.
+1. **The corner of a car at a wall**: `contact.corner` 0x894060 is the part of a wall contact that is not in our engine yet (`contact.change`, friction, the limit of turning and the recovery are, 2026-12-28). `physicsCar.hit` 0x886370 comes after the blow
    The drive: (-432.7, 2009.1), heading 150, throttle 2.6 s, then 3.5 s with the wheel at 0.3. The game's heading ends at -1 to -42, ours at 84.
 2. **Names from cheap agents**: the user decides whether it goes on (traffic, police, damage), see the section above. `lua_map` has given 1895 certain names for nothing, so agents are only worth it for what Lua does not reach.
+
+**Particles** (2026-12-28): `python effects.py [part of a name]` prints the settings of all 299 effects of the game (smoke, sparks, water, glass, explosions) with the makers' own names: how many a second, size, life, colours over time, wind. Until then our smoke was made up; the exhaust is the first effect taken from there.

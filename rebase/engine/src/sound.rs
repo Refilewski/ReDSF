@@ -25,7 +25,9 @@ const SIREN: u64 = 1 << 50; const WAIL: [u32; 2] = [hash("Veh_Cop_Siren_Play"), 
 /// Single sounds of the bank with everything small, by the game's own names
 /// The counter of metres in a drift or a jump: on and off; a car was passed (stunts.rs)
 pub const COUNT: [u32; 2] = [hash("HUD_Gen_Currency_Increase_Play"), hash("HUD_Gen_Currency_Increase_Stop")]; pub const PASSED: u32 = 0x45AE19CF;
-pub const SINGLE: [u32; 17] = [WAIL[0], WAIL[1], SHUFFLE, hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable"), UP, UP_TOP, DOWN, DOWN_TOP, ALOFT[0], COUNT[0], PASSED];
+/// The panel of the hint opens, and goes away
+pub const NOTE: [u32; 2] = [hash("HUD_Gen_HintPanel_In_Play"), hash("HUD_Gen_HintPanel_Out")];
+pub const SINGLE: [u32; 19] = [WAIL[0], WAIL[1], SHUFFLE, hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable"), UP, UP_TOP, DOWN, DOWN_TOP, ALOFT[0], COUNT[0], PASSED, NOTE[0], NOTE[1]];
 /// Shift, from 0x54BBB0 to 0x54CC60 of Driver.exe: a step higher, to the top, lower, from the top; what is heard all the time above (it begins with ZapOut) and its end; the flight itself, louder the faster it goes
 pub const UP: u32 = 0x08222E4E; pub const UP_TOP: u32 = 0x795B11BA; pub const DOWN: u32 = 0x34516EB3; pub const DOWN_TOP: u32 = 0x55F50607; const ALOFT: [u32; 2] = [0xBAD29893, 0xF1161FCF]; const FLIGHT: [u32; 2] = [0xD782C7DF, 0xB92F3BFD];
 /// Its parameters: the height 0-4, a fifth of the height from 1 on, the speed and the metres above the ground (both up to 2500)
@@ -383,7 +385,7 @@ pub fn trial_songs(game: &Path) -> Res<(usize, u32, f64, String)> { let p = game
     #[test] fn single_ones() {
         let Some(game) = crate::data::find_game() else { println!("no game here"); return }; let (banks, _, _, news) = shared(&game); assert_eq!(news, ""); let mut silent = vec![];
         let run = |s: &Shared, m: &mut Mix, k: usize| { let mut e = 0f64; let mut b = [0i16; BLOCK * 2]; for _ in 0..k { m.hear(s); m.still = false; m.hush = 1.; m.fill(&mut b, 0., 1.); e += b.iter().map(|x| (*x as f64).powi(2)).sum::<f64>(); } (e / (k * BLOCK * 2) as f64).sqrt() };
-        for e in &SINGLE[2..] { let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks.clone(); q.ui = vec![*e]; } let mut m = Mix::new(); m.city = true; let l = run(&s, &mut m, 60); println!("{e:08x}: {l:.0}"); if l < 5. { silent.push(format!("{e:08x}")); } }
+        for e in &SINGLE[2..] { let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks.clone(); q.ui = vec![*e]; } let mut m = Mix::new(); m.city = true; let l = run(&s, &mut m, 60); println!("{e:08x}: {l:.0}, later {:.0}", { run(&s, &mut m, 240); run(&s, &mut m, 60) }); if l < 5. { silent.push(format!("{e:08x}")); } }
         let s = Shared::default(); { let mut q = s.scene.lock().unwrap(); q.banks = banks; q.sirens = vec![(7, [0., 0., 12.], [0.; 3])]; } let mut m = Mix::new(); m.city = true; let on = run(&s, &mut m, 160); s.scene.lock().unwrap().sirens.clear(); run(&s, &mut m, 200); let off = run(&s, &mut m, 40); println!("siren {on:.0}, after it {off:.0}"); if on < 20. { silent.push("siren".into()); } assert!(silent.is_empty(), "silent: {silent:?}"); assert!(off < on * 0.05, "the siren goes on: {off}");
     }
     /// What is heard on the street: people who shout, at most three at once; horns as often as in the game and only for a moment; other sounds in other parts of the city; and a car that is passed fast stands out. Needs the game

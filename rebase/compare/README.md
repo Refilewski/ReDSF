@@ -40,10 +40,23 @@ Hits against walls (`impulse`, `collide`) are fitted to 101 hits recorded in the
 - One hit speeds up the rotation by at most **0.35 rad/s**; the rest of the push goes into the path. Slowing the rotation down is not limited. Confirmed by measurements, not found in the game's code.
 - The car does not bounce (0). Friction is 0.3 in a hard hit and almost zero when scraping.
 
+## The cameras as tests (2026-12-28)
+
+`python pair.py shift [flight]`: flights in Shift. `python pair.py cameras [again] [clean|wall|look]`: chase, bonnet, bumper and the driver's eyes, every step of 1/120 s; ours gets the motion of the game's car and the blows its camera felt, so only the cameras are compared. `again`: the recordings in `out/view-*.npz` once more, without the game (the first full run takes 2 min 17 s).
+
+| Camera | Straight, bends, into a wall | Looking around |
+|---|---|---|
+| chase | eye 0.7-1.8 cm on average, at most 5; direction at most 0.41 deg | 2.8 cm on average, at most 53 cm and 2.5 deg, looking back during a crash |
+| bonnet | 0.4 cm (always the same, in height); direction 0.03 deg, lean 0.01 | 0.4 cm; direction 0.31 deg, lean at most 1.0 deg when it comes back from behind |
+| bumper | 0.4 cm, at most 7.7 for a moment at the blow | 2.9 cm, at most 15 (looking back); 0.45 deg |
+| driver's eyes | 0.2 cm, at most 0.3; direction 0.14 deg, lean 0.06 | 0.3 cm, 0.23 deg |
+
+Shift: 0.4-2.2 m on average, at most 0.5 % of the height; the lean has the opposite sign in the two columns of the table (a convention, not repaired in the script). The angle of view agrees everywhere. Not in the MCP server and not in `check_bridge.py` yet.
+
 ## Next: driving
 
 After every change run `check game` and the same tests again.
-1. In hits at more than about 55° from the perpendicular the game often adds 0.35 rad/s twice, ours once: its rotation is then 43-50 °/s, ours 25. The same for moving on along a wall with the throttle on: the game keeps turning, our car stops (test `handbrake`, 6 s: heading -33° and 0°).
+1. **Along walls** (2026-12-28: the game's own law of the blow with friction 0.294, less at low speed; one blow turns the car by at most 0.35 rad/s; for 2 s after a hit the turning loses 5 % a beat): most drives into walls now end 0.05-1.3 m from the game's. Left: moving on along a wall the game turns about 8°/s a beat, ours 5 (suspect: `contact.corner` 0x894060); heading 150 with the wheel at 0.3 still ends 21-23 m apart after four hits; the slalom is 0.96 m apart at 5 s, later the heading differs.
 2. The game knocks over bollards, bins and lamp posts, and each takes 3-6 km/h. Ours does so since 2026-12-27 (`engine/src/props.rs`), with its own masses; not compared with the game yet.
 3. Falls into nothing in 10 drives: 2 → 5, too few to judge. (Being stuck was a mistake of the test, corrected 2026-12-27.)
 
@@ -86,3 +99,7 @@ Found in the running game:
 - Moods can only be put on top (`Mood.new`, `Mood.addMoodUserDefined`). `difftextureintensity` does nothing on PC.
 
 Sources: layout of the message page from dsf-enhanced (MIT), making a car and the camera from driversf-forza (MIT).
+
+**Boost and ram beside the game** (2026-12-28): drives `boost` and `ram`; the last number of a plan has bits: 1 handbrake, 2 boost, 4 ram. In the game Lua presses the key, ours starts exactly in the beat in which the game did. Pictures now also have the smoke of the exhausts. **Shift is not in there yet**: its speed, camera and signs were compared by hand on 2026-12-28.
+
+**The jump off the ramp truck** (2026-12-28): `check jump FILE` drives ours against a recording. On the truck 0.1-0.25 m from the game, highest point 160.53 and 160.77 m, on average 0.41 m over seven recordings. Left: at full speed ours flies 0.3-0.7 m lower; after landing the game lifts the nose faster; drives beside the middle of the deck differ more.

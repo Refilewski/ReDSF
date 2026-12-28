@@ -12,7 +12,7 @@ pub const TICK: f64 = 0.04;
 const UNIT: f64 = 25.; // 25 N per unit of force in the game
 const RPM: f64 = PI / 30.;
 const KERB: i32 = 29; // surface type of the side of a kerb
-const NOSE: f64 = 1.4; const GONE: f64 = 0.3; const HIGH: f64 = 0.4; // a wheel looks for the road from 0.4 m above its lowest point to 0.3 m below it
+const NOSE: f64 = 1.4; const GONE: f64 = 0.3; const HIGH: f64 = 0.68; // a wheel looks for the road from 0.68 m above its lowest point to 0.3 m below it: a line of 0.98 m (car +0xdbc, its length +0xddc)
 
 /// Surface types (table at 0xE3755C): grip, and "soft" (sand, grass, dirt)
 fn grip(kind: i32) -> f64 {
@@ -51,7 +51,7 @@ pub struct Vehicle {
     pub mass: f64, inertia: V3, pub com: V3, sag: f64, pub conv: f64, pub gears: Vec<f64>, pub lo: V3, pub hi: V3,
     pub wheels: Vec<Wheel>,
     pub pos: V3, pub q: [f64; 4], pub vel: V3, pub ang: V3, pub x: V3, pub y: V3, pub z: V3,
-    pub steer: f64, pub stick: f64, pub gear: i32, pub shift: f64, pub rpm: f64, pub shaft: f64, pub clutch: f64, pub open: bool, pub auto: bool,
+    pub steer: f64, pub stick: f64, /* the keys on their way, the stick of a pad now and a beat ago */ keys: f64, pub pad: f64, pad_was: f64, pub gear: i32, pub shift: f64, pub rpm: f64, pub shaft: f64, pub clutch: f64, pub open: bool, pub auto: bool,
     /// The gear the driver wants, when he changes by himself: -1 reverse, 0 none. None: the game's automatic
     pub hands: Option<i32>,
     /// A real steering wheel turns the car's as it is, without the ramp for keys. foot: how far the clutch is pressed
@@ -65,16 +65,22 @@ pub struct Vehicle {
     pub pedal: [f64; 2],
     pub safe: Safe, pub older: Option<Safe>, pub safe_at: f64, pub rescues: u32,
     /// What the car hit in the last step: place and direction of the push, both as seen from the car, and speed. For the damage, the physics does not need it
-    pub blows: Vec<(V3, V3, f64)>,
+    pub blows: Vec<(V3, V3, f64, /* against a car */ bool)>,
+    /// How much blows of 0.5 m/s and more have changed its speed since the cameras last looked (0x5B5C60); whoever steps the cameras empties it
+    pub knock: V3,
     /// The box of the car in collisions, from the game's file
-    pub shell: (V3, V3), spun: (f64, f64),
+    pub shell: (V3, V3), /* the corners of the game's own boxes, from the centre of mass */ hull: Arc<[V3]>, spun: (f64, f64),
     /// How much of the floor is in the sea (0-1), how rough the sea is, and what the driver wants. See water.rs
     pub afloat: f64, pub rough: f64, pub want: Input,
     /// Pressure of the boost and how long it still lasts; damage of the car, 1: a wreck (see `Damage::total`)
     pub boost: f64, blow: f64, pub worn: f64,
 }
 
-const HIT_SPIN: f64 = 0.35; const RUB: f64 = 0.3; // collisions with walls: the game's car does not bounce back; friction only in a hard hit, along the wall it slides freely
+/// Collisions: one blow changes the turning by at most HIT_SPIN; full friction from 64 km/h
+const HIT_SPIN: f64 = 0.35; const SLOW: f64 = 0.003121;
+// what a blow is made of: friction, bounce, and how much of the way across is taken away (`strike`). Products of the game's table of materials (0xE37550, 32 bytes each): the car's
+// boxes are of material 9 (0.35, 0.01, 0.5), roads and walls 0.84, 0.55, 1. Against a wall (0x894600) and a car (0x8920F0) less at low speed: times speed^2 * SLOW
+const AT_GROUND: [f64; 3] = [0.294, 0.0055, 0.75]; const AT_CAR: [f64; 3] = [0.5, 0.001, 1.]; const AT_DECK: [f64; 3] = [0.15, 0.001, 0.5];
 
 impl Vehicle {
     pub fn new(d: &Drive, land: &dyn Land) -> Vehicle {
@@ -88,8 +94,8 @@ impl Vehicle {
             mass: p(0), inertia: [p(15) * p(26), p(16) * p(26), p(17) * p(26)], com, sag, conv: p(361) * p(360) * RPM, // conv: shaft speed -> m/s
             gears: (0..(p(282) + 0.5).floor() as usize).map(|i| p(276 + i)).collect(), lo: add(d.min, com, -1.), hi: add(d.max, com, -1.), wheels, params: d.params.as_slice().into(),
             pos: [0.; 3], q: [0., 0., 0., 1.], vel: [0.; 3], ang: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.],
-            steer: 0., stick: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, hands: None, direct: false, foot: 0., tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
-            gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0., pedal: [0.; 2], shell: d.shell.map_or((add(d.min, com, -1.), add(d.max, com, -1.)), |s| (add(s.0, com, -1.), add(s.1, com, -1.))), spun: (-9., 0.), afloat: 0., rough: 1., want: Input::default(),
+            steer: 0., stick: 0., keys: 0., pad: 0., pad_was: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, hands: None, direct: false, foot: 0., tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
+            gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0., pedal: [0.; 2], hull: d.hull.iter().map(|p| add(*p, com, -1.)).collect(), shell: d.shell.map_or((add(d.min, com, -1.), add(d.max, com, -1.)), |s| (add(s.0, com, -1.), add(s.1, com, -1.))), spun: (-9., 0.), knock: [0.; 3], afloat: 0., rough: 1., want: Input::default(),
             safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, blows: vec![], boost: 0., blow: 0., worn: 0.,
         };
         v.place(land, [0.; 3], 0.);
@@ -102,7 +108,7 @@ impl Vehicle {
         let a = heading * PI / 360.; let g = land.ground(at[0], at[2], at[1] + 2.);
         let y = g.map_or(at[1], |g| g.h) - self.wheels[0].refp[1] - self.sag;
         self.pos = [at[0], y, at[2]]; self.q = [0., a.sin(), 0., a.cos()]; self.vel = [0.; 3]; self.ang = [0.; 3];
-        self.steer = 0.; self.stick = 0.; self.gear = 1; self.shift = 0.; self.rpm = self.p(40); self.shaft = 0.; self.clutch = 0.; self.open = true; self.auto = false;
+        self.steer = 0.; self.stick = 0.; self.keys = 0.; self.pad_was = 0.; self.gear = 1; self.shift = 0.; self.rpm = self.p(40); self.shaft = 0.; self.clutch = 0.; self.open = true; self.auto = false;
         self.tick = 0.; self.react = 0.; self.axle = 0.; self.bal = self.p(345); self.level = 1.; self.push = [0.; 2]; self.gx = 0.; self.side = 0.5;
         self.hits = 0; self.hit = 0.; self.time = 0.; self.lost = 0.; self.was = [0.; 3]; self.shoe = [self.p(365); 2]; self.help = 0.; self.hold = 1.; self.bump = -9.;
         self.rear = 0.; self.front = 0.; self.down = 0; self.kick = 0.; self.boost = 0.; self.blow = 0.;
@@ -235,11 +241,11 @@ impl Vehicle {
         let power = self.torque(rpm) * clamp((target - rpm) / (p(364) * target).max(100.) + 1., 0., 1.);
         let x = self.speed().abs() / (p(160) * 0.447019); let k = if x < 0.9 { 1. } else if x <= 1. { 1. - ((x - 0.9) / 0.1).powi(4) * gas } else { 1. - gas }; // speed limiter
         let k = k * (1. + 1.5 * self.boost) * if self.worn >= 1. { 0. } else if self.worn > 0.9 { 0.8 } else { 1. }; // the boost, and a damaged engine (0x8BEE70); that a wreck does not pull is mine
-        let drag = (rpm.abs() * p(359) + p(358)) * rpm + p(357); let (a, b) = (TICK / p(355), TICK / p(356));
+        let drag = ((rpm.abs() * p(359) + p(358)) * rpm + p(357)) * k; /* the same factor for what the engine loses, as in the game */ let (a, b) = (TICK / p(355), TICK / p(356));
         let gap = rpm - old / rel; let cap = p(570) * 0.25 * p(18) * self.clutch; let hold = if gap.abs() <= 0.1 { 0. } else { clamp(p(569) * gap, -cap, cap) / gap * sign(rel) }; // clutch (0x8C3CF0)
         let road = v / conv; let mut pull = p(361) * self.react; let mut load = old - road;
         if load.abs() <= 1e-4 { load = 0.; } else { load = pull / load; if load < 0. { load = -load; pull = -pull; } }
-        let rub = 0.002 * old; let n = (hold / rel + load) * b + 1.; // drivetrain drag
+        let rub = 0.002 * old * k; let n = (hold / rel + load) * b + 1.; // drivetrain drag
         let next = (((load * old - pull - rub) * b + old) * hold * a + ((0.25 * p(18) * power * k - drag) * a + rpm) * n) / ((load * b + 1.) * hold * a * rel + n);
         self.rpm = if next.abs() > 20000. { rpm } else { next }; self.kick = (self.rpm - rpm) / a;
         self.shaft = if self.clutch != 0. { (((self.rpm * hold + load * old) - pull - rub) * b + old) / n } else { road };
@@ -373,7 +379,7 @@ impl Vehicle {
     }
 
     pub fn step(&mut self, land: &dyn Land, input: Input) {
-        self.tick += STEP; self.want = input;
+        self.tick += STEP; self.want = Input { steer: clamp(input.steer + self.pad, -1., 1.), ..input };
         if self.tick > TICK - 1e-6 { self.tick -= TICK; self.beat(land, input); }
         self.go(land, STEP);
     }
@@ -406,13 +412,13 @@ impl Vehicle {
         }
     }
 
-    /// After a collision (2 s) the game helps the driver who steers against the spin: it kills the spin and adds up to 33% grip (0x8B17B0)
+    /// For 2 s after a collision the game calms the turning, 5 % a beat (`postCollisionDamperStrength` 1 times 0.05), and adds up to 33 % grip (0x8B17B0), whichever way the driver steers
     fn recover(&mut self) {
-        let yaw = dot(self.ang, self.y); let since = self.time - self.bump; let against = self.stick * yaw * (if self.speed() < 0. { -1. } else { 1. }) < 0.;
-        self.help = if since < 2. && against { (self.help + 0.15).min(1.) } else { 0. };
+        let yaw = dot(self.ang, self.y); let since = self.time - self.bump;
+        self.help = if since < 2. { (self.help + 0.15).min(1.) } else { 0. };
         let k = self.help * (2. - since).min(1.);
         self.hold = if self.help != 0. { 1. + 0.33 * k } else { 1. };
-        if self.help != 0. { self.ang = add(self.ang, self.y, -yaw * k * (len(self.vel) * 0.05).min(1.)); }
+        if self.help != 0. { self.ang = add(self.ang, self.y, -yaw * k * 0.05); }
     }
 
     /// One ray per wheel, down the car's own axis (0x8BF7B0). A step in the road counts only as far as the wheel has moved sideways,
@@ -422,7 +428,7 @@ impl Vehicle {
         let w = &mut self.wheels[i]; let old = if w.touch { w.contact.map(|c| add(c, w.under, TICK)) } else { None };
         let mut found: Option<(V3, Surface)> = None;
         if up[1] > 0.15 {
-            let mut at = base;
+            let mut at = top; // where the look begins: on a steep ramp the slope under the wheel's own point may already be higher than that
             for _ in 0..2 {
                 let mut g = land.ground(at[0], at[2], top[1]);
                 // side of a kerb, or a narrow gap without data: the wheel stays on the plane it was on
@@ -454,10 +460,18 @@ impl Vehicle {
         w.under = land.moves(hit[0], hit[2], g.h); w.ground = Some(g); w.contact = Some(hit); w.c = dot(up, add(hit, base, -1.)); w.touch = true;
     }
 
+    /// From the keys and the stick of a pad to the steering wheel, once a beat (0x899970, 0x899580). Left is positive here and negative in the game.
+    /// Keys turn it by 0.09 a beat and by 0.18 on the way back. A stick is not slowed at all: the wheel is even one beat ahead of it, by as much as it has moved since the last beat; the game limits this only to the right.
+    fn hands_on(&mut self, keys: f64) {
+        if self.direct { self.stick = keys; self.keys = keys; return; }
+        let go = keys - self.keys; let pace = if (go < 0.) == (self.keys < 0.) { 0.09 } else { 0.18 }; self.keys += clamp(go, -pace, pace);
+        let ahead = (2. * self.pad - self.pad_was).max(-1.); self.pad_was = self.pad; let (a, b) = (ahead, self.keys);
+        self.stick = if (a < 0.) != (b < 0.) { a + b } else if a < 0. { a.min(b) } else { a.max(b) };
+    }
+
     /// All forces of one beat, then the change of speed
     pub fn beat(&mut self, land: &dyn Land, input: Input) {
-        let back = if self.stick * (input.steer - self.stick) < 0. { 0.18 } else { 0.09 }; // keyboard steering per beat, from the recordings: twice as fast on the way back
-        self.stick = if self.direct { input.steer } else { self.stick + clamp(input.steer - self.stick, -back, back) };
+        self.hands_on(input.steer);
         self.recover();
         self.steering(dot(self.vel, self.x).atan2(self.speed().abs().max(0.5)), TICK);
 
@@ -599,45 +613,41 @@ impl Vehicle {
         out
     }
 
-    /// Collision: impulse at the point of contact, with friction (mine, fitted to hits recorded in the game)
-    fn impulse(&mut self, at: V3, n: V3, bounce: f64, rub: f64) -> f64 {
-        let r = add(at, self.pos, -1.); let v = self.vel_at(r); let vn = dot(v, n);
-        if vn >= 0. { return 0.; }
-        let soft = |d: V3| 1. / self.mass + dot(d, cross(self.inv_inertia(cross(r, d)), r));
-        // in small parts: the corner may stop sliding or turn back while it is still being pushed
-        let (j, parts) = (-(1. + bounce) * vn / soft(n), if rub > 0. { 16 } else { 1 }); let mut total = [0.; 3];
-        for _ in 0..parts * 3 {
-            let u = add(add(v, total, 1. / self.mass), cross(self.inv_inertia(cross(r, total)), r), 1.); let un = dot(u, n) + bounce * vn; if un > -1e-6 { break; }
-            let push = (j / parts as f64).min(-un / soft(n)); let mut t = add(u, n, -dot(u, n)); let vt = len(t); total = add(total, n, push);
-            if vt > 0.01 && rub > 0. { t = t.map(|x| x / vt); total = add(total, t, -(rub * push).min(vt / soft(t))); }
-        }
+    /// The game's own blow (0xC05F90; the law of Chatterjee and Ruina, 1998): the push that would only stop the way inwards, and `hold` of what is missing to the push that would
+    /// stop the point altogether; when that asks for more than the friction `rub` can give, only as far as the friction goes. `bounce` of the way in comes back
+    fn strike(&mut self, at: V3, n: V3, [rub, bounce, hold]: [f64; 3]) -> f64 {
+        let r = add(at, self.pos, -1.); let v = self.vel_at(r); let vn = dot(v, n); if vn >= 0. { return 0.; }
+        let give = |d: V3| add(mulk(d, 1. / self.mass), cross(self.inv_inertia(cross(r, d)), r), 1.);
+        let k = [give([1., 0., 0.]), give([0., 1., 0.]), give([0., 0., 1.])]; let det = dot(k[0], cross(k[1], k[2])); if det.abs() < 1e-30 { return 0.; }
+        let whole = [dot(mulk(v, -1.), cross(k[1], k[2])) / det, dot(k[0], cross(mulk(v, -1.), k[2])) / det, dot(k[0], cross(k[1], mulk(v, -1.))) / det];
+        let first = -vn / dot(give(n), n); let up = dot(whole, n); let along = add(whole, n, -up); let (side, back) = (len(along), 1. + bounce);
+        let push = up - first; let part = if side * hold > rub * (push * hold + back * first) { let d = side - rub * push; if d.abs() <= 1e-5 { 0. } else { back * first * rub / d } } else { hold };
+        self.push(r, n, vn, add(mulk(along, part), n, push * part + back * first))
+    }
+    /// The push of a blow into the car's speed and turning
+    fn push(&mut self, r: V3, n: V3, vn: f64, total: V3) -> f64 {
         let mut turn = self.inv_inertia(cross(r, total));
-        // one hit makes the car spin faster by at most 0.35 rad/s, measured in the game (27 hits); the rest of the push goes into its path
-        if self.time - self.spun.0 >= 1. / 120. { self.spun = (self.time, dot(self.ang, self.y).abs()); }
-        let (now, most) = (dot(self.ang, self.y), self.spun.1 + HIT_SPIN); let yaw = dot(turn, self.y);
-        if (now + yaw).abs() > most && yaw * (now + yaw) > 0. {
-            let yaw = clamp(now + yaw, -most, most) - now; let by = mulk(cross(self.y, r), yaw);
-            let rest = |t: V3| { let w = self.inv_inertia(t); add(w, self.y, -dot(w, self.y)) }; let soft = |d: V3| 1. / self.mass + dot(d, cross(rest(cross(r, d)), r));
-            // the friction stays as it was with the full spin, only the push away from the wall grows until the corner stops
-            let left = dot(add(add(v, total, 1. / self.mass), add(cross(rest(cross(r, total)), r), by, 1.), 1.), n);
-            total = add(total, n, ((-bounce * vn - left) / soft(n)).max(0.));
-            turn = add(rest(cross(r, total)), self.y, yaw);
+        // after a hit the turning stays between 0.35 rad/s the other way and 0.35 more than before (0x87FE00); the rest of the push goes into its path
+        if self.time - self.spun.0 >= 1. / 120. { self.spun = (self.time, dot(self.ang, self.y)); }
+        let (now, was) = (dot(self.ang, self.y), self.spun.1); let (low, high) = (was.min(0.) - HIT_SPIN, was.max(0.) + HIT_SPIN); let yaw = dot(turn, self.y);
+        if now + yaw > high && yaw > 0. || now + yaw < low && yaw < 0. {
+            turn = add(turn, self.y, clamp(now + yaw, low, high) - now - yaw);
         }
-        self.vel = add(self.vel, total, 1. / self.mass);
+        self.vel = add(self.vel, total, 1. / self.mass); if len(total) >= 0.5 * self.mass { self.knock = add(self.knock, total, 1. / self.mass); }
         self.ang = add(self.ang, turn, 1.);
-        if vn < -0.5 { let own = |v: V3| [dot(v, self.x), dot(v, self.y), dot(v, self.z)]; self.blows.push((add(own(r), self.com, 1.), own(n), -vn)); }
+        if vn < -0.5 { let own = |v: V3| [dot(v, self.x), dot(v, self.y), dot(v, self.z)]; self.blows.push((add(own(r), self.com, 1.), own(n), -vn, false)); }
         -vn
     }
     /// Pushes the car out of an obstacle; returns how hard it hit
-    pub fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); let vn = -dot(self.vel_at(add(at, self.pos, -1.)), n); self.impulse(at, n, 0., RUB * clamp((vn - 0.5) / 2., 0., 1.)) }
+    pub fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); let v = self.vel_at(add(at, self.pos, -1.)); let s = (dot(v, v) * SLOW).min(1.); self.strike(at, n, [AT_GROUND[0] * s, AT_GROUND[1] * s + 0.0001, AT_GROUND[2]]) }
 
     /// Points of its underside
     pub fn under(&self) -> Vec<V3> { let (l, h) = self.shell; let y = self.lo[1]; let mut all = vec![]; for i in 0..=2 { for j in 0..=4 { all.push(self.world([mix(l[0], h[0], i as f64 / 2.), y, mix(l[2], h[2], j as f64 / 4.)])); } } all }
     /// A blow against something that can be moved: its outline from above, lowest and highest point, speed, mass. Both get their share. Returns the place, the push on the other (N·s) and how fast they met
     pub fn bump(&mut self, other: &[crate::collision::P2], lo: f64, hi: f64, vel: V3, mass: f64) -> Option<(V3, V3, f64)> {
         let y = self.pos[1]; if y + self.lo[1] > hi || y + self.hi[1] < lo { return None; } let (l, h) = self.shell; let own = hull([[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| { let p = self.world([a, 0., b]); [p[0], p[2]] }).to_vec());
-        let o = overlap(&own, other)?; let n = [o.n[0], 0., o.n[1]]; let at = [o.at[0], y, o.at[1]]; let k = mass / (mass + self.mass); self.pos = add(self.pos, n, (o.depth * k).min(0.3)); let (v, w, many) = (self.vel, self.ang, self.blows.len()); self.vel = sub(self.vel, vel); let from = self.vel;
-        let fast = self.impulse(at, n, 0.1, RUB); let gain = sub(self.vel, from); self.vel = add(v, gain, k); self.ang = add(w, sub(self.ang, w), k); for b in &mut self.blows[many..] { b.2 *= k; } if fast > 0.3 { self.bump = self.time; self.hit = self.hit.max(fast * k); } Some((at, mulk(gain, -k * self.mass), fast))
+        let o = overlap(&own, other)?; let n = [o.n[0], 0., o.n[1]]; let at = [o.at[0], y, o.at[1]]; let k = mass / (mass + self.mass); self.pos = add(self.pos, n, (o.depth * k).min(0.3)); let (v, w, many) = (self.vel, self.ang, self.blows.len()); let s = (dot(v, v).max(dot(vel, vel)) * SLOW).min(1.); self.vel = sub(self.vel, vel); let (from, felt) = (self.vel, self.knock);
+        let fast = self.strike(at, n, [AT_CAR[0] * s, AT_CAR[1], AT_CAR[2]]); let gain = sub(self.vel, from); self.vel = add(v, gain, k); self.ang = add(w, sub(self.ang, w), k); self.knock = add(felt, sub(self.knock, felt), k); for b in &mut self.blows[many..] { b.2 *= k; b.3 = true; } if fast > 0.3 { self.bump = self.time; self.hit = self.hit.max(fast * k); } Some((at, mulk(gain, -k * self.mass), fast))
     }
     fn collide(&mut self, land: &dyn Land) {
         let (lo, hi, pos) = (self.lo, self.hi, self.pos); let y = pos[1]; let (floor, roof) = (y + lo[1] + 0.35, y + hi[1]);
@@ -659,13 +669,14 @@ impl Vehicle {
             if behind && w.depth < 0.3 { hard = hard.max(self.solve([q[0], y, q[2]], mulk(w.n, -1.), 0.3 - w.depth)); }
             else if !behind && (w.solid || w.depth < 1.) { hard = hard.max(self.solve([q[0], y, q[2]], w.n, w.depth)); }
         } }
-        // underside and roof against the ground; the underside is at axle height, lower it scraped the road when the nose dives under braking
-        let belly = (lo[1] + 0.15).max(self.wheels[0].at[1]);
-        for c in [[0, 0, 0], [0, 0, 1], [1, 0, 0], [1, 0, 1], [0, 1, 0], [0, 1, 1], [1, 1, 0], [1, 1, 1]] {
-            let q = self.world([if c[0] == 1 { hi[0] } else { lo[0] }, if c[1] == 1 { hi[1] - 0.1 } else { belly }, if c[2] == 1 { hi[2] - 0.3 } else { lo[2] + 0.3 }]);
+        // underside and roof against the ground: the boxes of the game (UPVH), without them the box around the car with its underside at axle height
+        let belly = (lo[1] + 0.15).max(self.wheels[0].at[1]); let own = self.hull.clone(); let plain = [[0, 0, 0], [0, 0, 1], [1, 0, 0], [1, 0, 1], [0, 1, 0], [0, 1, 1], [1, 1, 0], [1, 1, 1]].map(|c| [if c[0] == 1 { hi[0] } else { lo[0] }, if c[1] == 1 { hi[1] - 0.1 } else { belly }, if c[2] == 1 { hi[2] - 0.3 } else { lo[2] + 0.3 }]);
+        let mut inner = vec![]; if land.narrow() { let (l, h) = self.shell; for x in [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875] { for z in [0., 0.25, 0.5, 0.75, 1.] { inner.push([mix(l[0], h[0], x), l[1], mix(l[2], h[2], z)]); } } }
+        for c in if own.is_empty() { &plain[..] } else { &own[..] }.iter().chain(&inner) {
+            let q = self.world(*c);
             // deeper under the top of a box it stands beside it: a barrier must not lift the car onto itself
             if let Some(g) = land.ground(q[0], q[2], y + 1.) {
-                if g.h > q[1] && g.h - q[1] < if g.kind == -1 { 0.25 } else { 1. } { self.pos[1] += ((g.h - q[1]) * 0.2).min(0.02); let u = land.moves(q[0], q[2], g.h); self.vel = add(self.vel, u, -1.); self.impulse(q, g.n, 0., 0.4); self.vel = add(self.vel, u, 1.); }
+                if g.h > q[1] && g.h - q[1] < if g.kind == -1 || g.kind == crate::traffic::ROUGH { 0.25 } else { 1. } { self.pos[1] += ((g.h - q[1]) * 0.2).min(0.02); let u = land.moves(q[0], q[2], g.h); self.vel = add(self.vel, u, -1.); let w = self.vel_at(add(q, self.pos, -1.)); let how = if g.kind == crate::traffic::ROUGH { [AT_DECK[0] * (dot(w, w) * SLOW).min(1.), AT_DECK[1], AT_DECK[2]] } else { AT_GROUND }; self.strike(q, g.n, how); self.vel = add(self.vel, u, 1.); }
             }
         }
         if hard > 0.3 { self.bump = self.time; }

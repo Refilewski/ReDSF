@@ -51,6 +51,7 @@ Measured on an M1 on 2026-12-28, graphics card only:
 | winit 0.30 | window, keys, mouse on every system | Apache-2.0 | built in (`win.rs`) |
 | rfd 0.18 | questions and choosing a folder with the system's own windows | MIT | built in (`system.rs`) |
 | SDL3 | pads, wheels, Hall keyboards; sound outside Windows | zlib | `third_party/SDL3`, or the system's own |
+| Input Prompts 1.5A by Kenney | pictures of the buttons of a pad | CC0 | `assets/pads.png`, built in (`CONTROLS.md`) |
 | NRD 4.18 | a denoiser to choose, off by default because ours is better (`PICTURE.md`) | NVIDIA RTX SDKs | `nr/NRD.dll`, never in the repository |
 | DLSS 310.9 | smooth edges and a larger picture on GeForce RTX | NVIDIA RTX SDKs | `nr/sdk/nvsdk_ngx_s.lib` is linked in when it is there (`build.rs`, `cfg(ngx)`); the network, `nvngx_dlss.dll` (59 MB), beside the program or in `nr/`; the one for the package lies in `nr/sdk/`, where neither the engine nor OpenNR looks |
 
