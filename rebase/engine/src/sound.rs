@@ -23,7 +23,9 @@ const PLAYER: u32 = hash("PLAYER"); const OTHERS: u32 = 0xA34E9EB1;
 const FRONT_REAR: u32 = 0xD2D77B8F; const DISTRICT: [u32; 4] = [0xC34E8574, 0x78DB9AA2, 0x1EB039C1, 0xB84168CC];
 const SIREN: u64 = 1 << 50; const WAIL: [u32; 2] = [hash("Veh_Cop_Siren_Play"), hash("Veh_Cop_Siren_Stop")];
 /// Single sounds of the bank with everything small, by the game's own names
-pub const SINGLE: [u32; 15] = [WAIL[0], WAIL[1], SHUFFLE, hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable"), UP, UP_TOP, DOWN, DOWN_TOP, ALOFT[0]];
+/// The counter of metres in a drift or a jump: on and off; a car was passed (stunts.rs)
+pub const COUNT: [u32; 2] = [hash("HUD_Gen_Currency_Increase_Play"), hash("HUD_Gen_Currency_Increase_Stop")]; pub const PASSED: u32 = 0x45AE19CF;
+pub const SINGLE: [u32; 17] = [WAIL[0], WAIL[1], SHUFFLE, hash("Veh_Cop_Siren_Warning_Oneshot"), hash("HUD_Gen_TokenPickup_OneShot"), hash("HUD_MiniMap_Open_OneShot"), hash("HUD_MiniMap_Close_OneShot"), hash("ZAP_ZapIn_OneShot"), hash("ZAP_ZapOut_OneShot"), hash("ZAP_ZapIn_Unavailable"), UP, UP_TOP, DOWN, DOWN_TOP, ALOFT[0], COUNT[0], PASSED];
 /// Shift, from 0x54BBB0 to 0x54CC60 of Driver.exe: a step higher, to the top, lower, from the top; what is heard all the time above (it begins with ZapOut) and its end; the flight itself, louder the faster it goes
 pub const UP: u32 = 0x08222E4E; pub const UP_TOP: u32 = 0x795B11BA; pub const DOWN: u32 = 0x34516EB3; pub const DOWN_TOP: u32 = 0x55F50607; const ALOFT: [u32; 2] = [0xBAD29893, 0xF1161FCF]; const FLIGHT: [u32; 2] = [0xD782C7DF, 0xB92F3BFD];
 /// Its parameters: the height 0-4, a fifth of the height from 1 on, the speed and the metres above the ground (both up to 2500)
@@ -140,7 +142,7 @@ fn package(file: &Path, want: &[u32]) -> Res<Vec<Bank>> {
 fn shared(game: &Path) -> (Vec<(usize, Arc<Bank>)>, Vec<Pair>, String) {
     let (mut out, mut pairs, mut news) = (vec![], vec![], vec![]); let file = |f: &str| -> PathBuf { crate::system::real(&game.join(f)) }; let books = std::fs::read(file("Driver.exe")).map_err(|e| e.to_string()).and_then(Books::read); if let Err(e) = &books { news.push(format!("Driver.exe: {e}")); } let books = books.ok();
     match Garage::common_voice(&file("Install/dngvehicles.sp")).and_then(|b| Bank::read(&b)) { Ok(mut b) => { b.ready(None, None); out.push((1, Arc::new(b))); } Err(e) => news.push(e) }
-    match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let mut want = vec![AMBIENCE, MOVE, SELECT, BACK, GRAIN[0], GRAIN[1]]; want.extend(SINGLE); want.extend([ALOFT[1], FLIGHT[0]]); let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
+    match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let mut want = vec![AMBIENCE, MOVE, SELECT, BACK, GRAIN[0], GRAIN[1]]; want.extend(SINGLE); want.extend([ALOFT[1], FLIGHT[0], COUNT[1]]); let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
     match hits(&file("media/WWiseCollisions.fchunk")) { Ok((mut b, p)) => { b.ready(None, books.as_ref()); out.push((3, Arc::new(b))); pairs = p; } Err(e) => news.push(e) } (out, pairs, news.join("; "))
 }
 

@@ -319,6 +319,13 @@ impl Menu {
         let p = self.pen(letters, size); let a = seen as f32; let w = size.0 as f64 / p.k; p.band(w, 70., -310., 28., [0., 0., 0., 0.32 * a]); let t = dsf::progress::commas(n); p.text(&t, w - 147. - p.wide(&t, 18.), 93., 18., 1e4, white(0.92 * a));
         let d = |r: f64, c: [f32; 4]| p.put(p.white, [w - 126., 84. - r], [r, r, -r, r], [0., 0., 1., 1.], c); d(19., [0.07, 0.62, 0.93, a]); d(14.5, [0.06, 0.07, 0.09, a]); p.text("WP", w - 126. - p.wide("WP", 9.) / 2., 88.5, 9., 40., white(a));
     }
+    /// What the player is just earning money with (stunts.rs), under what he has: the newest four, the game's words in blue
+    pub fn feats(&self, letters: &Font, size: (i32, i32), all: &[dsf::stunts::Line], names: &std::collections::HashMap<u32, String>) {
+        let p = self.pen(letters, size); let w = size.0 as f64 / p.k; for (i, l) in all.iter().rev().take(4).rev().enumerate() {
+            let a = l.left.map_or(1., |t| (t * 2.).min(1.)) as f32; let y = 104. + 27. * i as f64; let n = if l.metres { format!("{} m", l.n) } else { format!("+{}", l.n) }; let name = names.get(&l.text).map_or("", |s| s); p.band(w, y, -330., 24., [0., 0., 0., 0.32 * a]);
+            let x = w - 107. - p.wide(&n, 17.); p.text(&n, x, y + 18.5, 17., 1e4, white(0.95 * a)); p.text(name, x - 12. - p.wide(name, 17.), y + 18.5, 17., 1e4, [0.25, 0.74, 0.98, a]);
+        }
+    }
     /// What has to be done now, under the round map
     pub fn order(&self, letters: &Font, size: (i32, i32), text: &str) { let (text, p) = (&say(text), self.pen(letters, size)); let mid = size.0 as f64 / p.k / 2.; let l = p.wide(text, 22.) / 2.; for s in [1., -1.] { p.band(mid, 178., s * (l + 30.), 34., [0., 0., 0., 0.42]); } p.text(text, mid - l, 206., 22., 1e4, white(0.95)); }
     pub fn hint(&self, letters: &Font, size: (i32, i32), text: &str) { let (text, p) = (&say(text), self.pen(letters, size)); let (w, mid) = (p.wide(text, 12.), size.0 as f64 / p.k / 2.); p.slab(mid - w / 2. - 16., 684., w + 32., 24., 4., [0.02, 0.022, 0.03, 0.7]); p.text(text, mid - w / 2., 701., 12., 1e4, [1., 1., 1., 0.85]); }

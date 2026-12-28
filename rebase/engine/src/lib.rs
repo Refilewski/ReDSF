@@ -11,7 +11,7 @@ pub mod lang; pub mod media; pub mod scenes;
 pub mod data;
 pub mod collision;
 pub mod vehicle; pub mod damage; pub mod boost;
-pub mod controls; pub mod pad; pub mod wheel; pub mod depth; pub mod xr; pub mod camera; pub mod shift;
+pub mod stunts; pub mod controls; pub mod pad; pub mod wheel; pub mod depth; pub mod xr; pub mod camera; pub mod shift;
 pub mod canvas;
 pub mod vk;
 #[cfg(not(metal))] pub mod gpu;
