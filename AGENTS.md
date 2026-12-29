@@ -47,7 +47,7 @@ The hidden `opennr-test` is a link to `../ReDSF-mod/opennr-test`: older `undo.ps
 
 1. Nothing here depends on the mod. Copies of other people's parsers are in `rebase/lib`.
 2. Delete nothing in the game's folder and change nothing: it is only read. The one exception are copies of the saves in `_backup`.
-3. Before every start of the game copy the saves (`Documents\Ubisoft\Driver San Francisco`). An autosave was lost once.
+3. Before every start of the game copy the saves (`Documents\Ubisoft\Driver San Francisco`). An autosave was lost once. **For tests the game starts silent** (the user, 2026-12-29): `game.start` sees to it (`rebase/common/mute.py`: only the game's own slider in Windows, given back when the game ends). With sound only when the test is about sound: `DSF_SOUND=1`.
 4. The game and the keyboard belong to the user. The AI only starts and closes the game and reads logs.
 5. Downloads, commits, pushes and registry changes only with the user's consent.
 6. Move unneeded files to the Recycle Bin, do not delete them for good. Keep temporary files outside the project.

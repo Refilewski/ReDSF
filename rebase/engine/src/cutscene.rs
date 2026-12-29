@@ -1,13 +1,15 @@
 //! The game's own cutscenes: which camera when, how it moves, and where every car is. Read from the player's copy (Install/cutscenes.sp) each time, never written anywhere.
 //! Read in Driver.exe and confirmed on all 88 scenes; the layout: docs/FORMATS.md, "Cutscenes". Only the thinking; troupe.rs puts the cars into the picture.
-use crate::{follow::{Follower, Way}, data::Drive, collision::{Land, Solid, Surface, Wall}, damage::Damage, film::{Film, Shot}, math::*, pack::*, take::{Moment, Take}, vehicle::{Input, Vehicle}}; use std::path::Path;
+use crate::{follow::{Follower, Way}, data::Drive, collision::{Land, Solid, Surface, Wall}, damage::Damage, film::{Film, Shot}, math::*, pack::*, take::{Moment, Take}, moves::Clip, vehicle::{Input, Vehicle}}; use std::{path::Path, sync::Arc};
 
 /// Numbers a key can hold, for each kind of track in the order of their numbers (0x81E7B0): how many channels, and how many numbers a key of each has (the tables from 0xE31078 on)
 const TRACKS: [&[usize]; 20] = [&[3, 3, 1, 2, 1, 3, 1, 2, 12, 6, 2], &[1], &[4], &[1, 2], &[1], &[3, 1, 4, 0, 1, 1], &[1, 1], &[1], &[1], &[1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 4, 1, 1, 1, 3, 1, 3], &[1, 3, 3, 1, 1, 1, 1, 3, 2, 1, 1, 1, 1, 2, 3, 5, 9, 2, 5, 4, 4, 3, 2, 1], &[1], &[3], &[1], &[1, 0], &[1, 2, 3, 3, 1, 1, 1, 1], &[1, 0, 3, 3, 1], &[0, 3, 3, 1, 1, 3, 1], &[1, 1, 1, 3, 1], &[9]];
-const CAMERA: u32 = 0; const CHOICE: u32 = 1; const CAR: u32 = 10; const PERSON: u32 = 15;
+const CAMERA: u32 = 0; const CHOICE: u32 = 1; const CAR: u32 = 10; const RIDER: u32 = 12; const PERSON: u32 = 15;
 /// Channels of a camera and of a car
 mod eye { pub const POS: usize = 0; pub const ROT: usize = 1; pub const ZOOM: usize = 2; pub const TARGET: usize = 4; pub const AIM: usize = 5; pub const SHAKE: usize = 8; pub const SHARE: usize = 9; pub const FORCE: usize = 10; }
 mod car { pub const ACTIVE: usize = 0; pub const POS: usize = 1; pub const ROT: usize = 2; pub const MODE: usize = 3; pub const GAS: usize = 4; pub const BRAKE: usize = 5; pub const STEER: usize = 6; pub const HAND: usize = 7; pub const ENGINE: usize = 8; pub const GEAR: usize = 9; pub const VISIBLE: usize = 10; pub const LAMPS: usize = 13; }
+
+mod person { pub const THERE: usize = 0; pub const ACT: usize = 1; pub const POS: usize = 2; pub const ROT: usize = 3; pub const WHO: usize = 4; /* seen or not: a scene has the same person twice and changes over from one to the other (looked at: scene 79) */ pub const SEEN: usize = 5; }
 
 /// how: the way to the next key, 0 stays, 1 and 3-5 straight, 2 and 6-8 a curve; 3 and 6 begin gently, 4 and 7 end gently, 5 and 8 both (0x822990, 0x8229D0)
 #[derive(Clone, Debug)] struct Key { t: f64, how: u32, v: Vec<u32> }
@@ -55,13 +57,18 @@ pub fn axes([x, y, z, w]: Q) -> [V3; 3] { [[1. - 2. * (y * y + z * z), 2. * (x *
 fn out(p: V3, a: &[V3; 3], l: V3) -> V3 { add(add(add(p, a[0], l[0]), a[1], l[1]), a[2], l[2]) }
 
 #[derive(Clone, Debug)] pub struct Track { pub kind: u32, pub id: i32, pub props: Vec<u32>, pub lines: Vec<Line> }
-#[derive(Clone, Debug, Default)] pub struct Scene { pub name: String, pub long: f64, pub tracks: Vec<Track>, /* where cars that drive by themselves really went, by number, once `drive` has driven them */ gone: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<i32, Vec<(f64, V3, [V3; 3])>>>> }
+#[derive(Clone, Debug, Default)] pub struct Scene { pub name: String, pub long: f64, pub tracks: Vec<Track>, /* names, one after the other with a 0 between, and the animations that lie in the scene */ texts: Vec<u8>, clips: Vec<(String, Arc<Clip>)>, /* where cars that drive by themselves really went, by number, once `drive` has driven them */ gone: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<i32, Vec<(f64, V3, [V3; 3])>>>> }
 /// Where a car is and what its driver does. at: the ground under the middle of the car. None of the pedals when the game steers it along its way by itself
 #[derive(Clone, Copy, Debug)] pub struct Ride { pub at: V3, pub q: Q, pub hand: bool, pub pedals: Option<[f64; 3]>, pub rpm: Option<f64>, pub gear: i32, pub siren: bool }
 /// vertical degrees; roll: leans to the right, in radians
 #[derive(Clone, Copy, Debug)] pub struct View { pub eye: V3, pub look: V3, pub fov: f64, pub roll: f64 }
 
+/// What somebody does then: an animation and its second; was: the one before, its second, and how much of it is still seen
+pub struct Act { pub clip: Arc<Clip>, pub t: f64, pub was: Option<(Arc<Clip>, f64, f64)>, /* how long ago the animation came to its end */ pub over: Option<f64> }
+
 impl Track {
+    /// Who sits in the car, by seat: the driver, beside him, behind; counted from Tanner on in the game's list of people
+    pub fn crew(&self) -> [Option<usize>; 4] { std::array::from_fn(|i| self.props.get(4 + i).map(|p| *p as i32).filter(|p| (0..1000).contains(p)).map(|p| p as usize)) }
     /// Number of the car, paint and body, counted from 0; does somebody drive
     pub fn car(&self) -> (u32, usize, usize, bool) { let p = |i: usize| self.props.get(i).copied().unwrap_or(1); (p(0), (p(1) as usize).saturating_sub(1), (p(2) as usize).saturating_sub(1), p(4) != u32::MAX) }
     pub fn hero(&self) -> bool { self.kind == CAR && self.props.get(9) == Some(&1) }
@@ -104,7 +111,30 @@ impl Scene {
     pub fn open(game: &Path, name: &str) -> Res<Scene> {
         let id = match name.parse::<i32>() { Ok(n) => n, Err(_) => names(game)?.iter().find(|n| n.0.eq_ignore_ascii_case(name)).ok_or_else(|| format!("the game has no scene {name}; `ReDSF.exe --scenes` lists them"))?.1 }; let none = || format!("the game has no scene {id}");
         let p = Pack::open(&game.join("Install/cutscenes.sp"))?; let e = root(&p)?.into_iter().filter(|e| e.is("CUTR")).nth(usize::try_from(id).map_err(|_| none())?).ok_or_else(none)?; let b = e.read(&p)?; let at = find(&b, b"CTSN", 0).ok_or_else(none)?;
-        let (own, s, _) = guarded(&format!("scene {name}"), || Scene::read(&b[at..]))?; if own != id { return Err(format!("scene {name}: the file has number {own} there")); } Ok(Scene { name: name.into(), ..s })
+        let (own, s) = guarded(&format!("scene {name}"), || { let (own, mut s, p) = Scene::read(&b[at..])?; s.cargo(&b[at..], p)?; Ok((own, s)) })?; if own != id { return Err(format!("scene {name}: the file has number {own} there")); } Ok(Scene { name: name.into(), ..s })
+    }
+    /// What follows the tracks: the texts, then each animation: name, size, and from the next 32 bytes on 16 bytes and the clip
+    fn cargo(&mut self, b: &[u8], mut p: usize) -> Res<()> {
+        let bad = || "the scene ends too early".to_string(); let word = |p: usize| b.get(p..p + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize).ok_or_else(bad); let n = word(p)?; self.texts = b.get(p + 4..(p + 4).saturating_add(n)).ok_or_else(bad)?.to_vec(); p += 4 + n; let end = b.windows(21).rposition(|w| w == b"Cutscene Data (Win32)").ok_or_else(bad)?;
+        while p < end { let l = b[p..end].iter().position(|c| *c == 0).ok_or_else(bad)?; let name = String::from_utf8_lossy(&b[p..p + l]).to_string(); p += l + 1; let n = word(p)?; p = (p + 4).next_multiple_of(32); if n < 16 || n > end.saturating_sub(p) { return Err(bad()); } self.clips.push((name, Arc::new(Clip::read(b, p + 16)?))); p += n; } Ok(())
+    }
+    pub fn clips(&self) -> usize { self.clips.len() }
+    fn text(&self, at: i32) -> Option<String> { let l = self.texts.get(usize::try_from(at).ok()?..)?; Some(text(l)) }
+    /// The animation of a line of keys at a second. A key says -1, where the name stands, and for people in cars how many seconds it takes to go over to it; another number than -1 is a state of the game's own, which the scene does not hold
+    fn act(&self, l: &Line, t: f64) -> Option<Act> {
+        let n = l.0.partition_point(|k| k.t <= t); let clip = |i: usize| -> Option<(Arc<Clip>, f64)> { let k = l.0.get(i)?; if k.v[0] as i32 != -1 || k.v[1] == 0 { return None; } let name = self.text(k.v[1] as i32)?; Some((self.clips.iter().find(|c| c.0 == name)?.1.clone(), k.t)) };
+        let i = n.checked_sub(1)?; let (c, from) = clip(i)?; let soft = l.0[i].v.get(2).map_or(0., |v| f32::from_bits(*v) as f64); let was = (soft > 0. && t - from < soft).then(|| i.checked_sub(1).and_then(clip)).flatten().map(|(w, s)| { let u = (t - s).min(w.long); (w, u, 1. - (t - from) / soft) });
+        let u = t - from; let over = (u > c.long).then(|| u - c.long); Some(Act { t: u.min(c.long), clip: c, was, over })
+    }
+    /// What the scene lets somebody in a car do. car: the number of its track, seat: as in `crew`
+    pub fn rides(&self, car: i32, seat: usize, t: f64) -> Option<Act> {
+        let l = self.tracks.iter().filter(|k| k.kind == RIDER && k.props.first() == Some(&(car as u32)) && k.props.get(1) == Some(&(seat as u32))); l.filter_map(|k| { let i = k.lines[0].0.partition_point(|k| k.t <= t).checked_sub(1)?; Some((k.lines[0].0[i].t, k)) }).max_by(|a, b| a.0.total_cmp(&b.0)).and_then(|k| self.act(&k.1.lines[0], t))
+    }
+    /// People on foot: the number of the track and the name of the figure
+    pub fn people(&self) -> Vec<(i32, String)> { self.tracks.iter().filter(|k| k.kind == PERSON).filter_map(|k| Some((k.id, self.text(k.lines[person::WHO].0.first()?.v[0] as i32)?))).collect() }
+    /// Where one of them is at a second and what he does; None: not there
+    pub fn walks(&self, id: i32, t: f64) -> Option<(V3, [V3; 3], Option<Act>)> {
+        let k = self.tracks.iter().find(|k| k.kind == PERSON && k.id == id)?; let l = &k.lines; if l[person::THERE].whole(0, t) != Some(1) || l[person::SEEN].whole(0, t) == Some(0) { return None; } Some((l[person::POS].place(t)?, axes(l[person::ROT].turn(t)?), self.act(&l[person::ACT], t)))
     }
     pub fn cars(&self) -> impl Iterator<Item = &Track> { self.tracks.iter().filter(|t| t.kind == CAR) }
     fn camera(&self, id: i32) -> Option<&Track> { self.tracks.iter().find(|t| t.kind == CAMERA && t.id == id) }
@@ -131,7 +161,7 @@ impl Scene {
     /// Where a car, a person or another camera of the scene is, for a camera that hangs on it or looks at it (measured in the running game: compare/scenes.py)
     pub fn stands(&self, id: i32, t: f64) -> Option<(V3, [V3; 3])> { self.spot(id, t, 4) }
     fn spot(&self, id: i32, t: f64, deep: usize) -> Option<(V3, [V3; 3])> {
-        let c = self.tracks.iter().find(|c| c.id == id)?; let (pos, rot) = match c.kind { CAR => { if let Some(g) = self.gone.read().ok().and_then(|g| { let l = g.get(&id)?; let i = l.partition_point(|m| m.0 <= t); let (a, b) = (l.get(i.checked_sub(1)?)?, l.get(i)?); let k = (t - a.0) / (b.0 - a.0); if b.0 - a.0 > 0.02 || len(sub(b.1, a.1)) > 1.5 { return Some((a.1, a.2)); } Some((ease(a.1, b.1, k), std::array::from_fn(|j| norm(ease(a.2[j], b.2[j], k))))) }) { return Some(g); } let r = c.ride(t)?; return Some((r.at, axes(r.q))); } CAMERA => (eye::POS, eye::ROT), PERSON => (2, 3), _ => return None };
+        let c = self.tracks.iter().find(|c| c.id == id)?; let (pos, rot) = match c.kind { CAR => { if let Some(g) = self.gone.read().ok().and_then(|g| { let l = g.get(&id)?; let i = l.partition_point(|m| m.0 <= t); let (a, b) = (l.get(i.checked_sub(1)?)?, l.get(i)?); let k = (t - a.0) / (b.0 - a.0); if b.0 - a.0 > 0.02 || len(sub(b.1, a.1)) > 1.5 { return Some((a.1, a.2)); } Some((ease(a.1, b.1, k), std::array::from_fn(|j| norm(ease(a.2[j], b.2[j], k))))) }) { return Some(g); } let r = c.ride(t)?; return Some((r.at, axes(r.q))); } CAMERA => (eye::POS, eye::ROT), PERSON => (person::POS, person::ROT), _ => return None };
         let (at, a) = (c.lines[pos].place(t)?, axes(c.lines[rot].turn(t)?)); let Some((p, w)) = (c.kind == CAMERA && deep > 0).then(|| c.props.get(1).filter(|p| **p != 0)).flatten().and_then(|p| self.spot(*p as i32, t, deep - 1)) else { return Some((at, a)) };
         Some(if c.props.get(2) == Some(&1) { (add(p, at, 1.), a) } else { (out(p, &w, at), a.map(|v| out([0.; 3], &w, v))) })
     }
@@ -196,11 +226,14 @@ pub fn high(drive: &Drive) -> f64 {
     }
     /// Needs the game
     #[test] fn every_scene_is_read_to_its_end() {
-        let Some(game) = crate::data::find_game() else { return }; let p = Pack::open(&game.join("Install/cutscenes.sp")).unwrap(); let all: Vec<Entry> = root(&p).unwrap().into_iter().filter(|e| e.is("CUTR")).collect(); let named = names(&game).unwrap(); assert_eq!(named.iter().map(|n| n.1).collect::<Vec<_>>(), (0..all.len() as i32).collect::<Vec<_>>()); let mut cars = 0;
+        let Some(game) = crate::data::find_game() else { return }; let p = Pack::open(&game.join("Install/cutscenes.sp")).unwrap(); let all: Vec<Entry> = root(&p).unwrap().into_iter().filter(|e| e.is("CUTR")).collect(); let named = names(&game).unwrap(); assert_eq!(named.iter().map(|n| n.1).collect::<Vec<_>>(), (0..all.len() as i32).collect::<Vec<_>>()); let mut cars = 0; let list = crate::people::rows(&game).unwrap(); let (mut crew, mut foot, mut clips) = (0, 0, 0);
         for (i, e) in all.iter().enumerate() {
-            let b = e.read(&p).unwrap(); let at = find(&b, b"CTSN", 0).unwrap(); let (id, s, n) = Scene::read(&b[at..]).unwrap(); assert_eq!(id, i as i32); let more = u32_(&b, at + n) as usize; assert!(at + n + 4 + more <= b.len(), "{}", named[i].0); assert!(s.long > 1. && s.long < 300.); cars += s.cars().count();
+            let b = e.read(&p).unwrap(); let at = find(&b, b"CTSN", 0).unwrap(); let (id, mut s, n) = Scene::read(&b[at..]).unwrap(); assert_eq!(id, i as i32); let more = u32_(&b, at + n) as usize; assert!(at + n + 4 + more <= b.len(), "{}", named[i].0); assert!(s.long > 1. && s.long < 300.); cars += s.cars().count();
             for (from, to, _) in s.cuts() { let m = (from + to) / 2.; assert!(s.view(m, 1.8, &|_| None).is_some_and(|v| v.fov > 0.5 && v.fov < 130.), "{} at {m}", named[i].0); } for t in s.tracks.iter().flat_map(|t| &t.lines) { assert!(t.0.windows(2).all(|w| w[0].t <= w[1].t), "{}: keys in order", named[i].0); }
-        } assert!(cars > 700, "{cars}"); for n in ["none", "-1", "88"] { assert!(Scene::open(&game, n).is_err()); } let s = Scene::open(&game, &named[66].0.to_uppercase()).unwrap(); assert_eq!((s.cuts().len(), s.casts().0.len(), s.casts().1.len()), (10, 3, 11)); let mut f = Film { shots: vec![Shot::new(1., 10., "game"), Shot::new(1., 10., "side")], ..Film::default() }; s.fill(&mut f).unwrap(); assert_eq!(f.shots.len(), 5); assert!(f.shots.windows(2).take(3).all(|w| w[0].to == w[1].from));
+            // who sits in the cars, who is on foot and with which animations
+            s.name = i.to_string(); s.cargo(&b[at..], n).unwrap(); clips += s.clips(); for c in s.cars() { for p in c.crew().into_iter().flatten() { assert!(list.iter().any(|r| r.1 == crate::people::TANNER + p), "{}: person {p}", named[i].0); crew += 1; } }
+            for (id, who) in s.people() { if who.starts_with("Raven") { continue; } /* 59 bones, not shown yet */ assert!(crate::people::row(&who, &list).is_some(), "{}: nobody is called {who}", named[i].0); foot += 1; let mut t = 0.; while t < s.long { if let Some((at, a, _)) = s.walks(id, t) { assert!(at.iter().all(|x| x.is_finite()) && a.iter().all(|v| (len(*v) - 1.).abs() < 1e-3), "{} at {t}", named[i].0); } t += 1.; } }
+        } assert_eq!(clips, 236); assert!(crew > 100 && foot > 50, "{crew} in cars, {foot} on foot"); println!("{crew} in cars, {foot} on foot, {clips} animations"); assert!(cars > 700, "{cars}"); for n in ["none", "-1", "88"] { assert!(Scene::open(&game, n).is_err()); } let s = Scene::open(&game, &named[66].0.to_uppercase()).unwrap(); assert_eq!((s.cuts().len(), s.casts().0.len(), s.casts().1.len()), (10, 3, 11)); let mut f = Film { shots: vec![Shot::new(1., 10., "game"), Shot::new(1., 10., "side")], ..Film::default() }; s.fill(&mut f).unwrap(); assert_eq!(f.shots.len(), 5); assert!(f.shots.windows(2).take(3).all(|w| w[0].to == w[1].from));
         // cameras that look at another camera or a person point at it (71 and 65, measured in the running game)
         for (scene, t, to) in [("71", 5., 40), ("71", 9., 40), ("65", 5., 2)] { let s = Scene::open(&game, scene).unwrap(); let v = s.view(t, 1.8, &|id| s.stands(id, t)).unwrap(); let (p, _) = s.stands(to, t).unwrap(); let c = dot(norm(sub(v.look, v.eye)), norm(sub(p, v.eye))); assert!(c > 0.9, "scene {scene} at {t}: {c}"); }
         // a damaged file is refused, it does not crash

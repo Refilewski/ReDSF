@@ -46,7 +46,7 @@ A film is one text file, `NAME.film`, in the folder `films` (in the program: the
 | `drive a at=x,z,heading car=62 seconds=17 wild=0.3 traffic=16 people=0` | the program drives by itself and keeps it as `a`; `place=1` instead of `at`; also `body`, `paint`. `wild` 0 is calm, 1 sideways |
 | `drive b after=a gap=12 car=271 seconds=17` | behind the car of `a`, in the same traffic. `after=a,c` avoids both |
 | `take a` | the drive the film is about; the seconds of shots and cues are those of this drive |
-| `take scene:66` | a cutscene of the game instead of a drive, read from the copy of whoever draws the film. `mod.bat film scenes` lists all 88, with a number its cameras and cars. `cam=game` is the game's camera, `on=car9` another car of the scene. No `shot` at all: the whole scene. People on foot, faces and voices are missing |
+| `take scene:66` | a cutscene of the game instead of a drive, read from the copy of whoever draws the film. `mod.bat film scenes` lists all 88, with a number its cameras and cars. `cam=game` is the game's camera, `on=car9` another car of the scene. No `shot` at all: the whole scene. Faces and voices are missing |
 | `actor cop take=b`, `actor red car=171 at=x,z,heading`, `actor ann person=3 at=x,z,heading` | a car that drives, a parked one, somebody on foot |
 | `by=second,left,ahead,turn` instead of `at` | beside the place where the car of the film is at that second; right is below 0. For somebody on foot `walk` and `face` then count from there too |
 | `cue 1 red open left 0.8` | at second 1; also `shut`, `blink`, `siren on`, `brake on`, `horn`, `walk 1,2 3,4 speed=1.4`, `face 90`, `act NAME` |

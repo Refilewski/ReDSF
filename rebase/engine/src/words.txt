@@ -316,6 +316,49 @@ Format and sound | Format et son | Format und Ton | Formato e audio | Форма
 Also two styles side by side | Aussi deux styles côte à côte | Auch zwei Stile nebeneinander | Anche due stili affiancati | Также два стиля рядом | También dos estilos lado a lado | Także dwa style obok siebie
 New film | Nouveau film | Neuer Film | Nuovo film | Новый фильм | Película nueva | Nowy film
 Cut by itself from the best moments, or a copy of this one | Monté tout seul avec les meilleurs moments, ou une copie | Von selbst aus den besten Momenten geschnitten, oder eine Kopie | Montato da solo con i momenti migliori, o una copia | Сам собирается из лучших моментов, или копия этого | Se monta solo con los mejores momentos, o una copia | Sam zmontowany z najlepszych chwil albo kopia tego
+Cars and people | Voitures et personnes | Autos und Menschen | Auto e persone | Машины и люди | Coches y personas | Auta i ludzie
+More cars and people in the picture, and what they do at which second | D'autres voitures et personnes à l'image, et ce qu'elles font à quelle seconde | Weitere Autos und Menschen im Bild und was sie in welcher Sekunde tun | Altre auto e persone nell'immagine, e cosa fanno a quale secondo | Другие машины и люди в кадре и что они делают на какой секунде | Más coches y personas en la imagen, y qué hacen en cada segundo | Więcej aut i ludzi w kadrze oraz co robią w której sekundzie
+Cutscenes of the game | Cinématiques du jeu | Zwischensequenzen des Spiels | Filmati del gioco | Ролики игры | Cinemáticas del juego | Przerywniki z gry
+From your own copy, with its cameras; everything can be changed | Depuis votre copie, avec ses caméras ; tout peut être modifié | Aus deiner eigenen Kopie, mit ihren Kameras; alles lässt sich ändern | Dalla tua copia, con le sue visuali; tutto si può cambiare | Из вашей копии, с её камерами; всё можно изменить | De tu propia copia, con sus cámaras; todo se puede cambiar | Z twojej kopii gry, z jej kamerami; wszystko można zmienić
+Who | Qui | Wer | Chi | Кто | Quién | Kto
+The car of the drive | La voiture du trajet | Das Auto der Fahrt | L'auto della guida | Машина поездки | El coche del viaje | Auto z przejazdu
+Person {#} | Personne {#} | Person {#} | Persona {#} | Человек {#} | Persona {#} | Osoba {#}
+Car | Voiture | Auto | Auto | Машина | Coche | Auto
+Looks | Apparence | Aussehen | Aspetto | Внешность | Aspecto | Wygląd
+Begins later by | Commence plus tard de | Beginnt später um | Inizia più tardi di | Начинает позже на | Empieza más tarde en | Zaczyna później o
+Usual | Habituelle | Üblich | Solita | Обычный | Habitual | Zwykły
+Somebody at the wheel | Quelqu'un au volant | Jemand am Steuer | Qualcuno al volante | Кто-то за рулём | Alguien al volante | Ktoś za kierownicą
+Put where the picture looks | Placer là où regarde l'image | Dorthin, wohin das Bild schaut | Metti dove guarda l'immagine | Поставить туда, куда смотрит кадр | Poner donde mira la imagen | Postaw tam, gdzie patrzy obraz
+The middle of the picture, on the ground. V: own camera | Le milieu de l'image, au sol. V : caméra libre | Die Mitte des Bildes, am Boden. V: eigene Kamera | Il centro dell'immagine, a terra. V: visuale propria | Середина кадра, на земле. V: своя камера | El centro de la imagen, en el suelo. V: cámara propia | Środek obrazu, na ziemi. V: własna kamera
+The camera follows, in this shot | La caméra suit, dans ce plan | Die Kamera folgt, in dieser Einstellung | La visuale segue, in questa inquadratura | Камера следит, в этом кадре | La cámara sigue, en este plano | Kamera śledzi, w tym ujęciu
+Take out of the film | Retirer du film | Aus dem Film nehmen | Togli dal film | Убрать из фильма | Quitar de la película | Usuń z filmu
+At {#} s of the drive | À {#} s du trajet | Bei {#} s der Fahrt | A {#} s della guida | На {#} с поездки | A los {#} s del viaje | W {#} s przejazdu
+Walks to where the picture looks | Marche là où regarde l'image | Geht dorthin, wohin das Bild schaut | Cammina dove guarda l'immagine | Идёт туда, куда смотрит кадр | Camina adonde mira la imagen | Idzie tam, gdzie patrzy obraz
+Again at the same second: one more point of the way | Encore à la même seconde : un point de plus | Noch einmal in derselben Sekunde: ein weiterer Punkt des Weges | Di nuovo allo stesso secondo: un altro punto del percorso | Ещё раз на той же секунде: ещё одна точка пути | Otra vez en el mismo segundo: un punto más del camino | Jeszcze raz w tej samej sekundzie: kolejny punkt drogi
+Turns to where the picture looks | Se tourne là où regarde l'image | Dreht sich dorthin, wohin das Bild schaut | Si gira dove guarda l'immagine | Поворачивается туда, куда смотрит кадр | Se gira adonde mira la imagen | Obraca się tam, gdzie patrzy obraz
+Plays an animation | Joue une animation | Spielt eine Animation | Esegue un'animazione | Играет анимацию | Hace una animación | Odgrywa animację
+Left and right: which one. Enter: from this second on | Gauche et droite : laquelle. Entrée : à partir de cette seconde | Links und rechts: welche. Enter: ab dieser Sekunde | Sinistra e destra: quale. Invio: da questo secondo | Влево и вправо: какая. Enter: с этой секунды | Izquierda y derecha: cuál. Enter: desde este segundo | Lewo i prawo: która. Enter: od tej sekundy
+Left door | Porte gauche | Linke Tür | Portiera sinistra | Левая дверь | Puerta izquierda | Lewe drzwi
+Right door | Porte droite | Rechte Tür | Portiera destra | Правая дверь | Puerta derecha | Prawe drzwi
+Rear left door | Porte arrière gauche | Hintere linke Tür | Portiera posteriore sinistra | Задняя левая дверь | Puerta trasera izquierda | Lewe tylne drzwi
+Rear right door | Porte arrière droite | Hintere rechte Tür | Portiera posteriore destra | Задняя правая дверь | Puerta trasera derecha | Prawe tylne drzwi
+Boot | Coffre | Kofferraum | Bagagliaio | Багажник | Maletero | Bagażnik
+Open it | Ouvrir | Öffnen | Apri | Открыть | Abrir | Otwórz
+Shut it | Fermer | Schließen | Chiudi | Закрыть | Cerrar | Zamknij
+Opens | S'ouvre | Öffnet sich | Si apre | Открывается | Se abre | Otwiera się
+Shuts | Se ferme | Schließt sich | Si chiude | Закрывается | Se cierra | Zamyka się
+Siren | Sirène | Sirene | Sirena | Сирена | Sirena | Syrena
+Brake lights | Feux stop | Bremslichter | Luci dei freni | Стоп-сигналы | Luces de freno | Światła stopu
+Horn | Klaxon | Hupe | Clacson | Гудок | Claxon | Klakson
+Walks | Marche | Geht | Cammina | Идёт | Camina | Idzie
+Animation | Animation | Animation | Animazione | Анимация | Animación | Animacja
+What happens | Ce qui se passe | Was geschieht | Cosa succede | Что происходит | Qué ocurre | Co się dzieje
+Left, right: earlier, later. Enter: take it out | Gauche, droite : plus tôt, plus tard. Entrée : retirer | Links, rechts: früher, später. Enter: entfernen | Sinistra, destra: prima, dopo. Invio: togli | Влево, вправо: раньше, позже. Enter: убрать | Izquierda, derecha: antes, después. Enter: quitar | Lewo, prawo: wcześniej, później. Enter: usuń
+One more | Encore un | Noch jemand | Un altro | Ещё | Uno más | Dodaj
+A parked car | Une voiture garée | Ein geparktes Auto | Un'auto parcheggiata | Стоящая машина | Un coche aparcado | Zaparkowane auto
+Somebody on foot | Quelqu'un à pied | Jemand zu Fuß | Qualcuno a piedi | Пешеход | Alguien a pie | Ktoś pieszo
+A car that drives behind | Une voiture qui suit | Ein Auto, das dahinter fährt | Un'auto che segue | Машина, которая едет следом | Un coche que va detrás | Auto jadące z tyłu
+The program makes the drive, as long as the film's own. A parked car chosen above says which car | Le programme crée le trajet, aussi long que celui du film. Une voiture garée choisie ci-dessus dit laquelle | Das Programm macht die Fahrt, so lang wie die des Films. Ein oben gewähltes geparktes Auto bestimmt, welches | Il programma crea la guida, lunga quanto quella del film. Un'auto parcheggiata scelta sopra dice quale | Программа сама делает поездку, такой же длины. Выбранная выше стоящая машина говорит, какая | El programa crea el viaje, tan largo como el de la película. Un coche aparcado elegido arriba dice cuál | Program sam tworzy przejazd tak długi jak w filmie. Wybrane wyżej zaparkowane auto mówi, które
 Folder with the films | Dossier des films | Ordner mit den Filmen | Cartella dei film | Папка с фильмами | Carpeta de películas | Folder z filmami
 Format | Format | Format | Formato | Формат | Formato | Format
 YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p | YouTube, 1080p

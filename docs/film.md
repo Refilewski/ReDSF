@@ -30,6 +30,9 @@ The menu (Esc) keeps the last minute of driving and opens the editor. The first 
 | L, K, F2-F9 | hour, weather, style and effects **from this second on**; at second 0 for the whole film |
 | Enter; Z; Esc; J | record; undo; all settings; back to driving |
 
+**Cars and people** (Esc, 2026-12-29, night; `crew.rs`): *Who* goes through the car of the drive and everybody else in the film. *One more*: a parked car, somebody on foot, or a car that drives behind (the program makes that drive, then the film opens again). Each can be moved beside the car of the drive in steps of 0.25 m and 15 degrees, or put where the picture looks (V: own camera), and the camera of the shot can follow. *At ... s of the drive*: doors, indicators, siren, brake lights, horn; for people walking to where the picture looks (again at the same second: one more point), turning, an animation. *What happens* lists it all: left and right earlier or later, Enter takes it out. Green marks on the line of time are these cues. Somebody who cannot be there (no ground) is not added, and the line says why.
+**Cutscenes of the game** (in the same menu): opens one of the 88 as a film of its own, `scene-NUMBER-NAME.film`.
+
 In the menu besides: how a change comes (at once, slowly, along a slanted line) and how long it takes; compare with Original or Console and seven kinds of the line; formats 16:9 up to 4K, 9:16, 1:1, 21:9; 24, 30 or 60 pictures; automatic films of 10 to 60 s. Every change is saved at once. Leaving gives back the car, the place and the user's own settings.
 
 ## Good to know
@@ -59,7 +62,8 @@ In the menu besides: how a change comes (at once, slowly, along a slanted line) 
   - Found and repaired by it: a camera that looks at another camera (14 scenes, 7 % of all camera time) or at a person looked up to 174 degrees past it; now 0.002.
   - **Cars that drive by themselves** (modes 1 to 3; 4 % of camera time hangs on or looks at one, 23 scenes) drive with their own physics since 2026-12-29, behind the points of their way like in the game (`engine/src/follow.rs`; `FORMATS.md`, "Cutscenes"). Measured by the cameras on them, middle of the shot, before and now: scene 66 (21.4 s) 3.47 and 1.10 m, 2.26 and 0.07 degrees; scene 65 (6.3 s) 19.5 and 0.12 m (worst 34.4 and 0.40); scene 60 (7.6 s) 0.36 and 0.10 m, 4.1 and 0.12 degrees, (11.7 s) 0.68 and 0.18 m, 2.4 and 0.24 degrees.
   - Not alike yet: scene 39 from 4.7 s. The game's truck (number 201) comes to a stop, ours follows its way, so the camera that looks at it turns away (up to 99 degrees). Probably it runs into something there; our cars of a scene do not hit each other. Mode 3 (only pedals) is written, no recorded scene shows it to a camera.
-  - Missing: people on foot and in the back seats, the Bink films that lie over a part of the scenes, props, moods, coloured effects, sounds and voices, blows and dents, `SCREENOFF`, the 5 camera changes that blend.
+  - **People** (2026-12-29, night): drivers, passengers and people on foot with the animations of the scene (`people.rs`, `story`; `troupe.rs`, `hire` and `posed`). Looked at: scenes 11, 65, 66, 71, 79. In 2, 25 and 35 the inside of the car is too dark to see anybody. Birds are missing, and before its first clip nobody on foot is drawn.
+  - Missing: the Bink films that lie over a part of the scenes, props, moods, coloured effects, sounds and voices, blows and dents, `SCREENOFF`, the 5 camera changes that blend.
 - **A scene in one file** (2026-12-29, not judged): lines `drive` in a `.film`. `--film`, `--still`, `dsf-film` and the editor make the drives that are missing, each in a process of its own; `--film x --make` makes only them.
   - Beside every take made by the program lies `NAME.recipe` with its line. A take with the same name and another recipe, or none, is never written over: the film is refused with a message. When a lead is made anew, those that follow it are too.
   - The same recipe gave the same take byte for byte (12 s, tried once).
@@ -106,6 +110,6 @@ The user's own projects are never changed: `cut` saves the open one and goes ove
 
 ## Checked and not
 
-Checked: `check_mcp.py`; the editor through `--remote` (`key`, `film`, `menu film`): keep, open, change hour and weather, cut, own point, undo, record, leave; `open NAME` with a film whose drive is missing: made in 10 s, then the film opens by itself; the two sample films by eye and for jumps between pictures (only at cuts). **Not checked: the editor by hand in the real window, there also films with people whose drives are missing (`--remote` loads no people).**
+Checked: `check_mcp.py`; the editor through `--remote` (`key`, `film`, `menu film`, and `rows`, `row TEXT`, `row > TEXT` for a row of the menu, `people` first): cars and people added, moved, cued, taken out, undone, a drive made for a second car, scene 11 opened with one person more; keep, open, change hour and weather, cut, own point, undo, record, leave; `open NAME` with a film whose drive is missing: made in 10 s, then the film opens by itself; the two sample films by eye and for jumps between pictures (only at cuts). **Not checked: the editor by hand in the real window, there also films with people whose drives are missing (`--remote` loads no people).**
 
 Next: the user's verdict.

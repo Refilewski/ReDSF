@@ -1,10 +1,12 @@
 //! People on the pavements. Their shapes, faces, clothes and simple skeletons of 16 bones come from Install/character_global.fchunk (docs/FORMATS.md, "People"); where they walk from the game's roads (lanes of the kind 3).
 //! They walk, run, jump aside and stand with the game's own animations from the same file (moves.rs). As in the game nobody can be run over: they jump or run aside, but never through a wall, and shout.
-use crate::{cars::Seat, collision::{overlap, Land}, damage::around, math::*, moves::{Gait, Steps, SCOLD}, pack::{f32_, from_half, root, u16_, u32_, Dds, Pack, Res}, png::Image, roads::{right, Roads}, smoke::Random, traffic::Thing};
+use crate::{cars::Seat, collision::{overlap, Land}, damage::around, math::*, moves::{Clip, Frame, Gait, Steps, SCOLD}, pack::{f32_, from_half, root, u16_, u32_, Dds, Pack, Res}, png::Image, roads::{right, Roads}, smoke::Random, traffic::Thing};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 /// Somebody as he is in the file. verts: position, normal, uv, two bones and the share of the first one. bones: the one it hangs on and the place of the joint, standing
-pub struct Figure { pub verts: Vec<([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)>, pub tris: Vec<u32>, pub skin: Image, pub bones: Vec<(i32, V3)>, /* how he walks: only the people on the street have it */ pub gait: Option<Arc<Gait>>, /* the hands of the joints 4 and 7 */ pub hands: [Hand; 2], /* what is heard when he has to run: an event of the bank Pedestrian */ pub cry: u32, /* how far the sole is under the ankle, the toes ahead of it, and the top of the head over the neck */ pub fit: [f64; 3] }
+pub struct Figure { pub verts: Vec<([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)>, pub tris: Vec<u32>, pub skin: Image, pub bones: Vec<(i32, V3)>, /* how he walks: only the people on the street have it */ pub gait: Option<Arc<Gait>>, /* the hands of the joints 4 and 7 */ pub hands: [Hand; 2], /* what is heard when he has to run: an event of the bank Pedestrian */ pub cry: u32, /* a person of the story: all his bones, and for each of them the nearest that the rays know */ pub story: Option<Arc<Story>>, /* how far the sole is under the ankle, the toes ahead of it, and the top of the head over the neck */ pub fit: [f64; 3] }
+/// frame: his skeleton. near: for the rays a figure has 16 stiff pieces, not 60. row: his place in the game's list of people. idle: what he does in a car when the scene says nothing: at the wheel, and on another seat
+pub struct Story { pub row: usize, pub frame: Frame, pub near: Vec<u8>, pub idle: [Option<Arc<Clip>>; 2] }
 fn fit(verts: &[([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)], bones: &[(i32, V3)]) -> [f64; 3] { verts.iter().fold([0.; 3], |a: [f64; 3], v| { let k = v.3[(v.4 < 128) as usize] as usize; let d = sub(v.0.map(|x| x as f64), bones[k.min(15)].1); match k { 12 | 15 => [a[0].max(-d[1]), a[1].max(d[2]), a[2]], HEAD | 9 => [a[0], a[1], a[2].max(v.0[1] as f64 - bones[HEAD].1[1])], _ => a } }) }
 /// A hand of the standing figure: where the fingers point, where the thumb is, which way the palm looks, and how far from the wrist the fingers begin
 #[derive(Clone, Copy)] pub struct Hand { f: V3, a: V3, n: V3, palm: f64 }
@@ -27,11 +29,8 @@ pub fn tanner(game: &Path) -> Res<Figure> { crate::pack::guarded("Tanner", || {
     let mut onto: Vec<u8> = vec![]; for (i, (n, up, _)) in named.iter().enumerate() { let own = NAMES.iter().position(|q| q.0 == n && n != "Jaw_C").or(if n == "Spine2" { Some(1) } else { None }); let above = usize::try_from(*up).ok().filter(|u| *u < i).map_or(0, |u| onto[u]); onto.push(own.map_or(above, |k| k as u8)); }
     let s = Pack::open(&game.join("Install/Challenges.sp"))?; for top in root(&s)?.iter().filter(|e| e.is("CHAR")) {
         let m = top.down(&s, &["NONR", "MODL"])?.read(&s)?.into_owned(); if m.get(0x50..0x58) != Some(&shape[..]) { continue; }
-        let (mut skin, mut points, mut order, mut subs) = (None, None, None, vec![]); for d in top.down(&s, &["MDXN"])?.kids(&s)? { for e in d.kids(&s)? {
-            if e.is("TEXC") { skin = Some(Dds { bytes: e.down(&s, &["DXTC"])?.read(&s)?.into_owned() }.rgba()?); } else if e.is("VXCK") { points = Some((u32_(&e.down(&s, &["VXHD"])?.read(&s)?, 12) as usize, e.down(&s, &["VXDT"])?.read(&s)?.into_owned())); }
-            else if e.is("IXCK") { order = Some(e.down(&s, &["IXDT"])?.read(&s)?.into_owned()); } else if e.is("SBMC") { subs.push(e.down(&s, &["SBBH"])?.read(&s)?.into_owned()); } } }
-        let (Some(skin), Some((stride, data)), Some(ix)) = (skin, points, order) else { return Err("a part of him is missing".into()) }; if stride != 24 { return Err(format!("points of {stride} bytes")); }
-        let q = subs.iter().max_by_key(|q| u32_(q, 0x3C)).ok_or("no pieces")?; let (base, first, count) = (u32_(q, 0x20) as usize, u32_(q, 0x38) as usize, u32_(q, 0x3C) as usize); let (mut verts, mut tris) = (vec![], vec![]); let mut new: HashMap<usize, u32> = HashMap::new();
+        let (skin, stride, data, ix, q) = worn(&s, top)?; let q = &q; if stride != 24 { return Err(format!("points of {stride} bytes")); }
+        let (base, first, count) = (u32_(q, 0x20) as usize, u32_(q, 0x38) as usize, u32_(q, 0x3C) as usize); let (mut verts, mut tris) = (vec![], vec![]); let mut new: HashMap<usize, u32> = HashMap::new();
         // his fingers hold a steering wheel for good: he does nothing else here
         let (mut hands, mut held) = (vec![], vec![None::<Bent>; named.len()]); for side in ["Right", "Left"] {
             // where a finger ends: the points of its last bone that lie farthest from the joint. The skeleton has no bone there
@@ -53,8 +52,43 @@ pub fn tanner(game: &Path) -> Res<Figure> { crate::pack::guarded("Tanner", || {
             let a = (0..16).max_by_key(|k| much[*k]).unwrap_or(0); let b = (0..16).filter(|k| *k != a).max_by_key(|k| much[*k]).unwrap_or(0); let share = (much[a] * 255 / (much[a] + much[b]).max(1)) as u8;
             let (p, n) = ([h(0), h(1), h(2)].map(|x| x as f64), [h(4), h(5), h(6)].map(|x| x as f64)); let (mut q, mut t, mut all) = ([0.; 3], [0.; 3], 0.); for b in 0..4 { let w = data[o + 20 + b] as f64; if w == 0. { continue; } let m = held.get(data[o + 16 + b] as usize).copied().flatten(); let (c, d) = m.map_or((p, n), |m| m.at(p, n)); q = add(q, c, w); t = add(t, d, w); all += w; } let (q, t) = if all > 0. { (mulk(q, 1. / all), norm(t)) } else { (p, n) };
             verts.push((q.map(|x| x as f32), t.map(|x| x as f32), [h(3), h(7)], [a as u8, b as u8], share)); verts.len() as u32 - 1 }); tris.push(k); }
-        let fit = fit(&verts, &bones); return Ok(Figure { cry: 0, fit, verts, tris, skin, bones, gait: None, hands });
+        let fit = fit(&verts, &bones); return Ok(Figure { story: None, cry: 0, fit, verts, tris, skin, bones, gait: None, hands });
     } Err("he is not in Challenges.sp".into()) }) }
+/// The row of the list of people (PDMD) with the first of the story, Tanner. The scenes count the people in their cars from him on
+pub const TANNER: usize = 73;
+/// Which row a name of a scene means (the texts of 0xF311A0; the clones of the street are the same figures)
+pub fn row(name: &str, list: &[(String, usize)]) -> Option<usize> {
+    let n = name.split_whitespace().next()?; let n = n.split("_Clone").next()?; if let Some(r) = list.iter().find(|r| r.0 == n) { return Some(r.1); }
+    let k = |from: usize| n[1..].parse::<usize>().ok().filter(|k| (1..=9).contains(k)).map(|k| from + k - 1);
+    match n { "convict_02" => Some(41), "FWt2069" => Some(186), "FWt2070" => Some(187), "spook1" => Some(189), "spook2" => Some(190), "f8" => Some(36), "f9" => Some(38), _ if n.starts_with('f') => k(0).filter(|r| *r < 7), _ if n.starts_with('m') => k(7).filter(|r| *r < 15), _ => None }
+}
+/// Names and rows of everybody in the list
+pub fn rows(game: &Path) -> Res<Vec<(String, usize)>> { let s = Pack::open(&game.join("Install/character_global.fchunk"))?; let l = root(&s)?.iter().find(|e| e.is("PCKG")).ok_or("no characters")?.down(&s, &["NONR", "PDMD"])?.read(&s)?.into_owned(); Ok(l[u32_(&l, 0) as usize..].chunks_exact(72).take(191).enumerate().skip(TANNER).map(|(i, r)| (crate::pack::text(&r[..24]).to_string(), i)).filter(|r| !r.0.is_empty()).collect()) }
+/// People of the story as they are in the game, with all their bones: their shapes in Challenges.sp, their skeletons in character_global. rows: which of the list. Who cannot be read is left out
+pub fn story(game: &Path, rows: &[usize]) -> Res<Vec<Figure>> { crate::pack::guarded("People of the story", || {
+    let s = Pack::open(&game.join("Install/character_global.fchunk"))?; let nonr = root(&s)?.iter().find(|e| e.is("PCKG")).ok_or("no characters")?.down(&s, &["NONR"])?; let list = nonr.down(&s, &["PDMD"])?.read(&s)?.into_owned(); let u = nonr.down(&s, &["UPCB"])?.read(&s)?.into_owned(); let moves = nonr.down(&s, &["AGRA"])?.read(&s)?.into_owned();
+    // both skeletons of the story, and what their people do in a car
+    let mut kinds = vec![]; for name in ["skel_gm", "skel_gf"] { let a = crate::pack::find(&u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; let hang = hung(&u, name, 60)?; let mut all = Clip::fitting(&moves, &hang, 2); let idle = ["car_idle", "Idle_Stationary"].map(|n| all.iter().position(|c| c.0 == n).map(|i| Arc::new(all.swap_remove(i).1))); kinds.push((u[a + 0x28..a + 0x2C].to_vec(), joints(&u, name, 60)?, hang, idle)); }
+    let mut want: Vec<(usize, &[u8])> = vec![]; let first = u32_(&list, 0) as usize; for r in rows { if let Some(l) = list.get(first + r * 72..first + r * 72 + 72) { want.push((*r, l)); } }
+    let s = Pack::open(&game.join("Install/Challenges.sp"))?; let mut out = vec![]; for top in root(&s)?.iter().filter(|e| e.is("CHAR")) {
+        let m = top.down(&s, &["NONR", "MODL"])?.read(&s)?.into_owned(); let Some(&(row, l)) = want.iter().find(|w| m.get(0x50..0x58) == Some(&w.1[24..32])) else { continue }; let Some((_, named, hang, idle)) = kinds.iter().find(|k| k.0 == l[32..36]) else { continue }; let (skin, stride, data, ix, q) = worn(&s, top)?;
+        if stride != 24 { return Err(format!("points of {stride} bytes")); } let (base, first, count) = (u32_(&q, 0x20) as usize, u32_(&q, 0x38) as usize, u32_(&q, 0x3C) as usize); let (mut verts, mut tris) = (vec![], vec![]); let mut new: HashMap<usize, u32> = HashMap::new();
+        for i in first..first + count { let v = base + u16_(&ix, i * 2) as usize; let o = v * stride; let k = *new.entry(v).or_insert_with(|| { let h = |k: usize| from_half(u16_(&data, o + 2 * k)); let mut w: Vec<(u8, u32)> = vec![]; for b in 0..4 { let (k, m) = (data[o + 16 + b].min(59), data[o + 20 + b] as u32); match w.iter_mut().find(|x| x.0 == k) { Some(x) => x.1 += m, None => w.push((k, m)) } }
+            // the shader mixes two bones, the file has four: the two strongest
+            w.sort_by_key(|x| std::cmp::Reverse(x.1)); let (a, b) = (w[0], w.get(1).copied().unwrap_or(w[0])); verts.push(([h(0), h(1), h(2)], [h(4), h(5), h(6)], [h(3), h(7)], [a.0, b.0], (a.1 * 255 / (a.1 + if a.0 == b.0 { 0 } else { b.1 }).max(1)) as u8)); verts.len() as u32 - 1 }); tris.push(k); }
+        let mut near: Vec<u8> = vec![]; for (i, (n, up, _)) in named.iter().enumerate() { let own = BIG.contains(&n.as_str()); near.push(if own { i as u8 } else { usize::try_from(*up).ok().and_then(|u| near.get(u).copied()).unwrap_or(0) }); }
+        out.push(Figure { story: Some(Arc::new(Story { row, frame: Frame::new(hang), near, idle: idle.clone() })), cry: 0, fit: [0.; 3], verts, tris, skin, bones: named.iter().map(|j| (j.1, j.2)).collect(), gait: None, hands: [Hand { f: [0., -1., 0.], a: [0., 0., 1.], n: [1., 0., 0.], palm: 0.085 }; 2] });
+    } Ok(out) }) }
+/// The bones that move large parts of a body
+const BIG: [&str; 16] = ["Hips", "Spine1", "Spine2", "RightArm", "RightForearm", "RightHand", "LeftArm", "LeftForearm", "LeftHand", "Neck", "LeftUpleg", "LeftLeg", "LeftFoot", "RightUpleg", "RightLeg", "RightFoot"];
+/// Clothes, size of a point, points, their order and the largest piece of somebody in Challenges.sp
+type Worn = (Image, usize, Vec<u8>, Vec<u8>, Vec<u8>);
+fn worn(s: &Pack, top: &crate::pack::Entry) -> Res<Worn> {
+    let (mut skin, mut points, mut order, mut subs) = (None, None, None, vec![]); for d in top.down(s, &["MDXN"])?.kids(s)? { for e in d.kids(s)? {
+        if e.is("TEXC") { skin = Some(Dds { bytes: e.down(s, &["DXTC"])?.read(s)?.into_owned() }.rgba()?); } else if e.is("VXCK") { points = Some((u32_(&e.down(s, &["VXHD"])?.read(s)?, 12) as usize, e.down(s, &["VXDT"])?.read(s)?.into_owned())); }
+        else if e.is("IXCK") { order = Some(e.down(s, &["IXDT"])?.read(s)?.into_owned()); } else if e.is("SBMC") { subs.push(e.down(s, &["SBBH"])?.read(s)?.into_owned()); } } }
+    let (Some(skin), Some((stride, data)), Some(ix)) = (skin, points, order) else { return Err("a part of him is missing".into()) }; Ok((skin, stride, data, ix, subs.into_iter().max_by_key(|q| u32_(q, 0x3C)).ok_or("no pieces")?))
+}
 /// The bones as the file has them: the parent, then turn and place seen from it
 fn hung(u: &[u8], name: &str, n: usize) -> Res<Vec<(i32, [f64; 4], V3)>> { let a = crate::pack::find(u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; Ok((0..n).map(|i| { let o = a + 0x30 + i * 0x70; (u32_(u, o + 0x24) as i32, [0, 4, 8, 12].map(|k| f32_(u, o + 0x30 + k) as f64), [0, 4, 8].map(|k| f32_(u, o + 0x40 + k) as f64)) }).collect()) }
 /// The joints of a skeleton in UPCB: 0x70 bytes each: name, parent at 0x24, turn at 0x30 and place at 0x40, both seen from the parent. Gives the name, the parent and the place in the standing figure
@@ -92,7 +126,7 @@ fn read(file: &Path, most: usize) -> Res<Vec<Figure>> {
         let mut used = [[0; 4]; 4]; let at_ = |x: f32| (x.rem_euclid(1.) * 4.) as usize & 3; for v in &verts { used[at_(v.2[1])][at_(v.2[0])] += 1; } let (mut lo, mut hi) = ([3; 2], [0; 2]); for (y, r) in used.iter().enumerate() { for (x, n) in r.iter().enumerate() { if *n > 2 { lo = [lo[0].min(x), lo[1].min(y)]; hi = [hi[0].max(x), hi[1].max(y)]; } } }
         let many = [0, 1].map(|k| (hi[k] + 1).saturating_sub(lo[k]).max(1)); let (w, h) = (a.w / 4 * many[0], a.h / 4 * many[1]); let mut px = Vec::with_capacity(w * h * 4);
         for y in 0..h { for x in 0..w { let o = ((lo[1] * a.h / 4 + y) * a.w + lo[0] * a.w / 4 + x) * 4; let q = &a.px[o..o + 4]; let tint = palette.and_then(|p| p.get(128 + (row * 128 + q[3] as usize / 2) * 4..)).filter(|t| t.len() > 3).map_or([255; 3], |t| [t[2], t[1], t[0]]); px.extend([0, 1, 2].map(|k| (q[k] as u32 * tint[k] as u32 / 255) as u8)); px.push(0); } } // the alpha is how much he shines: the shader of the people on the street has no highlight at all
-        for v in &mut verts { for k in 0..2 { v.2[k] = ((v.2[k].rem_euclid(1.) * 4. - lo[k] as f32) / many[k] as f32).clamp(0.002, 0.998); } } let hands = [4, 7].map(|k: usize| Hand::new(b[k].1[0] > 0., sub(b[k].1, b[k - 1].1), [0., 0., 1.], 0.085)); out.push(Figure { cry: u32_(r, 64), fit: fit(&verts, b), verts, tris, skin: Image { w, h, px }, bones: b.clone(), gait: Some(gaits[out.len() % 3].clone()), hands });
+        for v in &mut verts { for k in 0..2 { v.2[k] = ((v.2[k].rem_euclid(1.) * 4. - lo[k] as f32) / many[k] as f32).clamp(0.002, 0.998); } } let hands = [4, 7].map(|k: usize| Hand::new(b[k].1[0] > 0., sub(b[k].1, b[k - 1].1), [0., 0., 1.], 0.085)); out.push(Figure { story: None, cry: u32_(r, 64), fit: fit(&verts, b), verts, tris, skin: Image { w, h, px }, bones: b.clone(), gait: Some(gaits[out.len() % 3].clone()), hands });
     }
     if out.is_empty() { return Err("nobody in the file".into()); } Ok(out)
 }

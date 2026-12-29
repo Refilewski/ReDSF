@@ -1,5 +1,6 @@
 """The real game seen from outside: its processes, a copy of the saves, start and stop."""
-import shutil, subprocess, time
+import os, shutil, subprocess, sys, time
+from pathlib import Path
 
 import psutil
 from paths import EXE, GAME, SAVES
@@ -31,7 +32,10 @@ def copy_saves(label):
     shutil.copytree(SAVES, to); return to
 
 
-def launch(): subprocess.Popen([EXE], cwd=GAME, creationflags=subprocess.DETACHED_PROCESS, close_fds=True)
+def launch():
+    """Tests run without sound (the user, 2026-12-29): mute.py silences the game and takes it back when the game has ended. DSF_SOUND=1: with sound"""
+    if os.environ.get("DSF_SOUND") != "1": subprocess.Popen([sys.executable, Path(__file__).with_name("mute.py"), EXE.name], creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen([EXE], cwd=GAME, creationflags=subprocess.DETACHED_PROCESS, close_fds=True)
 
 
 def start(label):

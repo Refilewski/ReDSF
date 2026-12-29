@@ -23,6 +23,9 @@ pub use recipe::plain as plain_name;
 /// What is being shown: the take, the shot and the time, so that the next picture can go on from there. chased: up to which 1/120 s the camera behind the car has been worked out
 #[derive(Default)] pub struct Stage { takes: HashMap<String, Arc<Take>>, name: String, shot: Option<Shot>, t: f64, chased: i64, post: Option<V3>, /* the actors */ pub troupe: troupe::Troupe, pub scene: Option<Arc<dsf::cutscene::Scene>>, /* what the glass of the film camera does */ pub optics: Option<film::Optics> }
 
+/// The second of the film's own take that is shown. None: the shot has a take of its own, without actors
+impl Stage { pub fn anew(&mut self) { self.post = None; /* the place of a camera by the road is looked for again */ } pub fn second(&self) -> Option<f64> { self.shot.as_ref().filter(|s| s.take.is_none()).map(|_| self.t) } }
+
 impl Game {
     /// Once a frame while driving: writes down where everything is, about 60 times a second
     pub fn keep(&mut self, dt: f64) { let p = &mut self.past; p.clock += dt; if p.all.back().is_some_and(|l| p.clock - l.0 < BEAT * 0.98) { return; } let t = p.clock; let m = self.moment(t); let p = &mut self.past; p.all.push_back((t, m.write())); while p.all.front().is_some_and(|f| t - f.0 > KEPT) { p.all.pop_front(); } }
@@ -286,7 +289,7 @@ pub fn drive(game: &Path, a: &[String]) -> Res<()> {
 }
 // ---- the editor
 /// What a row of the menu or a key does in the editor
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Do { Keep, Open, Leave, Play, Go(i32), Pick(i32), Cam(usize), Pace(usize), From(i32), To(i32), Turn(i32), Far(i32), High(i32), Fov(i32), Shake(i32), Glass(i32), Lean(i32), Sway(i32), Slide(i32), Hold, Ease, Follow, Cut, Drop, Add, Hand, Key, NoKeys, Take(i32), Auto(usize), Format(usize), Rate, Against(usize), Split(usize), Labels, Sound, Hud, How(usize), Slow(i32), Forget, Record, Stop, Folder, Undo, New, File(i32) }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Do { Keep, Open, Leave, Play, Go(i32), Pick(i32), Cam(usize), Pace(usize), From(i32), To(i32), Turn(i32), Far(i32), High(i32), Fov(i32), Shake(i32), Glass(i32), Lean(i32), Sway(i32), Slide(i32), Hold, Ease, Follow, Cut, Drop, Add, Hand, Key, NoKeys, Take(i32), Auto(usize), Format(usize), Rate, Against(usize), Split(usize), Labels, Sound, Hud, How(usize), Slow(i32), Forget, Record, Stop, Folder, Undo, New, File(i32), Cast(crate::crew::Part) }
 /// Paces of a shot: how it is called, the values it goes through
 pub const PACES: [(&str, &[f64]); 10] = [("As it was", &[1.]), ("75 %", &[0.75]), ("50 %", &[0.5]), ("30 %", &[0.3]), ("15 %", &[0.15]), ("Slow in the middle", &[1., 0.25, 1.]), ("Slows down", &[1.2, 0.3]), ("Speeds up", &[0.3, 1.2]), ("Twice as fast", &[2.]), ("Time lapse", &[6.])];
 pub const FORMATS: [(&str, (i32, i32)); 6] = [("YouTube, 1080p", (1920, 1080)), ("YouTube, 1440p", (2560, 1440)), ("YouTube, 4K", (3840, 2160)), ("TikTok, upright", (1080, 1920)), ("Square", (1080, 1080)), ("Cinema, 21:9", (2560, 1080))];
@@ -295,7 +298,7 @@ pub const LENGTHS: [f64; 5] = [10., 15., 30., 45., 60.];
 struct Job { child: Child, news: Arc<std::sync::Mutex<String>>, out: PathBuf }
 impl Drop for Job { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
 /// s: second of the film, where the head stands; own: the user's settings and car, for the way back; how, long: how changes of the picture come in
-pub struct Studio { pub film: Film, pub name: String, pub s: f64, pub play: bool, pub sel: usize, pub how: usize, pub long: f64, pub takes: Vec<String>, past: Vec<Film>, job: Option<Job>, note: (String, f64), own: (String, Looks, usize, bool), good: Vec<dsf::take::Good> }
+pub struct Studio { pub film: Film, pub name: String, pub s: f64, pub play: bool, pub sel: usize, pub how: usize, pub long: f64, pub takes: Vec<String>, past: Vec<Film>, job: Option<Job>, note: (String, f64), own: (String, Looks, usize, bool), good: Vec<dsf::take::Good>, /* cars and people: the chosen one, 0 the car of the drive; the chosen animation; the cutscenes of the game */ pub who: usize, pub act: usize, pub scenes: Vec<(String, i32)> }
 impl Job {
     /// The program itself, once more, with other words
     fn start(words: &[&Path], out: PathBuf) -> Res<Job> {
@@ -307,19 +310,25 @@ impl Studio {
     pub fn shot(&self) -> &Shot { &self.film.shots[self.sel.min(self.film.shots.len() - 1)] }
     pub fn busy(&self) -> Option<String> { self.job.as_ref().map(|j| j.news.lock().map(|n| n.clone()).unwrap_or_default()) } pub fn note(&self) -> Option<&str> { if self.note.1 > 0. { Some(&self.note.0) } else { None } }
     pub fn pace(&self) -> Option<usize> { PACES.iter().position(|p| p.1 == self.shot().speed.as_slice()) } pub fn cam(&self) -> usize { film::CAMS.iter().position(|c| c.0 == self.shot().name).unwrap_or(0) }
+    /// Undo comes back here
+    pub fn keep(&mut self, before: Film) { self.past.push(before); if self.past.len() > 100 { self.past.remove(0); } }
+    /// Is a drive for this very film being made: until then it stays as it is on the disk
+    fn waits(&self) -> bool { self.job.as_ref().is_some_and(|j| j.out == data::films().join(format!("{}.film", self.name))) }
+    /// What the actors do, on the line of time: second of the film, who (0: the car of the drive), number of the cue
+    pub fn deeds(&self) -> Vec<(f64, usize, usize)> { let mut from = 0.; let mut o = vec![]; for q in &self.film.shots { if q.take.is_none() { for (i, c) in self.film.cues.iter().enumerate() { if c.t >= q.from && c.t < q.to { o.push((from + q.when(c.t), self.film.cast.iter().position(|a| a.name == c.who).map_or(0, |k| k + 1), i)); } } } from += q.long(); } o }
     /// Marks for the line of time: seconds of the film where something good happens
     pub fn marks(&self) -> Vec<(f64, &'static str)> { let mut from = 0.; let mut o = vec![]; for q in &self.film.shots { if q.take.is_none() { for g in &self.good { let t = (g.from + g.to) / 2.; if t > q.from && t < q.to { o.push((from + q.when(t), g.what.name())); } } } from += q.long(); } o }
 }
 
 impl Game {
-    fn note(&mut self, t: String) { if let Some(s) = &mut self.studio { s.note = (t, 5.); } else { self.toast = (t, 5.); } }
-    fn store(&self) -> Res<PathBuf> { let s = self.studio.as_ref().ok_or("no film")?; let d = data::films(); std::fs::create_dir_all(&d).map_err(|e| e.to_string())?; let f = d.join(format!("{}.film", s.name)); std::fs::write(&f, s.film.text()).map_err(|e| format!("{}: {e}", f.display()))?; Ok(f) }
+    pub fn note(&mut self, t: String) { if let Some(s) = &mut self.studio { s.note = (t, 5.); } else { self.toast = (t, 5.); } }
+    pub fn store(&self) -> Res<PathBuf> { let s = self.studio.as_ref().ok_or("no film")?; let d = data::films(); std::fs::create_dir_all(&d).map_err(|e| e.to_string())?; let f = d.join(format!("{}.film", s.name)); std::fs::write(&f, s.film.text()).map_err(|e| format!("{}: {e}", f.display()))?; Ok(f) }
     fn load_good(&mut self) { let Some(n) = self.studio.as_ref().map(|s| s.film.take.clone()) else { return }; let good = self.take(&n).map(|t| t.good()).unwrap_or_default(); if let Some(s) = &mut self.studio { s.good = good; } }
     /// The studio works with a copy of the user's settings, made of what the film says
     fn open_studio(&mut self) -> Res<()> {
         if self.studio.is_some() { return Ok(()); } let mut takes = list(&takes_dir(), "take"); if takes.is_empty() { let n = self.keep_last(60.)?; takes.insert(0, n); }
         let name = takes[0].clone(); let take = self.take(&name)?; let mine = self.looks.all[render::MODERN]; let base = format!("look=modern2 quality=best {}", Style::new().best().towards(Style { scale: 1., ..mine.best() })); let f = data::films().join(format!("{name}.film")); let film = std::fs::read_to_string(&f).ok().and_then(|t| Film::read(&t).ok()).unwrap_or_else(|| Film::direct(&name, &take, 20., Film { style: base.trim().into(), ..Film::default() }));
-        let own = (self.state(), self.looks, self.camera, self.clean); self.fly = None; self.studio = Some(Studio { film, name, s: 0., play: false, sel: 0, how: 1, long: 1.5, takes, past: vec![], job: None, note: ("Space: play    Esc: everything that can be set".into(), 8.), own, good: vec![] }); self.load_good(); self.store()?; Ok(())
+        let own = (self.state(), self.looks, self.camera, self.clean); self.fly = None; self.studio = Some(Studio { film, name, s: 0., play: false, sel: 0, how: 1, long: 1.5, takes, past: vec![], job: None, note: ("Space: play    Esc: everything that can be set".into(), 8.), own, good: vec![], who: 0, act: 0, scenes: dsf::cutscene::names(&data::need_game()?).unwrap_or_default() }); self.load_good(); self.store()?; Ok(())
     }
     pub fn leave_studio(&mut self) -> Res<()> {
         let Some(s) = self.studio.take() else { return Ok(()) }; self.fly = None; self.unshow(); self.props.show(&[]); self.looks = s.own.1; self.screen.look = self.looks.style(); self.screen.steps = false; self.clean = s.own.3; self.frozen = false; let n: Vec<f64> = s.own.0.split(',').filter_map(|x| x.parse().ok()).collect(); if (n[0] as u32, n[1] as usize) != (self.id, self.body) { self.choose(n[0] as u32, n[1] as usize)?; } self.damage.repair(); self.go_on(&n)?; self.camera = s.own.2; self.crowd(); Ok(())
@@ -333,18 +342,18 @@ impl Game {
     /// Once a frame instead of driving
     pub fn edit(&mut self, dt: f64, asp: f64) -> Res<()> {
         let Some(s) = &mut self.studio else { return Ok(()) }; s.note.1 -= dt; let long = s.film.long(); if s.play { s.s += dt; if s.s >= long { s.s = 0.; } } s.s = clamp(s.s, 0., long); let (film, at, play) = (s.film.clone(), s.s, s.play); if play || s.film.shots.len() <= s.sel { s.sel = film.at(at).0; }
-        let ended = s.job.as_mut().and_then(|j| j.child.try_wait().ok().flatten().map(|e| (e.success(), j.news.lock().map(|n| n.clone()).unwrap_or_default(), j.out.clone()))); if let Some((ok, news, out)) = ended { s.job = None; if out.extension().is_some_and(|e| e == "film") { let n = out.file_stem().map_or(String::new(), |n| n.to_string_lossy().into_owned()); if ok { return self.open_film(&n); } s.note = (format!("The drives of this film could not be made: {news}"), 20.); return Ok(()); } s.note = (if ok { format!("Ready: {}", out.display()) } else { format!("Not recorded: {news}") }, 20.); }
+        let ended = s.job.as_mut().and_then(|j| j.child.try_wait().ok().flatten().map(|e| (e.success(), j.news.lock().map(|n| n.clone()).unwrap_or_default(), j.out.clone()))); if let Some((ok, news, out)) = ended { s.job = None; if out.extension().is_some_and(|e| e == "film") { let n = out.file_stem().map_or(String::new(), |n| n.to_string_lossy().into_owned()); if ok { return self.open_film(&n); } let own = s.name == n; if own { self.store()?; } let Some(s) = &mut self.studio else { return Ok(()) }; s.note = (format!("The drives of this film could not be made: {news}"), 20.); return Ok(()); } s.note = (if ok { format!("Ready: {}", out.display()) } else { format!("Not recorded: {news}") }, 20.); }
         let (look, sun) = film.look(at); let sun = sun.map(|x| (x * 50.).round() / 50.); let mine = self.looks.style(); let look = Style { scale: mine.scale, sync: mine.sync, lag: mine.lag, hdr: mine.hdr, twice: false, ..look }; self.screen.look = look; self.screen.sun = sun; self.frozen = !play; self.clean = true; let shape = film.size.0 as f64 / film.size.1 as f64; self.show(&film, at, shape)?; if let Some(v) = &mut self.view { if shape > asp && self.fly.is_none() { v.2 = 2. * ((v.2.to_radians() / 2.).tan() * shape / asp).atan().to_degrees(); } } /* the window shows just what the film will */ self.city.settle(self.view.map_or(self.car.pos, |v| v.0), 120.)?; self.looks.now = if look.rich { render::MODERN } else if look.film < 2 { 1 } else { 0 }; self.looks.all[self.looks.now] = look; Ok(())
     }
     /// Opens a film in the editor. When drives of it are not there yet, it makes them first and opens the film afterwards
     pub fn open_film(&mut self, n: &str) -> Res<()> {
         let file = data::films().join(format!("{n}.film")); let mut f = Film::read(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?).map_err(|e| format!("{n}: {e}"))?; if f.scene().is_some() { whole(&data::need_game()?, &mut f)?; } let many = recipe::missing(&takes_dir(), &f.drives).map_err(|e| format!("{n}: {e}"))?.len(); let Some(s) = &mut self.studio else { return Ok(()) };
         if many > 0 { if s.job.is_some() { s.note = ("Wait until the work that is going on has ended".into(), 5.); return Ok(()); } s.play = false; s.job = Some(Job::start(&[Path::new("--film"), &file, Path::new("--make")], file.clone())?); s.note = (format!("Making the drives of the film {n}. It opens by itself"), 20.); return Ok(()); }
-        self.stage.takes.clear(); s.takes = list(&takes_dir(), "take"); s.film = f; s.name = n.into(); s.past.clear(); (s.s, s.sel, s.play) = (0., 0, false); self.load_good(); Ok(())
+        self.stage.takes.clear(); s.takes = list(&takes_dir(), "take"); s.film = f; if s.name != n { s.who = 0; } s.name = n.into(); s.note.1 = 0.; s.past.clear(); (s.s, s.sel, s.play) = (0., 0, false); self.load_good(); Ok(())
     }
     pub fn film_do(&mut self, d: Do) -> Res<()> {
         match d { Do::Keep => { let n = self.keep_last(60.)?; self.note(format!("The last minute is kept: {n}    J: make a film of it")); return Ok(()); } Do::Open => { self.menu.open = false; return self.open_studio(); } Do::Leave => { self.menu.open = false; return self.leave_studio(); } _ => {} }
-        let view = self.view; if self.studio.is_none() { return Ok(()); } let s = self.studio.as_mut().unwrap(); let before = s.film.clone(); let long = s.film.long(); let sel = s.sel.min(s.film.shots.len() - 1); s.sel = sel; let steps = |v: &mut Vec<f64>, by: f64, lo: f64, hi: f64| for x in v { *x = clamp(((*x + by) * 100.).round() / 100., lo, hi); };
+        let view = self.view; if self.studio.is_none() { return Ok(()); } if self.studio.as_ref().is_some_and(|s| s.waits()) { match d { Do::Stop => { self.studio.as_mut().unwrap().job = None; self.store()?; } Do::Play | Do::Go(_) | Do::Pick(_) => {} _ => { self.note("Wait until the work that is going on has ended".into()); return Ok(()); } } } if let Do::Cast(p) = d { return self.cast_do(p); } let s = self.studio.as_mut().unwrap(); let before = s.film.clone(); let long = s.film.long(); let sel = s.sel.min(s.film.shots.len() - 1); s.sel = sel; let steps = |v: &mut Vec<f64>, by: f64, lo: f64, hi: f64| for x in v { *x = clamp(((*x + by) * 100.).round() / 100., lo, hi); };
         let (now, part) = s.film.at(s.s); let t = s.film.shots[now].time(part); let q = &mut s.film.shots[sel]; let ends = self.stage.takes.get(q.take.as_ref().unwrap_or(&s.film.take)).map_or((0., 1e9), |t| (t.begin(), t.end()));
         match d {
             Do::Play => { if s.s >= long - 0.01 { s.s = 0.; } s.play = !s.play; self.fly = None; } Do::Go(by) => { s.play = false; s.s = clamp(s.s + by as f64 / 60., 0., long - 1e-3); s.sel = s.film.at(s.s).0; }
@@ -365,9 +374,9 @@ impl Game {
             Do::File(by) => { let l = list(&data::films(), "film"); if l.is_empty() { return Ok(()); } let i = l.iter().position(|n| *n == s.name).unwrap_or(0) as i32; let n = l[(i + by).rem_euclid(l.len() as i32) as usize].clone(); return self.open_film(&n); }
             Do::Folder => { let _ = Command::new("explorer").arg(data::films()).spawn(); } Do::Stop => { s.job = None; s.note = ("Stopped".into(), 4.); }
             Do::Record => if s.job.is_none() { s.play = false; let film = self.store()?; let t = system::now(); let s = self.studio.as_mut().unwrap(); let out = data::films().join(format!("{}-{:02}{:02}{:02}.mp4", s.name, t.hour, t.minute, t.second)); s.job = Some(Job::start(&[Path::new("--film"), &film, Path::new("--out"), &out], out.clone())?); },
-            Do::Keep | Do::Open | Do::Leave => {}
+            Do::Keep | Do::Open | Do::Leave | Do::Cast(_) => {}
         }
-        if let Some(s) = &mut self.studio { if s.film != before { let long = s.film.long(); s.s = s.s.min(long - 1e-3); s.past.push(before); if s.past.len() > 100 { s.past.remove(0); } self.stage.post = None; self.store()?; } } Ok(())
+        if let Some(s) = &mut self.studio { if s.film != before { let long = s.film.long(); s.s = s.s.min(long - 1e-3); s.keep(before); self.stage.post = None; self.store()?; } } Ok(())
     }
 }
 

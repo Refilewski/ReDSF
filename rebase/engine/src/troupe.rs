@@ -5,10 +5,14 @@ use dsf::{cast::{self, Actor, Cue, Role, Spot}, film::Film, take::{Moment, Take,
 /// Numbers of actors among the cars and people: beyond every other
 pub const FIRST: u64 = 1 << 32;
 /// A car: what it is, its drive on the clock of the film's take, and how it stands now. The wheels, the springs and the sounds are worked out as for the player's car
-pub struct Extra { pub id: u64, pub name: String, pub take: Arc<Take>, pub car: Vehicle, pub damage: Damage, pub pose: Pose, /* does somebody sit in it */ pub driver: bool, /* of a cutscene: its track, for the siren */ track: Option<dsf::cutscene::Track>, brake: f64, kind: usize, paint: usize, size: traffic::Size }
+pub struct Extra { pub id: u64, pub name: String, pub take: Arc<Take>, pub car: Vehicle, pub damage: Damage, pub pose: Pose, /* does somebody sit in it */ pub driver: bool, /* of a cutscene: its track, for the siren and who sits in it */ pub track: Option<dsf::cutscene::Track>, brake: f64, kind: usize, paint: usize, size: traffic::Size }
+/// Somebody of a cutscene as he is drawn now: a number of his own, his figure, his bones, where
+pub struct Posed { pub id: u64, pub look: usize, pub places: Vec<M4>, pub mid: V3 }
+/// Numbers of people of a cutscene who are on foot
+const STORY: u64 = FIRST + (1 << 20);
 pub struct Foot { id: u64, name: String, look: usize, at: Spot, take: Arc<Take> }
 /// made: from what, so that it is made anew after a change in the editor
-#[derive(Default)] pub struct Troupe { made: Option<(Vec<Actor>, Vec<Cue>, String)>, pub cars: Vec<Extra>, people: Vec<Foot>, /* with places of the city, for people */ cues: Vec<Cue> }
+#[derive(Default)] pub struct Troupe { made: Option<(Vec<Actor>, Vec<Cue>, String)>, pub cars: Vec<Extra>, people: Vec<Foot>, /* the cutscene, the tracks of the car of its take, and its people on foot */ scene: Option<Arc<dsf::cutscene::Scene>>, /* numbers of its cars that are never seen */ absent: Vec<i32>, lead: Vec<dsf::cutscene::Track>, story: Vec<(i32, usize)>, /* with places of the city, for people */ cues: Vec<Cue> }
 impl Troupe {
     pub fn find(&self, id: u64) -> Option<&Extra> { if id < FIRST { None } else { self.cars.iter().find(|e| e.id == id) } }
     /// What the camera follows
@@ -50,6 +54,7 @@ impl Game {
     /// Makes everybody ready, once for each film
     pub fn gather(&mut self, f: &Film, main: &Take) -> Res<()> {
         if f.cast.is_empty() && f.scene().is_none() { if self.stage.troupe.made.is_some() { self.dismiss(); } return Ok(()); } if self.stage.troupe.made.as_ref().is_some_and(|m| m.0 == f.cast && m.1 == f.cues && m.2 == f.take) { return Ok(()); }
+        let old = if self.stage.troupe.made.as_ref().is_some_and(|m| m.2 == f.take) { std::mem::take(&mut self.stage.troupe) } else { Troupe::default() }; let (mut kept, absent) = (old.cars, old.absent); /* the cars of a cutscene stay as they are when only the user's own change */
         self.dismiss(); let (cast, cues) = cast::settle(&f.cast, &f.cues, &|s| (main.pos(s), main.way(s, 0.4))); let mut t = Troupe { made: Some((f.cast.clone(), f.cues.clone(), f.take.clone())), cues: cues.clone(), ..Troupe::default() };
         for (i, a) in cast.iter().enumerate() { let wrong = |e: String| format!("actor {}: {e}", a.name); match &a.role {
             Role::Drives(n, late) => { let take = self.take(n).map_err(wrong)?.alone(*late); t.cars.push(self.extra(i, &a.name, take).map_err(wrong)?); }
@@ -61,8 +66,38 @@ impl Game {
                 for k in 1..n - 1 { all[k].vel = mulk(sub(all[k + 1].pos, all[k - 1].pos), 15.); } t.people.push(Foot { id: FIRST + i as u64, name: a.name.clone(), look: *look, at: *at, take: Arc::new(Take { car: PERSON, all, ..Take::default() }) });
             }
         } }
-        if let Some(s) = f.scene() { let s = self.scene(s)?; for (i, c) in s.casts().1.into_iter().enumerate() { let take = self.ridden(&s, &[c])?; if take.all.iter().all(|m| m.pos[1] < -400.) { continue; } t.cars.push(Extra { driver: c.car().3, track: Some(c.clone()), ..self.extra(cast.len() + i, &format!("car{}", c.id), take)? }); } }
+        if let Some(s) = f.scene() { let s = self.scene(s)?; for (i, c) in s.casts().1.into_iter().enumerate() { if absent.contains(&c.id) { t.absent.push(c.id); continue; } if let Some(k) = kept.iter().position(|e| e.track.as_ref().is_some_and(|q| q.id == c.id)) { t.cars.push(Extra { id: FIRST + (cast.len() + i) as u64, ..kept.swap_remove(k) }); continue; } let take = self.ridden(&s, &[c])?; if take.all.iter().all(|m| m.pos[1] < -400.) { t.absent.push(c.id); continue; } t.cars.push(Extra { driver: c.car().3, track: Some(c.clone()), ..self.extra(cast.len() + i, &format!("car{}", c.id), take)? }); } }
+        if let Some(s) = f.scene() { self.hire(s, &mut t); }
         self.stage.troupe = t; Ok(())
+    }
+    /// The people of a cutscene: those who are not there yet are read. Who is missing in the player's copy is missing in the picture
+    fn hire(&mut self, name: &str, t: &mut Troupe) {
+        let Ok(s) = self.scene(name) else { return }; let Some(game) = data::need_game().map_err(|e| dsf::log!("{e}")).ok() else { return }; let foot = s.people(); let list = if foot.is_empty() { vec![] } else { people::rows(&game).unwrap_or_default() };
+        let foot: Vec<(i32, usize)> = foot.into_iter().filter_map(|(id, n)| Some((id, people::row(&n, &list)?))).collect(); let mut want: Vec<usize> = s.cars().flat_map(|c| c.crew()).flatten().map(|p| people::TANNER + p).chain(foot.iter().map(|f| f.1)).filter(|r| *r >= people::TANNER && !self.story.contains_key(r)).collect(); want.sort(); want.dedup();
+        if !want.is_empty() { match people::story(&game, &want) { Ok(l) => for f in l { let Some(row) = f.story.as_ref().map(|s| s.row) else { continue }; match Model::person(&f) { Ok(m) => { self.story.insert(row, self.folk.len()); self.folk.push((f, m)); } Err(e) => dsf::log!("person {row}: {e}") } }, Err(e) => dsf::log!("{e}") } let _ = gpu().flush(); }
+        t.story = foot.into_iter().filter_map(|(id, r)| Some((id, if r >= people::TANNER { *self.story.get(&r)? } else { Some(r).filter(|r| *r < self.tanner.unwrap_or(self.folk.len()))? }))).collect(); t.lead = s.casts().0.into_iter().cloned().collect(); t.scene = Some(s);
+    }
+    /// Does a cutscene say who sits in this car (1: the car of the take)
+    pub fn crewed(stage: &studio::Stage, who: u64) -> bool { let t = &stage.troupe; t.scene.is_some() && stage.second().is_some() && (who == 1 || t.find(who).is_some_and(|e| e.track.is_some())) }
+    /// Everybody of a cutscene in the cars of `cabs` (number, place of the body, marked seats, middle) and on foot
+    pub fn posed(stage: &studio::Stage, folk: &[(Figure, Model)], story: &HashMap<usize, usize>, cabs: &[(u64, M4, Seat, f64, V3)], eye: V3) -> Vec<Posed> {
+        let t = &stage.troupe; let Some((s, now)) = t.scene.as_ref().zip(stage.second()) else { return vec![] }; let mut out = vec![];
+        for (who, body, seat, _, mid) in cabs {
+            let Some(c) = (if *who == 1 { t.lead.iter().find(|c| c.there(now)) } else { t.find(*who).and_then(|e| e.track.as_ref()) }) else { continue };
+            for (k, p) in c.crew().into_iter().enumerate() {
+                let (Some(p), Some(at)) = (p, seat.chairs[k].or_else(|| if k == 1 { seat.chairs[0].map(|q| [-q[0], q[1], q[2]]) } else { None })) else { continue }; let Some(&look) = story.get(&(people::TANNER + p)) else { continue }; let Some(w) = &folk[look].0.story else { continue }; let act = s.rides(c.id, k, now).filter(|a| w.frame.plays(&a.clip));
+                // when the animation is over he goes on as people in cars of the game do
+                let idle = w.idle[(k > 0) as usize].as_ref(); let quiet = |i: &Arc<dsf::moves::Clip>| (now + (*who % 97) as f64 * 0.37).rem_euclid(i.long); let own = match (&act, idle) {
+                    (Some(a), Some(i)) if a.over.is_some() => { let k = 1. - a.over.unwrap_or(0.) / 0.2; /* 0x567DE0 */ w.frame.pose((i, quiet(i)), (k > 0.).then_some((&a.clip, a.t, k))) }
+                    (Some(a), _) => w.frame.pose((&a.clip, a.t), a.was.as_ref().filter(|q| w.frame.plays(&q.0)).map(|q| (&*q.0, q.1, q.2))), (None, Some(i)) => w.frame.pose((i, quiet(i)), None), _ => continue };
+                let to = mul(body, &matrix([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], at)); out.push(Posed { id: 1 << 42 | who << 3 | k as u64, look, places: own.iter().map(|m| mul(&to, m)).collect(), mid: *mid });
+            }
+        }
+        for (id, look) in &t.story {
+            let Some((at, a, act)) = s.walks(*id, now) else { continue }; if len(sub(at, eye)) > 300. { continue; } let f = &folk[*look].0; let to = matrix(a[0], a[1], a[2], at);
+            let places = match &f.story { Some(w) => { let Some(act) = act.filter(|q| w.frame.plays(&q.clip)) else { continue }; w.frame.pose((&act.clip, act.t), None) } None => { let Some(g) = &f.gait else { continue }; match act { Some(q) if g.frame().plays(&q.clip) => g.frame().pose((&q.clip, q.t), None), _ => g.pose(0., 0., now + *id as f64) } } }; let places: Vec<M4> = places.iter().map(|m| mul(&to, m)).collect(); let h = &places[0]; let mid = [0, 1, 2].map(|k| h[12 + k] + h[4 + k] * 0.9);
+            out.push(Posed { id: STORY + *id as u64, look: *look, places, mid });
+        } out
     }
     /// Nobody is there any more, and nothing of them stays in the picture
     pub fn dismiss(&mut self) { self.stage.troupe = Troupe::default(); self.twins.retain(|k, _| *k < FIRST); for s in &mut self.slots { if *s >= FIRST { *s = 0; } } }

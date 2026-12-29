@@ -236,6 +236,8 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 - **The game's own instruments** (2026-12-28, not judged): speed, badges, state of the car and boost are played from the game's files (`scenes.rs`, started in `Hud::live`; `FORMATS.md`, "Interface"), 0.01 ms. HINT too: it slides in (`focus_highlight_entrance`), unfolds to title and text (`focus_expand`, 17 frames), more than two lines come one after another; that it folds up the same way back is a guess. Its key and the keys in Shift are drawn by us (`Hud::keys`, `Menu::button`), because the font has no keys of a keyboard. If the package cannot be read, ours come back.
 - **The instruments after the game** (2026-12-28, from the user's 54 pictures in `D:\Windows\Pictures\Screenshots\driver-reference`, sizes measured on them): patrol cars are blue dots, those of a chase white with red around; LOSE THE COPS and LEAVING THE CHASE IN n under the map; the money for 4 s after it changed (not after the garages' rent); the hint in the place of HINT and the bar; the song as two lines with its three keys above HINT; the bar orange with a spark and a ring while boost or ram work.
 - **Hints** (the key above Tab): one at a time, about what can be done now. The texts are ours.
+- **What the garages pay in the game** (read 2026-12-29 by GPT after xob0t's notes, the main steps read again by Claude: 0x7F6C40, 0x7F6BB0, 0x7F6B00, `garages/data/data.lua`; not measured, ours pays only the first part): every 20 s 100 a minute for each garage, and for the cars owned 150 a minute for each full tenth of all cars, 75 below the first tenth. The upgrade for income makes it 1.5, 3 or 10 times as much; for the part of the cars this is certain, for the garages the number could not be read clearly. Nothing is paid during tasks, chases and cutscenes (it looks again every 2 s), and nothing after 45 minutes without any change of the car's state.
+- **Other upgrades** (the same day; `abilityprices.lua`, `collectableability.lua`): 13 steps for 1,435,000 together; tokens are shown within 250 m, 500 m, then everywhere; one adds the film camera.
 - **Pictures:** `--unfold [0-1]` (how far; needs `--traffic`, which reads the roads), `--hint n`, `--purse`, `--song n`, `--police`, `--chase n`, `--menu garages|shop|mods`.
 - **Missing:** the game's own films behind the tokens, challenges, garages' upgrades, money from driving well.
 
@@ -261,3 +263,14 @@ The game's own sounds, played by its own rules: `wwise.rs` reads the banks and p
 - **Rain and snow are denser and larger** (`rain.rs`, `MANY`).
 - **Blizzard**: the fifth weather, storm and snow together (`Style::blizzard`): flakes nearly level, thick air, lightning, a howling wind (ours).
 - **Fog**: menu, "Weather and traffic", five steps (`render::FOGS`, `fog=0` to `4`), in every style and weather. It replaces the switch "Haze" and is kept with the other settings.
+
+## Read in the program, not built yet (2026-12-29)
+
+Read by GPT after xob0t's DriverSFDecomp in our own database; marked (2) where Claude read it again. Nothing of it was measured in the running game.
+
+- **Lights** (2): each crossing has a record of 64 bytes with its own times. The lengths of the first three phases are at +0x20, +0x24 and +0x28 (added up by 0x90B650, which tells the phase 0 to 3), the whole round at +0x2C. The times themselves are not read from the files yet.
+- **Queues at lights**: two profiles a road, one for each direction (0x77DA40). Phase 0 is the open one, the other three together are closed; the stop is counted back from the end of phase 0 with the speed of the road (0x77BF40, 2). The braking is a smooth wave that is asked in every phase, also in the open one (0x77B3D0): cars come off one after the other and are not let go all at once.
+- **Ways of people on foot**: the 48-byte records at +0xF684 are pieces of road and links between them, no list of dangers. 0x578D20 (2) finds the piece somebody walks on; 0x576970 looks at 0.2 and 0.8 of its length, not at seconds.
+- **Sound of a place**: the second half of `AMBV` (+0x1000) holds 128 records of 32 bytes: a rectangle on the map, the Wwise environment at +0x10, its rank at +0x18. The highest rank wins, height does not count (0x54CF00, 2). Which one is a tunnel is not known. A script can put its own ambience over that of the place by the hash of its name (0x53BD30, 2).
+- **Horn**: starts when the key goes down and stops when it is let go (0x5516A0, 2), with the car's events +0x58 and +0x5C; it is not sent again while it sounds.
+- **Wind**: a car without a sound of its own for it gets a common one (0x5535C0).

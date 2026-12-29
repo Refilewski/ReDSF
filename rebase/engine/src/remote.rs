@@ -40,12 +40,15 @@ impl Game {
             "style" => { self.screen.look.read(rest); }
             "light" => { self.screen.part = match rest { "all" => render::Part::All, "nosun" => render::Part::NoSun, "even" => render::Part::Even, _ => return Err("light all, nosun or even".into()) }; }
             "steps" => { let input = Input { gas: num(1), brake: num(2), steer: num(3), hand: num(4) > 0., boost: num(5) > 0., ram: false }; for i in 0..num(0) as usize { self.step(input); if i % 4 == 3 { self.keep(4. * STEP); } } }
+            "people" => { let game = dsf::data::need_game()?; self.people(&game, &|_, _| ())?; } // the start leaves them out, a film may need them
             "open" => self.open_film(words.first().ok_or("open: which film")?)?,
             "key" => for w in &words { let k = u16::from_str_radix(w.trim_start_matches("0x"), 16).map_err(|_| "key: scan codes in hexadecimal")?; let a = self.key(k); self.act(a)?; }
             "film" => { let asp = self.screen.w as f64 / self.screen.h as f64; for _ in 0..((num(0) * 30.).round() as usize).max(1) { self.edit(1. / 30., asp)?; } let s = self.studio.as_ref().ok_or("the editor is not open")?; return Ok(format!("film at {:.2} of {:.2}, shot {}, drive {:.2}, busy {}, {}", s.s, s.film.long(), s.sel, self.screen.wind.unwrap_or(0.), s.busy().unwrap_or("no".into()), s.film.text().replace('\n', " | "))); }
             "thing" => { let p = self.car.pos; let mut all: Vec<_> = self.props.spots().iter().filter(|s| s.hi[1] - s.lo[1] >= num(1) && self.world.ground(s.m[3][0], s.m[3][2], s.m[3][1] + 1.).is_some_and(|q| (q.h - s.m[3][1]).abs() < 0.4)).collect(); all.sort_by(|a, b| len(sub(a.m[3], p)).total_cmp(&len(sub(b.m[3], p)))); let s = all.get(num(0) as usize).ok_or("no such thing")?; return Ok(format!("thing {} {:.2} {}", row(&s.m[3]), s.hi[1] - s.lo[1], s.kind)); } // the nth closest thing on the street, at least so tall: place, height, material
             "hurt" => return Ok(format!("hurt {:.7} {} {:.3}", self.damage.total, self.props.fallen(), self.car.speed())),
             "language" => self.speak(dsf::lang::named(rest).ok_or("no such language")?)?,
+            "rows" => return Ok(format!("rows {}{}", self.menu.told_rows(self), self.studio.as_ref().and_then(|s| s.note()).map_or(String::new(), |n| format!(" || {n}")))),
+            "row" => { let (way, text) = match rest.split_once(' ') { Some(("<", t)) => (-1, t), Some((">", t)) => (1, t), _ => (0, rest) }; let a = self.menu.does(self, text, way).ok_or_else(|| format!("no row {text}"))?; self.act(a)?; } // a row of the menu: Enter, or < and > before its text
             "menu" => { if words.is_empty() { self.menu.open = false; } else { self.leaf(words[0])?; } }
             "drive" => {
                 let [from, to, ref idle @ ..] = words[..] else { return Err("drive in out [rpm]".into()) }; let plan = std::fs::read(from).map_err(|e| e.to_string())?; let mut out: Vec<u8> = vec![]; self.ram = Default::default(); self.boost.points = self.boost.full();

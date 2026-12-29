@@ -19,6 +19,7 @@ SOURCES = [  # forum, tag, document, chapter (as it begins; "A > B": B inside A)
     (HOW, "Driving", "docs/physics.md", "Measured in the game", "Driving: measured in the game"),
     (HOW, "Police", "docs/WORLD.md", "Police > How the game does it", "Police and chases"),
     (HOW, "Shift", "docs/WORLD.md", "Shift > How the game does it", "Shift"),
+    (HOW, "Driving", "docs/WORLD.md", "Read in the program", "Traffic lights, queues, sound of places and the horn"),
     (HOW, "Controls", "docs/CONTROLS.md", "The original's assignments", "Keys, pads and wheels of the original"),
     (HOW, "Picture", "docs/physics.md", "Picture effects", "Picture effects"),
     (HOW, "Picture", "docs/FORMATS.md", "Skies, moods and distance", "Skies, moods and how far you see"),

@@ -5,11 +5,11 @@ use std::f64::consts::TAU;
 
 type Quat = [f64; 4];
 /// What one bone does, seen from the one it hangs on: when [s] and how it is turned, when and where it is
-struct Track { turns: Vec<(f64, Quat)>, places: Vec<(f64, V3)> }
+#[derive(Debug)] struct Track { turns: Vec<(f64, Quat)>, places: Vec<(f64, V3)> }
 /// long: seconds, far: how many metres ahead one round of it goes. The last track is the way of the whole figure over the ground
-pub struct Clip { pub long: f64, pub far: f64, tracks: Vec<Track> }
+#[derive(Debug)] pub struct Clip { pub long: f64, pub far: f64, tracks: Vec<Track> }
 /// How somebody of one skeleton walks, runs and stands. bones: the one it hangs on, and the way back from the standing figure to the joint
-pub struct Gait { pub woman: bool, pub walk: Clip, pub run: Clip, stand: Clip, /* the eight jumps aside and SCOLD */ acts: Vec<Clip>, /* everything else its skeleton can play, for films */ more: std::sync::Arc<Vec<(String, Clip)>>, bones: Vec<(i32, M4)> }
+pub struct Gait { pub woman: bool, pub walk: Clip, pub run: Clip, stand: Clip, /* the eight jumps aside and SCOLD */ acts: Vec<Clip>, /* everything else its skeleton can play, for films */ more: std::sync::Arc<Vec<(String, Clip)>>, bones: Frame }
 /// Out of the way of a car, ahead first and then round by the right hand; and what somebody does after it, with his arms up
 const ACTS: [&str; 9] = ["Avoid_N", "Avoid_NE", "Avoid_E", "Avoid_SE", "Avoid_S", "Avoid_SW", "Avoid_W", "Avoid_NW", "post_avoid_react"]; pub const SCOLD: usize = 8;
 
@@ -41,13 +41,16 @@ impl Clip {
         while let Some(n) = find(b, what.as_bytes(), o + 1) { o = n; if n % 16 == 0 && n >= 0x40 { let s = n - 0x40; if let Ok(c) = Clip::read(b, s + u32_(b, s) as usize) { return Ok(c); } } } Err(format!("no animation {graph}, {name}"))
     }
     /// Every clip in the file that this skeleton can play and that has a name, for films. Those with the name of an earlier one are left out
-    pub fn all(b: &[u8], bones: &[(i32, Quat, V3)]) -> Vec<(String, Clip)> {
+    pub fn all(b: &[u8], bones: &[(i32, Quat, V3)]) -> Vec<(String, Clip)> { Clip::fitting(b, bones, 0) }
+    /// most: how many bones may be of another length. In many clips of the men of the story it is one
+    pub fn fitting(b: &[u8], bones: &[(i32, Quat, V3)], most: usize) -> Vec<(String, Clip)> {
         let mut out: Vec<(String, Clip)> = vec![]; for n in (0x40..b.len().saturating_sub(64)).step_by(16) {
             let l = b[n..n + 48].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count(); if l < 3 || b[n + l] != 0 { continue; } let s = n - 0x40; let far = u32_(b, s) as usize; if far == 0 || far > b.len() - s { continue; }
-            let name = String::from_utf8_lossy(&b[n..n + l]).to_string(); if out.iter().any(|q| q.0 == name) { continue; } let Ok(c) = Clip::read(b, s + far) else { continue }; if c.tracks.len() == bones.len() + 1 && bones.iter().enumerate().skip(1).all(|(i, q)| (len(c.joint(i, 0.).1) - len(q.2)).abs() < 0.01) { out.push((name, c)); }
+            let name = String::from_utf8_lossy(&b[n..n + l]).to_string(); if out.iter().any(|q| q.0 == name) { continue; } let Ok(c) = Clip::read(b, s + far) else { continue }; if c.tracks.len() == bones.len() + 1 && bones.iter().enumerate().skip(1).filter(|(i, q)| (len(c.joint(*i, 0.).1) - len(q.2)).abs() >= 0.01).count() <= most { out.push((name, c)); }
         } out
     }
-    fn read(b: &[u8], o: usize) -> Res<Clip> {
+    /// One that lies by itself in a file, from its head on
+    pub fn read(b: &[u8], o: usize) -> Res<Clip> {
         let bad = || "not a clip".to_string(); if o + 0x50 > b.len() { return Err(bad()); } let (long, size, n) = (f32_(b, o + 0x24) as f64, u32_(b, o + 0x34) as usize, u16_(b, o + 0x3A) as usize); let end = o.saturating_add(size); let up = |n: usize| n.next_multiple_of(4); let mut t = o + 0x50 + b[o + 0x3E] as usize * 8; let mut tracks = vec![];
         if !(1..=64).contains(&n) || !(long > 0. && long < 600.) || end > b.len() { return Err(bad()); }
         for _ in 0..n {
@@ -61,11 +64,25 @@ impl Clip {
     fn joint(&self, i: usize, t: f64) -> (Quat, V3) { let k = &self.tracks[i]; (at(&k.turns, t, blend).unwrap_or([0., 0., 0., 1.]), at(&k.places, t, ease).unwrap_or_default()) }
 }
 
+/// How somebody of a story stands: the parent of every bone and the way back from the standing figure to the joint
+pub struct Frame { bones: Vec<(i32, M4)> }
+impl Frame {
+    pub fn new(bones: &[(i32, Quat, V3)]) -> Frame { Frame { bones: rest(bones) } }
+    pub fn len(&self) -> usize { self.bones.len() } pub fn is_empty(&self) -> bool { self.bones.is_empty() }
+    pub fn plays(&self, c: &Clip) -> bool { c.tracks.len() == self.bones.len() + 1 }
+    /// For every bone a matrix from the standing figure to the posed one. The hips stand where the clip says: over the ground, or beside the marked place of a seat. was: what is still seen of the clip before, 0 to 1
+    pub fn pose(&self, now: (&Clip, f64), was: Option<(&Clip, f64, f64)>) -> Vec<M4> {
+        let mut all: Vec<M4> = Vec::with_capacity(self.bones.len());
+        for (i, (up, _)) in self.bones.iter().enumerate() { let mut j = now.0.joint(i, now.1); if let Some((c, t, much)) = was { let o = c.joint(i, t); j = (blend(j.0, o.0, much), ease(j.1, o.1, much)); } let own = stiff(j.0, j.1); all.push(match usize::try_from(*up).ok().and_then(|u| all.get(u)) { Some(m) => mul(m, &own), None => own }); }
+        all.iter().zip(&self.bones).map(|(m, b)| mul(m, &b.1)).collect()
+    }
+}
+
 impl Gait {
     /// b: AGRA. bones: parent, turn and place of every bone of the skeleton, seen from the parent. which: another one of the three ways to walk
     pub fn new(b: &[u8], bones: &[(i32, Quat, V3)], female: bool, which: usize, more: std::sync::Arc<Vec<(String, Clip)>>) -> Res<Gait> {
         let (graph, walks, run) = if female { ("PedsFemale", ["walk_casual_01", "walk_casual_02", "walk_swagger_01"], "PHSprint") } else { ("PedsMale", ["walk_reg", "walk_swag", "walk_fast"], "Sprint") };
-        let [walk, run, stand] = [walks[which % 3], run, "pause"].map(|n| Clip::find(b, graph, n)); let acts = ACTS.iter().map(|n| Clip::find(b, graph, n)).collect::<Res<Vec<_>>>()?; let g = Gait { woman: female, walk: walk?, run: run?, stand: stand?, acts, more, bones: rest(bones) };
+        let [walk, run, stand] = [walks[which % 3], run, "pause"].map(|n| Clip::find(b, graph, n)); let acts = ACTS.iter().map(|n| Clip::find(b, graph, n)).collect::<Res<Vec<_>>>()?; let g = Gait { woman: female, walk: walk?, run: run?, stand: stand?, acts, more, bones: Frame::new(bones) };
         // the bones of the clip have to be the bones of the skeleton: just as long
         for c in [&g.walk, &g.run, &g.stand].into_iter().chain(&g.acts) { if c.tracks.len() != bones.len() + 1 { return Err(format!("{graph}: an animation of {} bones", c.tracks.len())); } for (i, q) in bones.iter().enumerate().skip(1) { let off = (len(c.joint(i, 0.).1) - len(q.2)).abs(); if off > 0.01 { return Err(format!("{graph}: bone {i} is {off:.3} m too long")); } } }
         if g.walk.far < 0.5 || g.run.far < 1. { return Err(format!("{graph}: nobody gets ahead")); } Ok(g)
@@ -78,18 +95,19 @@ impl Gait {
     pub fn steps(&self) -> Steps { Steps { pace: self.walk.far / self.walk.long, walk: self.walk.far, run: self.run.far } }
     /// For every bone a matrix from the standing figure to the moving one, over the point on the ground where it is. phase: 0 to TAU, one round
     pub fn pose(&self, phase: f64, fast: f64, time: f64) -> Vec<M4> { self.acting(phase, fast, time, None) }
+    pub fn frame(&self) -> &Frame { &self.bones }
     /// How long one of ACTS takes
     pub fn long(&self, act: usize) -> f64 { self.act(act).long }
     /// How far it has taken the figure, as seen from its beginning, and where it looks now
     pub fn way(&self, act: usize, t: f64) -> (V3, V3) { let c = self.act(act); let (q, p) = c.joint(c.tracks.len() - 1, t); let m = stiff(q, p); ([p[0], 0., p[2]], [m[8], 0., m[10]]) }
     /// act: one of ACTS and its seconds, over the walk from which it comes and into which it ends
     pub fn acting(&self, phase: f64, fast: f64, time: f64, act: Option<(usize, f64)>) -> Vec<M4> {
-        let k = (phase / TAU).rem_euclid(1.); let (run, go) = (running(fast), clamp(fast / 0.8, 0., 1.)); let mut all: Vec<M4> = Vec::with_capacity(self.bones.len());
-        for (i, (up, _)) in self.bones.iter().enumerate() {
+        let k = (phase / TAU).rem_euclid(1.); let (run, go) = (running(fast), clamp(fast / 0.8, 0., 1.)); let mut all: Vec<M4> = Vec::with_capacity(self.bones.bones.len());
+        for (i, (up, _)) in self.bones.bones.iter().enumerate() {
             let mut j = self.walk.joint(i, k * self.walk.long); let mut with = |c: &Clip, t: f64, much: f64| if much > 0. { let o = c.joint(i, t); j = (blend(j.0, o.0, much), ease(j.1, o.1, much)); };
             with(&self.run, k * self.run.long, run); with(&self.stand, time.rem_euclid(self.stand.long), 1. - go); if let Some((a, t)) = act { let c = self.act(a); with(c, t, clamp((t / 0.12).min((c.long - t) / 0.2), 0., 1.)); } let own = stiff(j.0, j.1); all.push(match usize::try_from(*up).ok().and_then(|u| all.get(u)) { Some(m) => mul(m, &own), None => own });
         }
-        all.iter().zip(&self.bones).map(|(m, b)| mul(m, &b.1)).collect()
+        all.iter().zip(&self.bones.bones).map(|(m, b)| mul(m, &b.1)).collect()
     }
 }
 fn rest(bones: &[(i32, Quat, V3)]) -> Vec<(i32, M4)> {

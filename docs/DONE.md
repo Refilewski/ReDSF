@@ -91,7 +91,8 @@ After every finished point: a line here, the point out of `TODO.md`.
 |---|---|---|
 | Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
 | The small map: the game's own model of the streets, its camera, how it unfolds | files and measured at one place | `WORLD.md`, "Tokens, garages, money, the map" |
-| Cutscenes: the cameras, their cuts and shaking, and the cars with pedals, gears and sirens, as `take scene:66` in a film. The cameras are measured beside the running game on 11 scenes (`compare/scenes.py`); cars that drive by themselves there do so with the game's own driver (scenes 60, 65, 66: 0.1 to 1.1 m from the game's; scene 39 is not right yet); people, faces and sounds are missing | files and program | `FORMATS.md`, "Cutscenes"; `film.md` |
+| Cutscenes: the cameras, their cuts and shaking, and the cars with pedals, gears and sirens, as `take scene:66` in a film. The cameras are measured beside the running game on 11 scenes (`compare/scenes.py`); cars that drive by themselves there do so with the game's own driver (scenes 60, 65, 66: 0.1 to 1.1 m from the game's; scene 39 is not right yet); faces and sounds are missing | files and program | `FORMATS.md`, "Cutscenes"; `film.md` |
+| The people of the cutscenes: who sits in which car and stands where, their models, skeletons and the 236 animations of the scenes, going over to the ordinary sitting within 0.2 s. All 88 scenes are read by a test; five scenes looked at, not compared with the running game. Birds are missing | files and program | `FORMATS.md`, "Cutscenes" |
 | The game's letters, digits, words and plates | files | `FORMATS.md` |
 | The game's keys and pad buttons, read from the player's own files | files | `CONTROLS.md` |
 

@@ -784,3 +784,31 @@ skill game+0x6ec
 0x50A570 statistics.dareRecord ; the place of this dare among the 80, else the first free one
 0x5082F0 progress.countDaresWith ; how many of the 80 records have all these bits
 0x8C7FD0 zapSound.setHornEnabled ; a switch for all horns, not the pressing of one
+0x7F63E0 garage.setRates ; seconds between payments, a garage's rate, the rate for a tenth of all cars
+0x7F6C40 garage.pay ; every 20 s; blocked: looks again after 2 s
+0x7F6B00 garage.incomeUpgrade ; 1, 1.5, 3 or 10 after the highest step of ability 6
+0x7F6BB0 garage.payForCars ; full tenths of all cars; below the first: half of one
+0x829A00 cutscenePerson.step ; the track first, then the clip
+0x82AF00 cutsceneMood.begin ; a scene's own mood, CS_ and its number, handed to the scripts
+0x8613E0 animation.mixTime ; between two times of a clip, over its end too
+0x8DB000 vehiclePhysics.occupantAt ; by seat, 0 the driver
+0x567E60 occupant.initSeat ; GPT
+0x560580 vehicle.seatFrameBySelector ; GPT; marker group 3: 0 and 8 driver, 1 beside him, 6 and 7 behind
+0x568220 occupant.prepareRenderFrame ; the seat between two steps, then the car
+0x568590 occupant.draw ; GPT
+0x567DE0 occupant.advanceClip ; after the end 0.2 s over to the ordinary sitting
+0x55FAE0 character.submitSkin ; GPT; three vectors a bone, no weights for faces
+0x77BF40 traffic.prepareSignalProfile ; stop counted back from the end of phase 0
+0x77B3D0 traffic.sampleSignalProfile ; GPT; a smooth wave, asked in every phase
+0x90B650 trafficSignal.phase ; 0 to 3, lengths at +20, +24, +28
+0x90B6E0 trafficSignal.timeToPhaseZeroEnd ; GPT
+0x909BD0 trafficSignal.recordAt ; GPT; 64 bytes each
+0x56A250 pedestrian.allocateConnectorRecord ; GPT
+0x56A2D0 pedestrian.allocateRoadRecord ; GPT
+0x578D20 pedestrian.querySegment ; the piece of way somebody walks on
+0x576970 pedestrian.vetoAtConnector ; GPT
+0x53BD30 ambience.setOverride ; by the hash of a name, 0: that of the place again
+0x48E6F0 soundData.environmentBlock ; GPT; AMBV +0x1000
+0x54CF00 environmentSound.regionAt ; the highest rank whose rectangle holds the place
+0x54D2A0 environmentSound.updateVolumes ; GPT
+0x5516A0 carSound.updateHorn ; starts and stops with the key

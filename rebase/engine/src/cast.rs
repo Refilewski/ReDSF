@@ -62,6 +62,9 @@ pub fn settle(cast: &[Actor], cues: &[Cue], car: &dyn Fn(f64) -> (V3, V3)) -> (V
     } (cast, cues)
 }
 
+/// The way back: a place of the city as it is said for this spot, beside the car or in the city
+pub fn beside(at: &Spot, car: &dyn Fn(f64) -> (V3, V3), to: [f64; 2]) -> [f64; 2] { let Some(t) = at.by else { return to }; let (p, z) = car(t); let (sin, cos) = z[0].atan2(z[2]).sin_cos(); let (x, z) = (to[0] - p[0], to[1] - p[2]); [cos * x - sin * z, sin * x + cos * z] }
+
 fn smooth(k: f64) -> f64 { let k = clamp(k, 0., 1.); k * k * (3. - 2. * k) }
 /// Cues of one actor up to this second, in the order of time (film.rs keeps them sorted)
 fn till<'a>(cues: &'a [Cue], who: &'a str, t: f64) -> impl Iterator<Item = &'a Cue> + 'a { cues.iter().filter(move |c| c.who == who && c.t <= t) }
@@ -107,6 +110,7 @@ pub fn person(at: &Spot, cues: &[Cue], who: &str, gait: Option<&Gait>, t: f64) -
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn beside_the_car_and_back() { let car = |_: f64| ([10., 3., -4.], [0.6, 0., 0.8]); let at = Spot { x: 2.5, z: -7., heading: 0., y: None, by: Some(1.) }; let (cast, _) = settle(&[Actor { name: "a".into(), role: Role::Person { look: 0, at } }], &[], &car); let Role::Person { at: to, .. } = cast[0].role.clone() else { panic!() }; let q = beside(&at, &car, [to.x, to.z]); assert!((q[0] - 2.5).abs() < 1e-9 && (q[1] + 7.).abs() < 1e-9 && (to.x - 10.).hypot(to.z + 4.) > 7.); assert_eq!(beside(&to, &car, [1., 2.]), [1., 2.]); }
     fn cues(t: &str) -> Vec<Cue> { t.split(';').map(|l| Cue::read(l.trim()).unwrap()).collect() }
     #[test] fn words_come_back() {
         for l in ["blue take=n-01 late=-1.5", "red car=171 at=1.5,-20,90 y=12 paint=2 body=1 driver=1", "ann person=3 at=0,0,180", "ann person=3 by=4.5,-3,10,90"] { let a = Actor::read(l).unwrap(); assert_eq!(a.text(), format!("actor {l}\n")); }

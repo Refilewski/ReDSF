@@ -65,7 +65,7 @@ pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub h
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
 /// shade: triangles (points only) of the simpler body that throws the shadow in the game
-pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub grime: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* where the driver and the one beside him sit, and the hub of the steering wheel (markers 10, 11, 47) */ pub seats: [Option<V3>; 3] }
+pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub grime: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* where the driver and the one beside him sit, the hub of the steering wheel, and the two seats behind (markers 10, 11, 47, 57, 58) */ pub seats: [Option<V3>; 5] }
 
 /// The rim of a steering wheel in the car: its middle, the way it looks (to the driver), its radius and how thick it is (half)
 #[derive(Clone, Copy, Debug)] pub struct Rim { pub mid: V3, pub axis: V3, pub r: f64, pub thick: f64 }
@@ -81,7 +81,7 @@ impl Rim { pub fn usual(hub: V3) -> Rim { let (s, c) = 24f64.to_radians().sin_co
 /// How far the wheel turns with the hands on it, in radians
 pub const TURN: f64 = 0.6;
 /// Where the driver sits. floor: the height the shoes stand on, front: how far ahead the room for the feet ends, roof: the lining over the head (none in an open car: infinite), side: how far from the middle of the car the door begins, all in the car
-#[derive(Clone, Copy, Debug)] pub struct Seat { pub at: V3, pub rim: Rim, pub floor: f64, pub front: f64, pub roof: f64, pub side: f64 }
+#[derive(Clone, Copy, Debug)] pub struct Seat { pub at: V3, pub rim: Rim, pub floor: f64, pub front: f64, pub roof: f64, pub side: f64, /* the marked places as the file has them: driver, beside him, behind */ pub chairs: [Option<V3>; 4] }
 impl Car {
     /// The seat of the driver, with the room for the legs as it is in the mesh. The floor is the highest sheet that goes on level ahead of the cushion, under the steering wheel; where it ends or climbs is the wall behind the engine.
     /// In a few cars (126) the marker of the seat lies at the very bottom: then he sits a little higher
@@ -95,7 +95,7 @@ impl Car {
         let top = |x: f64, z: f64| { let l = self.layers(x, at[2] + z); let t = *l.first()?; (t > at[1] + 0.5).then(|| (t, l.iter().copied().filter(|y| t - y < 0.08).fold(t, f64::min))) };
         let mid = [-0.3, 0.].map(|z| top(0., z)); let roof = if let [Some(a), Some(b)] = mid { let high = a.0.max(b.0) - 0.12; /* lower: a headrest under an open hatch */ [-0.4, -0.3, -0.2, -0.1, 0.].into_iter().flat_map(|z| [-0.08, 0.08].map(|x| top(at[0] + x, z))).flatten().filter(|t| t.0 > high).map(|t| t.1).fold(f64::INFINITY, f64::min) } else { f64::INFINITY };
         let far = at[0].abs(); let side = [0.2, 0.35, 0.5, 0.65].into_iter().flat_map(|z| [0.1, 0.2, 0.3].map(|y| self.across(floor + y, at[2] + z))).flatten().map(|x| x * if at[0] < 0. { -1. } else { 1. }).filter(|x| *x > far + 0.16).fold(f64::INFINITY, f64::min);
-        let belly = [-0.1, 0., 0.1].into_iter().filter_map(|z| self.layers(at[0], at[2] + z).last().copied()).filter(|y| *y < at[1] + 0.2).fold(f64::MIN, f64::max); at[1] = at[1].max(belly + 0.06); Some(Seat { at, rim, floor, front, roof, side })
+        let belly = [-0.1, 0., 0.1].into_iter().filter_map(|z| self.layers(at[0], at[2] + z).last().copied()).filter(|y| *y < at[1] + 0.2).fold(f64::MIN, f64::max); at[1] = at[1].max(belly + 0.06); let q = &self.seats; Some(Seat { at, rim, floor, front, roof, side, chairs: [q[0], q[1], q[3], q[4]] })
     }
     /// The heights of everything of the body that lies above or below one place of the car, from the top
     pub fn layers(&self, x: f64, z: f64) -> Vec<f64> { self.pierce(1, [x, 0., z]) }
@@ -268,7 +268,7 @@ impl Garage {
         let (records, wheels) = (u32_(&h, 16) as usize, u16_(&h, 0x52) as usize); let mut at = 0x60 + records * 0x50;
         let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
         let (hinges, shapes) = (table(byte(0x2A), 0x30), table(byte(0x2B), 0xB0));
-        let marks = table(word(0x28), 0x20); let seats = [10u16, 11, 47].map(|role| (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == role).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64)));
+        let marks = table(word(0x28), 0x20); let seats = [10u16, 11, 47, 57, 58].map(|role| (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == role).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64)));
         // the ends of the exhaust: role 77, it blows along the marker's own -z (0x88E310, 0x881DD0); there is room for four
         let pipes: Vec<(V3, V3)> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 77).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).take(4).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [-2. * (x * z + w * y), -2. * (y * z - w * x), 2. * (x * x + y * y) - 1.]) }).collect();
         for (n, size) in [ (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
