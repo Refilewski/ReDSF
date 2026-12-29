@@ -61,6 +61,8 @@ impl Clip {
         }
         if t != end { return Err(bad()); } let mut c = Clip { long, far: 0., tracks }; c.far = c.joint(n - 1, long).1[2] - c.joint(n - 1, 0.).1[2]; Ok(c)
     }
+    /// How far it takes the whole figure, seen from where it began
+    pub fn whole(&self) -> V3 { let n = self.tracks.len() - 1; sub(self.joint(n, self.long).1, self.joint(n, 0.).1) }
     fn joint(&self, i: usize, t: f64) -> (Quat, V3) { let k = &self.tracks[i]; (at(&k.turns, t, blend).unwrap_or([0., 0., 0., 1.]), at(&k.places, t, ease).unwrap_or_default()) }
 }
 
@@ -108,6 +110,48 @@ impl Gait {
             with(&self.run, k * self.run.long, run); with(&self.stand, time.rem_euclid(self.stand.long), 1. - go); if let Some((a, t)) = act { let c = self.act(a); with(c, t, clamp((t / 0.12).min((c.long - t) / 0.2), 0., 1.)); } let own = stiff(j.0, j.1); all.push(match usize::try_from(*up).ok().and_then(|u| all.get(u)) { Some(m) => mul(m, &own), None => own });
         }
         all.iter().zip(&self.bones.bones).map(|(m, b)| mul(m, &b.1)).collect()
+    }
+}
+/// The game's name of an event of a graph: the bytes of the text added up in four places (0xBC9340)
+pub fn sum(name: &str) -> u32 { let mut s = [0u8; 4]; for (i, c) in name.bytes().enumerate() { s[i & 3] = s[i & 3].wrapping_add(c); } u32::from_le_bytes(s) }
+/// A way from one state to another. event: what sets it off, otherwise the part of the clip from which on it is open
+struct Link { event: Option<u32>, open: [f64; 2], odds: f64, goal: usize, soft: f64 }
+struct State { clip: Clip, turns: bool, soft: f64, out: Vec<usize> }
+/// A graph whose states are single clips, such as that of the ravens: which clip follows which is drawn by lot
+pub struct Graph { states: Vec<State>, links: Vec<Link>, events: Vec<Link>, begin: usize }
+/// One step of a graph. Every pair is the value before the step and after it. was: the state before, while it is still seen, and how much of it is
+#[derive(Clone, Copy, Debug)] pub struct Beat { pub state: usize, pub part: [f64; 2], pub was: Option<(usize, [f64; 2], [f64; 2])>, pub way: [V3; 2] }
+/// The game works graphs out 20 times a second (0x573C00)
+pub const BEAT: f64 = 0.05;
+impl Graph {
+    /// skeleton: the four bytes at 0x28 of the skeleton, because birds near and far have graphs of one name
+    pub fn read(b: &[u8], name: &str, skeleton: u32) -> Res<Graph> {
+        let bad = || format!("the graph {name} is damaged"); let what = format!("{name}\0"); let word = |o: usize| -> Res<u32> { if o + 4 > b.len() { Err(bad()) } else { Ok(u32_(b, o)) } }; let real = |o: usize| word(o).map(|w| f32::from_bits(w) as f64);
+        let mut from = 0; let n = loop { let o = find(b, what.as_bytes(), from).ok_or(format!("no graph {name}"))?; if o % 16 == 0 && word(o + 0x40)? == 0x80 && word(o + 0x3C)? == skeleton { break o; } from = o + 1; };
+        let count = |k: usize| -> Res<usize> { let c = word(n + k)? as usize; if c > 256 { Err(bad()) } else { Ok(c) } }; let (many, ways, calls) = (count(0x24)?, count(0x28)?, count(0x2C)?);
+        let links = |from: usize, count: usize| -> Res<Vec<Link>> { (0..count).map(|k| { let o = from + k * 0x40; let event = match word(o)? { 0 => None, 1 => Some(word(o + 8)?), k => return Err(format!("the graph {name} has a condition {k}, not read")) }; let goal = word(o + 0x28)? as usize; if goal >= many { return Err(bad()); } Ok(Link { event, open: if event.is_some() { [0.; 2] } else { [real(o + 8)?, real(o + 12)?] }, odds: real(o + 0x20)?, goal, soft: real(o + 0x30)? }) }).collect() };
+        let (links, events) = (links(n + word(n + 0x44)? as usize, ways)?, links(n + word(n + 0x48)? as usize, calls)?); let (mut states, mut begin, mut o) = (vec![], None, n + 0x80);
+        for k in 0..many {
+            let at = o + word(o)? as usize; let clip = Clip::read(b, at)?; if word(o + 4)? != 0 && word(o + 8)? != 0 { return Err(format!("the graph {name} mixes clips, not read")); } if word(o + 0x60)? & 2 != 0 && begin.is_none() { begin = Some(k); }
+            let out = (0..(word(o + 0x68)? as usize).min(64)).map(|j| word(o + 0x80 + 4 * j).and_then(|l| if l as usize >= ways { Err(bad()) } else { Ok(l as usize) })).collect::<Res<Vec<_>>>()?; states.push(State { clip, turns: b[at + 0x38] & 2 != 0, soft: real(at + 0x28)?, out }); o += word(o + 0x70)? as usize;
+        } Ok(Graph { states, links, events, begin: begin.ok_or_else(bad)? })
+    }
+    pub fn clip(&self, i: usize) -> &Clip { &self.states[i].clip }
+    /// All steps from the moment somebody appears. events: seconds from then on and what happens; still: is a clip of a scene played instead, so that he does not get ahead. The game's lots are not known: these are the same every time, so that a film can be drawn twice
+    pub fn run(&self, seed: u32, long: f64, events: &[(f64, u32)], still: &dyn Fn(f64) -> bool) -> Vec<Beat> {
+        let mut dice = seed.wrapping_mul(2654435761) ^ 0x5DEECE66; let mut lot = || { dice = dice.wrapping_mul(1664525).wrapping_add(1013904223); (dice >> 8) as f64 / 16777216. };
+        let step = |i: usize, p: f64| { let s = &self.states[i]; let q = p + BEAT / s.clip.long; if q <= 1. { q } else if s.turns { q - 1. } else { 1. } };
+        let (mut now, mut part, mut was, mut since, mut soft, mut way) = (self.begin, 0., None::<(usize, f64)>, f64::MAX, 0., [0.; 3]); let mut out = vec![]; let mut next = 0; for _ in 0..3 { lot(); }
+        for k in 0..(long / BEAT).ceil() as usize + 1 {
+            let t = k as f64 * BEAT; let mut beat = Beat { state: now, part: [part; 2], was: None, way: [way; 2] }; part = step(now, part); beat.part[1] = part; let share = |s: f64| if soft > 0. { clamp(1. - s / soft, 0., 1.) } else { 0. };
+            if let Some((i, p)) = was { let q = step(i, p); beat.was = (since < soft).then(|| (i, [p, q], [share(since), share(since + BEAT)])); was = Some((i, q)); } since += BEAT;
+            if !still(t) { let c = &self.states[now].clip; way = add(way, c.whole(), BEAT / c.long); } beat.way[1] = way; out.push(beat);
+            // an event goes before the end of a clip (0x860790)
+            let from = next; while next < events.len() && events[next].0 <= t + BEAT { next += 1; } let heard = |l: &&Link| l.odds > 0. && match l.event { Some(e) => events[from..next].iter().any(|q| q.1 == e), None => part >= l.open[0] && part <= l.open[1] };
+            let mut open: Vec<&Link> = self.events.iter().filter(|l| l.goal != now).filter(heard).collect(); if open.is_empty() { open = self.states[now].out.iter().map(|i| &self.links[*i]).filter(heard).collect(); }
+            let much: f64 = open.iter().map(|l| l.odds).sum(); let shrink = if open.len() > 1 && much > 1. { 1. / much } else { 1. }; let (luck, mut sum) = (lot(), 0.); let Some(l) = open.into_iter().find(|l| { sum += l.odds * shrink; luck <= sum }) else { continue };
+            let both = self.states[now].turns && self.states[l.goal].turns; was = Some((now, part)); (soft, since) = (if l.soft < 0. { self.states[l.goal].soft } else { l.soft }, 0.); if !both { part = 0.; } now = l.goal;
+        } out
     }
 }
 fn rest(bones: &[(i32, Quat, V3)]) -> Vec<(i32, M4)> {

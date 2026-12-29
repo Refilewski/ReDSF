@@ -7,6 +7,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
+import mute
 from paths import GAME
 
 user = ctypes.windll.user32; bad = []; ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -51,6 +52,7 @@ def point(pid, folder):
     if h: time.sleep(1); user.SendMessageW(line(h), 0xC, 0, str(folder)); time.sleep(.3); user.PostMessageW(next(c for c in inside(h) if user.GetDlgCtrlID(c) == 1), 0xF5, 0, 0); wait(lambda: not user.IsWindow(h), 5)
 
 
+mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True) as tmp:
     tmp = Path(tmp); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "wrong").mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_ASIDE": "1", "ProgramFiles(x86)": str(tmp)}; p = subprocess.Popen([exe], env=env, cwd=tmp)  # no shops here, so it has to ask

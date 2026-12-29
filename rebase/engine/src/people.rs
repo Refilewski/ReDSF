@@ -6,7 +6,7 @@ use std::{collections::HashMap, path::Path, sync::Arc};
 /// Somebody as he is in the file. verts: position, normal, uv, two bones and the share of the first one. bones: the one it hangs on and the place of the joint, standing
 pub struct Figure { pub verts: Vec<([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)>, pub tris: Vec<u32>, pub skin: Image, pub bones: Vec<(i32, V3)>, /* how he walks: only the people on the street have it */ pub gait: Option<Arc<Gait>>, /* the hands of the joints 4 and 7 */ pub hands: [Hand; 2], /* what is heard when he has to run: an event of the bank Pedestrian */ pub cry: u32, /* a person of the story: all his bones, and for each of them the nearest that the rays know */ pub story: Option<Arc<Story>>, /* how far the sole is under the ankle, the toes ahead of it, and the top of the head over the neck */ pub fit: [f64; 3] }
 /// frame: his skeleton. near: for the rays a figure has 16 stiff pieces, not 60. row: his place in the game's list of people. idle: what he does in a car when the scene says nothing: at the wheel, and on another seat
-pub struct Story { pub row: usize, pub frame: Frame, pub near: Vec<u8>, pub idle: [Option<Arc<Clip>>; 2] }
+pub struct Story { pub row: usize, pub frame: Frame, pub near: Vec<u8>, pub idle: [Option<Arc<Clip>>; 2], /* a bird: what it does by itself */ pub graph: Option<crate::moves::Graph> }
 fn fit(verts: &[([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)], bones: &[(i32, V3)]) -> [f64; 3] { verts.iter().fold([0.; 3], |a: [f64; 3], v| { let k = v.3[(v.4 < 128) as usize] as usize; let d = sub(v.0.map(|x| x as f64), bones[k.min(15)].1); match k { 12 | 15 => [a[0].max(-d[1]), a[1].max(d[2]), a[2]], HEAD | 9 => [a[0], a[1], a[2].max(v.0[1] as f64 - bones[HEAD].1[1])], _ => a } }) }
 /// A hand of the standing figure: where the fingers point, where the thumb is, which way the palm looks, and how far from the wrist the fingers begin
 #[derive(Clone, Copy)] pub struct Hand { f: V3, a: V3, n: V3, palm: f64 }
@@ -56,10 +56,12 @@ pub fn tanner(game: &Path) -> Res<Figure> { crate::pack::guarded("Tanner", || {
     } Err("he is not in Challenges.sp".into()) }) }
 /// The row of the list of people (PDMD) with the first of the story, Tanner. The scenes count the people in their cars from him on
 pub const TANNER: usize = 73;
+/// The raven of the cutscenes, which stands in no list of people: a row of ours, beyond theirs
+pub const RAVEN: usize = 1000;
 /// Which row a name of a scene means (the texts of 0xF311A0; the clones of the street are the same figures)
 pub fn row(name: &str, list: &[(String, usize)]) -> Option<usize> {
     let n = name.split_whitespace().next()?; let n = n.split("_Clone").next()?; if let Some(r) = list.iter().find(|r| r.0 == n) { return Some(r.1); }
-    let k = |from: usize| n[1..].parse::<usize>().ok().filter(|k| (1..=9).contains(k)).map(|k| from + k - 1);
+    if n == "RavenHigh_Perched" { return Some(RAVEN); } let k = |from: usize| n[1..].parse::<usize>().ok().filter(|k| (1..=9).contains(k)).map(|k| from + k - 1);
     match n { "convict_02" => Some(41), "FWt2069" => Some(186), "FWt2070" => Some(187), "spook1" => Some(189), "spook2" => Some(190), "f8" => Some(36), "f9" => Some(38), _ if n.starts_with('f') => k(0).filter(|r| *r < 7), _ if n.starts_with('m') => k(7).filter(|r| *r < 15), _ => None }
 }
 /// Names and rows of everybody in the list
@@ -70,17 +72,37 @@ pub fn story(game: &Path, rows: &[usize]) -> Res<Vec<Figure>> { crate::pack::gua
     // both skeletons of the story, and what their people do in a car
     let mut kinds = vec![]; for name in ["skel_gm", "skel_gf"] { let a = crate::pack::find(&u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; let hang = hung(&u, name, 60)?; let mut all = Clip::fitting(&moves, &hang, 2); let idle = ["car_idle", "Idle_Stationary"].map(|n| all.iter().position(|c| c.0 == n).map(|i| Arc::new(all.swap_remove(i).1))); kinds.push((u[a + 0x28..a + 0x2C].to_vec(), joints(&u, name, 60)?, hang, idle)); }
     let mut want: Vec<(usize, &[u8])> = vec![]; let first = u32_(&list, 0) as usize; for r in rows { if let Some(l) = list.get(first + r * 72..first + r * 72 + 72) { want.push((*r, l)); } }
-    let s = Pack::open(&game.join("Install/Challenges.sp"))?; let mut out = vec![]; for top in root(&s)?.iter().filter(|e| e.is("CHAR")) {
+    let people = Pack::open(&game.join("Install/Challenges.sp"))?; let (s0, s) = (s, people); let mut out = vec![]; for top in root(&s)?.iter().filter(|e| e.is("CHAR")) {
         let m = top.down(&s, &["NONR", "MODL"])?.read(&s)?.into_owned(); let Some(&(row, l)) = want.iter().find(|w| m.get(0x50..0x58) == Some(&w.1[24..32])) else { continue }; let Some((_, named, hang, idle)) = kinds.iter().find(|k| k.0 == l[32..36]) else { continue }; let (skin, stride, data, ix, q) = worn(&s, top)?;
-        if stride != 24 { return Err(format!("points of {stride} bytes")); } let (base, first, count) = (u32_(&q, 0x20) as usize, u32_(&q, 0x38) as usize, u32_(&q, 0x3C) as usize); let (mut verts, mut tris) = (vec![], vec![]); let mut new: HashMap<usize, u32> = HashMap::new();
-        for i in first..first + count { let v = base + u16_(&ix, i * 2) as usize; let o = v * stride; let k = *new.entry(v).or_insert_with(|| { let h = |k: usize| from_half(u16_(&data, o + 2 * k)); let mut w: Vec<(u8, u32)> = vec![]; for b in 0..4 { let (k, m) = (data[o + 16 + b].min(59), data[o + 20 + b] as u32); match w.iter_mut().find(|x| x.0 == k) { Some(x) => x.1 += m, None => w.push((k, m)) } }
-            // the shader mixes two bones, the file has four: the two strongest
-            w.sort_by_key(|x| std::cmp::Reverse(x.1)); let (a, b) = (w[0], w.get(1).copied().unwrap_or(w[0])); verts.push(([h(0), h(1), h(2)], [h(4), h(5), h(6)], [h(3), h(7)], [a.0, b.0], (a.1 * 255 / (a.1 + if a.0 == b.0 { 0 } else { b.1 }).max(1)) as u8)); verts.len() as u32 - 1 }); tris.push(k); }
+        if stride != 24 { return Err(format!("points of {stride} bytes")); } let (base, first, count) = (u32_(&q, 0x20) as usize, u32_(&q, 0x38) as usize, u32_(&q, 0x3C) as usize); let (verts, tris) = pinned(&data, &ix, (base, first, count), 59)?;
         let mut near: Vec<u8> = vec![]; for (i, (n, up, _)) in named.iter().enumerate() { let own = BIG.contains(&n.as_str()); near.push(if own { i as u8 } else { usize::try_from(*up).ok().and_then(|u| near.get(u).copied()).unwrap_or(0) }); }
-        out.push(Figure { story: Some(Arc::new(Story { row, frame: Frame::new(hang), near, idle: idle.clone() })), cry: 0, fit: [0.; 3], verts, tris, skin, bones: named.iter().map(|j| (j.1, j.2)).collect(), gait: None, hands: [Hand { f: [0., -1., 0.], a: [0., 0., 1.], n: [1., 0., 0.], palm: 0.085 }; 2] });
-    } Ok(out) }) }
+        out.push(Figure { story: Some(Arc::new(Story { row, frame: Frame::new(hang), near, idle: idle.clone(), graph: None })), cry: 0, fit: [0.; 3], verts, tris, skin, bones: named.iter().map(|j| (j.1, j.2)).collect(), gait: None, hands: [Hand { f: [0., -1., 0.], a: [0., 0., 1.], n: [1., 0., 0.], palm: 0.085 }; 2] });
+    } if rows.contains(&RAVEN) { match bird(&s0) { Ok(f) => out.push(f), Err(e) => crate::log!("the raven: {e}") } } Ok(out) }) }
+type Pinned = (Vec<([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)>, Vec<u32>);
+/// Points of 24 bytes that hang on up to four bones. last: the highest number of a bone
+fn pinned(data: &[u8], ix: &[u8], (base, first, count): (usize, usize, usize), last: u8) -> Res<Pinned> {
+    let (mut verts, mut tris) = (vec![], vec![]); let mut new: HashMap<usize, u32> = HashMap::new(); if (first + count) * 2 > ix.len() { return Err("points without an order".into()); }
+    for i in first..first + count { let v = base + u16_(ix, i * 2) as usize; let o = v * 24; if o + 24 > data.len() { return Err("a point is missing".into()); } let k = *new.entry(v).or_insert_with(|| { let h = |k: usize| from_half(u16_(data, o + 2 * k)); let mut w: Vec<(u8, u32)> = vec![]; for b in 0..4 { let (k, m) = (data[o + 16 + b].min(last), data[o + 20 + b] as u32); match w.iter_mut().find(|x| x.0 == k) { Some(x) => x.1 += m, None => w.push((k, m)) } }
+        // the shader mixes two bones, the file has four: the two strongest
+        w.sort_by_key(|x| std::cmp::Reverse(x.1)); let (a, b) = (w[0], w.get(1).copied().unwrap_or(w[0])); verts.push(([h(0), h(1), h(2)], [h(4), h(5), h(6)], [h(3), h(7)], [a.0, b.0], (a.1 * 255 / (a.1 + if a.0 == b.0 { 0 } else { b.1 }).max(1)) as u8)); verts.len() as u32 - 1 }); tris.push(k); }
+    Ok((verts, tris))
+}
 /// The bones that move large parts of a body
 const BIG: [&str; 16] = ["Hips", "Spine1", "Spine2", "RightArm", "RightForearm", "RightHand", "LeftArm", "LeftForearm", "LeftHand", "Neck", "LeftUpleg", "LeftLeg", "LeftFoot", "RightUpleg", "RightLeg", "RightFoot"];
+/// The raven that sits, `RavenHigh_Perched`: which shape, skeleton and graph stands in the program (0xDA86E0, record 195 of 0xF31720). Everything lies in character_global
+fn bird(s: &Pack) -> Res<Figure> {
+    const SHAPE: [u8; 8] = [0x00, 0x12, 0x51, 0x8C, 0x56, 0xB0, 0xA6, 0x26]; const BONES: usize = 59; const LARGE: [&str; 15] = ["Raven_Hip_ROOT", "RvnA_R_Wing_upper", "RvnA_R_Wing_lower", "RvnA_R_finger01_02", "RvnA_R_finger04_2", "RvnA_Spine_lower", "RvnA_L_Wing_upper", "RvnA_L_Wing_lower", "RvnA_L_finger01_02", "RvnA_L_finger04_02", "RvnA_Neck", "RvnA_R_leg_Upper", "RvnA_R_leg_Lower", "RvnA_L_leg_Upper", "RvnA_L_leg_Lower"];
+    let top = *root(s)?.iter().find(|e| e.is("PCKG")).ok_or("no characters")?; let nonr = top.down(s, &["NONR"])?; let m = nonr.down(s, &["MODL"])?.read(s)?.into_owned(); let r = (0..u32_(&m, 0) as usize).map(|p| 0x10 + p * 0x60).find(|r| m.get(r + 0x40..r + 0x48) == Some(&SHAPE[..])).ok_or("no shape")?;
+    // the finest of its three levels is 4, as with the people
+    let at = u32_(&m, r + 0x4C) as usize; let l = (0..u32_(&m, r + 0x48) as usize).map(|k| at + k * 16).find(|o| u32_(&m, *o) == 4).ok_or("no level")?; let l = u32_(&m, l + 8) as usize; let piece = m.get(l..l + 8).ok_or("no piece")?.to_vec();
+    let mut all = vec![]; for d in top.down(s, &["MDXN"])?.kids(s)? { all.extend(d.kids(s)?); } let find = |tag: &str, head: &str, id: &[u8]| -> Res<(crate::pack::Entry, Vec<u8>)> { for e in all.iter().filter(|e| e.is(tag)) { let h = e.down(s, &[head])?.read(s)?.into_owned(); if h.get(..8) == Some(id) { return Ok((*e, h)); } } Err(format!("no {tag}")) };
+    let q = find("SBMC", "SBBH", &piece)?.1; let (e, h) = find("VXCK", "VXHD", &q[16..24])?; if u32_(&h, 12) != 24 { return Err("points of another size".into()); } let data = e.down(s, &["VXDT"])?.read(s)?.into_owned(); let ix = find("IXCK", "IXHD", &q[0x30..0x38])?.0.down(s, &["IXDT"])?.read(s)?.into_owned();
+    let mut skin = None; find("MACO", "MAHE", &q[8..16])?.0.walk(s, "MARP", &mut |p| { let b = p.read(s)?; if crate::pack::text(&b[..32]) == "g_texDiffuseMap" && u32_(&b, 48) == 9 { skin = Some(b[32..40].to_vec()); } Ok(()) })?; let skin = Dds { bytes: find("TEXC", "UIDC", &skin.ok_or("no picture")?)?.0.down(s, &["DXTC"])?.read(s)?.into_owned() }.rgba()?;
+    let (verts, tris) = pinned(&data, &ix, (u32_(&q, 0x20) as usize, u32_(&q, 0x38) as usize, u32_(&q, 0x3C) as usize), BONES as u8 - 1)?; let u = nonr.down(s, &["UPCB"])?.read(s)?.into_owned(); let name = "ravenh_skeleton"; let a = crate::pack::find(&u, b"ravenh_skeleton\0", 0).ok_or("no skeleton")?; let named = joints(&u, name, BONES)?;
+    let mut near: Vec<u8> = vec![]; for (i, (n, up, _)) in named.iter().enumerate() { near.push(if LARGE.contains(&n.as_str()) { i as u8 } else { usize::try_from(*up).ok().and_then(|u| near.get(u).copied()).unwrap_or(0) }); }
+    let graph = crate::moves::Graph::read(&nonr.down(s, &["AGRA"])?.read(s)?, "Perched", u32_(&u, a + 0x28))?;
+    Ok(Figure { story: Some(Arc::new(Story { row: RAVEN, frame: Frame::new(&hung(&u, name, BONES)?), near, idle: [None, None], graph: Some(graph) })), cry: 0, fit: [0.; 3], verts, tris, skin, bones: named.iter().map(|j| (j.1, j.2)).collect(), gait: None, hands: [Hand { f: [0., -1., 0.], a: [0., 0., 1.], n: [1., 0., 0.], palm: 0.085 }; 2] })
+}
 /// Clothes, size of a point, points, their order and the largest piece of somebody in Challenges.sp
 type Worn = (Image, usize, Vec<u8>, Vec<u8>, Vec<u8>);
 fn worn(s: &Pack, top: &crate::pack::Entry) -> Res<Worn> {

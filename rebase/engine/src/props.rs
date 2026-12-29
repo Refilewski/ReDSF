@@ -1,8 +1,8 @@
 //! Small things on the streets that a car knocks over: bollards, bins, lamp posts, phone boxes, signs. In the game's files they are separate models of the material `prop_*` without any collision; that these are the ones it knocks over is a guess from that.
 //! What stands in the game's list with pieces breaks into them (`map.rs`, `breaking`): shelters, booths, masts, benches, hydrants. Which pieces and where they are is the game's; how they fly apart is ours.
 //! Masses, the speed they cost (3-6 km/h each, seen in the recordings) and how they fly are ours. A thing that lies stays so until its part of the city is read again.
-use crate::{debris::Blast, collision::{hull, overlap, Land, P2}, map::Spot, math::*, vehicle::Vehicle};
-use std::collections::{HashMap, VecDeque};
+use crate::{cutscene::Track, debris::Blast, collision::{hull, overlap, Land, P2}, map::{Map, Spot}, math::*, pack::{guarded, u16_, u32_, u64_, Res, Uid}, vehicle::Vehicle};
+use std::{collections::{HashMap, VecDeque}, path::Path};
 
 const SQUARE: f64 = 8.; const BEAT: f64 = 1. / 120.;
 /// Speed (m/s) needed to break a thing off, and what the breaking alone costs
@@ -58,6 +58,63 @@ fn resting(s: &Spot, i: u32) -> Body {
     Body { from: mid, at: mid, turn: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], own: [0, 1, 2].map(|k| norm(m[k])), half: [0, 1, 2].map(|k| ((hi[k] - lo[k]) / 2. * len(m[k])).max(0.01)), vel: [0.; 3], ang: [0.; 3], mass, age: 0., still: 0., sleeps: fixed, told: false, back: false, quiet: 0., blow: 0., gone: false, fixed }
 }
 
+/// What a thing breaks into, hit at a place by something of this speed, d: the way of the blow. Each piece flies on with the blow, away from it and up, those close to it the fastest. now: middle and turn of a thing that does not stand where `s` says
+fn pieces(s: &Spot, i: u32, at: V3, vel: V3, d: V3, now: Option<(V3, [V3; 3])>) -> Vec<(u32, Body)> {
+    let fast = vel[0].hypot(vel[2]); let mut new: Vec<(u32, Body)> = (0..s.bits.len() as u32).map(|k| { let i = i | (k + 1) << PART; (i, resting(s, i)) }).collect(); let mut mid = s.middle();
+    if let Some((at, turn)) = now { for (_, b) in &mut new { let was = sub(b.at, mid); b.turn = turn; b.at = add(at, b.turned(was), 1.); } mid = at; }
+    for (i, b) in new.iter_mut().filter(|b| !b.1.fixed) {
+        let r = |k| chance(*i, k); let far = len(sub(b.at, at)); let much = fast * (0.55 + 0.4 * r(1)) / (1. + 0.12 * far); let out = norm(add(sub(b.at, mid), [r(2) - 0.5, 0.3, r(3) - 0.5], 0.4));
+        b.vel = add(add(mulk(d, much), out, (0.8 + 0.1 * fast) * (0.6 + 0.8 * r(4))), [0., 1., 0.], 0.3 + 0.06 * fast * r(5)); let turn = (1. + 0.22 * fast).min(7.) / (0.6 + len(b.half)); b.ang = add(mulk(cross([0., 1., 0.], d), turn * r(6)), [r(7) - 0.5, r(8) - 0.5, r(9) - 0.5], turn);
+    } new
+}
+
+/// The numbers of models that cutscenes use for their things: 178 keys and beside them the models (0xF33960 and 0xF333D0, 0x82C380), read from the player's own Driver.exe
+fn models(exe: &[u8]) -> Res<HashMap<u32, Uid>> {
+    const MANY: usize = 178; let bad = || "Driver.exe is not the version 1.04 whose list of things we know".to_string(); if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err(bad()); }
+    guarded("Driver.exe", || {
+        let pe = u32_(exe, 0x3C) as usize; let first = pe + 24 + u16_(exe, pe + 20) as usize; let base = u32_(exe, pe + 52); let place = |a: u32| (0..u16_(exe, pe + 6) as usize).find_map(|i| { let o = first + 40 * i; let d = a.checked_sub(base)?.checked_sub(u32_(exe, o + 12))?; (d < u32_(exe, o + 16)).then(|| (u32_(exe, o + 20) + d) as usize) });
+        let (k, m) = place(0xF33960).zip(place(0xF333D0)).ok_or_else(bad)?; let l: HashMap<u32, Uid> = (0..MANY).map(|i| (u32_(exe, k + i * 4), u64_(exe, m + i * 8))).collect(); if l.len() != MANY || l.values().any(|u| !(0x25..=0x2D).contains(&(u >> 56))) { return Err(bad()); } Ok(l)
+    })
+}
+/// One thing of a cutscene. shown: where it was drawn last; since: when it broke, beats: how far its pieces have been worked out
+struct Thing { track: Track, blow: V3, shown: Option<(V3, [V3; 3])>, since: Option<f64>, beats: usize, bits: Vec<(u32, Body)> }
+/// The things of a cutscene. Everything follows from the second of the scene, so that a film can be wound back and drawn twice
+pub struct Set { spots: Vec<Spot>, all: Vec<Thing> }
+impl Set {
+    /// lost: hears of the tracks whose model the city does not have
+    pub fn new(game: &Path, map: &Map, tracks: &[Track], lost: &mut dyn FnMut(i32, u32)) -> Res<Set> {
+        let (mut all, mut want) = (vec![], vec![]); if tracks.is_empty() { return Ok(Set { spots: vec![], all }); } let list = models(&std::fs::read(crate::system::real(&game.join("Driver.exe"))).map_err(|e| format!("Driver.exe: {e}"))?)?;
+        for t in tracks { let (key, blow) = t.thing(); let Some((at, a)) = t.comes().and_then(|s| t.put(s)) else { continue }; let Some(m) = list.get(&key) else { lost(t.id, key); continue }; want.push((*m, [a[0], a[1], a[2], at])); all.push(Thing { track: t.clone(), blow, shown: None, since: None, beats: 0, bits: vec![] }); }
+        let mut spots = vec![]; let all = all.into_iter().zip(map.dressing(&want)).filter_map(|(t, s)| { let Some(s) = s else { lost(t.track.id, t.track.thing().0); return None }; spots.push(s); Some(t) }).collect(); Ok(Set { spots, all })
+    }
+    pub fn spots(&self) -> &[Spot] { &self.spots }
+    /// Middle and turn of a thing at a second, against where `spots` has it
+    fn pose(s: &Spot, (at, a): (V3, [V3; 3])) -> (V3, [V3; 3]) { let mid = (0..3).fold(at, |p, k| add(p, a[k], (s.lo[k] + s.hi[k]) / 2.)); (mid, std::array::from_fn(|w| (0..3).fold([0.; 3], |p, k| add(p, a[k], s.m[k][w])))) }
+    /// What has changed since the last look. t None: nothing of it is to be seen
+    pub fn at(&mut self, t: Option<f64>, land: &dyn Land) -> Vec<Moved> {
+        let mut out = vec![];
+        for (i, (s, q)) in self.spots.iter().zip(&mut self.all).enumerate() {
+            let (cell, from) = (s.cell, s.middle()); let put = |bit: usize, hidden, from, at, turn, rests| Moved { spot: i as u32, bit, hidden, cell, n: i as u32, from, at, turn, rests }; let now = t.and_then(|t| q.track.put(t)).map(|p| Set::pose(s, p)); let since = now.and(t).and_then(|t| q.track.broken(t));
+            let beats = since.map_or(0, |b| ((t.unwrap_or(b) - b) / BEAT).round() as usize);
+            if q.since != since || beats < q.beats { // new pieces, or wound back
+                if since.is_none() { out.extend(q.bits.drain(..).map(|(k, b)| put((k >> PART) as usize, true, b.from, b.at, b.turn, true))); }
+                if let Some(b) = since { let p = Set::pose(s, q.track.put(b).unwrap_or(([0.; 3], [[0.; 3]; 3]))); let fast = len(q.blow); let d = if fast > 0. { mulk(q.blow, 1. / fast) } else { [0., 1., 0.] }; let at = add(p.0, d, -0.5 * dot(s.hi, s.hi).sqrt().min(2.));
+                    q.bits = if s.bits.is_empty() { let mut w = resting(s, 0); (w.at, w.turn, w.vel) = (p.0, p.1, q.blow); vec![(((s.bits.len() + 1) as u32) << PART, w)] } else { pieces(s, 0, at, q.blow, d, Some(p)) }; }
+                (q.since, q.beats) = (since, 0);
+            }
+            while q.beats < beats { q.beats += 1; if q.bits.iter().all(|b| b.1.sleeps) { q.beats = beats; } for (_, b) in q.bits.iter_mut().filter(|b| !b.1.sleeps) { b.step(land); } }
+            for (k, b) in q.bits.iter_mut().filter(|b| !b.1.told) { b.told = b.sleeps; out.push(put((*k >> PART) as usize, false, b.from, b.at, b.turn, b.sleeps)); }
+            let whole = now.filter(|_| since.is_none()); if whole != q.shown { let p = whole.or(q.shown).unwrap(); if since.is_none() || !s.bits.is_empty() { out.push(put(s.bits.len() + 1, whole.is_none(), from, p.0, p.1, true)); } q.shown = whole; }
+        } out
+    }
+    /// What broke between two seconds: where, of what material, and what it throws
+    pub fn broke(&self, was: f64, t: f64) -> Vec<(V3, u8, Vec<Blast>)> { self.spots.iter().zip(&self.all).filter_map(|(s, q)| { let b = q.track.broken(t).filter(|b| *b > was)?; let p = Set::pose(s, q.track.put(b)?); let m = q.track.put(b)?; let mut here = s.clone(); here.m = [m.1[0], m.1[1], m.1[2], m.0]; Some((p.0, s.kind, thrown(&here, q.blow, 0))) }).collect() }
+}
+/// What a thing throws when something of this speed hits it so hard (`level`). A cutscene always hits lightly: it gives the game no force beside the speed (0x588800, 0x58CFE0)
+fn thrown(s: &Spot, vel: V3, hard: u32) -> Vec<Blast> {
+    s.shots.iter().filter(|q| q.level == hard && !(s.wet && q.event == WATER)).map(|q| Blast { event: q.event, at: s.world(q.at), to: norm(sub(s.world(q.to), s.m[3])), go: if q.rides { mulk(vel, 0.5) } else { [0.; 3] } }).collect()
+}
+
 impl Props {
     pub fn new(all: Vec<Spot>) -> Props {
         let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
@@ -84,11 +141,7 @@ impl Props {
     }
     /// A thing goes to pieces, hit at a place by something of this speed. Each piece flies on with the blow, away from it and up, those close to it the fastest
     fn shatter(&mut self, i: u32, at: V3, vel: V3, d: V3) {
-        let s = &self.all[i as usize]; let fast = vel[0].hypot(vel[2]); let mut new: Vec<(u32, Body)> = (0..s.bits.len() as u32).map(|k| { let i = i | (k + 1) << PART; (i, resting(s, i)) }).collect(); let mid = s.middle();
-        for (i, b) in new.iter_mut().filter(|b| !b.1.fixed) {
-            let r = |k| chance(*i, k); let far = len(sub(b.at, at)); let much = fast * (0.55 + 0.4 * r(1)) / (1. + 0.12 * far); let out = norm(add(sub(b.at, mid), [r(2) - 0.5, 0.3, r(3) - 0.5], 0.4));
-            b.vel = add(add(mulk(d, much), out, (0.8 + 0.1 * fast) * (0.6 + 0.8 * r(4))), [0., 1., 0.], 0.3 + 0.06 * fast * r(5)); let turn = (1. + 0.22 * fast).min(7.) / (0.6 + len(b.half)); b.ang = add(mulk(cross([0., 1., 0.], d), turn * r(6)), [r(7) - 0.5, r(8) - 0.5, r(9) - 0.5], turn);
-        }
+        let new = pieces(&self.all[i as usize], i, at, vel, d, None);
         self.down.extend(new); self.wrecks.retain(|w| *w != i); self.wrecks.push_back(i); if self.wrecks.len() > WRECKS { let old = self.wrecks.pop_front().unwrap(); for (_, b) in self.down.iter_mut().filter(|b| b.0 & WHOLE == old && b.0 >> PART > 0) { (b.back, b.sleeps, b.told) = (true, true, false); } }
     }
     /// The player's car. Returns where it hit something, how hard and of what material, for the sound, and which thing it was, for `blasts`. Things that give way cost it neither speed nor life, as measured in the game (`compare/things.py`)
@@ -102,8 +155,7 @@ impl Props {
     }
     /// What a thing throws when a car of this speed and mass hits it. It throws from where it stood: the game asks before the thing moves
     pub fn blasts(&self, which: u32, vel: V3, mass: f64) -> Vec<Blast> {
-        let Some(s) = self.all.get(which as usize) else { return vec![] }; let hard = level(len(vel), mass, s.weight);
-        s.shots.iter().filter(|q| q.level == hard && !(s.wet && q.event == WATER)).map(|q| Blast { event: q.event, at: s.world(q.at), to: norm(sub(s.world(q.to), s.m[3])), go: if q.rides { mulk(vel, 0.5) } else { [0.; 3] } }).collect()
+        self.all.get(which as usize).map_or(vec![], |s| thrown(s, vel, level(len(vel), mass, s.weight)))
     }
     /// Another car that slides after a blow
     pub fn other(&mut self, o: &crate::traffic::Other) { let (mid, vel) = (o.pos, o.vel()); let long = o.size.hi[2] - o.size.lo[2]; let body = o.hull(); self.meet(&body, mid, long / 2. + 1., mid[1] + 0.2, mid[1] + o.size.hi[1] - o.size.lo[1], vel, &mut |_, _, _, _, _, _| {}); }
@@ -173,5 +225,21 @@ mod tests {
         for k in 0..240 * 14 { c.step(&Flat, Input::default()); let was = c.blows.len(); p.car(&mut c); assert_eq!(c.blows.len(), was, "a shelter costs life"); p.step(&Flat, crate::vehicle::STEP); if k % 8 == 0 { hidden |= p.moved().iter().any(|m| m.bit == 0 && m.hidden); } }
         assert!(hidden && p.broken() == (1, 3) && p.fallen() == 1, "{:?} {:?}", p.broken(), c.vel); let b = |k: u32| &p.down[&(k << PART)]; assert_eq!(b(1).at, b(1).from); for k in [2, 3] { let low = b(k).corners().iter().fold(9f64, |a, q| a.min(q[1])); assert!(b(k).sleeps && low.abs() < 0.15 && len(sub(b(k).at, b(k).from)) > 1., "piece {k}: {:.2?}, lowest {low:.2}", b(k).at); }
         let take = p.poses(b(2).at); assert_eq!(take.len(), 4); p.moved(); p.show(&[]); assert!(p.moved().iter().all(|m| m.hidden == (m.bit > 0)) && p.fallen() == 0 && p.broken() == (0, 0)); p.show(&take); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit == 0))); p.stand(0); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit > 0) && m.at == m.from) && p.fallen() == 0 && p.broken() == (0, 0) && p.moved().is_empty());
+    }
+    fn stood(q: &Thing) -> V3 { q.track.put(q.since.unwrap()).unwrap().0 }
+    /// Needs the game: the things of every cutscene are found, stand on something, break when they should, and come out alike when a film is wound back
+    #[test] fn things_of_the_cutscenes() {
+        let Some(game) = crate::data::find_game() else { return }; let map = crate::data::map(&game).unwrap(); let land = crate::collision::World::new(map.collision(|_| true).unwrap()); let (mut n, mut lost, mut broken, mut moves, mut high, mut far) = (0, vec![], 0, 0, vec![], 0f64);
+        for i in 0..88 {
+            let s = crate::cutscene::Scene::open(&game, &i.to_string()).unwrap(); let l: Vec<Track> = s.things().cloned().collect(); if l.is_empty() { continue; } let mut set = Set::new(&game, &map, &l, &mut |id, _| lost.push((i, id))).unwrap(); n += set.all.len();
+            for (s, q) in set.spots.iter().zip(&set.all) {
+                let t = q.track.comes().unwrap(); let (at, a) = q.track.put(t).unwrap(); assert!((0..3).all(|k| (len(s.m[k]) - 1.).abs() < 1e-6)); let low = (0..8).map(|c| at[1] + (0..3).map(|k| a[k][1] * if c >> k & 1 == 0 { s.lo[k] } else { s.hi[k] }).sum::<f64>()).fold(f64::MAX, f64::min); if let Some(g) = land.ground(at[0], at[2], at[1] + 1.5) { high.push((low - g.h, i, q.track.id)); }
+                let (p, _) = Set::pose(s, (at, a)); assert!(len(sub(p, s.middle())) < 1e-6); let mut t = 0.; let mut own = 0f64; while t < 200. { if let Some(p) = q.track.put(t) { own = own.max(len(sub(p.0, at))); } t += 0.25; } far = far.max(own); moves += (own > 0.01) as usize;
+            }
+            let state = |set: &Set| set.all.iter().map(|q| (q.shown, q.since, q.bits.iter().map(|b| (b.0, b.1.at)).collect::<Vec<_>>())).collect::<Vec<_>>(); let (mut was, mut t) = (-0.1, 0.); while t <= s.long { set.at(Some(t), &land); let l = set.broke(was, t); broken += l.len(); (was, t) = (t, t + 0.1); }
+            for t in [3.2, 4.3, 10.5, 126.] { if t > s.long { continue; } set.at(Some(t), &land); let a = state(&set); set.at(Some(s.long), &land); set.at(Some(t), &land); assert!(a == state(&set), "scene {i} at {t}"); }
+            for q in &set.all { if q.since.is_some() { println!("scene {i} track {}: {} pieces, {:?}", q.track.id, q.bits.len(), q.blow); let near = stood(q); assert!(q.bits.iter().all(|b| len(sub(b.1.at, near)) < 60.), "scene {i} track {}: its pieces are far away", q.track.id); } } let gone = set.at(None, &land); assert!(gone.iter().all(|m| m.hidden)); assert!(set.at(None, &land).is_empty());
+        }
+        high.sort_by(|a, b| a.0.total_cmp(&b.0)); let on = high.iter().filter(|h| h.0.abs() < 0.1).count(); println!("{n} things, {moves} move, up to {far:.1} m; {on} of {} within 10 cm of the ground, {:?} {:?}; {broken} break; lost {lost:?}", high.len(), &high[..8], &high[high.len() - 40..]); assert_eq!((n, lost, broken), (376, vec![(80, 38)], 17));
     }
 }

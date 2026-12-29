@@ -723,7 +723,7 @@ skill game+0x6ec
 0x828A80 cutsceneCamera.shake ; three waves, 120 times a second
 0x828620 cutsceneCamera.shakePlace
 0x8287B0 cutsceneCamera.shakeTurn
-0x827F60 cutsceneCamera.blend? ; 5 of 610 changes, not read
+0x827F60 cutsceneCamera.blend ; the camera on now +D0, the next one +D4, how far between them +D8 (eased); 5 of 610 changes, +CC a cut
 
 0x82FBB0 cutsceneCar.make ; a track of kind 10
 0x82FF20 cutsceneCar.appear ; makes the car; its first speed is property 13 times that between the next two keys, or property 13 in m/s when they have the same time
@@ -792,6 +792,18 @@ skill game+0x6ec
 0x7F6BB0 garage.payForCars ; full tenths of all cars; below the first: half of one
 0x829A00 cutscenePerson.step ; the track first, then the clip
 0x82AF00 cutsceneMood.begin ; a scene's own mood, CS_ and its number, handed to the scripts
+0x8610F0 graph.step ; a state of an animation graph goes on, then its links; the lot at +84
+0x860790 graph.choose ; events first, then the links of the state, by odds
+0x85EDE0 graph.open ; is a link open: part of the clip or an event
+0x85F620 graph.enter ; begins the next state, the old one fades
+0x860080 graph.way ; how far the state that is on takes the figure in a step
+0x573C40 cutscenePerson.way ; the same for the clip of a scene
+0x573C00 cutscenePerson.advance ; every 0.05 s
+0xBCB850 graph.first ; the state with bit 2 at +60
+0xBC9340 graph.sum ; name to number: bytes added up in four places
+0x51F620 particles.load ; SFXT effects, SFXV groups of a scene
+0x524850 particles.group ; finds or makes the place of a group
+0x588860 prop.setPose ; +14A over how many steps the place is blended
 0x8613E0 animation.mixTime ; between two times of a clip, over its end too
 
 # People in cars, lights, ways on foot, sound of places (2026-12-29, found by GPT after xob0t's notes; those without "GPT" read again by Claude): docs/WORLD.md, "Read in the program, not built yet"
@@ -816,3 +828,57 @@ skill game+0x6ec
 0x54CF00 environmentSound.regionAt ; the highest rank whose rectangle holds the place
 0x54D2A0 environmentSound.updateVolumes ; GPT
 0x5516A0 carSound.updateHorn ; starts and stops with the key
+# Films, sounds, moods, effects and props of cutscenes, read by GPT 2026-12-29 (docs/FORMATS.md, "Cutscenes")
+0x829EB0 cutsceneFilm.make ; kind 5
+0x82A430 cutsceneFilm.step ; movie gate and timing corrections
+0x82A330 cutsceneFilm.open ; relative FMV path and late entry
+0x82A230 cutsceneFilm.close ; releases an open film
+0x8501B0 bink.selectTracks ; service-selected ID and ID 1
+0x8501E0 bink.applyVolumes ; separate volume per requested ID
+0x8276B0 cutsceneSound.make ; kind 18
+0x827960 cutsceneSound.step ; music mode, events and commentary
+0x8277F0 cutsceneSound.stopMatching ; all retained handles for one event
+0x827880 cutsceneSound.stopAll ; retained handles only
+0x8278F0 cutsceneSound.flush ; posts remaining opcode 2 events
+0x82ADB0 cutsceneMood.make ; kind 4
+0x82AE40 cutsceneMood.step ; samples influence
+0x82B040 cutsceneMood.clear ; releases the named mood per view
+0x82BAA0 cutsceneEffect.make ; kind 19
+0x82B7E0 cutsceneEffect.pose ; composes event pose with optional parent
+0x82B8E0 cutsceneEffect.dispatch ; processes crossed particle events
+0x82C3C0 cutsceneProp.make ; kind 16
+0x82C560 cutsceneProp.spawn ; resolve model and cache static pose flag
+0x82C850 cutsceneProp.step ; gate, pose, smash and fade
+0x82CB90 cutsceneProp.smashVector ; properties 1 through 3
+0x82CBF0 cutsceneProp.parentId ; property 4
+0x82CC00 cutsceneProp.translationOnly ; property 5
+# Mix, contact, pad, read by GPT 2026-12-29 after xob0t's notes (docs/WORLD.md)
+0x848240 audio.mixLevel ; reads one of three multipliers
+0x849F10 audio.setMixLevel ; updates pending parameter and linked movie gain
+0x84A320 audio.applyMixMask ; low three bits select entries
+0x84A360 audio.setAllMixLevels ; same multiplier for all three
+0x84FE50 bink.requestClose ; allows deferred close during open
+0x89F250 contact.queueResponse ; builds and queues collision event from solver result
+0x89EA10 damage.alternateCurve ; scaled speed to the power 1.5
+0x882DF0 physicsCar.glassBreakAtMarker ; group 3 lookup on transition to crack stage 3
+0x848370 audio.setGlobalRTPC ; game object 0xffffffff
+0x54C710 zapSound.updateLocalState ; reconciles local players for state 5
+0x505660 profile.loadForceFeedbackIni ; independent effect and tuning groups
+0xCD0B10 AkRumbleControllerXInput.setMotors ; nonlinear two-channel response
+0xCD0850 RumbleMixBus.addPeaks ; scaled peak into both motors
+0xCD0960 RumbleMixBus.addChannelSamples ; start and midpoint of each channel
+0x84F2E0 bink.takeVoiceTrack ; on message 0x12, into +0x4C0
+0x867C60 gameConfig.videoVoiceTrack ; VIDEOVOCALID of gameconfig.txt
+0x84F320 bink.releasePictures ; all planes of a film
+# Cutscenes, seventh task of GPT 2026-12-29 after xob0t's notes, read again by Claude
+0x58E9A0 prop.release ; takes a prop away when its number is still the right one
+0x51F0C0 particles.group ; the effects behind a number, a default when it is missing
+0x529370 particles.startGroup ; starts every effect of a group
+0x49FAA0 mood.find ; the record of a name in one view, its weight at +18
+0x60A530 character.kind ; bird, circling bird, of a mission, incidental
+0x588800 propBlow.init ; an empty blow, no force
+0x40A1A0 particles.startOne ; one effect from its template
+0x49FF10 mood.share ; how strongly a mood counts in one channel
+0x4A0270 mood.mix ; one after the other, each takes its share of what is left
+0x4A0400 mood.insert ; where in the list a mood comes, by its kind
+0x828150 cutsceneCamera.mix ; place, turn and angle of view between two cameras

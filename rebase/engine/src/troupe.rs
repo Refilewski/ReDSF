@@ -12,7 +12,7 @@ pub struct Posed { pub id: u64, pub look: usize, pub places: Vec<M4>, pub mid: V
 const STORY: u64 = FIRST + (1 << 20);
 pub struct Foot { id: u64, name: String, look: usize, at: Spot, take: Arc<Take> }
 /// made: from what, so that it is made anew after a change in the editor
-#[derive(Default)] pub struct Troupe { made: Option<(Vec<Actor>, Vec<Cue>, String)>, pub cars: Vec<Extra>, people: Vec<Foot>, /* the cutscene, the tracks of the car of its take, and its people on foot */ scene: Option<Arc<dsf::cutscene::Scene>>, /* numbers of its cars that are never seen */ absent: Vec<i32>, lead: Vec<dsf::cutscene::Track>, story: Vec<(i32, usize)>, /* with places of the city, for people */ cues: Vec<Cue> }
+#[derive(Default)] pub struct Troupe { made: Option<(Vec<Actor>, Vec<Cue>, String)>, pub cars: Vec<Extra>, people: Vec<Foot>, /* the cutscene, the tracks of the car of its take, and its people on foot */ scene: Option<Arc<dsf::cutscene::Scene>>, /* numbers of its cars that are never seen */ absent: Vec<i32>, lead: Vec<dsf::cutscene::Track>, story: Vec<(i32, usize)>, /* birds: from when to when, and every step of theirs */ birds: HashMap<i32, Vec<(f64, f64, Vec<dsf::moves::Beat>)>>, /* the things of the cutscene */ pub things: Option<dsf::props::Set>, /* with places of the city, for people */ cues: Vec<Cue> }
 impl Troupe {
     pub fn find(&self, id: u64) -> Option<&Extra> { if id < FIRST { None } else { self.cars.iter().find(|e| e.id == id) } }
     /// What the camera follows
@@ -67,7 +67,7 @@ impl Game {
             }
         } }
         if let Some(s) = f.scene() { let s = self.scene(s)?; for (i, c) in s.casts().1.into_iter().enumerate() { if absent.contains(&c.id) { t.absent.push(c.id); continue; } if let Some(k) = kept.iter().position(|e| e.track.as_ref().is_some_and(|q| q.id == c.id)) { t.cars.push(Extra { id: FIRST + (cast.len() + i) as u64, ..kept.swap_remove(k) }); continue; } let take = self.ridden(&s, &[c])?; if take.all.iter().all(|m| m.pos[1] < -400.) { t.absent.push(c.id); continue; } t.cars.push(Extra { driver: c.car().3, track: Some(c.clone()), ..self.extra(cast.len() + i, &format!("car{}", c.id), take)? }); } }
-        if let Some(s) = f.scene() { self.hire(s, &mut t); }
+        if let Some(s) = f.scene() { self.hire(s, &mut t); let s = self.scene(s)?; let l: Vec<_> = s.things().cloned().collect(); t.things = dsf::props::Set::new(&data::need_game()?, &self.city.map(), &l, &mut |id, key| dsf::log!("thing {id} of the scene: the city has no model {key:08x}")).map_err(|e| dsf::log!("{e}")).ok(); }
         self.stage.troupe = t; Ok(())
     }
     /// The people of a cutscene: those who are not there yet are read. Who is missing in the player's copy is missing in the picture
@@ -75,7 +75,9 @@ impl Game {
         let Ok(s) = self.scene(name) else { return }; let Some(game) = data::need_game().map_err(|e| dsf::log!("{e}")).ok() else { return }; let foot = s.people(); let list = if foot.is_empty() { vec![] } else { people::rows(&game).unwrap_or_default() };
         let foot: Vec<(i32, usize)> = foot.into_iter().filter_map(|(id, n)| Some((id, people::row(&n, &list)?))).collect(); let mut want: Vec<usize> = s.cars().flat_map(|c| c.crew()).flatten().map(|p| people::TANNER + p).chain(foot.iter().map(|f| f.1)).filter(|r| *r >= people::TANNER && !self.story.contains_key(r)).collect(); want.sort(); want.dedup();
         if !want.is_empty() { match people::story(&game, &want) { Ok(l) => for f in l { let Some(row) = f.story.as_ref().map(|s| s.row) else { continue }; match Model::person(&f) { Ok(m) => { self.story.insert(row, self.folk.len()); self.folk.push((f, m)); } Err(e) => dsf::log!("person {row}: {e}") } }, Err(e) => dsf::log!("{e}") } let _ = gpu().flush(); }
-        t.story = foot.into_iter().filter_map(|(id, r)| Some((id, if r >= people::TANNER { *self.story.get(&r)? } else { Some(r).filter(|r| *r < self.tanner.unwrap_or(self.folk.len()))? }))).collect(); t.lead = s.casts().0.into_iter().cloned().collect(); t.scene = Some(s);
+        t.story = foot.into_iter().filter_map(|(id, r)| Some((id, if r >= people::TANNER { *self.story.get(&r)? } else { Some(r).filter(|r| *r < self.tanner.unwrap_or(self.folk.len()))? }))).collect(); 
+        for (id, look) in &t.story { let Some(w) = self.folk[*look].0.story.clone() else { continue }; let Some(g) = &w.graph else { continue }; let told = s.told(*id); let all = s.comes(*id).into_iter().map(|(from, to)| { let own: Vec<_> = told.iter().filter(|q| q.0 >= from - 1e-6 && q.0 < to).map(|q| (q.0 - from, q.1)).collect(); (from, to, g.run(*id as u32, to - from, &own, &|t| s.walks(*id, from + t).and_then(|q| q.2).is_some_and(|a| a.over.is_none()))) }).collect(); t.birds.insert(*id, all); }
+        t.lead = s.casts().0.into_iter().cloned().collect(); t.scene = Some(s);
     }
     /// Does a cutscene say who sits in this car (1: the car of the take)
     pub fn crewed(stage: &studio::Stage, who: u64) -> bool { let t = &stage.troupe; t.scene.is_some() && stage.second().is_some() && (who == 1 || t.find(who).is_some_and(|e| e.track.is_some())) }
@@ -95,12 +97,19 @@ impl Game {
         }
         for (id, look) in &t.story {
             let Some((at, a, act)) = s.walks(*id, now) else { continue }; if len(sub(at, eye)) > 300. { continue; } let f = &folk[*look].0; let to = matrix(a[0], a[1], a[2], at);
-            let places = match &f.story { Some(w) => { let Some(act) = act.filter(|q| w.frame.plays(&q.clip)) else { continue }; w.frame.pose((&act.clip, act.t), None) } None => { let Some(g) = &f.gait else { continue }; match act { Some(q) if g.frame().plays(&q.clip) => g.frame().pose((&q.clip, q.t), None), _ => g.pose(0., 0., now + *id as f64) } } }; let places: Vec<M4> = places.iter().map(|m| mul(&to, m)).collect(); let h = &places[0]; let mid = [0, 1, 2].map(|k| h[12 + k] + h[4 + k] * 0.9);
+            // a raven: the clip of the scene as long as it lasts, otherwise what it does by itself, and how far it has flown
+            if let Some((w, g)) = f.story.as_ref().and_then(|w| Some((w, w.graph.as_ref()?))) {
+                let Some((from, _, all)) = t.birds.get(id).and_then(|l| l.iter().rfind(|q| q.0 <= now + 1e-6)) else { continue }; let n = ((now - from) / dsf::moves::BEAT).max(0.); let Some(b) = all.get(n as usize).or(all.last()) else { continue }; let k = n.fract();
+                let part = |i: usize, p: [f64; 2]| { let p = [p[0], if p[1] < p[0] { p[1] + 1. } else { p[1] }]; mix(p[0], p[1], k).rem_euclid(1.0 + 1e-9) * g.clip(i).long }; let way = ease(b.way[0], b.way[1], k); let to = matrix(a[0], a[1], a[2], [0, 1, 2].map(|i| at[i] + a[0][i] * way[0] + a[1][i] * way[1] + a[2][i] * way[2]));
+                let own = match act.filter(|q| q.over.is_none() && w.frame.plays(&q.clip)) { Some(q) => w.frame.pose((&q.clip, q.t), None), None => w.frame.pose((g.clip(b.state), part(b.state, b.part)), b.was.map(|(i, p, much)| (g.clip(i), part(i, p), mix(much[0], much[1], k)))) };
+                let places: Vec<M4> = own.iter().map(|m| mul(&to, m)).collect(); let mid = [to[12], to[13] + 0.2, to[14]]; out.push(Posed { id: STORY + *id as u64, look: *look, places, mid }); continue;
+            }
+            let places = match &f.story { Some(w) => { /* before the first clip its first pose, after the last one its last: the graph that the game names for them, Vehicle Default, is not in the file */ let Some(act) = act.or_else(|| s.first(*id)).filter(|q| w.frame.plays(&q.clip)) else { continue }; w.frame.pose((&act.clip, act.t), None) } None => { let Some(g) = &f.gait else { continue }; match act { Some(q) if q.over.is_none() && g.frame().plays(&q.clip) => g.frame().pose((&q.clip, q.t), None), _ => g.pose(0., 0., now + *id as f64) } } }; let places: Vec<M4> = places.iter().map(|m| mul(&to, m)).collect(); let h = &places[0]; let mid = [0, 1, 2].map(|k| h[12 + k] + h[4 + k] * 0.9);
             out.push(Posed { id: STORY + *id as u64, look: *look, places, mid });
         } out
     }
     /// Nobody is there any more, and nothing of them stays in the picture
-    pub fn dismiss(&mut self) { self.stage.troupe = Troupe::default(); self.twins.retain(|k, _| *k < FIRST); for s in &mut self.slots { if *s >= FIRST { *s = 0; } } }
+    pub fn dismiss(&mut self) { self.city.bare(); self.stage.troupe = Troupe::default(); self.twins.retain(|k, _| *k < FIRST); for s in &mut self.slots { if *s >= FIRST { *s = 0; } } }
     /// Where the cars are at second t of the film's take. was: the picture before, for horns
     pub fn play_cars(&mut self, cues: &[Cue], t: f64, was: f64) -> Vec<Other> {
         let mut out = vec![]; for e in &mut self.stage.troupe.cars {

@@ -367,6 +367,7 @@ Square | Carré | Quadrat | Quadrato | Квадрат | Cuadrado | Kwadrat
 Cinema, 21:9 | Cinéma, 21:9 | Kino, 21:9 | Cinema, 21:9 | Кино, 21:9 | Cine, 21:9 | Kino, 21:9
 Pictures in a second | Images par seconde | Bilder pro Sekunde | Immagini al secondo | Кадров в секунду | Imágenes por segundo | Klatek na sekundę
 Sound of the game | Son du jeu | Ton des Spiels | Audio del gioco | Звук игры | Sonido del juego | Dźwięk gry
+Films of the game over its cutscenes | Films du jeu sur ses cinématiques | Filme des Spiels über seinen Zwischensequenzen | Filmati del gioco sopra le sue scene | Ролики игры поверх её сцен | Vídeos del juego sobre sus escenas | Filmy z gry na jej cutscenkach
 Instruments | Instruments | Anzeigen | Strumenti | Приборы | Instrumentos | Wskaźniki
 Two styles side by side | Deux styles côte à côte | Zwei Stile nebeneinander | Due stili affiancati | Два стиля рядом | Dos estilos lado a lado | Dwa style obok siebie
 Compare with | Comparer avec | Vergleichen mit | Confronta con | Сравнить с | Comparar con | Porównaj z

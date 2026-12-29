@@ -122,7 +122,7 @@ pub struct Group { pub material: usize, pub first: usize, pub count: usize, pub 
 #[derive(Default)]
 pub struct Mesh { pub verts: Vec<u8>, pub index: Vec<u32>, pub groups: Vec<Group>, pub spans: Vec<(u32, u32, u32)> }
 /// A thing that can be knocked over. m: rows are its axes, the last one its place; lo, hi: its size in them; foot: the part near the ground (x from, to, z from, to)
-#[derive(Clone)] pub struct Spot { pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool, /* what it breaks into; empty: it stays whole */ pub bits: Arc<Vec<Bit>>, /* what it throws when it is hit */ pub shots: Arc<Vec<Shot>>, /* kg, the game's: how hard a blow on it counts (`props.rs`) */ pub weight: f64, /* its own light from the list of its cell */ light: Option<[f32; 2]>, bare: bool }
+#[derive(Clone)] pub struct Spot { model: Uid, pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool, /* what it breaks into; empty: it stays whole */ pub bits: Arc<Vec<Bit>>, /* what it throws when it is hit */ pub shots: Arc<Vec<Shot>>, /* kg, the game's: how hard a blow on it counts (`props.rs`) */ pub weight: f64, /* its own light from the list of its cell */ light: Option<[f32; 2]>, bare: bool }
 /// A piece that a thing breaks into, from the game's own list (`breaks`). m: its place in the thing before it broke; stays: the stump that is left in the ground
 #[derive(Clone)] pub struct Bit { model: Uid, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub kind: u8, pub stays: bool }
 /// Something that a thing throws when it is hit (`effects.rs`, `debris.rs`). level: 0 to 2, for a light, a middling or a hard blow and only for that one; rides: it goes along with the car that hits; at, to: from where in the thing, and which way
@@ -134,7 +134,7 @@ const HYDRANTS: [Uid; 2] = [0x2576be4e810f1200, 0x2b12a3468d4912c0];
 impl Spot {
     pub fn world(&self, p: [f64; 3]) -> [f64; 3] { [0, 1, 2].map(|k| p[0] * self.m[0][k] + p[1] * self.m[1][k] + p[2] * self.m[2][k] + self.m[3][k]) }
     pub fn middle(&self) -> [f64; 3] { self.world([0, 1, 2].map(|k| (self.lo[k] + self.hi[k]) / 2.)) }
-    #[cfg(test)] pub fn plain(m: [[f64; 3]; 4], lo: [f64; 3], hi: [f64; 3], foot: [f64; 4]) -> Spot { Spot { cell: 0, n: 0, m, lo, hi, foot, kind: 0, wet: false, bits: Default::default(), shots: Default::default(), weight: LIGHT, light: None, bare: false } }
+    #[cfg(test)] pub fn plain(m: [[f64; 3]; 4], lo: [f64; 3], hi: [f64; 3], foot: [f64; 4]) -> Spot { Spot { model: 0, cell: 0, n: 0, m, lo, hi, foot, kind: 0, wet: false, bits: Default::default(), shots: Default::default(), weight: LIGHT, light: None, bare: false } }
     #[cfg(test)] pub fn breaking(mut self, all: &[([f64; 3], [f64; 3], [f64; 3], bool)]) -> Spot { self.bits = Arc::new(all.iter().map(|&(at, lo, hi, stays)| Bit { model: 0, m: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], at], lo, hi, kind: 0, stays }).collect()); self }
     /// A piece in the world: its axes, the last one its place
     pub fn placed(&self, b: &Bit) -> [[f64; 3]; 4] { let turn = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| v[0] * self.m[0][k] + v[1] * self.m[1][k] + v[2] * self.m[2][k]) }; [turn(b.m[0]), turn(b.m[1]), turn(b.m[2]), self.world(b.m[3])] }
@@ -224,14 +224,24 @@ impl Map {
         })
     }
     /// The pieces of a broken thing as a picture of their own; the number of a span is the number of the piece
-    pub fn wreck(&self, s: &Spot) -> Res<Mesh> {
-        let all: Vec<Instance> = s.bits.iter().enumerate().map(|(i, b)| Instance { model: b.model, m: s.placed(b), light: s.light, bare: s.bare, n: WRECK | i as u32 }).collect(); let mut m = self.bake(self.cells[s.cell].min, &mut all.iter(), &Library::default())?; for q in &mut m.spans { q.0 &= !WRECK; } Ok(m)
+    /// whole: also the thing itself, behind its pieces
+    pub fn wreck(&self, s: &Spot, whole: bool) -> Res<Mesh> {
+        let mut all: Vec<Instance> = s.bits.iter().enumerate().map(|(i, b)| Instance { model: b.model, m: s.placed(b), light: s.light, bare: s.bare, n: WRECK | i as u32 }).collect(); if whole { all.push(Instance { model: s.model, m: s.m, light: s.light, bare: s.bare, n: WRECK | s.bits.len() as u32 }); } let mut m = self.bake(self.cells[s.cell].min, &mut all.iter(), &Library::default())?; for q in &mut m.spans { q.0 &= !WRECK; } Ok(m)
+    }
+    /// Models of the whole city put somewhere by a cutscene (`props::Set`): the model, its axes and its place. None: the city has no such model
+    pub fn dressing(&self, all: &[(Uid, [[f64; 3]; 4])]) -> Vec<Option<Spot>> {
+        let kinds = self.prop_kinds().unwrap_or_default(); let weights = weights(&self.pack).unwrap_or_default(); let shots = thrown(&self.pack).unwrap_or_default();
+        all.iter().enumerate().map(|(n, (model, m))| {
+            let pts = self.points(self.lib.parts.get(model)?, &|_, _| true)?; let end = |k: usize, f: fn(f32, f32) -> f32, a: f32| pts.iter().fold(a, |a, q| f(a, q[k])) as f64; let (lo, hi) = ([0, 1, 2].map(|k| end(k, f32::min, f32::MAX)), [0, 1, 2].map(|k| end(k, f32::max, f32::MIN)));
+            let far = |c: &Cell| (0..2).map(|k| (m[3][k * 2] - c.min[k] - CELL / 2.).abs()).fold(0., f64::max); let cell = (0..self.cells.len()).min_by(|a, b| far(&self.cells[*a]).total_cmp(&far(&self.cells[*b])))?;
+            Some(Spot { model: *model, cell, n: n as u32, m: *m, lo, hi, foot: [lo[0], hi[0], lo[2], hi[2]], kind: kinds.get(model).copied().unwrap_or(0), wet: false, bits: self.breaks.get(model).cloned().unwrap_or_default(), shots: shots.get(model).cloned().unwrap_or_default(), weight: weights.get(model).copied().unwrap_or(LIGHT), light: None, bare: false })
+        }).collect()
     }
     /// The material of every prop: the block PROP lists them (0x70 bytes each: model, shape), GEPM beside it holds the shapes with their type, whose upper byte is the material
     fn prop_kinds(&self) -> Res<HashMap<Uid, u8>> { prop_kinds(&self.pack) }
     /// Everything in the city that can be knocked over
     pub fn spots(&self) -> Res<Vec<Spot>> {
-        let kinds = self.prop_kinds().unwrap_or_default(); let weights = weights(&self.pack).unwrap_or_default(); let shots = thrown(&self.pack).unwrap_or_else(|e| { crate::log!("What things throw: {e}"); HashMap::new() }); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model), bits: self.breaks.get(&q.model).cloned().unwrap_or_default(), shots: shots.get(&q.model).cloned().unwrap_or_default(), weight: weights.get(&q.model).copied().unwrap_or(LIGHT), light: q.light, bare: q.bare }); } } } Ok(out)
+        let kinds = self.prop_kinds().unwrap_or_default(); let weights = weights(&self.pack).unwrap_or_default(); let shots = thrown(&self.pack).unwrap_or_else(|e| { crate::log!("What things throw: {e}"); HashMap::new() }); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { model: q.model, cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model), bits: self.breaks.get(&q.model).cloned().unwrap_or_default(), shots: shots.get(&q.model).cloned().unwrap_or_default(), weight: weights.get(&q.model).copied().unwrap_or(LIGHT), light: q.light, bare: q.bare }); } } } Ok(out)
     }
     /// The same as `detail` in two parts: what stays, and what can be knocked over
     pub fn parted(&self, cell: usize) -> Res<(Mesh, Mesh)> {

@@ -6,6 +6,7 @@ import json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
+import mute
 from paths import GAME
 from trywindow import *
 
@@ -13,6 +14,7 @@ from trywindow import *
 def log(q): return "".join(f.read_text(encoding="utf-8", errors="replace") for f in (Path(tmp) / "logs").glob(f"*_window_{q.pid}.log"))
 
 
+mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-telemetry-", ignore_cleanup_errors=True) as tmp:
     exe = Path(tmp) / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (Path(tmp) / "car-colours-150.png").write_bytes(b"")
     got = []; env = {**os.environ, "DSF_ASIDE": "1", "DSF_GAME_DIR": str(GAME), "DSF_TELEMETRY": author(got)}; choice = Path(tmp) / "telemetry.txt"; (Path(tmp) / "graphics.txt").write_text("look=original\n"); logs = Path(tmp) / "logs"; logs.mkdir()

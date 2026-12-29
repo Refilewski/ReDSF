@@ -8,6 +8,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
+import mute
 from paths import GAME
 from trywindow import *
 
@@ -34,6 +35,7 @@ def ended(p):
 def close(h, p): h and user.PostMessageW(h, 0x10, 0, 0); return ended(p)
 
 
+mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True) as tmp:
     tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "sound.txt").write_text("0 0 0 0 0 0 0"); (tmp / "language.txt").write_text("English")
     own = tmp / "graphics.txt"; own.write_text("look=modern2\n"); kept = tmp / "safe-options.txt"

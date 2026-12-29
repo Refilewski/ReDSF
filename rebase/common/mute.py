@@ -1,7 +1,8 @@
-"""Keeps one program silent while it runs, only that program: its own slider in the volume mixer of Windows. For tests of the real game (AGENTS.md, rule 3).
+"""Keeps one program silent while it runs, only that program: its own slider in the volume mixer of Windows. For tests of the real game and of ReDSF (AGENTS.md, rule 3).
 Windows remembers such a mute for the next start, so it is taken back at the end: whoever starts the game himself hears it.
-  python mute.py [Driver.exe]     waits up to 60 s for the program and works until it has ended (the game starts twice)"""
-import ctypes, sys, time
+  python mute.py [Driver.exe]     waits up to 60 s for the program and works until it has ended (the game starts twice)
+  python mute.py --of PID         everything that this process starts, until it ends: tests of ReDSF call mine(). A ReDSF that the user started himself is not touched"""
+import ctypes, os, subprocess, sys, time
 from ctypes import POINTER, byref, c_int, c_uint32, c_void_p, wintypes
 
 import psutil
@@ -54,11 +55,27 @@ def silent(volume): b = c_int(); call(volume, 6, byref(b), kinds=(POINTER(c_int)
 def named(name): return {p.pid for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == name.lower()}
 
 
-def watch(name, wait=60):
+def family(parent):
+    """A function that gives what the process has started, also when the one between them has ended (the updater starts ReDSF anew)"""
+    known = {parent}
+    def look():
+        links = [(p.pid, p.info["ppid"]) for p in psutil.process_iter(["ppid"])]; before = 0
+        while len(known) != before: before = len(known); known.update(pid for pid, of in links if of in known)
+        return {pid for pid, _ in links} & known - {parent, os.getpid()}
+    return look
+
+
+def mine():
+    """Called by a test before it starts ReDSF: whatever it starts is silent. Only on Windows; DSF_SOUND=1: with sound"""
+    if os.name == "nt" and os.environ.get("DSF_SOUND") != "1": subprocess.Popen([sys.executable, __file__, "--of", str(os.getpid())], creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def watch(name, wait=60, parent=None):
     """Ends when the program has been away for 10 s: between its two starts the game is away for a moment"""
-    ctypes.OleDLL("ole32").CoInitializeEx(None, 0); held = {}; seen, last = False, time.time()
+    ctypes.OleDLL("ole32").CoInitializeEx(None, 0); held = {}; seen, last = False, time.time(); look = family(parent) if parent else lambda: named(name)
     while True:
-        ours = named(name)
+        if parent and not psutil.pid_exists(parent): break
+        ours = look()
         if ours:
             seen, last = True, time.time(); known = set(held)
             for pid, v in sessions():
@@ -66,10 +83,10 @@ def watch(name, wait=60):
                     if pid not in known and silent(v): drop(v); continue  # the user's own choice: not taken back
                     switch(v, True); held.setdefault(pid, []).append(v)
                 else: drop(v)
-        elif time.time() - last > (10 if seen else wait): break
-        time.sleep(.25 if not held else 1)
+        elif not parent and time.time() - last > (10 if seen else wait): break
+        time.sleep(.25 if parent or not held else 1)
     for v in sum(held.values(), []): switch(v, False); drop(v)
     return sum(map(len, held.values()))
 
 
-if __name__ == "__main__": print(watch(sys.argv[1] if len(sys.argv) > 1 else "Driver.exe"), "sounds were silent")
+if __name__ == "__main__": print(watch("", parent=int(sys.argv[2])) if sys.argv[1:2] == ["--of"] else watch(sys.argv[1] if len(sys.argv) > 1 else "Driver.exe"), "sounds were silent")

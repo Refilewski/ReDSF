@@ -7,6 +7,7 @@ import json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
+import mute
 from paths import GAME
 from trywindow import *
 
@@ -25,6 +26,7 @@ def drawn(p, pattern):
     return window(p.pid)
 
 
+mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=True) as tmp:
     exe = Path(tmp) / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); shutil.copy(HERE / "third_party/SDL3/SDL3.dll", tmp); (Path(tmp) / "car-colours-150.png").write_bytes(b"")  # no small pictures here: they take half a minute
     out = subprocess.run([exe, "--pads", "0.3"], capture_output=True, text=True, timeout=20).stdout; check("SDL3 starts", "SDL3: ready" in out, out); print("      " + out.strip().replace("\n", "; "))

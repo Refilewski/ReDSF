@@ -8,6 +8,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
+import mute
 from paths import GAME
 
 EXE = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe"; KEY = "windows-x64"; bad = []; asked = []; site = {}
@@ -61,6 +62,7 @@ def wait(what, seconds):
         time.sleep(.1)
 
 
+mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-update-", ignore_cleanup_errors=True) as tmp:
     tmp = Path(tmp).resolve(); d = folder(tmp / "a"); release(NOW); r = run(d); check("the same version: nothing to do", r[0] == 0 and "newest" in r[1], r)
     release("0.0.1"); r = run(d); check("an older one: nothing to do", r[0] == 0 and "newest" in r[1], r)

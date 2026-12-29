@@ -47,7 +47,7 @@ The hidden `opennr-test` is a link to `../ReDSF-mod/opennr-test`: older `undo.ps
 
 1. Nothing here depends on the mod. Copies of other people's parsers are in `rebase/lib`.
 2. Delete nothing in the game's folder and change nothing: it is only read. The one exception are copies of the saves in `_backup`.
-3. Before every start of the game copy the saves (`Documents\Ubisoft\Driver San Francisco`). An autosave was lost once. **For tests the game starts silent** (the user, 2026-12-29): `game.start` sees to it (`rebase/common/mute.py`: only the game's own slider in Windows, given back when the game ends). With sound only when the test is about sound: `DSF_SOUND=1`.
+3. Before every start of the game copy the saves (`Documents\Ubisoft\Driver San Francisco`). An autosave was lost once. **Tests run with the sound of the application muted in the system** (the user, 2026-12-29), the game and ReDSF alike: only that program's own slider in the volume mixer of Windows, given back at the end (`rebase/common/mute.py`). Nothing for it goes into the engine's code or the player's settings. `game.start` does it for the game; a script that opens ReDSF calls `mute.mine()` first; when starting ReDSF by hand for a test, run `python rebase/common/mute.py ReDSF.exe` beside it. With sound only when the test is about sound: `DSF_SOUND=1`.
 4. The game and the keyboard belong to the user. The AI only starts and closes the game and reads logs.
 5. Downloads, commits, pushes and registry changes only with the user's consent.
 6. Move unneeded files to the Recycle Bin, do not delete them for good. Keep temporary files outside the project.
@@ -67,7 +67,7 @@ How to work (resuming, testing in the game, finishing): the skill `driver-sf`. *
 - One task per session. For an unrelated task suggest a new chat.
 - Search first, then read only the matching lines. No whole files over about 400 lines unless needed, no re-reading of unchanged files, no scan of the whole repository.
 - Never load into context: build output, binaries, game data, full decompiler dumps, `rebase/lib/driversf-forza/research` as a whole. Query them with a script and print only the answer.
-- Limit command output. **Not everything has to be tested** (the user, 2026-12-29): the AI chooses which tests the change needs, `test.py --changed` or single ones; all of them only when it thinks so itself. Say which were run and which not.
+- Limit command output. **Do not run all tests, only those the change needs** (the user, 2026-12-29, said twice): the AI chooses which tests the change needs, `test.py --changed` or single ones; all of them only when it thinks so itself. Say which were run and which not.
 - **Known errors are not checked again** (the user, 2026-12-29): a test that is known to fail and stands in `docs/TODO.md` (now `rust shift`) is not run or looked into anew, unless the change touches that very part. Name it as known in the answer and go on.
 - More than about 10 similar items: write a script.
 - Small edits. No unrequested refactors. Do not paste code that is already saved in a file.

@@ -8,6 +8,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
+import mute
 from paths import GAME
 from trywindow import *
 
@@ -67,6 +68,7 @@ end)
 '''
 arg = lambda n: sys.argv[sys.argv.index(n) + 1] if n in sys.argv else None
 exe0 = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else HERE / "target/release/ReDSF.exe"
+mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-script-", ignore_cleanup_errors=True) as tmp:
     tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(exe0, exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "sound.txt").write_text("0 0 1 0 0 0 0"); (tmp / "language.txt").write_text("English"); (tmp / "graphics.txt").write_text("look=modern2\n")
     mods = {"all": {"main.lua": TEST}, "endless": {"main.lua": "redsf.on('step', function() if redsf.get('time') > 1 then while true do end end end)"}, "future": {"mod.txt": "name = Future\napi = 99", "main.lua": "print('never')"}}
