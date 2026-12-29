@@ -115,8 +115,8 @@ Known mistakes:
 
 Not checked:
 
-- **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but here it has only run on Radeons and on the software driver of Linux. The first report from a GeForce (RTX 5070, 0.1.2 r1) was a stop at the start in Modern; 0.1.3 has a repair for the likely cause, not tried on such a card yet. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
-- **Linux on a real graphics card.** It runs in Debian under WSL, where the processor draws: the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
+- **NVIDIA and Intel cards, beyond one of each.** 0.1.3 was driven on a GeForce RTX 4080 (Windows, Modern with ray tracing, 2560x1440, 90 fps, 18 minutes) and on an Intel HD Graphics 630 (Linux, Original, Potato, 1920x1080, 25 fps, 2 minutes). Version 0.1.2 r1 stopped at the start on an RTX 5070; whether 0.1.3 repaired that is not known. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
+- **Linux beyond one laptop.** It runs on a laptop with the Intel card above; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. It is not among the downloads.
 - **Long drives.** What is new in 0.1.3 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
@@ -129,8 +129,8 @@ You need Windows (Linux: see below), your own PC copy of the game and a card wit
 
 | From [Releases](https://github.com/Refilewski/ReDSF/releases), 0.1.3 | Tried? |
 |---|---|
-| windows-x64 | yes, on a Radeon RX 9070 and the small card inside a Ryzen |
-| linux-x64 | only in Debian under WSL, without a real graphics card |
+| windows-x64 | yes, on a Radeon RX 9070, the small card inside a Ryzen and a GeForce RTX 4080 (0.1.3) |
+| linux-x64 | yes, on a laptop with an Intel HD Graphics 630 (0.1.3), and in Debian under WSL |
 | windows-arm64, linux-arm64 | only the tests without the game, on GitHub's machines |
 
 AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please write whether it works, on [GitHub](https://github.com/Refilewski/ReDSF/issues) or [Discord](https://discord.gg/GfZVqTF85T); the folder `logs` beside the program helps a lot. At the first start ReDSF asks whether it may send crash reports and a few numbers; without a yes it sends nothing ([what exactly](docs/telemetry.md)).
