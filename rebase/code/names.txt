@@ -778,3 +778,9 @@ skill game+0x6ec
 0x77ADA0 traffic.openDoors ; abandoned cars, 40 % for each front door
 0x829AF0 cutscenePerson.modelRecord
 0xDA86E0 cutscenePerson.initModelRecords
+
+# Dares and the horn (2026-12-29, found by GPT after xob0t's notes, read again by Claude). The rules of dares: docs/missions.md
+0x4936D0 game.660.takenByOther ; is this car in the place of one of the other seven players; a1: the own one, which is skipped
+0x50A570 statistics.dareRecord ; the place of this dare among the 80, else the first free one
+0x5082F0 progress.countDaresWith ; how many of the 80 records have all these bits
+0x8C7FD0 zapSound.setHornEnabled ; a switch for all horns, not the pressing of one

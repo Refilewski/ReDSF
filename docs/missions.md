@@ -69,3 +69,34 @@ A trap: the game sets `collectgarbage("setpause", 50)`, and Lua 5.1.2 can then h
 - Lua 5.1.2 (MIT), source in `../lib/lua`.
 - API list: driversf-forza (MIT), `research/lua-api.tsv` and `research/game-lua.md`.
 - Decompiled scripts from https://github.com/olanovski/dsf-decompiled were only read for orientation. Nothing from them is in this folder.
+
+## Dares and activities: how the game judges them
+
+Read on 2026-12-29 by GPT (Codex) in the game's own scripts and in our database, with xob0t's DriverSFDecomp as the signpost; Claude read some of the rules again (speed, driving against the traffic, earned money, the balance, the rewards) and found them right. **Read, not measured in the running game, and not in the engine yet.** The scripts as text: `python luaread.py`, then `gamelogic/goalsystem/goals/daregoals.lua`, `goals.lua`, `scoring.lua`, `daresystemmanager.lua`, `dareprogression.lua`.
+
+**Offered:** a sign on the map with a radius of 30 m, "near" is 25 m unless said otherwise. A dare is unlocked by its chapter and is not shown once it is done. No prompt online, in Shift, in a cutscene or while another task runs.
+**Run:** the conditions of a dare are a chain. The next begins when the one before is met, and the earlier ones are still watched: when one breaks, all later ones begin anew with empty counters. So a broken condition costs the try, not the dare.
+**Lost:** only by the time limit, when there is one. It begins with the first progress, not with the sign, and stops when the progress is gone. After the loss about 600 steps to try again.
+**Won:** 1000, 1000, 3000, 5000, 10,000, 15,000, 20,000 and 30,000 for chapters 0 to 7, only the first time; the count and the unlocking of abilities also only then. The reward is shown after 2 s and goes after 5.
+
+| Kind | What counts |
+|---|---|
+| Jump, one | metres of this jump and what landing has credited since the start, whole metres rounded down; only after landing |
+| Jumps, sum or number | landings within the time; the number does not ask how long they were |
+| Drift | one single slide at least as long as asked, judged when it ends; short ones are not added |
+| Near misses, overtaking | one counter; the same direction needs more than 20 mph of difference; none off the road or just after a crash |
+| Speed | the shown speed (m/s × 2.236), more than asked; held for a time: the time begins anew when it drops |
+| Acceleration | armed below the lower speed, done at the upper; Shift, the wrong camera or a forbidden boost disarms it |
+| Speed in several cars, tow truck | different cars, not the same one twice; the truck must be towing |
+| Against the traffic | on a road with lanes and against them; a crossing may continue it; 1.5 s away from it begins anew |
+| Distance | the way in metres outside Shift; changing cars does not count as way; losing the asked camera clears it |
+| Jumping over or off cars | two separate things: off a car, and over one |
+| Riding on a car, under a trailer | time since the contact; each own car once |
+| Breaking things | by kind or group, some only in alleys |
+| Hitting cars | different cars, trailers too |
+| Earning | what was gained since the start without tokens and garages; spending does not lower it |
+| Without a hit | any hit of the asked kind takes the later conditions back |
+
+**Activities:** three seconds of countdown. In checkpoints and smash the reward is a meter that runs down and is filled by gates or things broken; empty means lost, too much damage too, and what is left of it is the pay. The others pay by chapter. They pay every time, not only the first.
+**After a cutscene:** back in the car, the traffic ahead is cleared and the car cannot be damaged for a moment.
+**Open:** the exact geometry of jumps and the unit of the speed when jumping off a car lie in the program below the scripts; the 30 for chapter signs and the 600 steps were not measured.
