@@ -784,6 +784,8 @@ skill game+0x6ec
 0x50A570 statistics.dareRecord ; the place of this dare among the 80, else the first free one
 0x5082F0 progress.countDaresWith ; how many of the 80 records have all these bits
 0x8C7FD0 zapSound.setHornEnabled ; a switch for all horns, not the pressing of one
+
+# Garages and moods of scenes (2026-12-29, found by GPT after xob0t's notes)
 0x7F63E0 garage.setRates ; seconds between payments, a garage's rate, the rate for a tenth of all cars
 0x7F6C40 garage.pay ; every 20 s; blocked: looks again after 2 s
 0x7F6B00 garage.incomeUpgrade ; 1, 1.5, 3 or 10 after the highest step of ability 6
@@ -791,6 +793,8 @@ skill game+0x6ec
 0x829A00 cutscenePerson.step ; the track first, then the clip
 0x82AF00 cutsceneMood.begin ; a scene's own mood, CS_ and its number, handed to the scripts
 0x8613E0 animation.mixTime ; between two times of a clip, over its end too
+
+# People in cars, lights, ways on foot, sound of places (2026-12-29, found by GPT after xob0t's notes; those without "GPT" read again by Claude): docs/WORLD.md, "Read in the program, not built yet"
 0x8DB000 vehiclePhysics.occupantAt ; by seat, 0 the driver
 0x567E60 occupant.initSeat ; GPT
 0x560580 vehicle.seatFrameBySelector ; GPT; marker group 3: 0 and 8 driver, 1 beside him, 6 and 7 behind
