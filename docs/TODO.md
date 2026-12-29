@@ -170,6 +170,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 # Part 3: the project
 
+- [x] **Release 0.1.3** published on 2026-12-29 as the latest, from 49c8509, all four systems (run 52489872222): pull request 4 written anew, cars of mods, repair for GeForce (not proven). `rust shift` still fails, named in the notes. Not announced in `#announcements`
 - [x] **Release 0.1.2 r1** published on 2026-12-28 as the latest, from 6c5f6f5, all four systems (run 52395658433), notes with what does not work, `rust shift` failing named in them. Not announced in `#announcements`
 - [~] **A film with the new things, recorded, cut and put on YouTube** (the user, 2026-12-28): `ReDSF-news-2.mp4` is ready (71 s, plan `rebase/film/plans/news.py`), text in `engine/films/ReDSF-news-youtube.txt`. The user likes it ("zajebisty film") and uploads it. Left: the link into `../README.md` and `film.md`. The songs of the films after it: `film.md`
 - [~] **Anonymous telemetry to Discord after a yes on the first screen, and crash logs** (the user, 2026-12-28). Written, tested and on (`#reports`, worker `redsf-reports`), not judged. In the hands of players since 0.1.2 r1, `faq.md` says what is sent. How: `telemetry.md`
