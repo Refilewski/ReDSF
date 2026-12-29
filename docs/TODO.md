@@ -2,7 +2,7 @@
 
 The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands only here**; what is there already, with how it was found out and how close it is, stands in `DONE.md`.
 
-- `[ ]` to do, `[~]` begun. A finished point goes out of here and into `DONE.md`. What the original has is finished when a test against the running game says so (rule 10 of `../CLAUDE.md`), not when somebody likes it.
+- `[ ]` to do, `[~]` begun. A finished point goes out of here and into `DONE.md`. What the original has is finished when a test against the running game says so (rule 10 of `../AGENTS.md`), not when somebody likes it.
 - **Part 1 is everything of the real game that our engine does not have yet**, part 2 what is only ours, part 3 the project around it. Within a part work goes from the top; the user may move anything.
 - New wishes go in at once, in the user's words, into the part they belong to.
 - After every task: this file and `DONE.md` first, then the document of the subject.
@@ -24,7 +24,9 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 
 # In progress
 
-**Nothing half done.** The new README and everything measured again went out with 0.1.2 r1 on 2026-12-28. Next: the mistakes in 1.1, first the ones players meet (people in a clump, damage from pressing against a wall, Shift ending under the map).
+**The films of 0.1.3** (2026-12-29) are finished, the user has not judged the second TikTok one and has published nothing (`film.md`).
+
+Otherwise nothing half done. The new README and everything measured again went out with 0.1.2 r1 on 2026-12-28. Next: the mistakes in 1.1, first the ones players meet (people in a clump, damage from pressing against a wall, Shift ending under the map).
 
 # Part 1: from the real game
 
@@ -139,6 +141,8 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 ## 2.1 Reported and seen
 
+- [~] **Linux: the loading screen is coarse** (the user, 2026-12-29, a laptop with an Intel HD Graphics 630). Likely cause, read in the code: its picture was made once, at the size the window had before it was shown, and then stretched. Since 2026-12-29 `Splash` in `menu.rs` follows the size of the window; not seen on Linux yet: try the next build on that laptop
+
 - [ ] Shift in Modern by day and in the afternoon: sunny walls burn out white from above; at sunset it is right (2026-12-28, seen while filming)
 
 ## 2.2 Small things everybody sees
@@ -149,7 +153,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [ ] Distance, height and angle of the cameras in the menu
 - [ ] The whole menu tried on a television; colour of the interface
 - [ ] Mods (tools: `SDK.md`): an order chosen by the user, sounds, models
-- [ ] **Script for sharper makers' badges** (naymapl writes it, 2026-12-28): makes `badges.png` from the player's own game files at the installation or the first start; the file itself never goes into the repository (rule 11 of `../CLAUDE.md`)
+- [ ] **Script for sharper makers' badges** (naymapl writes it, 2026-12-28): makes `badges.png` from the player's own game files at the installation or the first start; the file itself never goes into the repository (rule 11 of `../AGENTS.md`)
 - [ ] A mirror that shows what is behind, if the original has none (1.3)
 
 ## 2.3 Picture
@@ -165,6 +169,17 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
   - getting away from a standstill: 13 % off in the middle, no better than the nearest car as it is
   - front lamps that glow, dents, the page in the menu, two-tone paint of BeamNG, Need for Speed
   - a window for it: not now (the user, 2026-12-29)
+- [ ] **A bigger Mod SDK: everything the engine can do can be changed by a mod** (the user, 2026-12-29). Today a mod is data only (`MODS.md`, `SDK.md`). In stages, each useful alone:
+  1. a list of what the engine can do and which of it a mod reaches today; then the missing ones as data: weather, hours and moods, looks and quality, cameras, traffic, people and police, damage, boost, ram, Shift, sounds and music, interface, places in the city, scenes for films ("The film engine", step 5)
+  2. scripts for behaviour (events such as a hit, a Shift, a car taken; rules, small challenges), in Lua in a closed room of its own
+  3. a described interface with a version number, examples, `--mod` commands that check a mod, messages that name the file and the line; two mods that change the same thing are named
+- [ ] **Protection against harmful mods** (the user, 2026-12-29), comes before scripts, not after them:
+  - never programs or libraries in a mod (`.exe`, `.dll`, `.bat`, `.ps1` and so on): such a mod is refused and the file named
+  - scripts reach only what the SDK gives them: no files outside the mod's own folder, no network, no starting of programs, no `os`, `io`, `package`, `debug`, `load` of bytecode; limits of time and memory, a script that breaks them is switched off
+  - paths stay in the mod's folder (`..`, absolute paths, links, names inside a zip); limits for size and count, also of what a zip unpacks to
+  - the readers of cars, pictures and sounds hold out against broken and crafted files: tests with damaged files (fuzzing). Data only makes a mod much safer, but it is no proof; say it that way in `MODS.md` and `SDK.md`, which now promise that nobody can catch anything
+  - the menu shows what a mod wants to change before it is switched on; a new mod is off; safe start without mods after a crash
+  - no promise of "virus-free": no check finds everything. A test with harmful examples belongs to `test.py`
 - [ ] A garage with names and order: plate, height, camber, tyres, colour of the lights, stickers, saving a look as a file
 - [ ] Textures made in Blender for Modern (details below; the user: "later")
 
@@ -172,14 +187,28 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 - [x] **Release 0.1.3** published on 2026-12-29 as the latest, from 49c8509, all four systems (run 52489872222): pull request 4 written anew, cars of mods, repair for GeForce (not proven). `rust shift` still fails, named in the notes. Not announced in `#announcements`
 - [x] **Release 0.1.2 r1** published on 2026-12-28 as the latest, from 6c5f6f5, all four systems (run 52395658433), notes with what does not work, `rust shift` failing named in them. Not announced in `#announcements`
+- [ ] **The film engine: cinematics at the most the engine and this computer can do, the game's cutscenes made anew** (the user, 2026-12-29). Everything of the game usable in films, an SDK for it, optimised, looking like cinema, perfectly fluid. In this order, each a task of its own:
+  1. the recorder: the point below, measured
+  2. a quality "Film" above Max, for recordings only: many samples a picture (light, shadows, reflections, edges averaged over the drawn pictures of `blend`), full detail at every distance, 4K, 10-bit. It may take seconds a picture. First see what `GRAPHICS.md`, "Cinematic Ultra", already has
+  3. the camera of a film: lens and depth of field with a focus that moves, a crane, rails, hand-held, a camera on the car
+  4. actors and scenes: several cars with drives of their own in one take, people at chosen places with the game's animations, doors, lamps, weather, damage and Shift on a line of time; all of the game's cars, moods and sounds
+  5. the SDK: a scene as a file, its description in `SDK.md`, the same through `dsf-film`, examples; later a line of time in the editor (J)
+  6. a cutscene made anew. The 48 big ones (`common/fmv/cinematics`) are Bink films and not scenes: there are no cameras or movements in them to read. So: build a short driving scene again with our cameras after the film, beside it for comparison. Talking faces are the hardest part and come last. For scenes the game draws itself, look first where their data lies (the `.replay` files are the player's own replays from the saves, not scenes). The films themselves may only be enlarged on the player's computer from their own copy (rule 11)
+- [ ] **Recording films better and faster in the engine** (the user, 2026-12-29). Read in `studio.rs` and `play.rs`, nothing measured yet; measure where the time goes (drawing, reading back, ffmpeg), then in this order:
+  - [~] written 2026-12-29 (`Blend` in `studio.rs`), its test passes, recorded and looked at the same day (2 s upright: the old program 12 s, the new one with `blend 2` 10 s, `quality=best` 13 s; one run each): `fps 120` with `blend 2` in `.film` and `.play` gives a film of 60, weights 1 2 1, never over a cut. Left: `--finish` of `showcase.py` over to it. Why: the engine draws N pictures for each one of the film and averages them in linear light. Today 120 are recorded and ffmpeg blends them (`showcase.py --finish`): one lossy encoding more, a big file, and scenes of `--play` are left out of it
+  - [~] written 2026-12-29, gains little (240 pictures in 11 s instead of 12), so most of the time goes elsewhere, not found out where: drawing and encoding side by side (a thread of its own, three pictures wait at most). Before it `Writer::put` waited for ffmpeg in the thread that draws. A thread with a short queue of pictures
+  - the card's encoder (AMF, NVENC, Quick Sync) as a choice, x264 stays for the final quality; today always x264 on the processor
+  - two styles over each other: each is encoded into a file of its own and decoded again; draw both and put them together at once, if the memory of the card allows it
+  - `--play`: many scenes in one run, so that the city is loaded once
 - [~] **A film with the new things, recorded, cut and put on YouTube** (the user, 2026-12-28): `ReDSF-news-2.mp4` is ready (71 s, plan `rebase/film/plans/news.py`), text in `engine/films/ReDSF-news-youtube.txt`. The user likes it ("zajebisty film") and uploads it. Left: the link into `../README.md` and `film.md`. The songs of the films after it: `film.md`
 - [~] **Anonymous telemetry to Discord after a yes on the first screen, and crash logs** (the user, 2026-12-28). Written, tested and on (`#reports`, worker `redsf-reports`), not judged. In the hands of players since 0.1.2 r1, `faq.md` says what is sent. How: `telemetry.md`
 - [~] **A Discord server for ReDSF** (the user, 2026-12-28). Made: roles, channels, tags, the first batch of findings and the list of missing pictures of the interface (`discord.md`, `tools/redsf_bot.py`). The bot's MCP is `@discord-mcp/cli` 0.34.1 in `C:\discord-mcp` (the user: it stays there, never delete it). Also there: example posts, 56 pictures of the interface, the icon, `#donate`, the welcome screen, the onboarding, the news channels (the user switched "Community" on). The welcome and the rules are posted, the invite stands in `../README.md`, `#faq` comes from `faq.md`, `#download` from the latest release. Left: the user puts the invite under the film on YouTube. Later: GitHub's releases into `#updates`, the forums joined with a ReDSF website as on FH2Mods
 - [~] **Pull requests 1, 2 and 3 of naymapl** (read, added and closed on 2026-12-28; not merged, the user's word): Metal on macOS, keys that can be changed in the menu, seven languages, sharp logo, sound of 19 cars, horns, voices, breaking things, money for driving, sparks, shadows without rays, people who keep out of walls. Checked here on Windows: the 17 pictures are the same as before, tests as before. Changed by us: things on the street take no speed either (measured). **To measure in the running game (1:1), read from the program or made up until now:** money for driving (limits and sums), the jump aside of people and when they shout, how often they scold, how many sparks and bits fly, loudness of horns and of the cars made of grains, the paint each car begins with, shelters, phone boxes and hydrants in `compare/things.py`. Not a thing of the original: the window begins 40 m further down the street. To decide by the user: a package for macOS (needs macOS 26, unsigned)
 - [ ] **GeForce crash: ask the reporter in `#bugs` to try a build with the repair of 2026-12-29** (`SYSTEMS.md`, "GeForce"); likely cause repaired, not proven
 - [~] **Pull request 4 of naymapl** (2026-12-29; not merged, the user: "ma być 1:1 jak z grą potem przepisujemy po swojemu i creditujemy"): the signs and the panel of film tokens, what things throw, hints in the player's language. Checked against the files and the program, then written anew. Other than in the pull request: bits cover instead of shining, how hard a blow is by the program's own sum, signs seen from 300 m, the right title for each ten tokens, the panel's own words. Closed on 2026-12-29 without a merge and without a comment (the author had asked for an ordinary merge; the user: no). **To measure in the running game:** at which speed a bin and a phone box throw what, the panel beside ours, the dark back of the sign
-- [ ] Testers with a GeForce, an Intel card, a real Linux, a Steam Deck, ARM64, a wheel, a Hall keyboard, an Xbox pad and a DualSense (`SYSTEMS.md`, `CONTROLS.md`)
-- [ ] A program that updates itself, with the way back to the version before
+- [ ] Testers with more GeForces (RTX 4080 runs), newer Intel cards (HD 630 runs on Linux), a Steam Deck, ARM64, a wheel, a Hall keyboard, an Xbox pad and a DualSense (`SYSTEMS.md`, `CONTROLS.md`)
+- [ ] **A program that updates itself** (asked for again by the user, 2026-12-29: "auto updates" for the start of the program), with the way back to the version before: asks GitHub for the latest release (only after a yes, no data sent), shows what is new, downloads, checks the SHA-256 and a signature, swaps the files at the next start; settings, saves and mods stay. Installed by a package manager it only says that there is a new version
+- [ ] **A package for Arch Linux** (the user, 2026-12-29: "sudo pacman"): a `PKGBUILD` that takes the release from GitHub. `makepkg -si` or `sudo pacman -U redsf-*.pkg.tar.zst` work with it at once; `sudo pacman -S redsf` only with a repository of our own that the player adds to `pacman.conf` (signed), and the AUR needs a helper such as `yay`. The program has to keep settings, logs and mods in the home folder then, not beside itself. The licence forbids others to publish it, so only the author puts it there. Later: `.deb`, Flatpak
 - [ ] Android through GameNative and Winlator
 - Put aside at the user's word: VR (`SYSTEMS.md`, "VR"), only when the user asks again
 - [ ] Pictures of the real game still missing: damaged cars from near (the other 54 are on the user's disk, `D:\Windows\Pictures\Screenshots\driver-reference`, never in the repository)
@@ -190,7 +219,7 @@ Before any download: say what, from where, how big and under which licence, and 
 
 ## Written, not tried for long
 
-Written on 2026-12-27 and 28; more in `WORLD.md` and `PICTURE.md`. What the original has is decided by a test against it (rule 10 of `../CLAUDE.md`), so the user only has to say what is broken or odd there. What is ours (Modern, the menu, weather, photo mode, films) is a matter of the user's taste.
+Written on 2026-12-27 and 28; more in `WORLD.md` and `PICTURE.md`. What the original has is decided by a test against it (rule 10 of `../AGENTS.md`), so the user only has to say what is broken or odd there. What is ours (Modern, the menu, weather, photo mode, films) is a matter of the user's taste.
 
 | What | Try |
 |---|---|

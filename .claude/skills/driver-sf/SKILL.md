@@ -5,7 +5,7 @@ description: How to work on Driver San Francisco in this folder - rebase, former
 
 # Working on Driver San Francisco
 
-Facts and paths are in the `CLAUDE.md` files and in `docs/`. Here is only the order of work. Documents are written in English, answers to the user in Polish.
+Facts, paths and rules are in `AGENTS.md`, `rebase/CLAUDE.md` and in `docs/`. Here is only the order of work. Documents are written in English, answers to the user in Polish.
 `ROOT` = the main folder, with `docs/TODO.md`; `GAME` = `ROOT\Driver San Francisco`.
 
 ## 1. Start

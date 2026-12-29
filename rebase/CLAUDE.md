@@ -1,6 +1,6 @@
 # Rebase (formerly remaster): a new engine for Driver: San Francisco (fan project)
 
-Shared rules: `../CLAUDE.md`. Goal: an engine that reads the files of the user's own PC 1.04 copy, with the original missions in Lua. Model: BL2_ReBased.
+Shared rules: `../AGENTS.md`. Goal: an engine that reads the files of the user's own PC 1.04 copy, with the original missions in Lua. Model: BL2_ReBased.
 The user is still finding out **whether it is worth it**: cheap tries before architecture.
 
 | Folder | What is there | State |

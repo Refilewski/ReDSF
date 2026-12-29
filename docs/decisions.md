@@ -1,6 +1,6 @@
 # Decisions and findings
 
-What was decided and found out for the engine and its tools, with dates. What is still to be done: `TODO.md`. Rules: `../CLAUDE.md` and `../rebase/CLAUDE.md`. Paths without a folder in front are those of `../rebase`.
+What was decided and found out for the engine and its tools, with dates. What is still to be done: `TODO.md`. Rules: `../AGENTS.md` and `../rebase/CLAUDE.md`. Paths without a folder in front are those of `../rebase`.
 
 ## Decisions
 
@@ -10,6 +10,7 @@ What was decided and found out for the engine and its tools, with dates. What is
 - **The engine's licence is `../rebase/LICENSE.md`** (the user, 2026-12-28): own use and own changes, proposals welcome; no publishing, nothing commercial, no use of the code for anything else; it may change. Until then there was none. It goes into every package (`release.py`). MIT parts in `lib/` keep theirs.
 - **2026-12-29:** the importer of cars is a repository of its own beside this one, `../uni-ReDSF` (the user), called uni-ReDSF, "ReDSF unified importer", formerly redsf-cars; shown as the first mod for ReDSF. Public at https://github.com/Refilewski/UNI-ReDSF under MIT (the user: anybody may take the code, the author has to be named). The tools for mods are commands of the engine (`--mod`), so players need no Python. Shaders with buffer addresses: the promised alignment has to be the real one (GPU-AV: 9093 errors, 0 after the repair).
 - **2026-12-29:** the importer writes what a car is like for real, not numbers of Driver; the engine turns it into handling. So nothing of Driver stands in a mod. It opens no encrypted files. For GTA V the layout was read in rage-formats (Unlicense) and Torqsmith (MIT part); CodeWalker (no licence), Sollumz and ForzaTech-extraction-tools (GPL) were not used.
+- **2026-12-29:** the rules for every AI stand in one file, `../AGENTS.md`, here and in uni-ReDSF (the user); `../CLAUDE.md` only takes it in and adds what is for Claude Code alone. The numbers of the rules stayed. There is no `HANDOFF.md`: state and plan stand only in `TODO.md`, "In progress".
 - The engine is in Rust and Vulkan 1.3 (2026-12-26). Vulkan is recommended to stay (`SYSTEMS.md`). Shaders need the Vulkan SDK (`%USERPROFILE%\VulkanSDK`, installed without registry entries).
 - The Windows SDK 10.0.26100 is installed since 2026-12-27 (the user's wish: no Windhawk any more). C++ is built with Visual Studio 18 (`common/cpp.py`), Rust through `engine/build.ps1`.
 - Installed on 2026-12-27 with the user's consent: `flip-evaluator` 1.7 (NVIDIA FLIP, BSD-3: what of a difference the eye notices; the fourth column of `compare/` and `shots.py`) and `capstone` 5.0.9 (BSD: `code/asm.py`).
