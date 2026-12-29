@@ -171,6 +171,7 @@ Colour fringe | Franges de couleur | Farbsäume | Aberrazione cromatica | Цве
 Sharpening | Netteté | Schärfen | Nitidezza | Резкость | Nitidez | Wyostrzanie
 Dark frame | Cadre sombre | Dunkler Rahmen | Cornice scura | Тёмная рамка | Marco oscuro | Ciemna ramka
 Volumetric clouds | Nuages volumétriques | Volumetrische Wolken | Nuvole volumetriche | Объёмные облака | Nubes volumétricas | Chmury wolumetryczne
+Finer clouds | Nuages plus fins | Feinere Wolken | Nuvole più dettagliate | Более детальные облака | Nubes más detalladas | Dokładniejsze chmury
 Depth of walls (parallax) | Relief des murs (parallaxe) | Tiefe der Wände (Parallaxe) | Profondità dei muri (parallasse) | Рельеф стен (параллакс) | Relieve de muros (paralaje) | Głębia ścian (paralaksa)
 Textures 4x larger | Textures 4x plus grandes | 4x größere Texturen | Texture 4x più grandi | Текстуры в 4 раза больше | Texturas 4x más grandes | Tekstury 4x większe
 Neural denoiser (FSR) | Débruitage neuronal (FSR) | Neuronaler Entrauscher (FSR) | Riduzione rumore neurale (FSR) | Нейросетевое шумоподавление (FSR) | Reductor de ruido neuronal (FSR) | Odszumianie neuronowe (FSR)
