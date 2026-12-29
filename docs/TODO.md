@@ -164,8 +164,9 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
   - a real car of a newer Forza (Horizon 3 to 6, Motorsport 5 to 8, unpacked) and of Forza Horizon 1 or Motorsport 4: written, no copy here
   - getting away from a standstill: 13 % off in the middle, no better than the nearest car as it is
   - front lamps that glow, dents, the page in the menu, two-tone paint of BeamNG, Need for Speed
-  - a licence for uni-ReDSF (the user chooses; MIT proposed); the user makes its repository on GitHub, then push and a link to it in our `README.md`
-  - a window for it: today it is a command line program (the user asked about one on 2026-12-29, not decided)
+  - a licence for uni-ReDSF (the user chooses; MIT proposed). Public since 2026-12-29: https://github.com/Refilewski/UNI-ReDSF
+  - with the next release of ReDSF, the first that reads its cars: a link to it in our `README.md`, and `tools/redsf_bot.py --send` for the FAQ (it speaks of safe options, which 0.1.2 r1 does not have)
+  - a window for it: not now (the user, 2026-12-29)
 - [ ] A garage with names and order: plate, height, camber, tyres, colour of the lights, stickers, saving a look as a file
 - [ ] Textures made in Blender for Modern (details below; the user: "later")
 
