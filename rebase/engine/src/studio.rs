@@ -71,17 +71,46 @@ impl Game {
 // ---- a film into a file
 pub fn trouble(e: std::io::Error) -> String { if e.kind() == std::io::ErrorKind::NotFound { "ffmpeg was not found. Install it (for example: winget install Gyan.FFmpeg) and start the program again".into() } else { e.to_string() } }
 pub fn ffmpeg() -> Command { let mut c = Command::new("ffmpeg"); c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]); dsf::system::quiet(&mut c); c } // no black window
-/// Takes pictures one after another. rough: a working copy, nearly without loss
-pub struct Writer { child: Child, to: Option<ChildStdin> }
-impl Writer {
-    pub fn new(file: &Path, (w, h): (i32, i32), fps: f64, rough: bool) -> Res<Writer> {
-        let mut c = ffmpeg(); c.args(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"]);
-        if rough { c.args(["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "6", "-g", "30"]); } else { c.args(["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-profile:v", "high", "-bf", "2", "-g", &format!("{}", (fps / 2.).ceil()), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]); }
-        let mut child = c.arg(file).stdin(Stdio::piped()).spawn().map_err(trouble)?; let to = child.stdin.take(); Ok(Writer { child, to })
-    }
-    pub fn put(&mut self, px: &[u8]) -> Res<()> { self.to.as_mut().unwrap().write_all(px).map_err(|e| format!("ffmpeg stopped: {e}")) }
-    pub fn end(mut self) -> Res<()> { drop(self.to.take()); if self.child.wait().map_err(|e| e.to_string())?.success() { Ok(()) } else { Err("ffmpeg could not write the film".into()) } }
+/// Lays pictures over each other as a long exposure does: in linear light, with a weight for each
+fn exposure(v: &[(&[u8], u32)]) -> Vec<u8> {
+    static LIGHT: std::sync::OnceLock<(Vec<u32>, Vec<u8>)> = std::sync::OnceLock::new();
+    let (to, back) = LIGHT.get_or_init(|| ((0..256).map(|i| { let x = i as f64 / 255.; ((if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }) * 65535.).round() as u32 }).collect(), (0..65536).map(|i| { let x = i as f64 / 65535.; ((if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1. / 2.4) - 0.055 }) * 255.).round() as u8 }).collect()));
+    let all: u32 = v.iter().map(|x| x.1).sum(); let mut sum = vec![all / 2; v[0].0.len()]; for (px, k) in v { for (s, p) in sum.iter_mut().zip(*px) { *s += to[*p as usize] * k; } } sum.iter().map(|s| back[(s / all) as usize]).collect()
 }
+/// Makes one picture of every n, with those before and after it: weights 1 2 1 for n = 2, 1 2 3 2 1 for 3. A picture of another shot never gets in
+struct Blend { n: usize, held: std::collections::VecDeque<(usize, usize, Vec<u8>)>, seen: usize, next: usize }
+impl Blend {
+    fn new(n: usize) -> Blend { Blend { n: n.max(1), held: Default::default(), seen: 0, next: 0 } }
+    fn made(&mut self) -> Option<Vec<u8>> {
+        let (n, mid) = (self.n, self.next); let shot = self.held.iter().find(|h| h.0 == mid)?.1; self.next += n;
+        let v: Vec<(&[u8], u32)> = self.held.iter().filter(|h| h.1 == shot && h.0.abs_diff(mid) < n).map(|h| (&h.2[..], (n - h.0.abs_diff(mid)) as u32)).collect(); Some(exposure(&v))
+    }
+    fn put(&mut self, px: Vec<u8>, shot: usize) -> Option<Vec<u8>> {
+        if self.n == 1 { return Some(px); } self.held.push_back((self.seen, shot, px)); self.seen += 1; while self.held.front().is_some_and(|h| h.0 + self.n <= self.next) { self.held.pop_front(); }
+        if self.seen >= self.next + self.n { self.made() } else { None }
+    }
+    fn end(&mut self) -> Option<Vec<u8>> { if self.n > 1 { self.made() } else { None } }
+}
+
+/// Takes pictures one after another, fps of them a second, and writes one for every `blend`. rough: a working copy, nearly without loss.
+/// Blending and ffmpeg have a thread of their own, so the next picture is drawn meanwhile; at most three wait
+pub struct Writer { to: Option<std::sync::mpsc::SyncSender<(Vec<u8>, usize)>>, work: Option<std::thread::JoinHandle<Res<()>>> }
+impl Writer {
+    pub fn new(file: &Path, (w, h): (i32, i32), fps: f64, blend: usize, rough: bool) -> Res<Writer> {
+        let fps = fps / blend.max(1) as f64; let mut c = ffmpeg(); c.args(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"]);
+        if rough { c.args(["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "6", "-g", "30"]); } else { c.args(["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-profile:v", "high", "-bf", "2", "-g", &format!("{}", (fps / 2.).ceil()), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]); }
+        let mut child: Child = c.arg(file).stdin(Stdio::piped()).spawn().map_err(trouble)?; let mut out: ChildStdin = child.stdin.take().unwrap(); let (to, from) = std::sync::mpsc::sync_channel::<(Vec<u8>, usize)>(3);
+        let work = std::thread::spawn(move || {
+            let mut b = Blend::new(blend); let mut all = || -> std::io::Result<()> { while let Ok((px, shot)) = from.recv() { if let Some(p) = b.put(px, shot) { out.write_all(&p)?; } } if let Some(p) = b.end() { out.write_all(&p)?; } Ok(()) }; let done = all(); drop(all); drop(out);
+            let ok = child.wait().map_err(|e| e.to_string())?.success(); done.map_err(|e| format!("ffmpeg stopped: {e}"))?; if ok { Ok(()) } else { Err("ffmpeg could not write the film".into()) }
+        }); Ok(Writer { to: Some(to), work: Some(work) })
+    }
+    /// shot: its number, so that nothing is blended over a cut
+    pub fn put(&mut self, px: Vec<u8>, shot: usize) -> Res<()> { if self.to.as_ref().is_some_and(|t| t.send((px, shot)).is_ok()) { Ok(()) } else { self.close()?; Err("ffmpeg stopped".into()) } }
+    fn close(&mut self) -> Res<()> { drop(self.to.take()); self.work.take().map_or(Ok(()), |w| w.join().unwrap_or_else(|_| Err("writing the film broke off".into()))) }
+    pub fn end(mut self) -> Res<()> { self.close() }
+}
+impl Drop for Writer { fn drop(&mut self) { let _ = self.close(); } }
 struct Reader { child: Child, from: ChildStdout, px: Vec<u8> }
 impl Reader {
     fn new(file: &Path, (w, h): (i32, i32)) -> Res<Reader> { let mut child = ffmpeg().arg("-i").arg(file).args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(trouble)?; let from = child.stdout.take().unwrap(); Ok(Reader { child, from, px: vec![0; (w * h * 4) as usize] }) }
@@ -123,7 +152,7 @@ impl Game {
 /// For the tests and the MCP server too: draws a film, or single moments of it
 pub fn run(game: &Path, a: &[String]) -> Res<()> {
     let get = |n: &str| a.iter().position(|x| x == n).and_then(|i| a.get(i + 1)); let file = get("--film").ok_or("--film needs a file name")?; let out = get("--out").ok_or("--out needs a file name")?; let num = |n: &str| get(n).map(|s| s.parse::<f64>().map_err(|_| format!("{n}: {s} is not a number"))).transpose();
-    let mut f = Film::read(&std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?).map_err(|e| format!("{file}: {e}"))?; if a.iter().any(|x| x == "--draft") { f.size = (f.size.0 / 4 * 2, f.size.1 / 4 * 2); f.fps = f.fps.min(30.); for s in [Some(&mut f.style), f.against.as_mut()].into_iter().flatten() { *s += " dlss5=0"; } }
+    let mut f = Film::read(&std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?).map_err(|e| format!("{file}: {e}"))?; if a.iter().any(|x| x == "--draft") { f.size = (f.size.0 / 4 * 2, f.size.1 / 4 * 2); f.fps = (f.fps / f.blend as f64).min(30.); f.blend = 1; for s in [Some(&mut f.style), f.against.as_mut()].into_iter().flatten() { *s += " dlss5=0"; } }
     gpu::start(None)?; let first = f.shots[0].take.clone().unwrap_or_else(|| f.take.clone()); plain_name(&first)?; let t = Take::load(&takes_dir().join(format!("{first}.take")))?; let mut g = Game::load(game, t.car, t.body, 0)?; g.loud[2] = 0.; g.loud[3] = 0.; g.people(game, &|_, _| ())?; g.clean = !f.hud; g.stage.takes.insert(first, Arc::new(t)); let long = f.long(); let keys = if f.against.is_some() { f.keys()? } else { vec![] };
     let layers: Vec<Layer> = f.layers(false).into_iter().chain(if f.against.is_some() { f.layers(true) } else { vec![] }).collect(); let say = |t: String| { println!("{t}"); let _ = std::io::stdout().flush(); };
     if let Some(t) = get("--still") {
@@ -136,19 +165,19 @@ pub fn run(game: &Path, a: &[String]) -> Res<()> {
     // each stretch with its own settings is drawn alone, so that everything that remembers the last pictures (light, edges, DLSS 5) has a past of its own
     let works: Vec<(usize, usize, usize)> = layers.iter().enumerate().map(|(i, l)| (i, ((l.from * f.fps).ceil().max(0.) as usize).max(from), if l.to == f64::MAX { to } else { ((l.to * f.fps).ceil() as usize).min(to) })).filter(|w| w.1 < w.2).collect(); let one = works.len() == 1; let all: usize = works.iter().map(|w| w.2 - w.1).sum(); let mut done = 0; let video = out.with_extension("part.mp4"); let mut rnd = Random(0x9E3779B97F4A7C15);
     for &(i, a, b) in &works {
-        let to = if one { video.clone() } else { part(&i.to_string()) }; let mut w = Writer::new(&to, f.size, f.fps, !one)?; g.stage.shot = None; for k in a..b { g.frame(&f, &layers[i], k as f64 / f.fps, [rnd.next(), rnd.next()])?; w.put(&g.pixels()?)?; done += 1; if done % 10 == 0 || done == all { let s = begun.elapsed().as_secs_f64(); say(format!("frame {done} of {all}, {:.0} s left", s / done as f64 * (all - done) as f64)); } } w.end()?;
+        let to = if one { video.clone() } else { part(&i.to_string()) }; let mut w = Writer::new(&to, f.size, f.fps, if one { f.blend } else { 1 }, !one)?; g.stage.shot = None; for k in a..b { g.frame(&f, &layers[i], k as f64 / f.fps, [rnd.next(), rnd.next()])?; w.put(g.pixels()?, f.at(k as f64 / f.fps).0)?; done += 1; if done % 10 == 0 || done == all { let s = begun.elapsed().as_secs_f64(); say(format!("frame {done} of {all}, {:.0} s left", s / done as f64 * (all - done) as f64)); } } w.end()?;
     } if gpu::mistakes() > 0 { return Err(format!("Vulkan: {} mistakes", gpu::mistakes())); }
     if !one {
-        say("putting it together".into()); let mut w = Writer::new(&video, f.size, f.fps, false)?; let mut open: HashMap<usize, Reader> = HashMap::new();
-        for k in from..to { let s = k as f64 / f.fps; for &(i, a, b) in &works { if k == a { open.insert(i, Reader::new(&part(&i.to_string()), f.size)?); } if k >= b { open.remove(&i); } } for r in open.values_mut() { r.next()?; } w.put(&together(&f, &layers, &keys, s, &mut |i| open.get(&i).map_or(vec![0; (f.size.0 * f.size.1 * 4) as usize], |r| r.px.clone())))?; } w.end()?; drop(open);
-        if f.apart { for left in [false, true] { let own: Vec<_> = works.iter().filter(|w| layers[w.0].left == left).collect(); if own.is_empty() { continue; } let alone = Film { against: None, ..f.clone() }; let to_ = out.with_extension(if left { "left.mp4" } else { "right.mp4" }); let mut w = Writer::new(&to_, f.size, f.fps, false)?; let mut open: HashMap<usize, Reader> = HashMap::new();
-            for k in from..to { let s = k as f64 / f.fps; for &&(i, a, b) in &own { if k == a { open.insert(i, Reader::new(&part(&i.to_string()), f.size)?); } if k >= b { open.remove(&i); } } for r in open.values_mut() { r.next()?; } let mine: Vec<Layer> = layers.iter().enumerate().map(|(i, l)| { let mut l = l.clone(); l.left = own.iter().all(|w| w.0 != i); l }).collect(); w.put(&together(&alone, &mine, &[], s, &mut |i| open.get(&i).map_or(vec![], |r| r.px.clone())))?; } w.end()?; } }
+        say("putting it together".into()); let mut w = Writer::new(&video, f.size, f.fps, f.blend, false)?; let mut open: HashMap<usize, Reader> = HashMap::new();
+        for k in from..to { let s = k as f64 / f.fps; for &(i, a, b) in &works { if k == a { open.insert(i, Reader::new(&part(&i.to_string()), f.size)?); } if k >= b { open.remove(&i); } } for r in open.values_mut() { r.next()?; } w.put(together(&f, &layers, &keys, s, &mut |i| open.get(&i).map_or(vec![0; (f.size.0 * f.size.1 * 4) as usize], |r| r.px.clone())), f.at(s).0)?; } w.end()?; drop(open);
+        if f.apart { for left in [false, true] { let own: Vec<_> = works.iter().filter(|w| layers[w.0].left == left).collect(); if own.is_empty() { continue; } let alone = Film { against: None, ..f.clone() }; let to_ = out.with_extension(if left { "left.mp4" } else { "right.mp4" }); let mut w = Writer::new(&to_, f.size, f.fps, f.blend, false)?; let mut open: HashMap<usize, Reader> = HashMap::new();
+            for k in from..to { let s = k as f64 / f.fps; for &&(i, a, b) in &own { if k == a { open.insert(i, Reader::new(&part(&i.to_string()), f.size)?); } if k >= b { open.remove(&i); } } for r in open.values_mut() { r.next()?; } let mine: Vec<Layer> = layers.iter().enumerate().map(|(i, l)| { let mut l = l.clone(); l.left = own.iter().all(|w| w.0 != i); l }).collect(); w.put(together(&alone, &mine, &[], s, &mut |i| open.get(&i).map_or(vec![], |r| r.px.clone())), f.at(s).0)?; } w.end()?; } }
         for w in &works { let _ = std::fs::remove_file(part(&w.0.to_string())); }
     }
     let mut c = ffmpeg(); c.arg("-i").arg(&video); let mut mixed = vec![]; let mut n = 1; if loud { c.arg("-i").arg(&sound); mixed.push((n, 1.)); n += 1; } if let Some((m, k)) = &f.music { c.args(["-ss", &(from as f64 / f.fps).to_string(), "-i", m]); mixed.push((n, *k)); } let secs = (to - from) as f64 / f.fps;
     if !mixed.is_empty() { let mut t: String = mixed.iter().map(|(i, k)| format!("[{i}:a]volume={k},aresample=48000[a{i}];")).collect(); t += &mixed.iter().map(|m| format!("[a{}]", m.0)).collect::<String>(); t += &format!("amix=inputs={}:duration=longest:normalize=0,alimiter=limit=0.95,apad,atrim=0:{secs}[a]", mixed.len()); c.args(["-filter_complex", &t, "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]); }
     let ok = c.args(["-c:v", "copy", "-movflags", "+faststart"]).arg(out).status().map_err(trouble)?.success(); let _ = std::fs::remove_file(&sound); if !ok { return Err("ffmpeg could not add the sound (is the music file right?)".into()); } let _ = std::fs::remove_file(&video);
-    say(format!("film {} ({secs:.1} s, {}x{}, {} frames a second) in {:.0} s", out.display(), f.size.0, f.size.1, f.fps, begun.elapsed().as_secs_f64())); Ok(())
+    say(format!("film {} ({secs:.1} s, {}x{}, {} frames a second) in {:.0} s", out.display(), f.size.0, f.size.1, f.fps / f.blend as f64, begun.elapsed().as_secs_f64())); Ok(())
 }
 
 /// A blow that pushes up more than aside: the car came down after a jump, it did not run into anything
@@ -246,5 +275,15 @@ impl Game {
             Do::Keep | Do::Open | Do::Leave => {}
         }
         if let Some(s) = &mut self.studio { if s.film != before { let long = s.film.long(); s.s = s.s.min(long - 1e-3); s.past.push(before); if s.past.len() > 100 { s.past.remove(0); } self.stage.post = None; self.store()?; } } Ok(())
+    }
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn blends_as_an_exposure_and_never_over_a_cut() {
+        assert_eq!(exposure(&[(&[0, 128, 255], 1), (&[0, 128, 255], 2)]), [0, 128, 255]); assert_eq!(exposure(&[(&[0], 1), (&[255], 1)]), [188]); // half the light, not half the number
+        let run = |n: usize, v: &[(u8, usize)]| { let mut b = Blend::new(n); let mut o: Vec<u8> = v.iter().filter_map(|&(p, s)| b.put(vec![p], s)).map(|p| p[0]).collect(); o.extend(b.end().map(|p| p[0])); o };
+        assert_eq!(run(1, &[(7, 0), (9, 0), (11, 0)]), [7, 9, 11]); assert_eq!(run(2, &[(50, 0); 6]), [50; 3]); assert_eq!(run(2, &[(50, 0); 5]), [50; 3]); assert_eq!(run(4, &[(50, 0); 16]), [50; 4]);
+        assert_eq!(run(2, &[(0, 0), (0, 0), (0, 0), (255, 1), (255, 1), (255, 1)]), [0, 0, 255]); assert_eq!(run(2, &[(0, 0), (255, 0), (0, 0), (255, 0)]), [exposure(&[(&[0], 2), (&[255], 1)])[0], 188]);
     }
 }

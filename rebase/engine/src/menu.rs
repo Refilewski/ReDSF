@@ -350,21 +350,26 @@ const GOLD: [f32; 4] = [0.98, 0.66, 0.07, 1.]; fn white(a: f32) -> [f32; 4] { [1
 const NAME: [f64; 2] = [76., 34.];
 fn name(p: &Pen, logo: Option<&Logo>) { if let Some(l) = logo { p.logo(l, 176.); } p.slab(LEFT, 196., 210., 5., 2., GOLD); p.text(&say("Driver: San Francisco, in a new engine"), LEFT, 226., 13., 400., white(0.7)); }
 /// What the window shows while the city is read
-pub struct Splash<'a> { win: Option<&'a Window>, letters: Font, sheet: Image, white: Image, pipe: Pipe, logo: Logo, pub out: Image }
+pub struct Splash<'a> { win: Option<&'a Window>, letters: Font, sheet: Image, white: Image, pipe: Pipe, /* the picture and the letters of the name, both as large as the window is now */ made: std::cell::RefCell<(Logo, Image)> }
 impl<'a> Splash<'a> {
     pub fn new(game: &std::path::Path, win: Option<&'a Window>, size: (i32, i32)) -> Result<Splash<'a>, String> {
         let letters = media::letters(game)?; let s = &letters.sheet; let (w, h) = win.map_or(size, |w| w.size());
-        Ok(Splash { win, logo: Logo::new(NAME[0] * unit((w.max(16), h.max(16))))?, sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, out: Image::target(w.max(16) as u32, h.max(16) as u32, 1, RGBA8)?, letters })
+        Ok(Splash { win, made: std::cell::RefCell::new(Self::made((w, h))?), sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, letters })
     }
+    fn made((w, h): (i32, i32)) -> Result<(Logo, Image), String> { let (w, h) = (w.max(16), h.max(16)); Ok((Logo::new(NAME[0] * unit((w, h)))?, Image::target(w as u32, h as u32, 1, RGBA8)?)) }
+    pub fn read(&self) -> Result<Vec<u8>, String> { self.made.borrow().1.read() }
     /// part: how much is done, 0-1. Closing the window ends the program here too
     pub fn show(&self, text: &str, part: f64) {
         dsf::log::stage(text.split(':').next().unwrap_or(text));
         if self.win.is_some_and(|w| w.events().iter().any(|e| matches!(e, Event::Close))) { dsf::system::leave(0); }
-        let size = (self.out.w as i32, self.out.h as i32); gpu().wait(); gpu().pass(&[(&self.out, true)], None, || {
+        gpu().wait();
+        // on Linux the window may get its real size only after it is shown (large screen, scaling): a picture of the first size would be stretched into coarse blocks
+        if let Some((w, h)) = self.win.map(|w| w.size()).filter(|s| s.0 >= 16 && s.1 >= 16) { let old = { let m = self.made.borrow(); (m.1.w as i32, m.1.h as i32) }; if old != (w, h) { match Self::made((w, h)) { Ok(m) => { self.made.replace(m); } Err(e) => dsf::log!("loading screen: {e}") } } }
+        let made = self.made.borrow(); let (logo, out) = (&made.0, &made.1); let size = (out.w as i32, out.h as i32); gpu().pass(&[(out, true)], None, || {
             gpu().bind(&self.pipe); let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: &self.letters }; let wide = size.0 as f64 / p.k;
             p.slab(0., 0., wide, p.high(), 0., [0.02, 0.022, 0.03, 1.]); for i in 0..9 { let x = wide - 520. + i as f64 * 62.; p.side(x, 34., [0.98, 0.66, 0.07, 0.012 + 0.012 * i as f32]); } // stripes of a road
-            name(&p, Some(&self.logo)); p.text(&say(text), LEFT, 640., 13., 600., white(0.75)); p.slab(LEFT, 656., wide - 2. * LEFT, 4., 0., white(0.12)); p.slab(LEFT, 656., (wide - 2. * LEFT) * part.clamp(0., 1.), 4., 0., GOLD); if let Some(t) = lent() { p.text(&say(&t), LEFT, 690., 10., 600., white(0.45)); }
-        }); if self.win.is_some() { if let Err(e) = gpu().end(Some((&self.out, None))) { dsf::log!("{e}"); } }
+            name(&p, Some(logo)); p.text(&say(text), LEFT, 640., 13., 600., white(0.75)); p.slab(LEFT, 656., wide - 2. * LEFT, 4., 0., white(0.12)); p.slab(LEFT, 656., (wide - 2. * LEFT) * part.clamp(0., 1.), 4., 0., GOLD); if let Some(t) = lent() { p.text(&say(&t), LEFT, 690., 10., 600., white(0.45)); }
+        }); if self.win.is_some() { if let Err(e) = gpu().end(Some((out, None))) { dsf::log!("{e}"); } }
     }
 }
 /// NVIDIA's licence wants its parts named on the loading screen and in About
