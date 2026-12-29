@@ -611,3 +611,23 @@ getaway +0x4a4 timer
 0x5A2F50 loader.freePlace ; an empty place, or that of the farthest square
 0x5A4830 loader.wanted ; squares up to 2.51 away
 0x5A4DC0 loader.step
+
+# Bits that fly and what throws them, read 2026-12-29 (docs/FORMATS.md, "How a bit flies", "What a thing throws")
+0x4892B0 packed.place ; a place in 7 bytes
+0x519C10 effect.moments ; keeps the four moments 0.01 apart
+0x519CF0 effect.defaults ; what a file does not say
+0x58CFE0 prop.howHard ; 10 v M / (M + m) against 66.7 and 133.3
+0xBA8240 matrix.alongWay ; z along a way, y as far up as that allows
+0xBA8AD0 packed.turn ; a quaternion in 4 bytes
+0xBDA5C0 effect.sourceBegins ; the first bit at once
+0xBDA670 effect.stepInCity ; the second way of reckoning, with collisions with the city
+0xBDC4C0 effect.step
+0xBDC990 effect.stepOnGround
+0xBE16E0 effect.bitBorn
+0xBE1BD0 effect.howMany ; time x rate, rounded, with a debt
+
+# Film tokens, read 2026-12-29 (docs/WORLD.md, "Tokens, garages, money, the map")
+0x6363A0 lua.Menu.AddProgressBar
+0x6D1E60 panel.next ; what the panel shows next; the texts 246418 and 245966
+0x6CF100 panel.bar ; "n", "/", "of"
+0x845C50 targets.seen ; how far a sign is drawn: 300 m for a token

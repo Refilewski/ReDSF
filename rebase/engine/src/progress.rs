@@ -3,6 +3,17 @@
 use crate::math::*;
 use std::collections::BTreeSet;
 
+/// So many tokens open a film challenge (collectablesystem.lua)
+pub const SET: u32 = 10;
+/// The titles of the 13 film challenges, by the number of the game's text, in the order in which the tokens open them (challengeprogression.lua, missioninfo.lua)
+const FILMS: [u32; 13] = [214693, 214712, 214714, 214692, 231197, 231200, 214716, 231199, 231198, 245763, 231196, 214718, 214703];
+/// What the game's panel says after a token: how many of the next ten, and the numbers of its two texts. "Movie challenge unlock", "Progress..." are what the program itself puts there (0x6D1E60); the tenth token brings the title of its challenge and "Unlocked!"
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct Prize { pub n: u32, pub says: [u32; 2] }
+impl Prize {
+    /// None: all challenges were open before, or there is no token yet
+    pub fn after(tokens: u32) -> Option<Prize> { match (tokens / SET, tokens % SET) { (_, 0) if tokens > 0 => Some(Prize { n: SET, says: [*FILMS.get(tokens as usize / SET as usize - 1)?, 245785] }), (_, 0) => None, (_, n) => Some(Prize { n, says: [246418, 245966] }) } }
+    pub fn texts() -> impl Iterator<Item = u32> { FILMS.into_iter().chain([245785, 246418, 245966]) }
+}
 /// A film token on the street or on a roof
 #[derive(Clone, Copy, Debug)] pub struct Token { pub id: u32, pub at: V3 }
 /// A garage: where one drives in, where cars come out and their heading in degrees
@@ -45,6 +56,11 @@ pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
 #[cfg(test)] mod tests {
     use super::*;
     fn token(id: u32, x: f64) -> Token { Token { id, at: [x, 0., 0.] } }
+    /// Every tenth token names its own challenge, in every language of the game. Needs the game for the texts
+    #[test] fn the_tenth_token_opens_a_film() {
+        assert_eq!(Prize::after(0), None); assert_eq!(Prize::after(7), Some(Prize { n: 7, says: [246418, 245966] })); assert_eq!(Prize::after(13).unwrap().n, 3); assert_eq!(Prize::after(10), Some(Prize { n: 10, says: [FILMS[0], 245785] })); assert_eq!(Prize::after(130).unwrap().says[0], FILMS[12]); assert_eq!(Prize::after(140), None);
+        let Ok(g) = crate::data::need_game() else { return }; for l in 0..crate::lang::ALL.len() { let all = crate::media::strings(&g, l).unwrap(); for t in Prize::texts() { assert!(all.get(&t).is_some_and(|w| !w.trim().is_empty()), "{}: {t}", crate::lang::ALL[l].0); } } println!("{:?}", { let all = crate::media::strings(&g, 0).unwrap(); FILMS.map(|t| all[&t].clone()) });
+    }
     #[test] fn a_token_counts_once_and_also_between_two_pictures() {
         let all = [token(1, 0.), token(2, 50.), token(3, 104.)]; let mut p = Progress::default(); assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 2); assert_eq!((p.money, p.tokens.len()), (4000, 2));
         assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [101., 0., 0.], [101., 0., 0.]), 1);

@@ -41,6 +41,23 @@ impl Path {
     pub fn moved(&self, m: [f64; 6]) -> Path { Path(self.0.iter().map(|l| l.iter().map(|&(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])).collect()).collect()) }
 }
 
+/// A corner of a flat model: its place (y up), its colour, its place on the picture that is laid over the model
+pub type Corner = ([f64; 2], Rgba, [f64; 2]);
+/// Flat models with coloured corners, painted one after the other into a square picture of n pixels that shows `reach` to every side of the middle. A pixel is asked at four places, so that slanted edges are smooth
+pub fn models(n: usize, reach: f64, all: &[(Vec<[Corner; 3]>, Option<Image>)]) -> Image {
+    let fine = 2 * n; let mut px = vec![[0f32; 4]; fine * fine]; let step = 2. * reach / fine as f64;
+    for (threes, pic) in all { for t in threes {
+        let [a, b, c] = t.map(|c| c.0); let twice = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if twice.abs() < 1e-12 { continue; }
+        let ends = |k: usize, flip: f64| { let v = [a[k], b[k], c[k]].map(|v| (v * flip + reach) / step); (v.iter().fold(f64::MAX, |m, x| m.min(*x)).max(0.) as usize, (v.iter().fold(0f64, |m, x| m.max(*x)).ceil() as usize).min(fine)) }; let ((x0, x1), (y0, y1)) = (ends(0, 1.), ends(1, -1.));
+        for y in y0..y1 { for x in x0..x1 {
+            let p = [(x as f64 + 0.5) * step - reach, reach - (y as f64 + 0.5) * step]; let part = |u: [f64; 2], v: [f64; 2]| ((u[0] - p[0]) * (v[1] - p[1]) - (v[0] - p[0]) * (u[1] - p[1])) / twice; let w = [part(b, c), part(c, a), part(a, b)]; if w.iter().any(|w| *w < 0.) { continue; }
+            let mut own: Rgba = std::array::from_fn(|k| (0..3).map(|i| t[i].1[k] * w[i] as f32).sum()); if let Some(q) = pic { let [u, v] = [0, 1].map(|k| (0..3).map(|i| t[i].2[k] * w[i]).sum::<f64>().rem_euclid(1.)); let o = ((v * q.h as f64) as usize).min(q.h - 1) * q.w + ((u * q.w as f64) as usize).min(q.w - 1); for k in 0..4 { own[k] *= q.px[o * 4 + k] as f32 / 255.; } }
+            let under = &mut px[y * fine + x]; for k in 0..4 { under[k] = under[k] * (1. - own[3]) + if k < 3 { own[k] * own[3] } else { own[3] }; }
+        } }
+    } }
+    let px = px.iter().flat_map(|p| [0, 1, 2, 3].map(|k| ((if k < 3 && p[3] > 0. { p[k] / p[3] } else { p[k] }).clamp(0., 1.) * 255.).round() as u8)).collect(); Image { w: fine, h: fine, px }.smaller(n, n)
+}
+
 /// k: pixels per unit; x, y: the unit coordinates of the top left corner
 pub struct Canvas { pub w: usize, pub h: usize, pub k: f64, x: f64, y: f64, px: Vec<Rgba>, clip: Option<Vec<f32>>, pub alpha: f32 }
 impl Canvas {

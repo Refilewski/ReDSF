@@ -4,7 +4,9 @@ use crate::Game; use dsf::{controls::Action, hud::Sign, math::*, progress::{self
 /// The game's event for a token
 const PICKED: u32 = dsf::wwise::hash("HUD_Gen_TokenPickup_OneShot");
 /// How far away the signs in the city are seen
-const FAR: [f64; 2] = [160., 120.];
+const FAR: [f64; 2] = [300., 120.]; // tokens: the game's (0x845C50)
+/// The game draws the sign of a token at this size of its model (targetstyles.lua)
+const SIGN: f64 = 0.7;
 pub struct Goals { pub got: progress::Progress, /* is it written to the disk: not in tests and pictures */ pub kept: bool, last: Option<V3>, /* the garage the car stands in */ pub at: Option<usize>, hint: usize, /* title, text, seconds left */ pub card: Option<(String, String, f64)>, /* the money shown last, and how many seconds it still stands in the corner */ pub purse: (u32, f64) }
 impl Goals { pub fn new() -> Goals { Goals { got: Default::default(), kept: false, last: None, at: None, hint: 0, card: None, purse: (0, 0.) } } }
 
@@ -19,7 +21,7 @@ impl Game {
         if self.studio.is_some() || self.above.is_some() || self.fly.is_some() { self.goals.last = None; return; }
         let now = self.car.pos; let from = self.goals.last.filter(|p| len(sub(now, *p)) < 30.).unwrap_or(now); self.goals.last = Some(now);
         let n = self.goals.got.collect(&self.media.tokens, from, now);
-        if n > 0 { if let Some(s) = &self.sound { s.ui(PICKED); } let g = &self.goals.got; self.toast = (format!("Film token {} of {}    + {}", g.tokens.len(), self.media.tokens.len(), money(progress::WORTH * n as u32)), 4.); self.write_goals(); }
+        if n > 0 { if let Some(s) = &self.sound { s.ui(PICKED); } self.stunts.tell(dsf::stunts::TOKEN, progress::WORTH * n as u32); let prize = progress::Prize::after(self.goals.got.tokens.len() as u32); if !prize.is_some_and(|p| self.hud.wins(p)) { let g = &self.goals.got; self.toast = (format!("Film token {} of {}    + {}", g.tokens.len(), self.media.tokens.len(), money(progress::WORTH * n as u32)), 4.); } self.write_goals(); }
         if self.goals.got.earn(dt) { self.goals.purse.0 = self.goals.got.money; self.write_goals(); } // the rent of the garages comes every 20 s: that is not shown
         let at = self.media.depots.iter().position(|d| { let v = sub(d.at, now); v[0].hypot(v[2]) < progress::INSIDE && v[1].abs() < 6. });
         if at != self.goals.at { self.goals.at = at; if let Some(d) = at.map(|i| self.media.depots[i].clone()) {
@@ -59,11 +61,11 @@ impl Game {
         let Some(s) = self.above.as_ref().filter(|a| a.shift.level > 0) else { return vec![] }; let d = norm(sub(at, eye)); let x = dsf::roads::right(norm([d[0], 0., d[2]])); let y = cross(x, d); let y = if y[1] < 0. { mulk(y, -1.) } else { y }; let tall = (fov.to_radians() / 2.).tan(); let (w, h) = self.screen.desk(); let wide = tall * w as f64 / h as f64; let a = s.shift.much();
         self.media.depots.iter().filter_map(|g| { let q = sub(g.at, eye); let z = dot(q, d); let (u, v) = (dot(q, x) / z / wide, dot(q, y) / z / tall); (z > 1. && u.abs() < 1.05 && v.abs() < 1.05).then_some(Sign { at: [0.5 + u / 2., 0.5 - v / 2.], r: 16. / 720., a, house: true }) }).collect()
     }
-    /// Tokens and garages that are seen from here: a token goes behind houses, the sign of a garage stands eight metres over its door as in the game
+    /// Tokens and garages that are seen from here: a token hangs 1.5 m over its place (targetstyles.lua) and goes behind houses, the sign of a garage stands eight metres over its door as in the game
     pub fn signs(&self, (eye, at, fov): (V3, V3, f64)) -> Vec<Sign> {
         let d = norm(sub(at, eye)); let x = dsf::roads::right(norm([d[0], 0., d[2]])); let y = cross(x, d); let y = if y[1] < 0. { mulk(y, -1.) } else { y }; let tall = (fov.to_radians() / 2.).tan(); let (w, h) = self.screen.desk(); let wide = tall * w as f64 / h as f64;
         let place = |p: V3, size: f64, far: f64| { let q = sub(p, eye); let z = dot(q, d); let l = len(q); if z < 0.5 || l > far { return None; } let (a, b) = (dot(q, x) / z / wide, dot(q, y) / z / tall); if a.abs() > 1.1 || b.abs() > 1.1 || self.free(eye, mulk(q, 1. / l), l - 0.6) < l - 1.5 { return None; } Some(([0.5 + a / 2., 0.5 - b / 2.], size / z / tall / 2., clamp((far - l) / 25., 0., 1.))) };
-        let tokens = self.media.tokens.iter().filter(|t| !self.goals.got.tokens.contains(&t.id)).filter_map(|t| place(add(t.at, [0., 1.5, 0.], 1.), 1.4, FAR[0])).map(|(at, r, a)| Sign { at, r, a, house: false });
+        let tokens = self.media.tokens.iter().filter(|t| !self.goals.got.tokens.contains(&t.id)).filter_map(|t| place(add(t.at, [0., 1.5, 0.], 1.), SIGN * self.media.token[0].reach, FAR[0])).map(|(at, r, a)| Sign { at, r, a, house: false });
         let mut all: Vec<Sign> = self.media.depots.iter().filter_map(|g| place(add(g.at, [0., 7.9, 0.], 1.), 2.6, FAR[1])).map(|(at, r, a)| Sign { at, r, a, house: true }).chain(tokens).collect(); all.sort_by(|a, b| a.r.total_cmp(&b.r)); all
     }
 }

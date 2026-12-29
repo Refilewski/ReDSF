@@ -68,13 +68,32 @@ Guess: type 1 in GEPM is a cylinder; names of the other types.
 
 - 218 effects (sparks, dust, glass, papers, water, explosions). Each is a list of records without gaps: key (u32, a hash of a name we do not know), length (u32), data. The first key 0xD1A0464F, length 21, is the name, cut off after 20 letters: `Collision_Car_Sparks` stands there twice, the second one is `..._SparksStreaks`. Confirmed on all of them.
 - A picture is found by its id (u64), which stands 16 bytes before its `DDS `; the same id is in the record 0x9F43D599.
-- What the keys mean is **a guess**, from the values and a film of the game: 0x0A73172B life and 0x7ADABBFE how much it varies; 0x38B47E33 size and 0x1CA65DBC the same; 0x22295116 pull (four floats, y is the second); 0xC9EE6D46 speed at four moments and 0x76611667 its spread; 0x4B9E305F four moments of the life and 0x5F8B400B the colours at them (r, g, b, a); 0x956BB1FA how many at most.
+- What the keys mean: under "Particles" below. What a file does not say has the program's own value (0x519CF0: 100 bits a second, moments at 0, 0.33, 0.66 and 1, no collisions, no light, hard edges); two moments are never closer than 0.01 (0x519C10). Read by `effects.rs`.
+- An event (a number, a hash) starts one effect or several. The street uses 37 events, which are 113 effects with 28 pictures.
 - For the streaks: life 0.04 ± 0.02 s, speed (0, 50 falling to 10, 30) ± (50 falling to 15, 15, 15); 0xA377013F = 0.1 is how long the trail stays, 0x6083922A = 0.03 the gap between its dots. In the film such a streak is there for one picture in fifteen a second, as it should be.
+
+### How a bit flies (read in `Driver.exe`, 2026-12-29; not measured in the running game)
+
+`debris.rs`, `shaders/debris.*`. Seen first by naymapl (pull request 4); read again and written anew here.
+
+- **When:** a source counts time x rate and lets out the rounded number, the rest stays as a debt; the first bit comes at once (0xBE1BD0, 0xBDA5C0). It stops at the end of its life.
+- **Where to:** z of the source points along the blow, y as far up as that allows (0xBA8240). Place, speed and pull of the file are turned with it, the speed of what was hit is added.
+- **How:** speed, pull and drag at every step (0xBDC4C0). Those that collide are thrown back from the ground by their bounce and lie still when they are slow (0xBDC990, 0xBDC090). A second way of reckoning (0xBDA670) collides with the whole city; few effects ask for it, ours treats it like the first.
+- **How it looks** (its shader `basicParticles`): one piece of luck from -1 to 1 for all that varies in a bit; it also picks the row of the picture. The corners lie on a circle as wide as the size, so half a side is 0.707 of it. Two pictures of a row are blended. Ordinary covering, nothing is added to the light. Bits stand half their size nearer to the eye.
+- **Ours:** the soft edge over 0.45 m, at most 6000 bits, and only the ground stops them, not walls.
+
+### What a thing throws: `ASRD` in `san_francisco.dngc`, GEGR/NONR (2026-12-29, confirmed on the file)
+
+- Number of rows at 4; from 0x10 rows of 16 bytes: model (u64), number of entries (u32), where they begin, counted from the row (u32). 246 rows.
+- An entry begins with a place in 7 bytes (0x4892B0: steps of 1/22 m, 1/13 m for the height; with bit 3 of the seventh byte all three in steps of 1/42 m); the upper six bits of the eighth byte are its kind. Kind 4 has 20 bytes and is not read. Kind 5 has 32: event at 8, a turn in 4 bytes at 12 (0xBA8AD0; its z is the way the source looks), what starts it at 24 (2: a blow, 8: it moves with the thing), how hard at 28 (0, 1, 2).
+- 299 entries answer to a blow, 254 of them take half of the thing's speed along.
+- **How hard a blow is** (0x58CFE0): 10 x v x M / (M + m), v in m/s, M the car, m the thing. Up to 66.7 light, up to 133.3 middling, above it hard. An entry answers to its own step only. The pieces of a broken thing throw nothing.
+- **How heavy** a thing is for that: `PROP`, the byte at 0x63 of its 0x70 bytes: 0 is 10 kg, 1 is 300, 2 is 1000, 3 means a number of its own at 0x54. 118 things have 10 kg, 19 have 300, 18 have 1000.
 
 ## Props: what falls over (confirmed on the files, 2026-12-27)
 
 - `Driver.exe` holds a list of 178 models (0xF333D0, 8 bytes each) and beside it their kinds (0xF33960, a hash each); read by 0x82C380.
-- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts. The masses were not found.
+- `san_francisco.dngc`, GEGR/NONR: **`PROP`** lists 155 of them. Header: number at 4. From 0x60, 0x70 bytes each: model (u64), three moments of inertia for a mass of 1, 5.0, at 24 the place of its shape in **`GEPM`** beside it (from 0x20 on), then counts. How heavy each is: "What a thing throws" above.
   **What they break into** (2026-12-28, confirmed: every model is there and the pieces fit together again). The header has 155 and then the places of five tables: 0x20, 0x43F0, 0x47E0, 0xC580, 0xC940. A thing's 0x70 bytes begin with its matrix, 0x40 before the model; from the model on: at 28 (u16) its first piece, at 32 (u8) how many.
   At 0x47E0 335 pieces, 0x60 bytes each: matrix (rows are axes, the last one the place in the thing), at 0x40 the model, at 0x48 its shape in GEPM, at 0x54 the kind: 1 stays in the ground, 2 light bits, 3 solid ones (the names are ours). 0x43F0: 9 more things. 0xC580: 30 places of 32 bytes, perhaps where water and light come from (guess). 0xC940: moments of inertia of the pieces.
 - **When they stand again** (2026-12-28, read in `Driver.exe`, not measured in the running game): each loaded square of the city has 0x204 bytes of bits, one a thing, set when it breaks (0x582D40) and cleared only when the square is loaded (0x582C70) or by the script function `simulation.resetLevel` (0x583120; used by the challenges and the preview of cars). No clock and no distance of its own.
@@ -238,6 +257,10 @@ Everything on the screen is made with "Menus Master": pages of objects and scene
 - 221 of them are cards of cars, 512 x 256: the car on a grey background with the maker's sign, turned the other way than in our pictures. Small signs are 64 x 64.
 - Which card belongs to which car: `vehicleStats[id]` in the script `vehiclestats.lua`, `Picture1` (card), `Picture2` and `Picture3` (large and small sign), 146 cars. Without a card: 123, 131, 277, 289, 302.
 - **The paint on the card is written nowhere** that we have found: it is only in the picture. `FIRST` in `engine/src/cars.rs` has it as a number of the paint, compared by the colour of the body and by eye; where a car has no paint quite like its card, the nearest one was taken.
+
+## Signs of a film token: `media/NonCityGadgets.fchunk` (2026-12-29)
+
+Two flat models with coloured corners: 0x2D48F77060211210 over the street, 0x2D48F8737A211210 on the small map. Attributes: place 0, colour 19, place on the picture 8; the picture is `g_texDiffuseMap` of the material. `map.rs`, `emblems`, paints both when the game starts. Found by naymapl (pull request 4).
 
 ## Streets of the minimap: `media/NonCityGadgets.fchunk` (2026-12-28)
 

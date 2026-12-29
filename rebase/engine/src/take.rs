@@ -24,7 +24,7 @@ impl<'a> Get<'a> {
 /// flex: how far the tyre is bent sideways
 #[derive(Clone, Copy, Default)] pub struct Rolls { pub up: f64, pub spin: f64, pub flex: f64, pub smoke: f64, pub touch: bool, pub ground: Option<Surface>, pub spot: Option<V3>, pub slip: f64, pub ratio: f64, pub rim: f64, pub roll: f64 }
 /// Something was hit: where, how hard (for the sound), was it a car
-#[derive(Clone, Copy)] pub struct Hit { pub at: V3, pub how: f64, pub car: bool, /* the material of a prop, 0: none. Not kept in files */ pub prop: u8 }
+#[derive(Clone, Copy)] pub struct Hit { pub at: V3, pub how: f64, pub car: bool, /* the material of a prop, 0: none, and its number (props.rs). Not kept in files */ pub prop: u8, pub which: u32 }
 /// brake: how bright the brake lights are; dust: on the paint
 #[derive(Clone, Default)] pub struct Moment { pub t: f64, pub pos: V3, pub x: V3, pub y: V3, pub z: V3, pub vel: V3, pub ang: V3, pub steer: f64, pub stick: f64, pub gear: i32, pub rpm: f64, pub pedal: [f64; 2], pub time: f64, pub bump: f64, pub afloat: f64, pub rough: f64, pub brake: f64, pub dust: f64, pub lights: f64, pub walked: f64, pub total: f64,
     pub wheels: Vec<Rolls>, pub parts: Vec<Part>, pub hits: Vec<Hit>, pub others: Vec<Other>, pub people: Vec<Walker>, /* what was knocked over (props.rs, `poses`) */ pub fallen: Vec<(u32, V3, V3, V3)> }
@@ -44,7 +44,7 @@ impl Moment {
         let r = &mut Get::new(d); r.old = old; let mut m = Moment { t: r.n(), pos: r.p(), x: r.v(), y: r.v(), z: r.v(), vel: r.v(), ang: r.v(), steer: r.n(), stick: r.n(), gear: r.n() as i32, rpm: r.n(), pedal: [r.n(), r.n()], time: r.n(), bump: r.n(), afloat: r.n(), rough: r.n(), brake: r.n(), dust: r.n(), lights: r.n(), walked: r.n(), total: r.n(), ..Moment::default() };
         for _ in 0..r.many() { let mut w = Rolls { up: r.n(), spin: r.n(), flex: r.n(), smoke: r.n(), slip: r.n(), ratio: r.n(), rim: r.n(), roll: r.n(), touch: r.b(), ground: None, spot: None }; if r.b() { w.ground = Some(Surface { h: r.n(), n: r.v(), kind: r.n() as i32 }); } if r.b() { w.spot = Some(r.p()); } m.wheels.push(w); }
         m.parts = vec![Part::default(); r.many()]; for _ in 0..r.many() { let i = r.n() as usize; let p = Part::read(r); *m.parts.get_mut(i)? = p; }
-        for _ in 0..r.many() { m.hits.push(Hit { at: r.p(), how: r.n(), car: r.b(), prop: 0 }); } for _ in 0..r.many() { m.others.push(Other::read(r)); } for _ in 0..r.many() { m.people.push(Walker::read(r)); } if r.at < d.len() { for _ in 0..r.many() { m.fallen.push((r.id() as u32, r.p(), r.v(), r.v())); } } /* takes before 2026-12-28 end here */ if r.short { None } else { Some(m) }
+        for _ in 0..r.many() { m.hits.push(Hit { at: r.p(), how: r.n(), car: r.b(), prop: 0, which: crate::props::NOTHING }); } for _ in 0..r.many() { m.others.push(Other::read(r)); } for _ in 0..r.many() { m.people.push(Walker::read(r)); } if r.at < d.len() { for _ in 0..r.many() { m.fallen.push((r.id() as u32, r.p(), r.v(), r.v())); } } /* takes before 2026-12-28 end here */ if r.short { None } else { Some(m) }
     }
 }
 
@@ -101,7 +101,7 @@ impl Take {
     /// A drive along z at 20 m/s that slides between the seconds 3 and 4, flies at 6 and hits something at 8
     pub fn drive(seconds: f64) -> Take {
         let all = (0..(seconds * 60.) as usize).map(|i| { let t = i as f64 / 60.; let slide = (3. ..4.).contains(&t); let vel = if slide { [9., 0., 18.] } else { [0., 0., 20.] }; let wheel = Rolls { touch: !(6. ..6.6).contains(&t), ground: Some(Surface { h: 1., n: [0., 1., 0.], kind: 5 }), spot: Some([3000.123, 1., t * 20.]), spin: t * 60., ..Rolls::default() };
-            Moment { t, pos: [3000.123, 1.5, t * 20.], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.], vel, wheels: vec![wheel; 4], parts: vec![{ let mut p = Part::default(); p.low = 0.5; p }, Part::default()], hits: if i == 480 { vec![Hit { at: [3000., 1., 160.], how: 20000., car: false, prop: 0 }] } else { vec![] }, ..Moment::default() } }).collect();
+            Moment { t, pos: [3000.123, 1.5, t * 20.], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.], vel, wheels: vec![wheel; 4], parts: vec![{ let mut p = Part::default(); p.low = 0.5; p }, Part::default()], hits: if i == 480 { vec![Hit { at: [3000., 1., 160.], how: 20000., car: false, prop: 0, which: crate::props::NOTHING }] } else { vec![] }, ..Moment::default() } }).collect();
         Take { car: 62, body: 0, paint: 1, name: "Dodge Challenger R/T".into(), all }
     }
     #[test] fn comes_back_from_the_disk() {

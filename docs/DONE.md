@@ -66,6 +66,13 @@ After every finished point: a line here, the point out of `TODO.md`.
 | The ring, the red sign, the card of the car with the turning model, the rings over the picture, the net of streets at the top | files, compared with the running game at three places | `WORLD.md`, "Shift" |
 | Its sounds: up, down, hum, wind | files | `WORLD.md`, "Shift" |
 
+## Things on the street
+
+| What | How it is known | Document |
+|---|---|---|
+| What each thing throws after a light, a middling and a hard blow, and how the bits fly and look | files and program | `FORMATS.md`, "What a thing throws", "How a bit flies" |
+| How heavy each thing is for that | files and program | the same chapter |
+
 ## Traffic, people, police
 
 | What | How it is known | Document |
@@ -92,6 +99,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | What | How it is known | Document |
 |---|---|---|
 | 130 film tokens and 10 garages at their places, prices, which cars each garage sells | files | `WORLD.md`, "Tokens, garages, money, the map" |
+| Signs of the tokens over the street and on the map, the panel with its bar, the 13 titles | files and program | `WORLD.md`, the same chapter |
 | Money for drifts, jumps, overtaking, near misses, boost, turns and rolls | program | `WORLD.md`, the same chapter |
 
 ## Sound and music

@@ -5,8 +5,8 @@ use crate::{math::*, traffic::Other, vehicle::Vehicle};
 use std::{collections::HashMap, f64::consts::PI};
 pub const BEAT: f64 = 1. / 30.;
 /// What is said, by the number of the game's own text
-pub const DRIFT: u32 = 182722; pub const JUMP: u32 = 182723; pub const BONUS: u32 = 245876; pub const OVERTAKE: u32 = 243918; pub const CLOSE: u32 = 243922; pub const BOOST: u32 = 243917; pub const REVERSE: u32 = 245388; pub const HALF: u32 = 245387; pub const ROUND: u32 = 245389; pub const ROLL: u32 = 245390; pub const HOP: u32 = 243920;
-pub const TEXTS: [u32; 11] = [DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERSE, HALF, ROUND, ROLL, HOP];
+pub const DRIFT: u32 = 182722; pub const JUMP: u32 = 182723; pub const BONUS: u32 = 245876; pub const OVERTAKE: u32 = 243918; pub const CLOSE: u32 = 243922; pub const BOOST: u32 = 243917; pub const REVERSE: u32 = 245388; pub const HALF: u32 = 245387; pub const ROUND: u32 = 245389; pub const ROLL: u32 = 245390; pub const HOP: u32 = 243920; pub const TOKEN: u32 = 245880;
+pub const TEXTS: [u32; 12] = [DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERSE, HALF, ROUND, ROLL, HOP, TOKEN];
 /// Extra money for a long drift or jump, for every 50 m (0xE2BDD0, 0xE2BC90)
 const EXTRA: [u32; 6] = [0, 0, 100, 150, 250, 500]; fn extra(far: f64) -> u32 { EXTRA[((far / 50.) as usize).min(5)] }
 /// A line in the corner. metres: it counts them, otherwise money; left: seconds after its end, None: it still grows
@@ -25,6 +25,8 @@ impl Stunts {
     pub fn forget(&mut self) { *self = Stunts { owed: self.owed, ..Stunts::default() }; }
     /// A hard blow: a second without money (its scripts: from "dent" on, 7500 N·s; that the push is meant is a guess)
     pub fn crash(&mut self, push: f64) { if push >= 7500. { self.shut = 1.; } }
+    /// Money that is counted elsewhere: only its line
+    pub fn tell(&mut self, text: u32, n: u32) { self.lines.push(Line { text, n, metres: false, left: Some(2.5) }); }
     /// Money earned since the last look
     pub fn paid(&mut self) -> u32 { std::mem::take(&mut self.owed) }
     fn line(&mut self, text: u32, n: u32, metres: bool) { match self.lines.iter_mut().find(|l| l.text == text && l.left.is_none()) { Some(l) => l.n = n, None => self.lines.push(Line { text, n, metres, left: None }) } }

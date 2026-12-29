@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.2%20r1-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.2 r1" /></a>
+  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.3-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.3" /></a>
   <a href="https://discord.gg/GfZVqTF85T"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://youtu.be/LpmWz4ZcPQc"><img src="https://img.shields.io/badge/Film-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="Film on YouTube" /></a>
   <a href="https://ko-fi.com/refilewski"><img src="https://img.shields.io/badge/Ko--fi-2A6674?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi" /></a>
@@ -88,7 +88,7 @@ The speed differs by 0.7 km/h (median). Until the first wall both cars stay clos
 | **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 80 dares, cutscenes |
 | **Several players** | nothing | split screen, 11 modes online |
 
-After that come things the original never had: very wide screens, your own music, cars from Forza Horizon 2 out of the files of your own copy, better surfaces for Modern. No dates.
+After that come things the original never had: very wide screens, your own music, better surfaces for Modern. No dates.
 
 ## ✦ What is not from the game
 
@@ -100,7 +100,7 @@ After that come things the original never had: very wide screens, your own music
 ![Night, rain, storm and snow in Original and in Modern](rebase/compare/images/weather.jpg)
 
 - **Menu, texts of the hints, photo mode, film editor**, gears by hand, steering wheels.
-- **Mods**: folders with textures, driving and places, switched in the menu ([how](docs/MODS.md)).
+- **Mods**: folders with textures, driving and places, switched in the menu ([how](docs/MODS.md)). Cars out of your own copies of Assetto Corsa, BeamNG.drive, Forza Horizon 2 and car mods for GTA V are made by a program of its own, [uni-ReDSF](https://github.com/Refilewski/UNI-ReDSF).
 - **Optional**: FSR 4 and frame generation with AMD's libraries, DLSS 5 through OpenNR, NVIDIA's denoiser NRD, DLSS. None of these files are in the repository, and the engine works without them. NRD was measured against a reference and is worse than the engine's own denoiser (mean error 2.2 against 1.35 of 255 while driving), so it is off unless you choose it.
 
 ## ✦ What is wrong and what nobody checked
@@ -115,11 +115,11 @@ Known mistakes:
 
 Not checked:
 
-- **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but it has only run on Radeons and on the software driver of Linux. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
+- **NVIDIA and Intel cards.** The engine asks for nothing that belongs to one maker, but here it has only run on Radeons and on the software driver of Linux. The first report from a GeForce (RTX 5070, 0.1.2 r1) was a stop at the start in Modern; 0.1.3 has a repair for the likely cause, not tried on such a card yet. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
 - **Linux on a real graphics card.** It runs in Debian under WSL, where the processor draws: the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. It is not among the downloads.
-- **Long drives.** What is new in 0.1.2 r1 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
+- **Long drives.** What is new in 0.1.3 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - The picture in motion: all comparisons of pictures were made standing still.
 
@@ -127,7 +127,7 @@ Not checked:
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
 
-| From [Releases](https://github.com/Refilewski/ReDSF/releases), 0.1.2 r1 | Tried? |
+| From [Releases](https://github.com/Refilewski/ReDSF/releases), 0.1.3 | Tried? |
 |---|---|
 | windows-x64 | yes, on a Radeon RX 9070 and the small card inside a Ryzen |
 | linux-x64 | only in Debian under WSL, without a real graphics card |
@@ -238,7 +238,7 @@ Things found on the way, in the files, in `Driver.exe` and in the running game. 
 | [SDL3](https://github.com/libsdl-org/SDL) | pads, wheels, sound on Linux | zlib |
 | [NRD](https://github.com/NVIDIA-RTX/NRD) and [DLSS](https://github.com/NVIDIA/DLSS) by NVIDIA | an optional denoiser; optional scaling on GeForce RTX | NVIDIA RTX SDKs, not in the repository |
 
-People: [naymapl](https://github.com/naymapl) wrote the Metal renderer for macOS, changeable keys, the seven languages and much of the sound and of what breaks on the street ([pull requests 1 to 3](https://github.com/Refilewski/ReDSF/pulls?q=is%3Apr+author%3Anaymapl)).
+People: [naymapl](https://github.com/naymapl) wrote the Metal renderer for macOS, changeable keys, the seven languages and much of the sound and of what breaks on the street, and found the signs of the film tokens and the list of what things throw ([pull requests 1 to 4](https://github.com/Refilewski/ReDSF/pulls?q=is%3Apr+author%3Anaymapl)).
 
 ## ✦ Licence
 

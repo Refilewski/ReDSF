@@ -122,9 +122,11 @@ pub struct Group { pub material: usize, pub first: usize, pub count: usize, pub 
 #[derive(Default)]
 pub struct Mesh { pub verts: Vec<u8>, pub index: Vec<u32>, pub groups: Vec<Group>, pub spans: Vec<(u32, u32, u32)> }
 /// A thing that can be knocked over. m: rows are its axes, the last one its place; lo, hi: its size in them; foot: the part near the ground (x from, to, z from, to)
-#[derive(Clone)] pub struct Spot { pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool, /* what it breaks into; empty: it stays whole */ pub bits: Arc<Vec<Bit>>, /* its own light from the list of its cell */ light: Option<[f32; 2]>, bare: bool }
+#[derive(Clone)] pub struct Spot { pub cell: usize, pub n: u32, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub foot: [f64; 4], /* the game's material, for the sound: 31 solid metal, 41 solid plastic and so on (FORMATS.md, "Props"); 0 unknown */ pub kind: u8, /* a hydrant */ pub wet: bool, /* what it breaks into; empty: it stays whole */ pub bits: Arc<Vec<Bit>>, /* what it throws when it is hit */ pub shots: Arc<Vec<Shot>>, /* kg, the game's: how hard a blow on it counts (`props.rs`) */ pub weight: f64, /* its own light from the list of its cell */ light: Option<[f32; 2]>, bare: bool }
 /// A piece that a thing breaks into, from the game's own list (`breaks`). m: its place in the thing before it broke; stays: the stump that is left in the ground
 #[derive(Clone)] pub struct Bit { model: Uid, pub m: [[f64; 3]; 4], pub lo: [f64; 3], pub hi: [f64; 3], pub kind: u8, pub stays: bool }
+/// Something that a thing throws when it is hit (`effects.rs`, `debris.rs`). level: 0 to 2, for a light, a middling or a hard blow and only for that one; rides: it goes along with the car that hits; at, to: from where in the thing, and which way
+#[derive(Clone, Debug, PartialEq)] pub struct Shot { pub event: u32, pub level: u32, pub rides: bool, pub at: [f64; 3], pub to: [f64; 3] }
 /// Marks an instance that is a piece of a broken thing
 const WRECK: u32 = 1 << 31;
 /// The two models of a hydrant, recognised by eye
@@ -132,13 +134,13 @@ const HYDRANTS: [Uid; 2] = [0x2576be4e810f1200, 0x2b12a3468d4912c0];
 impl Spot {
     pub fn world(&self, p: [f64; 3]) -> [f64; 3] { [0, 1, 2].map(|k| p[0] * self.m[0][k] + p[1] * self.m[1][k] + p[2] * self.m[2][k] + self.m[3][k]) }
     pub fn middle(&self) -> [f64; 3] { self.world([0, 1, 2].map(|k| (self.lo[k] + self.hi[k]) / 2.)) }
-    #[cfg(test)] pub fn plain(m: [[f64; 3]; 4], lo: [f64; 3], hi: [f64; 3], foot: [f64; 4]) -> Spot { Spot { cell: 0, n: 0, m, lo, hi, foot, kind: 0, wet: false, bits: Default::default(), light: None, bare: false } }
+    #[cfg(test)] pub fn plain(m: [[f64; 3]; 4], lo: [f64; 3], hi: [f64; 3], foot: [f64; 4]) -> Spot { Spot { cell: 0, n: 0, m, lo, hi, foot, kind: 0, wet: false, bits: Default::default(), shots: Default::default(), weight: LIGHT, light: None, bare: false } }
     #[cfg(test)] pub fn breaking(mut self, all: &[([f64; 3], [f64; 3], [f64; 3], bool)]) -> Spot { self.bits = Arc::new(all.iter().map(|&(at, lo, hi, stays)| Bit { model: 0, m: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], at], lo, hi, kind: 0, stays }).collect()); self }
     /// A piece in the world: its axes, the last one its place
     pub fn placed(&self, b: &Bit) -> [[f64; 3]; 4] { let turn = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| v[0] * self.m[0][k] + v[1] * self.m[1][k] + v[2] * self.m[2][k]) }; [turn(b.m[0]), turn(b.m[1]), turn(b.m[2]), self.world(b.m[3])] }
     /// Its foot seen from above
     pub fn foot(&self) -> Vec<[f64; 2]> { let [a, b, c, d] = self.foot; crate::collision::hull([[a, c], [b, c], [b, d], [a, d]].map(|[x, z]| { let p = self.world([x, self.lo[1], z]); [p[0], p[2]] }).to_vec()) }
-    /// kg, from its size: a bollard 15, a bin 30, a lamp post 250. A guess
+    /// kg for how it flies and rolls, from its size: a bollard 15, a bin 30, a lamp post 250. A guess; `weight` is the game's
     pub fn mass(&self) -> f64 { (12. + 55. * (0..3).map(|k| self.hi[k] - self.lo[k]).product::<f64>()).clamp(10., 250.) }
 }
 /// Size and foot of a model that can fall over
@@ -229,7 +231,7 @@ impl Map {
     fn prop_kinds(&self) -> Res<HashMap<Uid, u8>> { prop_kinds(&self.pack) }
     /// Everything in the city that can be knocked over
     pub fn spots(&self) -> Res<Vec<Spot>> {
-        let kinds = self.prop_kinds().unwrap_or_default(); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model), bits: self.breaks.get(&q.model).cloned().unwrap_or_default(), light: q.light, bare: q.bare }); } } } Ok(out)
+        let kinds = self.prop_kinds().unwrap_or_default(); let weights = weights(&self.pack).unwrap_or_default(); let shots = thrown(&self.pack).unwrap_or_else(|e| { crate::log!("What things throw: {e}"); HashMap::new() }); let mut out = vec![]; for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if let Some(&(lo, hi, foot)) = self.falls.get(&q.model) { out.push(Spot { cell, n: q.n, m: q.m, lo, hi, foot, kind: kinds.get(&q.model).copied().unwrap_or(0), wet: HYDRANTS.contains(&q.model), bits: self.breaks.get(&q.model).cloned().unwrap_or_default(), shots: shots.get(&q.model).cloned().unwrap_or_default(), weight: weights.get(&q.model).copied().unwrap_or(LIGHT), light: q.light, bare: q.bare }); } } } Ok(out)
     }
     /// The same as `detail` in two parts: what stays, and what can be knocked over
     pub fn parted(&self, cell: usize) -> Res<(Mesh, Mesh)> {
@@ -398,6 +400,70 @@ impl V {
     }
 }
 
+/// A sign of the game as a picture. reach: how far it goes from its middle, in units of its model
+#[derive(Clone)] pub struct Emblem { pub image: crate::png::Image, pub reach: f64 }
+/// The game's two signs of a film token, over the street and on the small map (289 and 290 in targetstyles.lua): flat models with coloured corners
+const TOKENS: [Uid; 2] = [0x2D48F77060211210, 0x2D48F8737A211210];
+pub fn emblems(game: &Path) -> Res<[Emblem; 2]> {
+    let p = Pack::open(&game.join("media/NonCityGadgets.fchunk"))?;
+    guarded("The signs of a token", || {
+        for e in root(&p)? {
+            if e.kid(&p, "NONR")?.is_none() { continue; } let l = Library::read(&p, e)?; if TOKENS.iter().any(|t| !l.parts.contains_key(t)) { continue; } let (mut pictures, mut laid) = (HashMap::new(), HashMap::new());
+            e.walk(&p, "TEXC", &mut |t| { pictures.insert(u64_(&t.down(&p, &["UIDC"])?.read(&p)?, 0), t.down(&p, &["DXTC"])?); Ok(()) })?; e.walk(&p, "MACO", &mut |m| { let (_, uid, _, v) = material(&p, m)?; laid.insert(uid, v.get("g_texDiffuseMap").map_or(0, |v| u64_(&v.1, 0))); Ok(()) })?;
+            let one = |uid: &Uid| -> Res<Emblem> {
+                let (mut all, mut reach) = (vec![], 0f64);
+                for s in l.parts[uid].subs.iter().filter_map(|u| l.subs.get(u)) {
+                    let v = l.vbs.get(&s.vb).ok_or("no corners")?; let [at, tint, uv] = [POSITION, COLOUR, UV0].map(|k| v.attr(k)); let (Some(at), Some(tint), Some(uv)) = (at, tint, uv) else { return Err("other corners than expected".into()) };
+                    let threes: Vec<[crate::canvas::Corner; 3]> = l.ibs.get(&s.ib).ok_or("no triangles")?[s.first..s.first + s.count].chunks_exact(3).map(|t| [0, 1, 2].map(|k| { let n = s.base + t[k] as usize; let (a, c, u) = (at.get(n), tint.get(n), uv.get(n)); ([a[0] as f64, a[1] as f64], c.map(|x| x / 255.), [u[0] as f64, u[1] as f64]) })).collect();
+                    let deep = l.ibs[&s.ib][s.first..s.first + s.count].iter().map(|t| at.get(s.base + *t as usize)[2]).sum::<f32>() / s.count.max(1) as f32; for c in threes.iter().flatten() { reach = reach.max(c.0[0].abs()).max(c.0[1].abs()); }
+                    let pic = match laid.get(&s.material).and_then(|t| pictures.get(t)) { Some(t) => Some(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?), None => None }; all.push((deep, (threes, pic)));
+                }
+                all.sort_by(|a, b| a.0.total_cmp(&b.0)); let all: Vec<_> = all.into_iter().map(|a| a.1).collect(); Ok(Emblem { image: crate::canvas::models(256, reach, &all), reach })
+            }; return Ok([one(&TOKENS[0])?, one(&TOKENS[1])?]);
+        } Err("they are not there".into())
+    })
+}
+/// The lightest of the game's weights for things, kg
+const LIGHT: f64 = 10.;
+/// How heavy the game takes each thing of its list PROP: a class at 0x63, or for the fourth class a number of its own at 0x54
+fn weights(pack: &Pack) -> Res<HashMap<Uid, f64>> {
+    let top = root(pack)?; let b = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(pack, &["NONR", "PROP"])?.read(pack)?.into_owned(); let from = u32_(&b, 8) as usize;
+    crate::pack::guarded("The weights of the props", || Ok((0..u32_(&b, 4) as usize).map(|i| from + i * 0x70).map(|r| (u64_(&b, r + 0x40), match b[r + 0x63] { 0 => LIGHT, 1 => 300., 2 => 1000., _ => f32_(&b, r + 0x54) as f64 })).collect()))
+}
+/// What every model of the street throws when it is hit, from the table ASRD (`docs/FORMATS.md`, "What a thing throws"). Of its two kinds of entries only the longer one, and of that only what answers to a blow
+fn thrown(pack: &Pack) -> Res<HashMap<Uid, Arc<Vec<Shot>>>> {
+    let top = root(pack)?; let b = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(pack, &["NONR", "ASRD"])?.read(pack)?.into_owned();
+    crate::pack::guarded("What things throw", || {
+        let mut out = HashMap::new();
+        for row in (0..u32_(&b, 4) as usize).map(|i| 0x10 + 0x10 * i) {
+            let mut o = row + u32_(&b, row + 12) as usize; let mut all = vec![];
+            for _ in 0..u32_(&b, row + 8) { match b[o + 7] >> 2 { 4 => o += 20, 5 => { let cause = u16_(&b, o + 24); if cause & 2 != 0 { all.push(Shot { event: u32_(&b, o + 8), level: u32_(&b, o + 28), rides: cause & 8 != 0, at: packed_place(&b[o..o + 8]), to: packed_way(u32_(&b, o + 12).rotate_left(16)) }); } o += 32; } k => return Err(format!("an entry of the unknown kind {k}")) } }
+            out.insert(u64_(&b, row), Arc::new(all));
+        } Ok(out)
+    })
+}
+/// The same table by itself, for the effects that are needed
+pub fn shots(game: &Path) -> Res<HashMap<Uid, Arc<Vec<Shot>>>> { thrown(&Pack::open(&crate::data::map_file(game))?) }
+/// A place in 7 bytes (0x4892B0): steps of 1/22 m, for the height of 1/13, with two more bits for x and z in the upper ones of y; or, with a bit in the seventh byte, all three alike in steps of 1/42
+fn packed_place(b: &[u8]) -> [f64; 3] {
+    let [x, y, z] = [0, 2, 4].map(|k| u16_(b, k) as i32); if b[6] & 8 != 0 { return [x, y, z].map(|v| (v - 0x7E00) as f64 / 42.); }
+    [((x | (y & 0x3000) << 4) - 0x1EF00) as f64 / 22., ((y & 0xFFF) - 0x514) as f64 / 13., ((z | (y & 0xC000) << 2) - 0x1EF00) as f64 / 22.]
+}
+/// The way a turn in 4 bytes looks (0xBA8AD0): the largest of the four numbers of a quaternion is left out, the upper two bits name it, the next two the one that has 10 bits; the others have 9
+fn packed_way(w: u32) -> [f64; 3] {
+    let (largest, fine) = ((w >> 30) as usize, (w >> 28 & 3) as usize); let mut rest = [w >> 9 & 0x1FF, w & 0x1FF].into_iter(); let mut q: [f64; 4] = std::array::from_fn(|i| if i == largest { 0. } else if i == fine { ((w >> 18 & 0x3FF) as f64 - 511.) * 0.001_382_416_6 } else { (rest.next().unwrap() as f64 - 255.) * 0.002_259_687_3 });
+    q[largest] = (1. - q.iter().map(|v| v * v).sum::<f64>()).max(0.).sqrt(); let [x, y, z, w] = q; [2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]
+}
+#[cfg(test)] mod throw_tests { use super::*; use crate::math::len;
+    #[test] fn places_and_ways() { let b = |x: u16, y: u16, z: u16, h: u8| { let mut o = [x.to_le_bytes(), y.to_le_bytes(), z.to_le_bytes()].concat(); o.extend([h, 0]); o }; assert_eq!(packed_place(&b(0x7E00 + 42, 0x7E00 - 84, 0x7E00, 8)), [1., -2., 0.]); assert_eq!(packed_place(&b(0xEF00 + 22, 0x1000 | 0x514 + 26, 0xEF00, 0))[..2], [1., 2.]);
+        let rest = 511 << 18 | 255 << 9 | 255; assert!((packed_way(3 << 30 | rest)[2] - 1.).abs() < 1e-9, "no turn looks along z"); assert!((packed_way(1 << 30 | rest)[2] + 1.).abs() < 1e-9, "half a turn around y looks back"); }
+    /// The whole table: every place is in or near its thing and every way as long as 1. Needs the game
+    #[test] fn what_things_throw() {
+        let Ok(g) = crate::data::need_game() else { return }; let all = shots(&g).unwrap(); assert_eq!(all.len(), 246); let of = |u: Uid| all[&u].iter().map(|s| (s.event, s.level)).collect::<Vec<_>>(); assert_eq!(of(0x2572e62ba00f1200), [(0x23251D42, 2), (0xE83A7785, 1)]);
+        let l: Vec<_> = all.values().flat_map(|l| l.iter()).collect(); assert_eq!((l.len(), l.iter().filter(|s| s.rides).count()), (299, 254)); for s in l { assert!(s.level < 3 && len(s.at) < 20. && (len(s.to) - 1.).abs() < 1e-6, "{s:?}"); }
+        let w = weights(&Pack::open(&crate::data::map_file(&g)).unwrap()).unwrap(); let mut many = std::collections::BTreeMap::new(); for v in w.values() { *many.entry(*v as u32).or_insert(0) += 1; } println!("kg: {many:?}"); assert!(w.values().all(|v| (1. ..=20000.).contains(v)));
+    }
+}
 #[cfg(test)] mod prop_tests { use super::*;
     /// The game's materials of the things on the street. Needs the game
     #[test] fn materials() { let Ok(g) = crate::data::need_game() else { return }; let pack = Pack::open(&g.join("Install/san_francisco.dngc")).unwrap(); let k = prop_kinds(&pack).unwrap(); println!("{} models", k.len()); assert!(k.len() >= 140 && k[&HYDRANTS[0]] == 36 && k[&0x2626de59996a1200] == 41 && k[&0x257ec550ce0f1200] == 13); }

@@ -30,7 +30,7 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
 fn lines() -> impl Iterator<Item = (&'static str, [&'static str; 6])> { include_str!("words.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| { let mut c = l.split(" | "); let from = c.next()?; let to: Vec<_> = c.collect(); Some((from, to.try_into().ok()?)) }) }
 /// "{#} of {}" -> "", " of ", "" and the two holes
 fn cut(t: &'static str) -> (Vec<&'static str>, Holes) { let (mut parts, mut holes, mut rest) = (vec![], vec![], t); while let Some(i) = rest.find('{') { let Some(j) = rest[i..].find('}') else { break }; parts.push(&rest[..i]); holes.push(&rest[i..i + j] == "{#"); rest = &rest[i + j + 1..]; } parts.push(rest); (parts, holes) }
-fn number(t: &str) -> bool { t.contains(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit() || " .,+-".contains(c)) }
+fn number(t: &str) -> bool { t.contains(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit() || " \u{a0}.,+-".contains(c)) }
 /// What stands in the holes, when the text is made that way
 fn fits<'a>(p: &Pattern, t: &'a str) -> Option<Vec<&'a str>> {
     let mut rest = t.strip_prefix(p.parts[0])?; let mut got = vec![]; let n = p.holes.len();
@@ -62,6 +62,12 @@ pub fn say(t: &str) -> String {
         let de = |t: &str| find(t, 1).unwrap_or("?".into()); assert_eq!(de("Graphics"), "Grafik"); assert_eq!(de("3 of 12"), "3 von 12"); assert_eq!(de("Space: fly"), "Leertaste: fliegen"); assert_eq!(de("60 fps (120 shown)    graphics card 14.0 ms"), "60 Bilder/s (120 gezeigt)    Grafikkarte 14.0 ms"); assert_eq!(de("Enter: choose    Esc: back"), "Enter: wählen    Esc: zurück");
         assert_eq!(de("The closest one is 320 m to the left, higher up. Each is worth 500."), "Die nächste: 320 m links, weiter oben. Jede ist 500 wert."); assert_eq!(de("2560x1440, windowed"), "2560x1440, Fenster"); assert_eq!(find("Dodge Challenger", 5), None);
         assert_eq!((coded("pl-PL"), coded("de_DE.UTF-8"), coded("ja"), named("Русский"), named(" polish\n")), (Some(6), Some(2), None, Some(4), Some(6)));
+    }
+    /// The hints (`goals.rs`, `give_hint`) in every language, with sums that have a gap in them, which is no ordinary space. "Shift" is a name and stays
+    #[test] fn hints_are_translated() {
+        let sum = crate::progress::money(12000); assert!(number(&sum), "{sum:?}");
+        let all = ["Map", "Film tokens", "Garage for sale", "Boost and ram", "Repair"].map(String::from).into_iter().chain(["Hold Tab: the map unfolds, with tokens and garages.".into(), format!("The closest one is 320 m ahead, lower down. Each is worth {sum}."), format!("Marina, 90 m behind you: {sum}. You have {sum}."), format!("Marina, 90 m to the right, higher up: free. You have {sum}."), "Space: up over the city, and down into another car.".into(), "Hold Ctrl for the boost. Hold Alt and let go to ram.".into(), "Drive into a garage of your own, or choose Repair the car in the menu.".into()]);
+        for t in all { for l in 0..ALL.len() - 1 { let s = find(&t, l).unwrap_or_else(|| panic!("{}: {t}", ALL[l + 1].0)); assert!(!["ahead", "behind you", "lower down", "higher up", ": free"].iter().any(|w| s.contains(w)), "{s}"); } }
     }
     /// The names that stand in lists elsewhere
     #[test] fn the_lists_are_translated() {

@@ -1,7 +1,7 @@
 //! The game's own interface, played from its files (media/GUI_*.fchunk; docs/FORMATS.md, "Interface"). Nothing here is drawn after pictures: places, sizes, colours, texts and movement are the game's.
 //! A page has objects (pictures, flat meshes, texts, one hanging on another) and scenes: curves that move them, 60 frames a second. The game starts scenes, gives texts to objects and sets some scenes to a frame (a bar is a scene as long as the bar).
 //! The same in Python, slower, as a pattern: ../ui/draw.py. The layout of the records was described by the makers of MenusMaster (no licence: facts only, none of their code) and checked on all six packages (../ui/check.py).
-use crate::{gpu::*, media, pack::*, spv};
+use crate::{gpu::*, media, pack::*, progress::Prize, spv};
 use std::{collections::{HashMap, HashSet}, path::Path};
 
 const NONE: u32 = u32::MAX; pub const WIDE: f64 = 1280.; pub const TALL: f64 = 720.;
@@ -90,7 +90,7 @@ impl Font {
 }
 
 /// One page of a package with everything its objects need
-pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: HashMap<u64, Vec<[f32; 6]>>, fonts: HashMap<String, Font>, pictures: HashMap<u64, Dds>, /* the number of the game's text on an object */ ids: HashMap<usize, u32> }
+pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: HashMap<u64, Vec<[f32; 6]>>, fonts: HashMap<String, Font>, pictures: HashMap<u64, Dds>, /* the number of the game's text on an object */ ids: HashMap<usize, u32>, /* texts that the program gives to objects itself */ texts: HashMap<u32, String> }
 impl Page {
     pub fn read(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> { guarded(&format!("the interface, {page}"), || Page::open(game, package, block, page)) }
     fn open(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> {
@@ -149,7 +149,7 @@ impl Page {
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids, texts })
     }
 }
 /// The number of a font is made of its name: CRC-32 that begins with 0
@@ -187,8 +187,10 @@ impl Stage {
     /// Moves what a scene shows, in units of the 1280x720 screen: the corners of a wider window
     pub fn shift(&mut self, scene: &str, by: V2) { if let Some(o) = self.on.iter_mut().find(|o| o.name == scene) { o.shift = by; } }
     /// The game's own texts in another language
-    pub fn speak(&mut self, all: &HashMap<u32, String>) { for (o, id) in &self.page.ids { if let (What::Words { text, .. }, Some(t)) = (&mut self.page.objects[*o].what, all.get(id)) { *text = t.clone(); } } }
+    pub fn speak(&mut self, all: &HashMap<u32, String>) { for (id, t) in &mut self.page.texts { if let Some(n) = all.get(id) { *t = n.clone(); } } for (o, id) in &self.page.ids { if let (What::Words { text, .. }, Some(t)) = (&mut self.page.objects[*o].what, all.get(id)) { *text = t.clone(); } } }
     pub fn say(&mut self, object: &str, text: &str) { if let Some(&o) = self.page.names.get(object) { if self.said.get(&o).is_none_or(|t| t != text) { self.said.insert(o, text.into()); } } }
+    /// One of the game's texts by its number, as its program does it ("ID:...")
+    pub fn say_text(&mut self, object: &str, id: u32) { if let Some(t) = self.page.texts.get(&id).cloned() { self.say(object, &t); } }
     /// An object and all that hangs on it
     pub fn hide(&mut self, object: &str, hidden: bool) { if let Some(&o) = self.page.names.get(object) { if hidden { self.hidden.insert(o); } else { self.hidden.remove(&o); } } }
     /// All objects whose names begin so: the same thing for another length of a bar

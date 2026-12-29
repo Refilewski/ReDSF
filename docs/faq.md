@@ -1,6 +1,6 @@
 # Questions people ask about ReDSF
 
-From the questions under the user's post on Reddit and the user's own answers there (2026-12-28), brought up to date for 0.1.2 r1. No names of the people who asked. The bot puts each question into `#faq` on Discord as one message and corrects it when this file changes (`tools/redsf_bot.py`).
+From the questions under the user's post on Reddit and the user's own answers there (2026-12-28), brought up to date for 0.1.3. No names of the people who asked. The bot puts each question into `#faq` on Discord as one message and corrects it when this file changes (`tools/redsf_bot.py`).
 
 ### Do I need the original game?
 
@@ -24,7 +24,7 @@ A newer graphics card than the original: Vulkan 1.3 with an up-to-date driver an
 
 ### Does it run on NVIDIA or Intel cards?
 
-It should, because it asks for nothing that belongs to one maker, but I have only AMD cards and have not seen it. If you try it, please say how it went in the forum does-it-run, also when everything works.
+It should, because it asks for nothing that belongs to one maker, but I have only AMD cards and have not seen it. The first report from a GeForce (RTX 5070, 0.1.2 r1) was a stop at the start in Modern; 0.1.3 has a repair for the likely cause, not tried on such a card yet. If you try it, please say how it went in the forum does-it-run, also when everything works.
 
 ### Do I need a processor with AVX2?
 
@@ -60,4 +60,4 @@ No. **Original** is meant to be the picture of 2011, **Console** brings back the
 
 ### Can I use cars from Forza, or the DSForza mod?
 
-The cars of that mod do not work here: it is made for the original game. An importer of our own is being tried out. It makes mods from the files of your own copies of Assetto Corsa, BeamNG.drive and Forza Horizon 2 (Xbox One), from car mods for GTA V, and from models you made yourself (.obj). The other Forzas are written but not tried on a real car. Encrypted files are not opened. It is not in a release yet.
+The cars of that mod do not work here: it is made for the original game. Since 0.1.3 the engine takes cars that our own importer makes: https://github.com/Refilewski/UNI-ReDSF. It makes mods from the files of your own copies of Assetto Corsa, BeamNG.drive and Forza Horizon 2 (Xbox One), from car mods for GTA V, and from models you made yourself (.obj). The other Forzas are written but not tried on a real car. Encrypted files are not opened.

@@ -1,53 +1,112 @@
-//! What flies off when something is hit: bits of metal and wood, splinters of glass, newspapers, rubbish. Pictures, sizes, lives, weights and colours are the game's own, from its effects in `Media/SfxParticles.fchunk` (`docs/FORMATS.md`, "Effects").
-//! Ours: how many of them, which material gets which effect, and that they bounce once on the ground.
-use crate::{gpu::*, math::*, pack::*, smoke::Random, spv}; use std::collections::VecDeque;
-/// An effect: its picture by number, columns and rows of it (a row is one thing that turns over, or, still, every field another thing), life, half its size, pull in m/s², spread of the speed, colour, seconds for one turn
-struct Kind { pic: u64, cut: (u32, u32), still: bool, life: [f64; 2], size: [f64; 2], pull: f64, wide: V3, colour: V3, turn: f64 }
-const METAL: usize = 0; const WOOD: usize = 1; const GLASS: usize = 2; const PAPER: usize = 3; const RUBBISH: usize = 4; const LAMP: usize = 5; const GLINT: usize = 6;
-const SHARDS: u64 = 0x24EEB69AB01D1200; const SPLINTERS: u64 = 0x2A7ADB892F70F490;
-const KINDS: [Kind; 7] = [
-    /* Collision_Car_Shrapnel, Collision_Bin_Sharpnel_Frags */ Kind { pic: SHARDS, cut: (16, 4), still: false, life: [2., 1.], size: [0.06, 0.03], pull: 9.8, wide: [5., 5., 4.], colour: [0.302; 3], turn: 0.5 },
-    /* wood_frags */ Kind { pic: SHARDS, cut: (16, 4), still: false, life: [1.6, 0.8], size: [0.09, 0.04], pull: 9.8, wide: [4., 4., 4.], colour: [0.32, 0.247, 0.18], turn: 0.7 },
-    /* propglass_Shard */ Kind { pic: SPLINTERS, cut: (8, 1), still: true, life: [5., 0.5], size: [0.05, 0.03], pull: 10., wide: [4., 4., 4.], colour: [0.55, 0.62, 0.62], turn: 0. },
-    /* Collision_NewsPaper_Frags */ Kind { pic: 0x268ADC9938721200, cut: (32, 1), still: false, life: [2.4, 1.], size: [0.3, 0.1], pull: 6., wide: [4., 4., 4.], colour: [1.; 3], turn: 1.2 },
-    /* Collision_Bin_Rubbish_Frags */ Kind { pic: 0x29F8FA470DA8F8C0, cut: (4, 2), still: true, life: [4., 0.], size: [0.1, 0.04], pull: 15., wide: [6., 6., 6.], colour: [1.; 3], turn: 0. },
-    /* headlight_glass */ Kind { pic: SPLINTERS, cut: (8, 1), still: true, life: [1.5, 0.5], size: [0.02, 0.01], pull: 10., wide: [2., 2., 2.], colour: [0.9, 0.95, 0.9], turn: 0. },
-    /* propglass_Sparkle */ Kind { pic: 0x29E114296FA8F800, cut: (1, 1), still: true, life: [0.7, 0.6], size: [0.02, 0.018], pull: 10., wide: [2., 2., 2.], colour: [1.; 3], turn: 0. },
-];
-/// The pictures out of the file of the effects, in the order of `KINDS`
-pub fn pictures(file: &[u8]) -> Res<Vec<Dds>> { KINDS.iter().map(|k| { let d = Dds::after(file, find(file, &k.pic.to_le_bytes(), 0).ok_or("no picture of an effect")?)?; if (d.w() as u32) < k.cut.0 * 8 { return Err("the picture of an effect has an unknown size".into()); } Ok(d) }).collect() }
-
-struct Bit { kind: usize, p: V3, v: V3, t: f64, life: f64, size: f64, turn: f64, spin: f64, field: u32, floor: f64 }
-const MOST: usize = 700;
-pub struct Debris { pipe: Pipe, tex: Vec<Image>, all: VecDeque<Bit>, rnd: Random }
+//! What flies off when something is hit: rubbish, newspapers, splinters, glass, leaves, sparks and their dust. Which effects those are and all of their numbers are the game's (`effects.rs`); how bits are born, fly and bounce here is what `Driver.exe` does (`docs/FORMATS.md`, "How a bit flies").
+//! Ours: how many bits a car loses when it hits a wall or another car, and that a few effects which the game lets collide with everything meet only the ground, as all the others do.
+use crate::{collision::Land, effects::{Effect, Effects}, gpu::*, math::*, pack::*, smoke::Random, spv}; use std::collections::HashMap;
+/// An event of a thing that was hit, in the world. to: which way it throws; go: a speed that all of it has besides
+#[derive(Clone, Debug)] pub struct Blast { pub event: u32, pub at: V3, pub to: V3, pub go: V3 }
+/// The ground as the bits of a source know it: a plane under it, and a second one where they fly to. ridge: the two stand like a roof, not like a ditch
+#[derive(Clone, Copy, Debug, Default)] struct Floor { one: Option<(V3, V3)>, two: Option<(V3, V3)>, ridge: bool }
+impl Floor {
+    fn under(land: &dyn Land, at: V3, go: V3) -> Floor {
+        let below = |p: V3| land.ground(p[0], p[2], p[1] + 0.6).map(|g| ([p[0], g.h, p[2]], g.n)); let Some(one) = below(at) else { return Floor::default() }; let far = len(go); let there = add(at, go, if far > REACH { REACH / far } else { 1. });
+        let two = below(there).filter(|t| dot(t.1, one.1) < 0.999 || dot(sub(t.0, one.0), one.1).abs() > 0.05); Floor { one: Some(one), two, ridge: two.is_some_and(|t| dot(sub(t.0, one.0), one.1) < 0.) }
+    }
+    /// How far above it a place is, and which way is up there
+    fn height(&self, p: V3) -> Option<(f64, V3)> { let of = |q: (V3, V3)| (dot(sub(p, q.0), q.1), q.1); let a = of(self.one?); Some(match self.two.map(of) { Some(b) if (b.0 > a.0) == self.ridge => b, _ => a }) }
+}
+/// So far (m) the second plane may lie away
+const REACH: f64 = 17.5;
+/// Which way a source points: z along the blow, y as far up as that allows (0xBA8240)
+fn axes(to: V3) -> [V3; 3] { let z = norm(to); let hint = if z[1].abs() > 0.999 { [1., 0., 0.] } else { [0., 1., 0.] }; let y = norm(add(hint, z, -dot(hint, z))); [cross(y, z), y, z] }
+struct Source { kind: usize, at: V3, axes: [V3; 3], /* the four speeds with the turn and the speed of the blow in them */ speed: [V3; 4], off: [V3; 4], pull: V3, t: f64, /* seconds for which it still owes bits, and how many it has made */ owes: f64, made: usize, floor: Floor }
+struct Bit { kind: usize, p: V3, v: V3, t: f64, life: f64, size: f64, mass: f64, pull: V3, /* where between their ends all of its values are, -1 to 1 */ luck: f64, floor: Floor, touched: bool, lies: bool }
+/// Ours: more bits than this are not drawn at once, the oldest go
+const MOST: usize = 6000;
+pub struct Debris { pipe: Pipe, tex: Vec<Image>, now: Flying }
+/// Everything in the air, without the graphics card
+struct Flying { all: Vec<Effect>, events: HashMap<u32, Vec<usize>>, car: [usize; 2], sources: Vec<Source>, bits: Vec<Bit>, rnd: Random, time: f64 }
+impl Flying {
+    fn new(e: &Effects) -> Flying { Flying { all: e.all.clone(), events: e.events.clone(), car: e.car, sources: vec![], bits: vec![], rnd: Random(0x9E3779B97F4A7C15), time: 0. } }
+    fn blast(&mut self, b: &Blast, land: &dyn Land) {
+        let x = axes(b.to); let turned = |v: V3| add(add(mulk(x[0], v[0]), x[1], v[1]), x[2], v[2]);
+        for &kind in self.events.get(&b.event).into_iter().flatten() { let e = &self.all[kind]; let speed = e.speed.to.map(|v| add(turned(v), b.go, 1.)); self.sources.push(Source { kind, at: b.at, axes: x, speed, off: e.speed.off.map(turned), pull: add(e.pull, turned(e.push), 1.), t: 0., /* the first one comes at once (0xBDA5C0) */ owes: 1. / e.rate.to[0][0].max(1e-3) - 1e-5, made: 0, floor: if e.bounce.is_some() { Floor::under(land, b.at, speed[0]) } else { Floor::default() } }); }
+    }
+    fn any(&mut self) -> f64 { self.rnd.next() * 2. - 1. }
+    fn about(&mut self, [mid, off]: [f64; 2]) -> f64 { mid + off * self.any() }
+    fn add(&mut self, kind: usize, p: V3, v: V3, pull: V3, floor: Floor) { let (life, mass, size) = { let e = &self.all[kind]; (e.life, e.mass, e.size) }; let (life, mass, size, luck) = (self.about(life).max(0.01), self.about(mass).max(0.001), self.about(size), self.any()); if size > 0. { self.bits.push(Bit { kind, p, v, t: 0., life, size, mass, pull, luck, floor, touched: false, lies: false }); } }
+    /// One new bit of a source (0xBE16E0, 0xBE14D0). part: how much of the source's life is over
+    fn born(&mut self, s: &Source, part: f64, n: usize, of: usize) {
+        let e = &self.all[s.kind]; let (place, ball, out, keys) = (e.place, e.ball, e.out, e.speed); let mut p = s.at; for k in 0..3 { p = add(p, s.axes[k], place[k] * self.any()); }
+        if let Some(b) = ball { let mut c: V3 = std::array::from_fn(|k| b.at[k] + b.off[k] * if b.even && k == 1 { (n as f64 + 0.5) / of.max(1) as f64 * 2. - 1. } else { self.any() }); let z = s.axes[2]; c[1] -= z[0].atan2(z[2]); c[2] -= clamp(z[1], -1., 1.).asin(); p = add(p, [c[2].sin() * c[1].cos(), c[2].cos(), c[2].sin() * c[1].sin()], c[0]); }
+        let four: [V3; 4] = std::array::from_fn(|i| std::array::from_fn(|k| s.speed[i][k] + s.off[i][k] * self.any())); let mut v = keys.between(&four, part); if let Some(o) = out { v = add(v, norm(sub(p, s.at)), self.about(o)); }
+        self.add(s.kind, p, v, s.pull, s.floor);
+    }
+    fn step(&mut self, dt: f64, eye: V3) { if dt <= 0. { return; } let n = (dt * 60.).ceil().max(1.); for _ in 0..n as usize { self.beat(dt / n, eye); } }
+    fn beat(&mut self, dt: f64, eye: V3) {
+        let mut sources = std::mem::take(&mut self.sources);
+        sources.retain_mut(|s| { // 0xBE1BD0
+            let e = &self.all[s.kind]; let (most, part) = (e.most, s.t / e.lasts.max(1e-6)); let (lasts, seen, rate) = (e.lasts, e.seen, e.rate); let all = ((rate.to[0][0] * lasts) as usize + 1).min(most); let rate = rate.at(part, self.any())[0];
+            if rate > 1e-5 && len(sub(s.at, eye)) <= seen { let n = ((s.owes + dt) * rate).round_ties_even(); s.owes += dt - n / rate; for _ in 0..n as usize { if s.made < most { self.born(s, part.min(1.), s.made, all); s.made += 1; } } } s.t += dt; s.t <= lasts && s.made < most });
+        self.sources = sources; self.time += dt; let t = self.time; let wind = [1.3 * t.cos() + (0.01 * t).sin(), 0.1 * ((0.003 * t).sin() + 1.), (0.008 * t).cos()]; let (all, rnd) = (&self.all, &mut self.rnd);
+        self.bits.retain_mut(|b| { b.t += dt; let e = &all[b.kind]; if !b.lies { b.step(e, wind, dt, rnd); } b.t < b.life }); if self.bits.len() > MOST { self.bits.drain(..self.bits.len() - MOST); }
+    }
+}
+impl Bit {
+    /// 0xBDC4C0 and, where it meets the ground, 0xBDC990
+    fn step(&mut self, e: &Effect, wind: V3, dt: f64, rnd: &mut Random) {
+        let gust = [2, 1, 0].map(|k: usize| self.p[k] - self.p[k].floor()); let force: V3 = std::array::from_fn(|k| self.pull[k] * self.mass - e.drag * self.v[k] + e.wind[0] * wind[k] + e.wind[1] * gust[k]);
+        self.v = add(self.v, force, dt / self.mass); self.p = add(self.p, self.v, dt); let Some(keeps) = e.bounce else { return }; let Some((h, n)) = self.floor.height(self.p) else { return }; let h = h - self.size / 2. - 0.02; if h >= 0. { self.touched = false; return; }
+        let along = |v: V3| dot(norm(v), n); if self.touched && along(force) < -0.95 && along(self.v) <= -0.95 { self.lies = true; self.v = [0.; 3]; self.p = add(self.p, n, -h); return; }
+        let into = dot(self.v, n); if into < 0. { let v = mulk(add(self.v, n, -2. * into), keeps); let off = 0.15 * len(v); self.v = v.map(|x| x + off * (rnd.next() * 2. - 1.)); } self.p = add(self.p, n, -h); self.touched = true;
+    }
+}
 impl Debris {
-    pub fn new(all: &[Dds]) -> Res<Debris> { Ok(Debris { pipe: gpu().graphics(&Look { vs: spv!("debris.vert"), fs: spv!("debris.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?, tex: all.iter().map(|d| { let i = d.rgba()?; Image::picture(i.w, i.h, &i.px, SRGB8, true) }).collect::<Res<Vec<_>>>()?, all: VecDeque::new(), rnd: Random(0x9E3779B97F4A7C15) }) }
-    pub fn clear(&mut self) { self.all.clear(); }
-    fn burst(&mut self, kind: usize, n: usize, at: V3, along: V3, floor: f64) {
-        let k = &KINDS[kind]; let r = &mut self.rnd; for _ in 0..n {
-            if self.all.len() >= MOST { self.all.pop_front(); } let mut w = |a: f64| (r.next() - 0.5) * 2. * a; let go = 0.55 + w(0.3); let v = add([w(k.wide[0]), k.wide[1] * 0.45 + w(k.wide[1] * 0.55), w(k.wide[2])], along, go); let p = add(at, [w(0.35), w(0.3), w(0.35)], 1.);
-            let (life, size, turn, spin) = (k.life[0] + w(k.life[1]), k.size[0] + w(k.size[1]), w(3.14), w(5.)); let field = (r.next() * (k.cut.0 * k.cut.1) as f64) as u32; self.all.push_back(Bit { kind, p: [p[0], p[1].max(floor + 0.05), p[2]], v, t: 0., life: life.max(0.1), size: size.max(0.008), turn, spin, field, floor });
-        }
-    }
-    /// A thing on the street is hit. what: its material (`Spot::kind`); how: the push in N s; along: the speed of the car
-    pub fn prop(&mut self, what: u8, how: f64, at: V3, along: V3, floor: f64) {
-        let much = clamp(how / 5000., 0.35, 1.6); let mut go = |k: usize, n: f64| self.burst(k, (n * much).ceil() as usize, at, along, floor);
-        match what { 18 | 44 => { go(GLASS, 60.); go(GLINT, 25.); go(METAL, 8.); } 6 | 39 | 40 | 45 | 46 => go(WOOD, 22.), 20 => { go(PAPER, 8.); go(WOOD, 6.); } 33 | 34 => { go(PAPER, 16.); go(METAL, 8.); } 41..=43 | 52 | 53 => { go(RUBBISH, 7.); go(METAL, 5.); } 11 | 13 | 14 | 31..=38 | 51 | 54 => go(METAL, 14.), _ => go(METAL, 6.) }
-    }
+    pub fn new(e: &Effects) -> Res<Debris> { Ok(Debris { pipe: gpu().graphics(&Look { vs: spv!("debris.vert"), fs: spv!("debris.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?, tex: e.pics.iter().map(|d| { let i = d.rgba()?; Image::picture(i.w, i.h, &i.px, SRGB8, true) }).collect::<Res<Vec<_>>>()?, now: Flying::new(e) }) }
+    pub fn clear(&mut self) { self.now.sources.clear(); self.now.bits.clear(); }
+    /// A thing on the street is hit (`Props::blasts`)
+    pub fn blast(&mut self, all: &[Blast], land: &dyn Land) { for b in all { self.now.blast(b, land); } }
     /// The car hits a wall or another car
-    pub fn crash(&mut self, how: f64, at: V3, along: V3, floor: f64) { if how < 1800. { return; } let much = (how / 6000.).min(1.8); self.burst(METAL, (5. * much).ceil() as usize, at, along, floor); if how > 5000. { self.burst(LAMP, (22. * much) as usize, at, along, floor); } }
-    pub fn step(&mut self, dt: f64) {
-        for q in &mut self.all { q.t += dt; let k = &KINDS[q.kind]; if q.p[1] <= q.floor + 0.02 && q.v[1] <= 0. { let slow = (-5. * dt).exp(); q.v = [q.v[0] * slow, 0., q.v[2] * slow]; q.spin *= slow; } else { q.v[1] -= k.pull * dt; let air = (-if q.kind == PAPER { 1.6 } else { 0.35 } * dt).exp(); q.v = mulk(q.v, air); }
-            q.p = add(q.p, q.v, dt); q.turn += q.spin * dt; if q.p[1] < q.floor + 0.02 { q.p[1] = q.floor + 0.02; q.v[1] = if q.v[1] < -1.5 { -q.v[1] * 0.3 } else { 0. }; } }
-        self.all.retain(|q| q.t < q.life);
+    pub fn crash(&mut self, how: f64, at: V3, along: V3, floor: f64) {
+        if how < 1800. { return; } let much = (how / 6000.).min(1.8); let q = &mut self.now; let flat = Floor { one: Some(([at[0], floor, at[2]], [0., 1., 0.])), ..Floor::default() };
+        for (kind, n, wide) in [(q.car[0], (5. * much).ceil(), [5., 5., 4.]), (q.car[1], if how > 5000. { 22. * much } else { 0. }, [2.; 3])] { for _ in 0..n as usize { let go = 0.55 + 0.3 * q.any(); let v = add([wide[0] * q.any(), wide[1] * (0.45 + 0.55 * q.any()), wide[2] * q.any()], along, go); let p = add(at, [q.any(), q.any(), q.any()], 0.35); let pull = q.all[kind].pull; q.add(kind, [p[0], p[1].max(floor + 0.05), p[2]], v, pull, flat); } }
     }
+    pub fn step(&mut self, dt: f64, eye: V3) { self.now.step(dt, eye); }
     pub fn draw(&self, eye: V3, f: u64) {
-        if self.all.is_empty() { return; } let g = gpu(); g.bind(&self.pipe);
-        for (i, k) in KINDS.iter().enumerate() {
-            let d: Vec<f32> = self.all.iter().filter(|q| q.kind == i && len(sub(q.p, eye)) < 90.).flat_map(|q| {
-                let still = q.v[1] == 0. && q.p[1] <= q.floor + 0.03; let field = if k.still { q.field } else { let (c, n) = (k.cut.0, (q.t / k.turn * k.cut.0 as f64) as u32); q.field / c * c + (q.field % c + if still { 0 } else { n }) % c }; let x = q.t / q.life;
-                [q.p[0], q.p[1], q.p[2], q.size, q.turn, field as f64, k.colour[0], k.colour[1], k.colour[2], (1. - (x - 0.8).max(0.) * 5.).min(1.)].map(|v| v as f32) }).collect(); if d.is_empty() { continue; }
-            #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, at: u64, tex: u32, cols: u32, rows: u32, glow: u32 } g.push(&Push { f, at: g.put(bytes(&d)).2, tex: self.tex[i].tex, cols: k.cut.0, rows: k.cut.1, glow: (i == GLINT) as u32 }); g.draw(4, d.len() as u32 / 10);
-        }
+        let q = &self.now; if q.bits.is_empty() { return; } let mut order: Vec<(f64, &Bit)> = q.bits.iter().map(|b| (len(sub(b.p, eye)), b)).collect(); order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        #[repr(C)] #[derive(Clone, Copy)] struct One { p: [f32; 3], kind: u32, size: [f32; 2], turn: f32, /* the field now, the next one, how far on the way there */ field: [f32; 2], row: f32, next: f32, tint: [f32; 4], v: [f32; 3] }
+        #[repr(C)] #[derive(Clone, Copy)] struct Kind { tex: u32, cut: [u32; 2], how: u32, shade: [f32; 2] }
+        let kinds: Vec<Kind> = q.all.iter().map(|e| Kind { tex: self.tex[e.pic].tex, cut: e.cut, how: e.axial as u32 | (e.lit as u32) << 1 | (e.soft as u32) << 2, shade: e.shade.map(|v| v as f32) }).collect(); let all: Vec<One> = order.iter().map(|(_, b)| { let e = &q.all[b.kind]; let s = b.shown(e); One { p: b.p.map(|v| v as f32), kind: b.kind as u32, size: s.size.map(|v| v as f32), turn: s.turn as f32, field: s.field.map(|v| v as f32), row: s.row as f32, next: s.next as f32, tint: s.tint.map(|v| v as f32), v: b.v.map(|v| v as f32) } }).collect();
+        #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, bits: u64, kinds: u64 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, bits: g.put(bytes(&all)).2, kinds: g.put(bytes(&kinds)).2 }); g.draw(4, all.len() as u32);
+    }
+}
+struct Shown { size: [f64; 2], turn: f64, field: [f64; 2], row: f64, next: f64, tint: [f64; 4] }
+impl Bit {
+    /// How it looks now, as the game's shader works it out (basicParticles.fx): one number for all that differs between bits
+    fn shown(&self, e: &Effect) -> Shown {
+        let (x, r) = (self.t / self.life, self.luck); let goes = !self.lies || e.restless; let [cols, rows] = e.cut.map(|n| n as f64); let start = if e.any { cols * rows * r.abs() } else { 0. }; let field = start + if goes { e.field.at(x, r)[0] } else { 0. }; let of = |f: f64| f.rem_euclid(cols).floor();
+        let turn = if goes { e.turn.at(x, r)[0] } else { e.turn.off[0][0] * r } * r.signum(); let glow = if e.lit { e.glow.at(x, 0.)[0] } else { 1. }; let c = e.tint.at(x, r).map(|v| clamp(v, 0., 1.));
+        Shown { size: [e.wide.at(x, r)[0] * self.size, e.tall.at(x, r)[0] * self.size], turn, field: [of(field), of(field + goes as u8 as f64)], row: (r.abs() * rows).floor().min(rows - 1.), next: field.rem_euclid(1.), tint: [c[0] * glow, c[1] * glow, c[2] * glow, c[3]] }
+    }
+}
+
+#[cfg(test)] mod tests { use super::*; use crate::{collision::{Solid, Surface, Wall}, effects::Keys};
+    /// Flat to x = 5, from there on it falls at half a right angle
+    struct Edge; impl Land for Edge { fn ground(&self, x: f64, _: f64, _: f64) -> Option<Surface> { Some(if x < 5. { Surface { h: 0., n: [0., 1., 0.], kind: 5 } } else { let k = 0.5f64.sqrt(); Surface { h: 5. - x, n: [k, k, 0.], kind: 5 } }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
+    fn same<const N: usize>(v: [f64; N]) -> Keys<N> { Keys { to: [v; 4], off: [[0.; N]; 4], when: [0., 0.33, 0.66, 1.] } }
+    fn plain() -> Effect { Effect { name: String::new(), pic: 0, cut: [4, 2], rate: same([1000.]), lasts: 0.1, most: 768, life: [4., 0.], mass: [1., 0.], size: [0.1, 0.], place: [0.; 3], ball: None, out: None, speed: same([0., 0., 3.]), pull: [0., -9.8, 0.], push: [0.; 3], drag: 0., wind: [0.; 2], bounce: None, seen: 256., tint: same([1.; 4]), glow: same([1.]), turn: same([0.]), wide: same([1.]), tall: same([1.]), field: same([0.]), any: false, restless: false, axial: false, lit: false, shade: [1., 0.], soft: false } }
+    fn throw(e: Effect, at: V3, to: V3, go: V3, t: f64) -> Flying { let mut f = Flying { all: vec![e], events: [(7, vec![0])].into(), car: [0; 2], sources: vec![], bits: vec![], rnd: Random(5), time: 0. }; f.blast(&Blast { event: 7, at, to, go }, &Edge); f.step(t, at); f }
+    #[test] fn it_flies_as_thrown() {
+        let f = throw(plain(), [0., 50., 0.], [0., 1., 0.], [2., 0., 0.], 0.5); assert!((100..=118).contains(&f.bits.len()), "a thousand in a second, for a tenth and the step it ends in: {}", f.bits.len()); assert!(f.sources.is_empty()); for b in &f.bits { assert!((b.v[0] - 2.).abs() < 1e-9 && (b.v[1] - 3. + 9.8 * b.t).abs() < 0.2, "{:?}", b.v); }
+        let [x, y, z] = axes([0., 0., 5.]); assert_eq!((x, y, z), ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.])); assert_eq!(throw(Effect { most: 30, ..plain() }, [0.; 3], [0., 1., 0.], [0.; 3], 0.3).bits.len(), 30);
+        let mut f = throw(plain(), [0.; 3], [0., 1., 0.], [0.; 3], 0.); f.step(0.3, [300., 0., 0.]); assert!(f.bits.is_empty(), "nobody is there to see it"); let f = throw(Effect { drag: 1., ..plain() }, [0., 50., 0.], [1., 0., 0.], [0.; 3], 1.); assert!(f.bits.iter().all(|b| b.v[0] < 1.3 && b.v[0] > 1.), "the air slows it");
+    }
+    #[test] fn it_bounces_and_lies() {
+        let f = throw(Effect { bounce: Some(0.3), ..plain() }, [0., 1., 0.], [0., 1., 0.], [0.; 3], 3.5); assert!(f.bits.iter().filter(|b| b.lies).count() > 50, "most lie"); for b in &f.bits { assert!(b.p[1] > 0.06 && b.p[1] < 0.3, "{:?}", b.p); }
+        let floor = Floor::under(&Edge, [2., 0.5, 0.], [8., 0., 0.]); assert!(floor.ridge); let h = |x: f64, y: f64| floor.height([x, y, 0.]).unwrap(); assert!((h(0., 1.).0 - 1.).abs() < 1e-9 && (h(10., -5.).0).abs() < 1e-9 && h(10., -5.).1[0] > 0.7);
+    }
+    /// Every event of the street with the game's own numbers, at 50 km/h: nothing is lost, flies off or stays forever. Needs the game
+    #[test] fn the_games_own() {
+        let Ok(g) = crate::data::need_game() else { return }; let shots = crate::map::shots(&g).unwrap(); let e = Effects::read(&std::fs::read(g.join("media/SfxParticles.fchunk")).unwrap(), &shots.values().flat_map(|l| l.iter().map(|s| s.event)).collect()).unwrap(); let mut f = Flying::new(&e); let mut all: Vec<u32> = e.events.keys().copied().filter(|n| *n != 0x99618321).collect(); /* without the hydrant, which runs for 20 s */ all.sort();
+        for n in all { f.blast(&Blast { event: n, at: [0., 0.6, 0.], to: [0., 1., 0.], go: [7., 0., 0.] }, &Edge); let (mut most, mut high, mut far, mut s) = (0, 0f64, 0f64, 0); while !(f.sources.is_empty() && f.bits.is_empty()) { f.step(1. / 60., [0.; 3]); most = most.max(f.bits.len()); for b in &f.bits { assert!(b.p.iter().chain(&b.v).all(|x| x.is_finite())); high = high.max(b.p[1]); far = far.max(b.p[0].hypot(b.p[2])); } s += 1; assert!(s < 60 * 30, "{n:x} never ends"); }
+            println!("{n:08x} {:3} bits, {high:5.1} m high, {far:5.1} m far, {:4.1} s: {}", most, s as f64 / 60., e.events[&n].iter().map(|k| e.all[*k].name.as_str()).collect::<Vec<_>>().join(", ")); assert!(most > 0 && far < 400., "{n:x}"); }
     }
 }

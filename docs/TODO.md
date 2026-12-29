@@ -44,7 +44,7 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 - [ ] The rest of "Next: driving" in `compare.md`
 - [ ] **The ramp truck 1:1** (the user, 2026-12-28: ours look odd; "lawety", so perhaps car transporters and tow trucks too: ask what exactly is odd, how it looks or how it drives and jumps). Now only model 298 has a deck, four points read from its mesh (`DECK` in `traffic.rs`). To do: the game's own collision shapes (polyhedra, material 22, `FORMATS.md`, "Collision shapes of cars"), whether the ramp moves, how it hangs and drives, the other trucks and trailers; then side by side in `compare/`
 - [~] Damage: how much a blow does and which parts take it is the game's since 2026-12-28 (not judged). Left: scratches from scraping (0x8809F0), the wing on the side of the hit (`WORLD.md`), the game's own springs and stops of bonnets, boots, doors and bumpers (ours are made up), dents beside the real game, the wheel after damage
-- [ ] Props: a puddle round the hydrant, the real masses, sounds of the missing materials
+- [ ] Props: a puddle round the hydrant, flying with the game's own weights (known since 2026-12-29, `FORMATS.md`), sounds of the missing materials
 
 - [ ] `check kerb` got worse since the numbers saved at 18:01 on 2026-12-28 (it still passes): in the city 1 rocking instead of 0, largest swing 6.3 mm instead of 1.2. Find which change did it (44bfc6a or f322bee)
 
@@ -86,7 +86,7 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 
 ## 1.7 Money, garages, tokens
 
-- [ ] Garages: their upgrades; tokens: the game's films and challenges behind them
+- [ ] Garages: their upgrades; tokens: the challenges behind them (their titles are shown since 2026-12-29)
 - [ ] Buying the two upgrades of the boost and the ram (size and refill, three levels each; the numbers are in the game's scripts and work already, chosen in the menu)
 - [ ] Money for driving measured in the running game: limits and sums (read from the program until now); under a trailer is missing
 
@@ -164,7 +164,6 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
   - a real car of a newer Forza (Horizon 3 to 6, Motorsport 5 to 8, unpacked) and of Forza Horizon 1 or Motorsport 4: written, no copy here
   - getting away from a standstill: 13 % off in the middle, no better than the nearest car as it is
   - front lamps that glow, dents, the page in the menu, two-tone paint of BeamNG, Need for Speed
-  - with the next release of ReDSF, the first that reads its cars: a link to it in our `README.md`, and `tools/redsf_bot.py --send` for the FAQ (it speaks of safe options, which 0.1.2 r1 does not have)
   - a window for it: not now (the user, 2026-12-29)
 - [ ] A garage with names and order: plate, height, camber, tyres, colour of the lights, stickers, saving a look as a file
 - [ ] Textures made in Blender for Modern (details below; the user: "later")
@@ -177,6 +176,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [~] **A Discord server for ReDSF** (the user, 2026-12-28). Made: roles, channels, tags, the first batch of findings and the list of missing pictures of the interface (`discord.md`, `tools/redsf_bot.py`). The bot's MCP is `@discord-mcp/cli` 0.34.1 in `C:\discord-mcp` (the user: it stays there, never delete it). Also there: example posts, 56 pictures of the interface, the icon, `#donate`, the welcome screen, the onboarding, the news channels (the user switched "Community" on). The welcome and the rules are posted, the invite stands in `../README.md`, `#faq` comes from `faq.md`, `#download` from the latest release. Left: the user puts the invite under the film on YouTube. Later: GitHub's releases into `#updates`, the forums joined with a ReDSF website as on FH2Mods
 - [~] **Pull requests 1, 2 and 3 of naymapl** (read, added and closed on 2026-12-28; not merged, the user's word): Metal on macOS, keys that can be changed in the menu, seven languages, sharp logo, sound of 19 cars, horns, voices, breaking things, money for driving, sparks, shadows without rays, people who keep out of walls. Checked here on Windows: the 17 pictures are the same as before, tests as before. Changed by us: things on the street take no speed either (measured). **To measure in the running game (1:1), read from the program or made up until now:** money for driving (limits and sums), the jump aside of people and when they shout, how often they scold, how many sparks and bits fly, loudness of horns and of the cars made of grains, the paint each car begins with, shelters, phone boxes and hydrants in `compare/things.py`. Not a thing of the original: the window begins 40 m further down the street. To decide by the user: a package for macOS (needs macOS 26, unsigned)
 - [ ] **GeForce crash: ask the reporter in `#bugs` to try a build with the repair of 2026-12-29** (`SYSTEMS.md`, "GeForce"); likely cause repaired, not proven
+- [~] **Pull request 4 of naymapl** (2026-12-29; not merged, the user: "ma być 1:1 jak z grą potem przepisujemy po swojemu i creditujemy"): the signs and the panel of film tokens, what things throw, hints in the player's language. Checked against the files and the program, then written anew. Other than in the pull request: bits cover instead of shining, how hard a blow is by the program's own sum, signs seen from 300 m, the right title for each ten tokens, the panel's own words. Closed on 2026-12-29 without a merge and without a comment (the author had asked for an ordinary merge; the user: no). **To measure in the running game:** at which speed a bin and a phone box throw what, the panel beside ours, the dark back of the sign
 - [ ] Testers with a GeForce, an Intel card, a real Linux, a Steam Deck, ARM64, a wheel, a Hall keyboard, an Xbox pad and a DualSense (`SYSTEMS.md`, `CONTROLS.md`)
 - [ ] A program that updates itself, with the way back to the version before
 - [ ] Android through GameNative and Winlator
