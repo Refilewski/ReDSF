@@ -43,6 +43,7 @@ Measured on an M1 on 2026-12-28, graphics card only:
 - Rays are on by themselves only where the card has parts for them (M3 and newer); `DSF_RAYS=1` turns them on for an older one. Without rays Modern has the light of Original.
 - Without `graphics.txt` a Mac without such parts starts with Original at 67 %.
 - **ReDSF.app:** `./app.sh` builds it and puts it into /Applications, with SDL3 inside, signed only for this Mac; its own files are in `~/Library/Application Support/ReDSF` (`data::own`), not beside the program. `icon.swift` makes the icon from `docs/icon.png`. Not to be passed on (`../rebase/LICENSE.md`).
+- **Fullscreen in another resolution** (repaired 2026-12-29): on an M6 with an LG 5K the program ended with "failed to set video mode" (winit). macOS lists some modes twice, with the same size and pace, and refuses one of the two (error 1001); the last one was taken, which was the refused one for 2560x1440, 1920x1080, 1600x900, 1280x720 and 1024x768. `modes` in `win.rs` leaves out what `CGDisplayModeIsUsableForDesktopGUI` says no to. Tried from `window.txt` at 2560x1440 and 1920x1080: the screen switches and comes back. If a screen refuses a mode that macOS calls good, winit still ends the program.
 - To do: an M6 with rays, MetalFX and the frame between; MetalFX's denoiser; HDR.
 
 ## Libraries of others

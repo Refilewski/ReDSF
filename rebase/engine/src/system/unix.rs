@@ -62,6 +62,15 @@ pub fn letter(_: &str, weight: i32, c: char) -> (Vec<Vec<(f64, f64)>>, f64) {
 }
 
 /// The layer of Metal that Vulkan draws into, put into a view of AppKit. Through the runtime of Objective-C, as in its public headers
+/// The modes of a screen in the order winit has them (the same question to the system): their size in pixels, and whether the system lets a program set them
+#[cfg(target_os = "macos")] pub fn modes(display: u32) -> Vec<((u32, u32), bool)> {
+    #[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGDisplayCopyAllDisplayModes(display: u32, options: *const c_void) -> *const c_void; fn CGDisplayModeGetPixelWidth(mode: *const c_void) -> usize; fn CGDisplayModeGetPixelHeight(mode: *const c_void) -> usize; fn CGDisplayModeIsUsableForDesktopGUI(mode: *const c_void) -> bool; }
+    #[link(name = "CoreFoundation", kind = "framework")] unsafe extern "C" { fn CFArrayGetCount(all: *const c_void) -> isize; fn CFArrayGetValueAtIndex(all: *const c_void, i: isize) -> *const c_void; fn CFRelease(what: *const c_void); }
+    unsafe {
+        let all = CGDisplayCopyAllDisplayModes(display, std::ptr::null()); if all.is_null() { return vec![]; }
+        let r = (0..CFArrayGetCount(all)).map(|i| { let m = CFArrayGetValueAtIndex(all, i); ((CGDisplayModeGetPixelWidth(m) as u32, CGDisplayModeGetPixelHeight(m) as u32), CGDisplayModeIsUsableForDesktopGUI(m)) }).collect(); CFRelease(all); r
+    }
+}
 #[cfg(target_os = "macos")] pub fn metal(view: *mut c_void, scale: f64) -> *mut c_void {
     type Id = *mut c_void; #[link(name = "QuartzCore", kind = "framework")] extern "C" {} #[link(name = "objc")] extern "C" { fn objc_getClass(n: *const c_char) -> Id; fn sel_registerName(n: *const c_char) -> Id; fn objc_msgSend(); }
     // SAFETY: the signatures are those of +[CALayer layer], -[CALayer setContentsScale:], -[NSView setLayer:] and -[NSView setWantsLayer:]; called on the main thread, where the window lives
