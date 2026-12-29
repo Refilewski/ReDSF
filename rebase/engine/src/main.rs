@@ -211,7 +211,7 @@ impl Game {
             let eye = add(add(add(s.pos, s.x, l[0] - c.com[0] + shake[0] + sway[0]), s.y, l[1] - c.com[1] + shake[1] + sway[1]), s.z, l[2] - c.com[2] + sway[2]);
             let dir = norm(add(add(mulk(s.z, yaw.cos()), s.x, yaw.sin()), s.y, tilt.tan())); let eye = if hood || back { eye } else { add(eye, dir, -0.3 * (1. - narrow) / 0.4) }; let flat = norm(add(s.y, dir, -dot(s.y, dir))); let up = add(mulk(flat, more.cos()), cross(dir, flat), if back { more.sin() } else { -more.sin() }); self.tip = dsf::camera::leaning(dir, up); return (eye, add(eye, dir, 1.), tall(angle));
         }
-        let g = self.chase.view(c, s.part, yaw, clamp(self.look.tilt, -0.2, 1.2)); let (base, line) = (add(s.pos, g.base, 1.), sub(g.eye, g.base)); let far = len(line);
+        let g = self.chase.view(c, s.part, yaw, clamp(self.look.over(), -0.2, 1.2)); let (base, line) = (add(s.pos, g.base, 1.), sub(g.eye, g.base)); let far = len(line);
         (self.clear(base, mulk(line, 1. / far), far), add(s.pos, g.at, 1.), tall(g.fov))
     }
     /// From a point near the car back along dir, as far as the way is clear, and above the ground
@@ -409,7 +409,7 @@ fn play(mut win: Window, game: &Path, from: Option<Vec<f64>>) -> Res<()> {
                 Event::Down(_) | Event::Grab(true, ..) if g.studio.is_none() && g.fly.is_none() && !g.menu.open && matches!(e, Event::Down(k) if g.controls.is(Action::Shift, k)) | (matches!(e, Event::Grab(..)) && g.controls.is(Action::Shift, MOUSE + 1)) => { keys.insert(if let Event::Down(k) = e { k } else { MOUSE + 1 }); taking = g.above.is_some(); if taking { Act::None } else { Act::Shift } }
                 Event::Down(k) => { keys.insert(k); if g.scripts.any() { let n = if k < MOUSE { controls::called(k) } else if k >= PAD { controls::button(k, Kind::Xbox) } else { "mouse".into() }; g.scripts.tell("key", vec![("name", n.into())]); } g.key(k) }
                 Event::Grab(true, ..) if g.photo.is_some() => Act::Photo(photo::Do::Take), Event::Grab(on, ..) => { if on { keys.insert(MOUSE + 1); } else { keys.remove(&(MOUSE + 1)); } Act::None } Event::Again(_) | Event::Point(..) => Act::None,
-                Event::Move(x, y) => { let (x, y) = (x as f64, y as f64); if g.menu.open { } else if g.photo.is_some() { let k = 0.0035 * g.fly.as_ref().map_or(1., |f| (f.fov / 50.).min(1.)); g.aim([x * k, y * k], [0.; 3], 1., 0.); } else if let Some(f) = &mut g.fly { f.turn(x * 0.0035, y * 0.0035); } else if g.above.is_some() { moved = [moved[0] + x, moved[1] + y]; } else if g.studio.is_none() && !g.controls.on(Action::LookOff, &keys) { g.look.moved(x, g.hands[3]); } Act::None }
+                Event::Move(x, y) => { let (x, y) = (x as f64, y as f64); if g.menu.open { } else if g.photo.is_some() { let k = 0.0035 * g.fly.as_ref().map_or(1., |f| (f.fov / 50.).min(1.)); g.aim([x * k, y * k], [0.; 3], 1., 0.); } else if let Some(f) = &mut g.fly { f.turn(x * 0.0035, y * 0.0035); } else if g.above.is_some() { moved = [moved[0] + x, moved[1] + y]; } else if g.studio.is_none() && !g.controls.on(Action::LookOff, &keys) { g.look.moved(x, y, g.hands[3]); } Act::None }
             };
             if g.menu.open || act == Act::Close { if let Some(s) = &g.sound { match act { Act::None => if let Some(e) = g.menu.heard() { s.ui(e); }, Act::Close => { g.menu.heard(); s.ui(sound::BACK); } _ => { g.menu.heard(); s.ui(sound::SELECT); } } } }
             match act {

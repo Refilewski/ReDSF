@@ -54,7 +54,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | What | How it is known | Document |
 |---|---|---|
 | Behind the car, bonnet, bumper, the driver's eyes: place, angle of view, sway, lean, blows | measured | `compare.md`, "The cameras as tests" |
-| Looking aside and back with the stick and the mouse | measured (stick), program (mouse) | `CONTROLS.md` |
+| Looking aside and back with the stick; with the mouse both ways | measured (stick), ours (mouse) | `CONTROLS.md` |
 | Camera of the boost and of the ram | measured | `WORLD.md` |
 | Camera of Shift: heights, distance, angle of view, turning, leaning, swinging | measured | `compare.md` |
 
