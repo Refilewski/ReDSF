@@ -56,7 +56,7 @@ Only if you say yes. At the first start it asks, and "Send nothing" is chosen fi
 
 ### Does ReDSF update itself?
 
-From the version after 0.1.3 on, on Windows and Linux. At a start it asks GitHub whether there is a newer release, and the first screen asks you: Yes, No, or Never show again. Nothing is downloaded without a yes, and settings, saves and mods stay. GitHub sees your internet address, as with every visit; ReDSF sends nothing else for this. You can switch it off, or go back to the version before, under Esc, About. Where there is no finished build for your system (macOS), it only says that there is a new version on GitHub.
+Since 0.1.4, on Windows and Linux. At a start it asks GitHub whether there is a newer release, and the first screen asks you: Yes, No, or Never show again. Nothing is downloaded without a yes, and settings, saves and mods stay. GitHub sees your internet address, as with every visit; ReDSF sends nothing else for this. You can switch it off, or go back to the version before, under Esc, About. Where there is no finished build for your system (macOS), it only says that there is a new version on GitHub.
 
 ### Is it only the modern look?
 

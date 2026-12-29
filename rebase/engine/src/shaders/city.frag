@@ -39,7 +39,7 @@ vec3 uneven(Material m, vec3 P, vec2 at, vec3 n, float far){
 }
 // Roughness and small slopes of a real material (src/maps.rs), laid by the place in the world: on the ground from above, on a wall along it. What gets too small to be seen as a slope makes the surface rougher instead. 0: there is no map
 float real(Material m, vec3 P, vec3 g, inout vec3 n){
-  uint k=m.map; float often=m.often; if(k==NONE) return 0.; if(m.kinds!=NONE){ uint w=uint(texelFetch(tex2[m.kinds],ivec2(L.zw*255.+.5)&31,0).r*5.1+.5); if(w==0u) return 0.; k+=w-1u; often=w==1u||w==5u?.333:w==3u?.5:.417; }
+  uint k=m.map; float often=m.often; if(k==NONE) return 0.; if(m.kinds!=NONE){ uint w=uint(texelFetch(tex2[HELD(m.kinds)],ivec2(L.zw*255.+.5)&31,0).r*5.1+.5); if(w==0u) return 0.; k+=w-1u; often=w==1u||w==5u?.333:w==3u?.5:.417; }
   bool flat_=abs(g.y)>.7; vec3 a=flat_?vec3(1.,0.,0.):normalize(vec3(g.z,0.,-g.x)), b=flat_?vec3(0.,0.,1.):vec3(0.,1.,0.), x=dFdx(P-f.eye), y=dFdy(P-f.eye); vec2 q=vec2(dot(P,a),dot(P,b))*often; float s=often*exp2(f.bias);
   vec4 t=textureGrad(TEX(k,REPEAT),q*vec2(1.,-1.),vec2(dot(x,a),-dot(x,b))*s,vec2(dot(y,a),-dot(y,b))*s); float wide=textureGrad(TEX(k,REPEAT),q.yx*.23+.37,vec2(dot(x,b),dot(x,a))*s*.23,vec2(dot(y,b),dot(y,a))*s*.23).r; // a second, wider reading hides that it repeats
   vec2 d=(t.gb-.5)*2.; n=normalize(n-(a*d.x+b*d.y)*max(dot(n,g),0.)); float r=clamp(t.r*.6+wide*.4,.2,1.); r*=r; r=sqrt(sqrt(min(r*r+2.*max(t.a*t.a-dot(d,d),0.),1.))); return flat_?mix(r,1.,.45):r; // the ground must look dry: against a low sun a road as smooth as the map says shines like a wet one

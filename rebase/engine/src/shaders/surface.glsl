@@ -59,7 +59,7 @@ Surface city(Frame f, Material m, Cell c, vec3 P, vec4 T, vec2 T3, vec4 L, float
   if(m.alphaRef>=0. && t.a<m.alphaRef) s.cut=true;
   if(m.diffuse2!=NONE) t=mix(t,TAPS(m.diffuse2,two,T3,0.),L.z);
   float gloss=(m.flags&SHAPED)!=0?t.r:t.a, key=gloss;
-  if(atlas&&f.night>0.&&(f.rooms==NONE||texelFetch(tex2[nonuniformEXT(f.rooms)],ivec2(L.zw*255.+.5)&31,0).r<.5)) gloss=min(gloss,.4); // no light behind it, see room()
+  if(atlas&&f.night>0.&&(f.rooms==NONE||texelFetch(tex2[HELD(f.rooms)],ivec2(L.zw*255.+.5)&31,0).r<.5)) gloss=min(gloss,.4); // no light behind it, see room()
   if(m.marks!=NONE) t.rgb*=TAPS(m.marks,one,T.zw,0.).rgb*4.;
   if(m.lines!=NONE){ vec3 l=TAPS(PLAIN?m.lines2:m.lines,one,T3,0.).rgb; t.rgb=mix(t.rgb,l.r*m.tint,l.b); gloss=mix(gloss,l.g,l.b); }
   s.n=normalize(N+vec3(0.,1e-4,0.)); if((m.flags&TWO)!=0 && !front && !PLAIN) s.n=-s.n; // the game does not turn anything over

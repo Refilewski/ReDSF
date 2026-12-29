@@ -32,12 +32,12 @@ STEPS = """1. Put all files in a folder of their own, for example {place}. ReDSF
 WINDOWS = "Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver. The Modern style also needs ray tracing.{more}\nWindows may warn that it does not know the program: it is not signed."
 LINUX = "Needs a system from 2022 or later (glibc 2.35) and a graphics driver with Vulkan 1.3 and libxkbcommon (X11: also libxkbcommon-x11). The Modern style also needs ray tracing. Pads and sound need SDL3 (libsdl3), the window for choosing a folder needs a desktop portal."
 SYSTEMS = { # folder of GitHub: system, Rust's name of it, what is known, how to start, what it needs
-    "windows-x64": ("Windows x64", "x86_64-pc-windows-msvc", "It was made and tried on a Radeon RX 9070. GeForce and Intel cards were never tried.", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="""
+    "windows-x64": ("Windows x64", "x86_64-pc-windows-msvc", "It was made and tried on a Radeon RX 9070; 0.1.3 also ran on a GeForce RTX 4080.", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="""
 
-nvngx_dlss.dll is NVIDIA's DLSS, for GeForce RTX, never tried on one: choose it under Graphics, Anti-aliasing. ReDSF runs without the file too.
+nvngx_dlss.dll is NVIDIA's DLSS, for GeForce RTX, not tried by us: choose it under Graphics, Anti-aliasing. ReDSF runs without the file too.
 NRD.dll is NVIDIA's denoiser, for Custom, Advanced. It is off, and ReDSF runs without the file too. This software contains NVIDIA DLSS and NVIDIA RTX NRD; the licence is in NVIDIA-LICENCE.txt.""")),
     "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
-    "linux-x64": ("Linux x64", "x86_64-unknown-linux-gnu", "It was tried only in Debian under WSL, where the processor draws: never on a real graphics card. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX),
+    "linux-x64": ("Linux x64", "x86_64-unknown-linux-gnu", "0.1.3 ran on a laptop with an Intel HD Graphics 630; otherwise it was only tried in Debian under WSL. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX),
     "linux-arm64": ("Linux ARM64", "aarch64-unknown-linux-gnu", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX)}
 
 

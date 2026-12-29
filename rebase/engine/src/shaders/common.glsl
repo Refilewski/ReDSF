@@ -11,8 +11,10 @@ layout(set=0,binding=1) uniform utexture2D texu[];
 layout(set=0,binding=2) uniform writeonly image2D img2[]; // what is read back names its format where it is read: most Intel cards cannot do without
 layout(set=0,binding=2) uniform writeonly image3D img3[];
 const int REPEAT=0, EDGE=1, SMOOTH=2, POINT=3, TILES=4, TILES_POINT=5; // samplers: 0, 1 with smaller versions and anisotropy; 4, 6, 7: smaller versions, anisotropy 0, 4 and 8 as in the game; 8, 9: anisotropy 4 and 8, no blending of the smaller versions; 2, 3: none
-#define TEX(t,s) sampler2D(tex2[nonuniformEXT(t)],smp[s])
-const uint NONE=0xFFFFFFFFu;
+const uint NONE=0xFFFFFFFFu, LAST=16383u; // LAST: the end of the list of pictures (TEXTURES in gpu.rs)
+// A driver may fetch the entry of a picture before it knows whether the shader wants it. With NONE that lies 4 billion entries behind the list, so every number is kept inside it (issue 5: "wrong read" at night on RDNA 2)
+#define HELD(t) min(uint(t),LAST)
+#define TEX(t,s) sampler2D(tex2[nonuniformEXT(HELD(t))],smp[s])
 
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Words { uint w[]; };
 struct Draw { uint material, first, move, count; };
@@ -100,7 +102,7 @@ vec3 stars(Frame f, vec3 d){
 vec3 lampColour(uint i){ return mix(vec3(1.,.56,.22),vec3(1.,.80,.56),float((i*2654435761u)>>31)); } // old lamps and new ones
 // Light of the lamps on a surface, or on the air when rough is 2. shine: what shines back towards E, on something with this roughness
 vec3 lamps(Frame f, vec3 P, vec3 n, vec3 E, float rough, out vec3 shine){
-  shine=vec3(0.); vec3 sum=vec3(0.); ivec2 c=ivec2(floor(P.xz/32.))+160; if(f.night<=0.||any(lessThan(c,ivec2(0)))||any(greaterThanEqual(c,ivec2(320)))) return sum; uint k=uint(c.y*320+c.x), end=f.lamps.w[k+1]; float a2=rough*rough; a2*=a2;
+  shine=vec3(0.); vec3 sum=vec3(0.); ivec2 c=ivec2(floor(P.xz/32.))+160; if(f.night<=0.||any(lessThan(c,ivec2(0)))||any(greaterThanEqual(c,ivec2(320)))) return sum; uint k=uint(clamp(c.y,0,319)*320+clamp(c.x,0,319)), end=f.lamps.w[k+1]; /* inside the list also when the driver reads before the question above is answered */ float a2=rough*rough; a2*=a2;
   for(uint j=f.lamps.w[k];j<end;j++){
     uint i=f.lamps.w[j], w=f.lampsAt+i*3u; vec3 L=vec3(uintBitsToFloat(f.lamps.w[w]),uintBitsToFloat(f.lamps.w[w+1]),uintBitsToFloat(f.lamps.w[w+2]))-P; float d2=dot(L,L); if(d2>1024.) continue; float d=sqrt(d2), q=1.-d2/1024.; L/=max(d,1e-3);
     vec3 e=lampColour(i)*(f.night*62.*q*q/(d2+6.)*(.12+.88*smoothstep(-.05,.65,L.y))); float nl=max(dot(n,L),0.); sum+=e*(rough>1.5?1.:nl); if(rough<1.&&nl>0.){ vec3 h=normalize(L+E); float nh=max(dot(n,h),0.), t=nh*nh*(a2-1.)+1.; shine+=e*nl*min(a2/(12.566*t*t*max(dot(n,E),.15)*max(nl,.15)),40.); }
@@ -108,7 +110,7 @@ vec3 lamps(Frame f, vec3 P, vec3 n, vec3 E, float rough, out vec3 shine){
 }
 // One of the lamps that light a place, the brighter ones more often. u: a random number; air: a place in the air, without a direction. to: the way to it; the result: its light divided by how often it is chosen, 0: none
 vec3 oneLamp(Frame f, vec3 P, vec3 n, bool air, float u, out vec3 to){
-  to=vec3(0.); vec3 best=vec3(0.); float sum=0., own=0.; ivec2 c=ivec2(floor(P.xz/32.))+160; if(f.night<=0.||any(lessThan(c,ivec2(0)))||any(greaterThanEqual(c,ivec2(320)))) return best; uint k=uint(c.y*320+c.x), end=f.lamps.w[k+1];
+  to=vec3(0.); vec3 best=vec3(0.); float sum=0., own=0.; ivec2 c=ivec2(floor(P.xz/32.))+160; if(f.night<=0.||any(lessThan(c,ivec2(0)))||any(greaterThanEqual(c,ivec2(320)))) return best; uint k=uint(clamp(c.y,0,319)*320+clamp(c.x,0,319)), end=f.lamps.w[k+1]; /* inside the list also when the driver reads before the question above is answered */
   for(uint j=f.lamps.w[k];j<end;j++){
     uint i=f.lamps.w[j], w=f.lampsAt+i*3u; vec3 L=vec3(uintBitsToFloat(f.lamps.w[w]),uintBitsToFloat(f.lamps.w[w+1]),uintBitsToFloat(f.lamps.w[w+2]))-P; float d2=dot(L,L); if(d2>1024.) continue; float q=1.-d2/1024., y=L.y/max(sqrt(d2),1e-3), nl=air?1.:max(dot(n,L),0.)/max(sqrt(d2),1e-3);
     vec3 e=lampColour(i)*(f.night*62.*q*q/(d2+6.)*(.12+.88*smoothstep(-.05,.65,y))*nl); float much=luma(e); if(much<=0.) continue; sum+=much; float p=much/sum; if(u<p){ best=e; own=much; to=L; u/=p; } else u=(u-p)/max(1.-p,1e-6);

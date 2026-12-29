@@ -184,7 +184,7 @@ void main(){
   bool car=(id&0x8000u)!=0; float ne=clamp(dot(n,E),0.,1.), above=1.;
   if(CLOSED&&!car){ Material m=Materials(f.materials).m[id]; bool leaf=(m.flags&LEAF)!=0; if(m.light!=4&&(m.flags&WATER)==0&&(leaf||max(g.y,n.y)>.25)){ above=open_(p,P,leaf?vec3(0.,1.,0.):g,far,k.x); if(SNOWY) snowed(P,g,far,above,leaf,ASPHALT,k.a,k.z,a.rgb,a.a,n); } }
 #ifdef TRACE
-  if(f.lit!=NONE) lit_=texelFetch(tex2[f.lit],p,0).r;
+  if(f.lit!=NONE) lit_=texelFetch(tex2[HELD(f.lit)],p,0).r;
   float cloudy=shade(f,P), sun=texelFetch(tex2[f.shadow],p,0).r*cloudy; vec3 about=around_(p,R,g,n), shine=vec3(0.); if(DARK){ extra=lamps(f,P,n,E,car?.16:1.,shine)*lit_+own(P,n,g,car); shine*=lit_; if(f.othersN>0u){ vec3 L, one, all=beams(f,P,n,L,one); if(luma(one)>.012){ float l=length(L); if(blocked(P+g*(.004+far*.0004),L/l,.01,max(l-.35,.02),CITY|CAR)>=0.) all-=one*f.night; } extra+=max(all,0.); } }
 #endif
   if(car){
