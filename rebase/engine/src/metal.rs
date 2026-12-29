@@ -13,7 +13,7 @@ type Obj = *mut c_void; const NONE: Obj = null_mut();
 #[repr(C)] struct How { depth: bool, test: bool, write: bool, cull: bool, blend: bool, strip: bool, cover: bool, samples: i32 }
 #[repr(C)] struct RawShape { points: Obj, points_at: u64, stride: u64, index: Obj, index_at: u64, count: u32, solid: bool }
 /// One frame for MetalFX, as in metal.m
-#[repr(C)] struct View { colour: Obj, depth: Obj, motion: Obj, out: Obj, before: Obj, jitter: [f32; 2], near: f32, angle: f32, ms: f32, fresh: bool }
+#[repr(C)] struct View { colour: Obj, depth: Obj, motion: Obj, out: Obj, before: Obj, jitter: [f32; 2], near: f32, angle: f32, ms: f32, fresh: bool, at: [f32; 3], up: [f32; 3], right: [f32; 3], ahead: [f32; 3] }
 extern "C" {
     fn mt_fault() -> *const c_char; fn mt_start(name: *mut c_char, room: usize, rays: *mut i32, memory: *mut u64, fx: *mut bool) -> bool; fn mt_memory() -> u64; fn mt_lists(tex: Obj, store: Obj);
     fn mt_buffer(size: u64) -> Buf; fn mt_free(o: Obj, kind: i32); fn mt_picture(w: u32, h: u32, d: u32, levels: u32, samples: u32, format: i32, target: bool, store: bool, id: *mut u64) -> Obj; fn mt_level(p: Obj, level: u32, id: *mut u64) -> Obj;
@@ -285,8 +285,8 @@ impl Accel {
 
 // ---- MetalFX (fx.rs)
 /// Pictures and the camera of one frame. jitter in pixels of the small picture; ms: since the last frame; angle: from top to bottom, radians
-pub struct Seen<'a> { pub colour: &'a Image, pub depth: &'a Image, pub motion: &'a Image, pub out: &'a Image, pub before: Option<&'a Image>, pub jitter: [f32; 2], pub near: f32, pub angle: f32, pub ms: f32, pub fresh: bool }
-impl Seen<'_> { fn raw(&self) -> View { let o = |i: &Image| i.image as Obj; View { colour: o(self.colour), depth: o(self.depth), motion: o(self.motion), out: o(self.out), before: self.before.map_or(NONE, o), jitter: self.jitter, near: self.near, angle: self.angle, ms: self.ms, fresh: self.fresh } } }
+pub struct Seen<'a> { pub colour: &'a Image, pub depth: &'a Image, pub motion: &'a Image, pub out: &'a Image, pub before: Option<&'a Image>, pub jitter: [f32; 2], pub near: f32, pub angle: f32, pub ms: f32, pub fresh: bool, /* where the camera is and its three directions, each 1 long */ pub at: [f32; 3], pub up: [f32; 3], pub right: [f32; 3], pub ahead: [f32; 3] }
+impl Seen<'_> { fn raw(&self) -> View { let o = |i: &Image| i.image as Obj; View { colour: o(self.colour), depth: o(self.depth), motion: o(self.motion), out: o(self.out), before: self.before.map_or(NONE, o), jitter: self.jitter, near: self.near, angle: self.angle, ms: self.ms, fresh: self.fresh, at: self.at, up: self.up, right: self.right, ahead: self.ahead } } }
 /// Makes a small picture larger, from several frames
 pub struct Larger(u64);
 impl Larger {

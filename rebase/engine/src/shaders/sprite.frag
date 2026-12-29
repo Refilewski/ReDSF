@@ -13,5 +13,7 @@ void main(){
   over(o,vec4(0.,0.,0.,max(clamp((d-R)/(8.*s)+1.,0.,1.),clamp(1.-(T.y-tint.z)/(8.*s),0.,1.))),inside); o*=zoom; // zoom: how far the map has faded in
 }
 #else
-void main(){ o=tint.a>0.?texture(TEX(tex,EDGE),T)*tint:textureLod(TEX(tex,SMOOTH),T,0.); }
+// How much of a sign that hangs in the city is seen past what is nearer. wide - 1: the depth of the picture, which is drawn smaller than the screen; zoom: how near the sign is
+float free(){ ivec2 most=textureSize(tex2[wide-1],0)-1; vec2 q=gl_FragCoord.xy/screen*vec2(most+1)-.5, part=fract(q); ivec2 b=ivec2(floor(q)); vec4 see; for(int i=0;i<4;i++) see[i]=step(texelFetch(tex2[wide-1],clamp(b+ivec2(i&1,i>>1),ivec2(0),most),0).r,zoom); return mix(mix(see.x,see.y,part.x),mix(see.z,see.w,part.x),part.y); }
+void main(){ o=tint.a>0.?texture(TEX(tex,EDGE),T)*tint:textureLod(TEX(tex,SMOOTH),T,0.); if(wide>0) o*=free(); }
 #endif

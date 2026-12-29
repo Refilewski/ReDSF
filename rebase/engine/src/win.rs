@@ -123,6 +123,8 @@ impl Window {
         let now = if !on { let _ = w.set_cursor_grab(CursorGrabMode::None); Held::No } else if cfg!(not(windows)) && w.set_cursor_grab(CursorGrabMode::Locked).is_ok() { Held::Locked } else { if cfg!(not(windows)) { let _ = w.set_cursor_grab(CursorGrabMode::Confined); } lead_back(w); Held::Led };
         w.set_cursor_visible(!on); e.held = now; e.rest = [0.; 3];
     }
+    /// How long the screen shows one picture, in seconds; 0: it does not say
+    pub fn beat(&self) -> f64 { self.own(|w| w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map_or(0., |f| 1e3 / f as f64)) }
     pub fn front(&self) -> bool { self.own(|w| w.has_focus()) }
     #[cfg(windows)] fn handle(&self) -> isize { use winit::raw_window_handle::RawWindowHandle; self.own(|w| match w.window_handle().map(|h| h.as_raw()) { Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(), _ => 0 }) }
     pub fn desk(&self) -> Desk {

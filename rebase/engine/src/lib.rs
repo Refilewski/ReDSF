@@ -3,7 +3,7 @@ pub mod log; pub mod origin;
 pub mod math;
 pub mod json;
 pub mod png;
-pub mod jobs;
+pub mod jobs; pub mod pace;
 pub mod bundle; pub mod pack;
 pub mod map; pub mod maps;
 pub mod cars; pub mod carfile; pub mod handling;

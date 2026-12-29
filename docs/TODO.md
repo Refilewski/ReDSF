@@ -179,6 +179,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [~] **Linux: the loading screen is coarse** (the user, 2026-12-29, a laptop with an Intel HD Graphics 630). Likely cause, read in the code: its picture was made once, at the size the window had before it was shown, and then stretched. Since 2026-12-29 `Splash` in `menu.rs` follows the size of the window; not seen on Linux yet: try the next build on that laptop
 
 - [ ] Shift in Modern by day and in the afternoon: sunny walls burn out white from above; at sunset it is right (2026-12-28, seen while filming)
+- [ ] **Frames in between on macOS (MetalFX), what is left** (naymapl's Mac, 2026-12-29): people beside the car in a tight bend; a thin seam where the road was off the screen in one of the pictures. Numbers: `docs/SYSTEMS.md`, "Metal (macOS)". In a window beside the screen the beat is measured (2026-12-29); full screen with a real mouse is not. The card has no room left at 1440p and 77 %.
 
 ## 2.2 Small things everybody sees
 

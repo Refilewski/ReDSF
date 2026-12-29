@@ -1,3 +1,4 @@
+#import <simd/simd.h>
 // The part of metal.rs that talks to Apple's frameworks: Metal, MetalFX and the layer of the window. Plain C functions, called from one thread.
 // Nothing is tracked by Metal itself: resources are found by address, so every encoder waits for one fence and passes it on, and inside a compute encoder
 // there are barriers where the engine asks for them (mt_wait). All resources are in one residency set of the queue.
@@ -208,7 +209,7 @@ void *mt_press(void *a, uint64_t size) { @autoreleasepool { id<MTLAccelerationSt
 // ---- MetalFX
 bool mt_fx_there(bool between) { @autoreleasepool { id<MTLDevice> d = D ?: MTLCreateSystemDefaultDevice(); return d && (between ? [MTLFXFrameInterpolatorDescriptor supportsDevice:d] : [MTLFXTemporalScalerDescriptor supportsDevice:d]); } }
 /// What one frame looked like. jitter in pixels of the small picture, y down; depth: 1 is near, 0 endlessly far; motion in parts of the picture, to where it was
-typedef struct { void *colour, *depth, *motion, *out, *before; float jitter[2], near, angle, ms; bool fresh; } View;
+typedef struct { void *colour, *depth, *motion, *out, *before; float jitter[2], near, angle, ms; bool fresh; float at[3], up[3], right[3], ahead[3]; } View;
 void *mt_fx_larger(uint32_t w, uint32_t h, uint32_t to_w, uint32_t to_h, int colour, int depth, int motion, int out) { @autoreleasepool {
     MTLFXTemporalScalerDescriptor *d = [MTLFXTemporalScalerDescriptor new]; d.inputWidth = w; d.inputHeight = h; d.outputWidth = to_w; d.outputHeight = to_h; d.colorTextureFormat = format(colour); d.depthTextureFormat = format(depth); d.motionTextureFormat = format(motion); d.outputTextureFormat = format(out); d.autoExposureEnabled = NO; d.requiresSynchronousInitialization = NO;
     id<MTLFXTemporalScaler> s = [d newTemporalScalerWithDevice:D]; if (!s) { say(nil, @"MetalFX"); return NULL; } s.depthReversed = YES; return keep(s);
@@ -221,5 +222,10 @@ void *mt_fx_between(void *larger, uint32_t w, uint32_t h, uint32_t to_w, uint32_
     id<MTLFXFrameInterpolator> s = [d newFrameInterpolatorWithDevice:D]; if (!s) { say(nil, @"MetalFX, frame generation"); return NULL; } s.depthReversed = YES; return keep(s);
 } }
 void mt_fx_between_go(void *p, const View *v) { @autoreleasepool {
-    id<MTLFXFrameInterpolator> s = obj(p); id<MTLTexture> c = obj(v->colour), m = obj(v->motion); close_(); s.colorTexture = c; s.prevColorTexture = obj(v->before); s.depthTexture = obj(v->depth); s.motionTexture = m; s.outputTexture = obj(v->out); s.motionVectorScaleX = m.width; s.motionVectorScaleY = m.height; s.deltaTime = v->ms / 1000; s.nearPlane = v->near; s.farPlane = 100000; s.fieldOfView = v->angle * 57.29578f; s.aspectRatio = (float)c.width / c.height; s.jitterOffsetX = v->jitter[0]; s.jitterOffsetY = v->jitter[1]; s.shouldResetHistory = v->fresh; s.fence = F; [s encodeToCommandBuffer:C];
+    id<MTLFXFrameInterpolator> s = obj(p); id<MTLTexture> c = obj(v->colour), m = obj(v->motion); close_(); s.colorTexture = c; s.prevColorTexture = obj(v->before); s.depthTexture = obj(v->depth); s.motionTexture = m; s.outputTexture = obj(v->out); s.motionVectorScaleX = m.width; s.motionVectorScaleY = m.height; s.deltaTime = v->ms / 1000; s.nearPlane = v->near; s.farPlane = 100000; s.fieldOfView = v->angle * 57.29578f; s.aspectRatio = (float)c.width / c.height; s.jitterOffsetX = v->jitter[0]; s.jitterOffsetY = v->jitter[1]; s.shouldResetHistory = v->fresh;
+    if (@available(macOS 27.0, *)) { // without them it takes the road that comes out from under a car for a part of the car
+        const float *r = v->right, *u = v->up, *a = v->ahead, *e = v->at; float fy = 1 / tanf(v->angle / 2); simd_float4x4 w; for (int i = 0; i < 3; i++) w.columns[i] = simd_make_float4(r[i], u[i], -a[i], 0); w.columns[3] = simd_make_float4(-(r[0] * e[0] + r[1] * e[1] + r[2] * e[2]), -(u[0] * e[0] + u[1] * e[1] + u[2] * e[2]), a[0] * e[0] + a[1] * e[1] + a[2] * e[2], 1);
+        s.worldToViewMatrix = w; s.viewToClipMatrix = (simd_float4x4){{ {fy / s.aspectRatio, 0, 0, 0}, {0, fy, 0, 0}, {0, 0, 0, -1}, {0, 0, v->near, 0} }};
+    }
+    s.fence = F; [s encodeToCommandBuffer:C];
 } }
