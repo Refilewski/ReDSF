@@ -1,11 +1,11 @@
 # Builds the engine for every system on GitHub's machines and runs the tests that need neither the game nor a graphics card.
 # Nothing of the game and nothing of NVIDIA or AMD is there, so these programs have no DLSS. Started by hand (Actions, "Run workflow").
-# GitHub often has no free Mac. Only the shaders need one: shaders_from takes them from an earlier run instead (kept for 14 days); it stops when anything in src/shaders or build.rs changed since.
+# shaders_from saves time: it takes the shaders from an earlier run instead of compiling them (kept for 14 days); it stops when anything in src/shaders or build.rs changed since.
 name: build
 on:
   workflow_dispatch:
     inputs:
-      shaders_from: { description: "Number of an earlier run with the same shaders (empty: compile them on a Mac)", required: false, default: "" }
+      shaders_from: { description: "Number of an earlier run with the same shaders (empty: compile them)", required: false, default: "" }
 permissions:
   contents: read
   actions: read # the shaders of an earlier run
@@ -14,13 +14,18 @@ defaults:
     shell: bash
     working-directory: rebase/engine
 jobs:
-  shaders: # once for all: the same files everywhere. On a Mac, because Homebrew has the newest glslc: the one of Ubuntu 24.04 fails with "OpSampledImage ... different basic block"
+  shaders: # once for all: the same files everywhere. With the glslc of the Vulkan SDK that is used here too: the one of Ubuntu 24.04 fails with "OpSampledImage ... different basic block". No longer on a Mac: GitHub often has none free (the user, 2026-12-29)
     if: inputs.shaders_from == ''
-    runs-on: macos-latest
+    runs-on: windows-latest
+    env: { SDK: 1.4.370.0, SUM: 05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102 }
     steps:
       - uses: actions/checkout@v4
-      - run: brew install shaderc && glslc --version
-      - run: cargo check --release --locked --features vulkan # without it a Mac makes only its own shaders, for Metal, and none for the others
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/sdk.exe" "https://sdk.lunarg.com/sdk/download/$SDK/windows/vulkansdk-windows-X64-$SDK.exe"
+          echo "$SUM *$RUNNER_TEMP/sdk.exe" | sed 's|\\|/|g' | sha256sum -c -
+          "$RUNNER_TEMP/sdk.exe" --root "C:/VulkanSDK/$SDK" --accept-licenses --default-answer --confirm-command install
+          echo "VULKAN_SDK=C:/VulkanSDK/$SDK" >> "$GITHUB_ENV" && "C:/VulkanSDK/$SDK/Bin/glslc.exe" --version
+      - run: cargo check --release --locked
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: rebase/engine/target/spv, retention-days: 14 }
   same: # shaders of an earlier run: only from a run of ours that went well, and only when nothing that makes them changed since

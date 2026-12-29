@@ -68,6 +68,7 @@ How to work (resuming, testing in the game, finishing): the skill `driver-sf`. *
 - Search first, then read only the matching lines. No whole files over about 400 lines unless needed, no re-reading of unchanged files, no scan of the whole repository.
 - Never load into context: build output, binaries, game data, full decompiler dumps, `rebase/lib/driversf-forza/research` as a whole. Query them with a script and print only the answer.
 - Limit command output. **Not everything has to be tested** (the user, 2026-12-29): the AI chooses which tests the change needs, `test.py --changed` or single ones; all of them only when it thinks so itself. Say which were run and which not.
+- **Known errors are not checked again** (the user, 2026-12-29): a test that is known to fail and stands in `docs/TODO.md` (now `rust shift`) is not run or looked into anew, unless the change touches that very part. Name it as known in the answer and go on.
 - More than about 10 similar items: write a script.
 - Small edits. No unrequested refactors. Do not paste code that is already saved in a file.
 - Two failed attempts at the same fix: stop, write down what they showed, change the approach or ask.
