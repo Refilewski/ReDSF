@@ -61,8 +61,26 @@ fn frameworks(root: &Path) {
     run(Command::new("xcrun").args(["clang", "-c", "-O2", "-fobjc-arc", "-Wall", "-mmacosx-version-min=26.0"]).arg(&from).arg("-o").arg(dir.join("metal.o"))); let lib = dir.join("libdsfmetal.a"); let _ = fs::remove_file(&lib); run(Command::new("xcrun").args(["ar", "rcs"]).arg(&lib).arg(dir.join("metal.o")));
     println!("cargo:rustc-link-search=native={}", dir.display()); println!("cargo:rustc-link-lib=static=dsfmetal"); for f in ["Metal", "MetalFX", "QuartzCore", "AppKit", "Foundation", "CoreGraphics"] { println!("cargo:rustc-link-lib=framework={f}"); }
 }
+/// For the log (src/origin.rs): the commit, and which files of the engine were changed since. Without git, as in a downloaded zip, that is not known
+fn origin(root: &Path) {
+    println!("cargo:rerun-if-changed={}", root.join("src").display()); for v in ["GITHUB_ACTIONS", "GITHUB_REPOSITORY"] { println!("cargo:rerun-if-env-changed={v}"); }
+    let git = |a: &[&str]| Command::new("git").arg("-C").arg(root).args(a).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string());
+    for l in ["logs/HEAD", "logs/refs/remotes/origin/main"] { if let Some(h) = git(&["rev-parse", "--git-path", l]) { let h = root.join(h); if h.is_file() { println!("cargo:rerun-if-changed={}", h.display()); } } }
+    const OURS: &str = "refilewski/redsf"; let (hub, whose) = (env::var("GITHUB_ACTIONS").is_ok(), env::var("GITHUB_REPOSITORY").unwrap_or_default()); let by = if hub { format!("built by GitHub for {whose}") } else { "built on somebody's own computer".into() };
+    let what = match git(&["rev-parse", "--short=10", "HEAD"]) {
+        None => "UNKNOWN whether the code is the original: source without git".into(),
+        Some(c) => {
+            let l: Vec<String> = git(&["status", "--porcelain", "--untracked-files=all", "--", "src", "build.rs", "Cargo.toml", "Cargo.lock"]).unwrap_or_default().lines().filter_map(|l| l.get(3..)?.rsplit('/').next().map(|n| n.trim_matches('"').to_string())).collect();
+            // published: the commit is in our repository on GitHub, as far as this copy of it knows
+            let ours: Vec<String> = git(&["remote", "-v"]).unwrap_or_default().lines().filter_map(|l| { let mut w = l.split_whitespace(); let (n, u) = (w.next()?, w.next()?.to_lowercase()); let u = u.trim_end_matches('/').trim_end_matches(".git"); (u.ends_with(&format!("github.com/{OURS}")) || u.ends_with(&format!("github.com:{OURS}"))).then(|| format!("{n}/")) }).collect();
+            let published = hub && whose.to_lowercase() == OURS || git(&["branch", "-r", "--contains", "HEAD"]).unwrap_or_default().lines().any(|b| ours.iter().any(|o| b.trim().starts_with(o.as_str())));
+            if !l.is_empty() { format!("MODIFIED code: commit {c}{}, {} files changed since: {}{}", if published { "" } else { " (not published in Refilewski/ReDSF)" }, l.len(), l[..l.len().min(12)].join(", "), if l.len() > 12 { " ..." } else { "" }) } else if published { format!("the ORIGINAL code, unchanged: commit {c} of Refilewski/ReDSF") } else { format!("MODIFIED code or not published yet: commit {c} is not in Refilewski/ReDSF") }
+        }
+    };
+    println!("cargo:rustc-env=DSF_BUILT={}", format!("{what}; {by}").replace(['\n', '\r'], " "));
+}
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()); println!("cargo:rerun-if-changed=build.rs"); shaders(&root); println!("cargo:rustc-check-cfg=cfg(metal)"); if metal() { println!("cargo:rustc-cfg=metal"); translate(&root); frameworks(&root); }
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()); println!("cargo:rerun-if-changed=build.rs"); origin(&root); shaders(&root); println!("cargo:rustc-check-cfg=cfg(metal)"); if metal() { println!("cargo:rustc-cfg=metal"); translate(&root); frameworks(&root); }
     // DLSS: NVIDIA's library, not in the repository; without it that part is left out (src/dlss.rs)
     println!("cargo:rustc-check-cfg=cfg(ngx)"); let sdk = root.join("nr/sdk"); println!("cargo:rerun-if-changed={}", sdk.display()); if env::var("TARGET").unwrap() == "x86_64-pc-windows-msvc" && sdk.join("nvsdk_ngx_s.lib").is_file() { println!("cargo:rustc-cfg=ngx"); println!("cargo:rustc-link-search=native={}", sdk.display()); }
     // build.ps1 makes this file from ../../docs/icon.ico; without it the program is built without an icon

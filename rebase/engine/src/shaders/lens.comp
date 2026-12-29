@@ -4,14 +4,16 @@
 // What a real camera does: things that move are smeared, things far from the point of focus are soft
 layout(local_size_x=8,local_size_y=8) in;
 layout(constant_id=0) const int WHAT=0; // 0 the picture, 1 the fastest movement in every tile, 2 the same with the tiles around it
-layout(push_constant,scalar) uniform Push { Frame f; uint src, to; float open, focus, wide; uint many, tiles, pad; }; // open: for how many frames the shutter stays open
+layout(push_constant,scalar) uniform Push { Frame f; uint src, to; float open, focus, wide; uint many, tiles, pad; }; // pad: without `wide` 1 means only the smear, the blur of the lens comes after it; with `wide` the largest circle there may be, as a float (a film: what is near the lens gets far softer than what is far away), 0: `wide` // open: for how many frames the shutter stays open
 bool car(ivec2 p){ return (texelFetch(texu[f.id],p,0).r&0x8000u)!=0 && texelFetch(tex2[f.depth],p,0).r>0.; }
-float soft(float z){ float far=z>0.?f.near/z:4000.; return (f.mode&FOCUS)==0?0.:clamp(abs(far-focus)/far-.25,0.,1.)*f.full.y/360.; }
+float soft(float z){ float far=z>0.?f.near/z:4000.; return (f.mode&FOCUS)==0||pad==1?0.:clamp(abs(far-focus)/far-.25,0.,1.)*f.full.y/360.; }
 // The photo mode: a real circle of blur, up to `wide` of the height. focus below 0: whatever is in the middle of the picture. What is nearer spreads over what is sharp, what is behind does not
 float away(ivec2 s){ float z=texelFetch(tex2[f.depth],s,0).r; return z>0.?f.near/z:4000.; }
-float ring(float far, float at){ return wide*f.full.y*clamp(abs(far-at)/far-.04,0.,1.); }
+float cap(){ return pad==0?wide:uintBitsToFloat(pad); }
+float ring(float far, float at){ return f.full.y*min(wide*max(abs(far-at)/far-.04,0.),cap()); }
 void photo(ivec2 p, vec2 q, ivec2 c, ivec2 top){
-  int N=int(many); float at=focus<0.?away(ivec2(f.size*.5)):focus, far=away(c), own=ring(far,at), most=wide*f.full.y; vec3 sum=textureLod(TEX(src,SMOOTH),q,0.).rgb; float n=1., e=dots(f,p,9u).x;
+  int N=int(many); float at=focus<0.?away(ivec2(f.size*.5)):focus, far=away(c), own=ring(far,at), most=cap()*f.full.y; vec3 sum=textureLod(TEX(src,SMOOTH),q,0.).rgb; float n=1., e=dots(f,p,9u).x;
+  if(pad!=0){ float need=own; for(int i=0;i<24;i++){ float d=sqrt((float(i)+e)/24.)*most, a=float(i)*2.39996+e*6.2832; float r=ring(away(clamp(ivec2((q+vec2(cos(a),sin(a))*d/f.full)*f.size),ivec2(0),top)),at); if(r>=d) need=max(need,r); } most=min(most,need+1.); } // the points go only as far as something here spreads
   for(int i=0;i<N;i++){ float d=sqrt((float(i)+e)/float(N))*most, a=float(i)*2.39996+e*6.2832; vec2 u=q+vec2(cos(a),sin(a))*d/f.full; ivec2 s=clamp(ivec2(u*f.size),ivec2(0),top); float there=away(s), r=ring(there,at); if(there>far) r=min(r,own); sum+=mix(sum/n,textureLod(TEX(src,SMOOTH),u,0.).rgb,smoothstep(d-.5,d+.5,r)); n+=1.; }
   imageStore(img2[to],p,vec4(sum/n,1.));
 }

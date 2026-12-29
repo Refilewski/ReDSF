@@ -30,7 +30,7 @@ The graphics mod for the original game is not here any more (`ROOT/../ReDSF-mod`
 
 | Changed | Run |
 |---|---|
-| rebase | `python rebase/test.py --changed`; the engine's picture also `python rebase/compare/shots.py` and look at its sheet |
+| rebase | what the change needs, by your own choice (`AGENTS.md`, "Working within limits"): `python rebase/test.py --changed` or single tests; the engine's picture also `python rebase/compare/shots.py` and look at its sheet |
 | names, documents | `python tools/dev.py check` |
 
 4. Commit and push only with the user's consent, after `dev.py check`.
@@ -45,7 +45,7 @@ The graphics mod for the original game is not here any more (`ROOT/../ReDSF-mod`
 
 ### A release
 
-`python rebase/release.py` (version in `engine/Cargo.toml`), `python rebase/engine/check_first_start.py`, all tests, commit and push, then `gh release create v<version> <zip>`, then `python tools/redsf_bot.py --send` (`#download` on Discord follows the latest release). Only with the user's consent. Never the packed exe with the game inside (`--pack`), `hd/` or `nr/`.
+`python rebase/release.py` (version in `engine/Cargo.toml`), `python rebase/engine/check_first_start.py`, all tests, commit and push, then `gh release create v<version> <zip>`, then `python tools/redsf_bot.py --send` (`#download` on Discord follows the latest release). Commit and push before the build, otherwise the logs of the release call its code MODIFIED (`origin.rs`). Only with the user's consent. Never the packed exe with the game inside (`--pack`), `hd/` or `nr/`.
 
 ## 3. A test in the game
 
@@ -69,6 +69,7 @@ Partly chosen from the add-on `universal-modder` (MIT).
 
 - **How the game does it** (`docs/code.md`): `find` a word → `show` the object and its function → `uses` for the rest; no word: `first_calls`. A guess about a field is checked with `live` before it goes into the code.
   What is understood goes into `rebase/code/names.txt` in the same step, with a remark, and the address of the game's function beside our own code. Otherwise the next session pays for it again.
+- **DriverSFDecomp feature by feature** (the user, 2026-12-29): it is not worked through as a whole. Before building something that the original has, look up its part (`python rebase/code/others.py word word` or `0xADDRESS`; the clone is `ROOT/../DriverSFDecomp`, start with `research/`). It only shows where to look: read each rule again in our own database or measure it (it has been wrong), otherwise mark it "from someone else's documentation, not confirmed". Copy no code, headers, lists or descriptions, also not translated line by line; own words, xob0t named as the source. What is confirmed goes into `names.txt` and the document in the same step.
 - **Read, do not guess**: the reference is the game's code, its data or a measurement in the running game. The same mistake three times: stop, write down what is known and change the approach.
 - **Physics**: before a number from the game goes into the code, find its unit, its **meaning** and where `Driver.exe` uses it. Traps: damping as a coefficient and not a fraction; the middle of the wheel instead of where the tyre touches; suspension travel different down and up.
   Measure first, then change one constant at a time and drive the same route. The game counts in float32 (`0.2f` is not `0.2`), and controls may work only in the next beat.

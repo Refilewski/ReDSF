@@ -230,6 +230,7 @@ Things found on the way, in the files, in `Driver.exe` and in the running game. 
 |---|---|---|
 | [dsf-enhanced](https://github.com/xob0t/dsf-enhanced) by xob0t | the parser of the city, the helper that runs DLSS 5 | MIT |
 | [driversf-forza](https://github.com/xob0t/driversf-forza) by xob0t | parsers and documentation of the cars, their sounds and the traffic | MIT |
+| [DriverSFDecomp](https://github.com/xob0t/DriverSFDecomp) by xob0t | where to look in the original program; nothing of it is copied | none, read only |
 | [ambientCG](https://ambientcg.com) | roughness of roads and walls in Modern | CC0 1.0 |
 | [Input Prompts](https://kenney.nl/assets/input-prompts) by Kenney | pictures of the buttons of a pad | CC0 1.0 |
 | [Lua 5.1.2](https://www.lua.org) | running the game's scripts | MIT |

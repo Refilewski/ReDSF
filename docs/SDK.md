@@ -8,6 +8,11 @@ Written on 2026-12-29. What a mod is and what each of its files says: `MODS.md`.
 | `mod.bat check` | reads all mods, or the one that is named, and says what is wrong: names and formats of textures, numbers the game does not have, lines that are not understood, broken cars. Exit code 1 when something is |
 | `mod.bat cars` | all cars of the game with their numbers |
 | `mod.bat handling 62` | what car 62 drives with: first the names, then every number that is not 0 |
+| `mod.bat film` | the example films |
+| `mod.bat film new NAME EXAMPLE` | a copy of an example, to change |
+| `mod.bat film check NAME` | is the film written well, and when each shot begins |
+| `mod.bat film look NAME` | a small picture of the middle of each shot, `NAME-1.png` and so on |
+| `mod.bat film record NAME` | the film as an MP4; needs `ffmpeg` on the PATH |
 | `mod.bat textures 62 FOLDER png` | the pictures of car 62 out of your own copy, each with its number as name, also as PNG to look at |
 | `mod.bat textures city FOLDER` | the same for the city: the 178 shared pictures, 45 MB. The ground and walls that belong to one part of the city only are not among them |
 
@@ -25,8 +30,34 @@ The game is only read. The program refuses to write pictures into its folder.
 
 Cars are made by **uni-ReDSF**, a program in a repository of its own: out of Assetto Corsa, BeamNG.drive, cars of mods for Grand Theft Auto V, Forza (Horizon 2; others written but not tried on a real car), or out of a model of your own (`.obj` from Blender; its `docs/own-car.md` says how to name things). It writes a whole mod. Beside the car lies `cars/NAME.specs`: what it weighs, its engine and gears in real units, as text you can change; ReDSF makes the handling from it (`MODS.md`). `mod.bat check` shows the car's number, which `handling.txt` can use. The format for other tools: `FORMATS.md`, "Cars of mods".
 
+## A film
+
+A film is one text file, `NAME.film`, in the folder `films` (in the program: the editor, "Folder with the films"). It holds the whole scene: how the cars drive, who else is there, what happens at which second, and the cameras. Nothing of the game is in it, so the file alone can be passed on: whoever has the game gets the same film.
+
+1. `mod.bat film new first meeting`. The five examples: `chase` (two police cars), `meeting` (a parked car, open doors, people), `compare` (upright, the look of 2011 beside Modern, night and rain), `camera` (rails, focus, dolly zoom, crane), `scene` (a cutscene of the game, cut anew).
+2. `mod.bat film look first`. The program makes the drives first, about 10 s each, then the pictures.
+3. Change the text and look again. A changed line `drive` needs a new name for the drive: one that is there is never written over.
+4. `mod.bat film record first`, or open the film in the editor.
+
+| Line | What it says |
+|---|---|
+| `drive a at=x,z,heading car=62 seconds=17 wild=0.3 traffic=16 people=0` | the program drives by itself and keeps it as `a`; `place=1` instead of `at`; also `body`, `paint`. `wild` 0 is calm, 1 sideways |
+| `drive b after=a gap=12 car=271 seconds=17` | behind the car of `a`, in the same traffic. `after=a,c` avoids both |
+| `take a` | the drive the film is about; the seconds of shots and cues are those of this drive |
+| `take scene:66` | a cutscene of the game instead of a drive, read from the copy of whoever draws the film. `mod.bat film scenes` lists all 88, with a number its cameras and cars. `cam=game` is the game's camera, `on=car9` another car of the scene. No `shot` at all: the whole scene. People on foot, faces and voices are missing |
+| `actor cop take=b`, `actor red car=171 at=x,z,heading`, `actor ann person=3 at=x,z,heading` | a car that drives, a parked one, somebody on foot |
+| `by=second,left,ahead,turn` instead of `at` | beside the place where the car of the film is at that second; right is below 0. For somebody on foot `walk` and `face` then count from there too |
+| `cue 1 red open left 0.8` | at second 1; also `shut`, `blink`, `siren on`, `brake on`, `horn`, `walk 1,2 3,4 speed=1.4`, `face 90`, `act NAME` |
+| `shot from=3 to=6 speed=1,0.3,1 cam=side on=ann` | a shot; lists are values it goes through; `on`: whom the camera follows; `loose=1`: it does not turn with them |
+| `change 4 fade 1.5 hour=night weather=rain` | from second 4 of the film; `cut`, `fade` or `wipe` |
+| `size`, `fps`, `style`, `against`, `split`, `music` and the rest | the picture and the sound |
+
+Every word stands at the top of `rebase/engine/src/film.rs`, `cast.rs` and `recipe.rs`; `ReDSF.exe --cast` lists cars, people and animations. `#` begins a remark; the editor in the program does not keep remarks. With a mistake the program names the line.
+
+**The same line gives the same drive**, to the last byte (tried once, the same program on one computer). The name of the drive counts too. Another version of the program may drive differently: then look at the shots again, places given with `by=` move along.
+
 ## Passing a mod on
 
 Zip the folder. **What belongs in it is only what you made:** no untouched pictures of the game, no cars or pictures of other games or other people without their yes. A mod holds data only, so nobody can catch anything with it.
 
-**Tested:** three unit tests (`sdk::tests`), and every command by hand on 2026-12-29. **Missing:** models of things of the city, sounds, music, an order of the mods chosen by the player.
+**Tested:** three unit tests (`sdk::tests`), and every command by hand on 2026-12-29. Films: unit tests, `rebase/film/check_mcp.py`, the first four examples by eye, `mod.bat film` with one of them recorded (9.3 s of 1080p60 in 11 s); on Linux and macOS not tried. **Missing:** models of things of the city, sounds, music, an order of the mods chosen by the player.

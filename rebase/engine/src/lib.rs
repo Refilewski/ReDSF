@@ -1,5 +1,5 @@
 //! Driving in the city, rewritten from the former web version. `sim` parts do not touch the window or the graphics card.
-pub mod log;
+pub mod log; pub mod origin;
 pub mod math;
 pub mod json;
 pub mod png;
@@ -24,4 +24,4 @@ pub mod city; pub mod cull;
 pub mod carmodel;
 pub mod smoke; pub mod effects; pub mod debris; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod police; pub mod pilot; pub mod people; pub mod moves; pub mod props; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;
 pub mod hud; pub mod iris; pub mod progress; pub mod discord; pub mod telemetry;
-pub mod take; pub mod film;
+pub mod take; pub mod film; pub mod cast; pub mod recipe; pub mod cutscene; pub mod follow;

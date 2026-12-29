@@ -1,0 +1,14 @@
+# For TikTok: the look of 2011 on the left of a moving line, Modern on the right; night and rain come during the film
+size 1080x1920
+fps 60
+take NAME-lead
+style look=modern2 quality=best hour=day
+against look=original
+split swing
+labels 1
+drive NAME-lead at=-3045,-979,169 car=62 seconds=17 wild=0.3 traffic=16 people=0
+change 4 fade 1.5 hour=night
+change 8 wipe 1 weather=rain
+shot from=3 to=7 cam=chase
+shot from=7 to=11 cam=side
+shot from=11 to=15 cam=quarter

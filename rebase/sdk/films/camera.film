@@ -1,0 +1,12 @@
+# What the film camera can do: rails, a focus that is pulled, a dolly zoom, a crane, a camera on the door. 24 pictures a second like cinema
+# For the best picture: quality=film in the style, and the lines "samples 16" and "shutter 180". About a second of work for each picture in 4K
+size 1920x804
+fps 24
+take NAME-lead
+style look=modern2 quality=best hour=golden
+drive NAME-lead at=-3045,-979,169 car=62 seconds=21 wild=0.3 traffic=10 people=0
+shot from=3.5 to=6.5 cam=rail lens=50 stop=2.8
+shot from=6.5 to=9.5 cam=side lens=85 far=9 stop=2 focus=car,40,car
+shot from=9.5 to=12.5 cam=quarter angle=180 far=4,12 hold=1 ease=1 fov=60 shake=0
+shot from=12.5 to=15.5 cam=door stop=4
+shot from=15.5 to=19 cam=lift high=0.6,7 lens=28

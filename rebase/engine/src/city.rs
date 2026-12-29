@@ -3,7 +3,7 @@
 use crate::{collision::cell_key, cull::{self, Chunk, Cull, CHUNK, CMD}, gpu::*, jobs::{self, Jobs}, hd::{self, Slow}, map::{light, Map, ABOVE, Mesh, Shells, CELL}, math::*, pack::{from_half, Dds, Res, Uid}, relief, render::{f3, Go, PARTS}, spv, vk::*};
 use std::{collections::HashMap, sync::{mpsc::{channel, sync_channel, Receiver, Sender}, Arc}};
 
-const REACH: f64 = 900.; const KEEP: f64 = 1200.; // full detail: read closer than this, thrown away farther than that
+pub const REACH: f64 = 900.; const KEEP: f64 = 300.; // full detail: read closer than this (City::reach), thrown away when so much farther
 pub const PIECES: usize = 32; /// How many cars and people there can be besides the player's car
 pub const CROWD: usize = 192;
 const CARS: usize = (CROWD + 1) * PIECES / 3 + 1; // room for the cars and their parts in the list of pieces, three times
@@ -51,7 +51,7 @@ fn hold(held: &mut Vec<usize>, far: &[f64]) -> Vec<usize> {
 }
 struct Cell { min: [f64; 2], plain: [Piece; 2], near: Near } // plain: always there, only without the full detail
 
-pub struct City { /* solid things and ones with holes, for the maps of the sun */ cast: [Pipe; 2], /* cells whose ray structures the card measures, to press them, and since how many frames */ press: Option<(Vec<usize>, u32)>, loosened: Vec<usize>, wrecks: Vec<Option<Wreck>>, /* the squares the game would hold: `hold` */ held: Vec<usize>, /* cells read since the last look */ pub fresh: Vec<usize>, /* the street lamps */ heads: Vec<[f32; 3]>, beat: u32, cube: Option<Image>, solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
+pub struct City { /* how far away the full detail begins to be read */ pub reach: f64, /* solid things and ones with holes, for the maps of the sun */ cast: [Pipe; 2], /* cells whose ray structures the card measures, to press them, and since how many frames */ press: Option<(Vec<usize>, u32)>, loosened: Vec<usize>, wrecks: Vec<Option<Wreck>>, /* the squares the game would hold: `hold` */ held: Vec<usize>, /* cells read since the last look */ pub fresh: Vec<usize>, /* the street lamps */ heads: Vec<[f32; 3]>, beat: u32, cube: Option<Image>, solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
 
 /// The larger textures: read by a thread of their own, the one being sent, the ones already there
 struct Fine { back: Receiver<(Uid, Dds)>, now: Option<(Uid, Slow)>, tex: HashMap<Uid, u32> }
@@ -155,7 +155,7 @@ impl City {
         let list_ = map.lamps()?; let heads = list_.clone(); const N: usize = 320; let mut squares: Vec<Vec<u32>> = vec![vec![]; N * N]; for (i, p) in list_.iter().enumerate() { let at = |x: f32, d: f32| ((x + d) / 32.).floor() as i32 + 160; for z in at(p[2], -30.)..=at(p[2], 30.) { for x in at(p[0], -30.)..=at(p[0], 30.) { if (0..N as i32).contains(&x) && (0..N as i32).contains(&z) { squares[z as usize * N + x as usize].push(i as u32); } } } }
         let mut words: Vec<u32> = vec![]; let mut from = (N * N + 1) as u32; for s in &squares { words.push(from); from += s.len() as u32; } words.push(from); words.extend(squares.iter().flatten()); let lamps_at = words.len() as u32; words.extend(list_.iter().flatten().map(|x| x.to_bits())); let lamps = Buffer::new(words.len() as u64 * 4)?; g.write(&lamps, 0, bytes(&words)); g.wait();
         let sea_id = map.materials.iter().position(|m| m.path.starts_with("water/lowpolysea")).unwrap_or(0) as u32;
-        Ok(City { cast: { let own = |fs| g.graphics(&Look { vs: spv!("cast.vert"), fs, cull: false, ..Look::default() }); [own(spv!("cast.frag.solid"))?, own(spv!("cast.frag"))?] }, press: None, loosened: vec![], wrecks: (0..WRECKS).map(|_| None).collect(), held: vec![], fresh: vec![], heads, beat: 0, rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
+        Ok(City { reach: REACH, cast: { let own = |fs| g.graphics(&Look { vs: spv!("cast.vert"), fs, cull: false, ..Look::default() }); [own(spv!("cast.frag.solid"))?, own(spv!("cast.frag"))?] }, press: None, loosened: vec![], wrecks: (0..WRECKS).map(|_| None).collect(), held: vec![], fresh: vec![], heads, beat: 0, rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
             heights: map.materials.iter().find(|m| m.atlas()).and_then(|m| map.textures.get(&m.texture("g_texDiffuseMap")).copied()).map(|e| { let map = map.clone(); std::thread::spawn(move || relief::heights(&map.texture(e)?)) }), list: materials, own, srgb, fine: None, large: false, cells, at, map, jobs, send, back, asked: 0, kinds, pieces, lit: lit_buf, materials: mats, around, _around: hills, _plain: all, _pictures: pictures })
     }
     pub fn about(&self) -> String {
@@ -191,15 +191,15 @@ impl City {
     }
     /// Waits until everything closer than this is there. For the start and for jumps to another place
     pub fn settle(&mut self, eye: V3, reach: f64) -> Res<()> {
-        if reach > REACH { self.raise()?; }
-        self.stream(eye)?; while (0..self.cells.len()).any(|i| self.far(i, eye) < reach.min(REACH) && !matches!(self.cells[i].near, Near::Ready(..))) { if self.asked > 0 { let Ok((i, b)) = self.back.recv() else { break }; self.take(i, b)?; } self.send(usize::MAX)?; self.ask(eye); } Ok(())
+        if reach > self.reach { self.raise()?; }
+        self.stream(eye)?; while (0..self.cells.len()).any(|i| self.far(i, eye) < reach.min(self.reach) && !matches!(self.cells[i].near, Near::Ready(..))) { if self.asked > 0 { let Ok((i, b)) = self.back.recv() else { break }; self.take(i, b)?; } self.send(usize::MAX)?; self.ask(eye); } Ok(())
     }
     /// The squares the game itself would hold now. Things broken in one that drops out stand again: the game keeps what is broken only as long as the square (`Driver.exe` 0x5A4830, 0x5A2F50, 0x582C70)
     pub fn hold(&mut self, eye: V3) -> Vec<usize> { let far: Vec<f64> = (0..self.cells.len()).map(|i| self.far(i, eye)).collect(); hold(&mut self.held, &far) }
     fn ask(&mut self, eye: V3) {
-        for i in 0..self.cells.len() { if matches!(self.cells[i].near, Near::Ready(..)) && self.far(i, eye) > KEEP { self.cells[i].near = Near::None; } }
+        for i in 0..self.cells.len() { if matches!(self.cells[i].near, Near::Ready(..)) && self.far(i, eye) > self.reach + KEEP { self.cells[i].near = Near::None; } }
         while self.asked < 6 {
-            let next = (0..self.cells.len()).filter(|&i| matches!(self.cells[i].near, Near::None)).map(|i| (self.far(i, eye), i)).filter(|q| q.0 < REACH).min_by(|a, b| a.0.total_cmp(&b.0)); let Some((_, i)) = next else { return }; self.cells[i].near = Near::Asked; self.asked += 1;
+            let next = (0..self.cells.len()).filter(|&i| matches!(self.cells[i].near, Near::None)).map(|i| (self.far(i, eye), i)).filter(|q| q.0 < self.reach).min_by(|a, b| a.0.total_cmp(&b.0)); let Some((_, i)) = next else { return }; self.cells[i].near = Near::Asked; self.asked += 1;
             let (map, send, kinds) = (self.map.clone(), self.send.clone(), self.kinds.clone()); self.jobs.add(move || { let m = map.parted(i).unwrap_or_else(|e| { crate::log!("{e}"); Default::default() }); let _ = send.send((i, both(m, &kinds))); });
         }
     }

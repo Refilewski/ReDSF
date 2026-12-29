@@ -82,7 +82,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | Braking for a player who stands in the lane; driving on after a hit | measured | `WORLD.md`, "Traffic and people" |
 | When drivers use the horn, how often and how long | program | `WORLD.md`, "Sound" |
 | 73 people with their faces, clothes and skeletons, the game's walks, sprint and eight jumps aside | files | `WORLD.md`, "Traffic and people" |
-| Police: what starts a chase, how many cars, where new ones come from, when it ends | files | `WORLD.md`, "Police" |
+| Police: what starts a chase, how many cars, where new ones come from, when it ends (the program's finer rules, read 2026-12-29, are not in yet: `TODO.md` 1.5) | files | `WORLD.md`, "Police" |
 | **Ours:** how the cars keep their distance, change lanes and pass crossings; how patrol cars find their way, steer and ram | ours | `WORLD.md` |
 
 ## Interface
@@ -91,6 +91,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 |---|---|---|
 | Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
 | The small map: the game's own model of the streets, its camera, how it unfolds | files and measured at one place | `WORLD.md`, "Tokens, garages, money, the map" |
+| Cutscenes: the cameras, their cuts and shaking, and the cars with pedals, gears and sirens, as `take scene:66` in a film. The cameras are measured beside the running game on 11 scenes (`compare/scenes.py`); cars that drive by themselves there do so with the game's own driver (scenes 60, 65, 66: 0.1 to 1.1 m from the game's; scene 39 is not right yet); people, faces and sounds are missing | files and program | `FORMATS.md`, "Cutscenes"; `film.md` |
 | The game's letters, digits, words and plates | files | `FORMATS.md` |
 | The game's keys and pad buttons, read from the player's own files | files | `CONTROLS.md` |
 

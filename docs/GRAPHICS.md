@@ -61,6 +61,8 @@ Life in the city (traffic, pedestrians, a driver, things that break, moving sign
 
 ## Preset "Cinematic Ultra"
 
+For recordings it is there since 2026-12-29 as `quality=film` (`film.md`, "Film quality"); not in the menu, because it is no use for driving.
+
 A level above Max (`QUALITY` and `with_quality` in `render.rs`), for pictures and films rather than for driving. Add it when steps 1 to 3 are done; before that it would hardly differ from Max.
 
 | | Max now | The wish | Remarks |

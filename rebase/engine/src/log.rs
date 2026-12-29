@@ -35,7 +35,7 @@ pub fn start(kind: &str) {
     let path = dir.join(format!("{}-{:02}-{:02}_{:02}-{:02}-{:02}_{kind}_{id}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)); let Ok(file) = File::create(&path) else { return };
     if LOG.set(Log { file: Mutex::new(file), path }).is_err() { return; }
     note(&format!("ReDSF {}, {}, program {id}, started {}-{:02}-{:02} {:02}:{:02}:{:02}", env!("CARGO_PKG_VERSION"), if crate::bundle::whole() { "the game inside" } else { "the game beside" }, t.year, t.month, t.day, t.hour, t.minute, t.second));
-    note(&format!("asked for: {}", std::env::args().skip(1).collect::<Vec<_>>().join(" "))); for (k, v) in std::env::vars().filter(|v| v.0.starts_with("DSF_")) { note(&format!("{k}={v}")); }
+    note(&format!("code of ReDSF: {}", crate::origin::built())); note(&format!("asked for: {}", std::env::args().skip(1).collect::<Vec<_>>().join(" "))); for (k, v) in std::env::vars().filter(|v| v.0.starts_with("DSF_")) { note(&format!("{k}={v}")); }
     let window = kind == "window" && std::env::var_os("DSF_ASIDE").is_none(); THREAD.store(thread(), Relaxed); let old = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| {
         note(&format!("PANIC: {i}\n{}", here())); old(i); if thread() != THREAD.load(Relaxed) || TRIES.get() > 0 { return; } // somebody else deals with it
@@ -154,3 +154,10 @@ use stack::{here, of, thread, watch};
         let mut left: Vec<String> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(); left.sort(); fs::remove_dir_all(&d).unwrap(); assert_eq!(left.len(), KEPT - 1 + 3); assert!(left.contains(&"mine.log".into()) && left.contains(&"20 notes.txt".into()) && left[1].contains("film") && left[2].contains("10-00-06"), "{left:?}");
     }
 }
+
+/// Where the time of a recording goes: thousandths of a millisecond, added up by the parts themselves. `studio` tells them at the end
+pub static SPENT: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+#[derive(Clone, Copy)] pub enum Spent { Card, Copy, Queue, Blend, Encoder }
+pub fn spent<T>(on: Spent, work: impl FnOnce() -> T) -> T { let t = std::time::Instant::now(); let r = work(); SPENT[on as usize].fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed); r }
+/// Milliseconds a picture. Card and copy stop the drawing, and so does the queue when it is full; blend and encoder run beside it
+pub fn told(pictures: usize) -> String { let v: Vec<String> = SPENT.iter().map(|x| format!("{:.1}", x.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e3 / pictures.max(1) as f64)).collect(); format!("ms a picture: card {}, copy {}, waiting for the encoder {}; beside it: blend {}, encoder {}", v[0], v[1], v[2], v[3], v[4]) }

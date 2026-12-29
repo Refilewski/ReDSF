@@ -80,7 +80,7 @@ fn read(file: &Path, most: usize) -> Res<Vec<Figure>> {
     // skeletons
     let u = nonr.down(&s, &["UPCB"])?.read(&s)?.into_owned(); let mut bones: HashMap<[u8; 4], (Vec<(i32, V3)>, Vec<Arc<Gait>>)> = HashMap::new(); let moves = nonr.down(&s, &["AGRA"])?.read(&s)?.into_owned();
     for name in ["skel_if", "skel_im"] {
-        let a = crate::pack::find(&u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; let hang = hung(&u, name, 16)?; let gaits = (0..3).map(|k| Gait::new(&moves, &hang, name == "skel_if", k).map(Arc::new)).collect::<Res<Vec<_>>>()?; bones.insert(u[a + 0x28..a + 0x2C].try_into().unwrap(), (joints(&u, name, 16)?.into_iter().map(|q| (q.1, q.2)).collect(), gaits));
+        let a = crate::pack::find(&u, format!("{name}\0").as_bytes(), 0).ok_or("no skeleton")?; let hang = hung(&u, name, 16)?; let more = Arc::new(crate::moves::Clip::all(&moves, &hang)); let gaits = (0..3).map(|k| Gait::new(&moves, &hang, name == "skel_if", k, more.clone()).map(Arc::new)).collect::<Res<Vec<_>>>()?; bones.insert(u[a + 0x28..a + 0x2C].try_into().unwrap(), (joints(&u, name, 16)?.into_iter().map(|q| (q.1, q.2)).collect(), gaits));
     }
     let list = nonr.down(&s, &["PDMD"])?.read(&s)?.into_owned(); let (n, mut out) = (list.len().min(u32_(&list, 8) as usize), vec![]); let mut at = u32_(&list, 0) as usize;
     while at + 72 <= n && out.len() < most {
@@ -165,6 +165,8 @@ impl Walker {
     /// For the takes (take.rs)
     pub fn write(&self, o: &mut crate::take::Put) { o.id(self.id); o.n(self.look as f64); o.p(self.pos); o.v(self.z); o.n(self.fast); o.n(self.phase); }
     pub fn read(r: &mut crate::take::Get) -> Walker { Walker { id: r.id(), look: r.n() as usize, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: r.p(), z: r.v(), fast: r.n(), phase: r.n(), own: 1., off: 0., slip: [0.; 3], act: None, aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0. } }
+    /// Somebody in a film (cast.rs), put there anew for every picture
+    pub fn acts(id: u64, look: usize, y: f64, s: &crate::cast::Stand) -> Walker { let z = [s.way.sin(), 0., s.way.cos()]; Walker { id, look, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: [s.x, y, s.z], z, fast: s.fast, phase: s.phase, own: 1., off: 0., slip: [0.; 3], act: s.act.map(|(k, t)| Act { k, t, rate: 1., z, was: [0.; 3] }), aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0. } }
     pub fn between(&self, next: &Walker, part: f64) -> Walker { let mut w = self.clone(); if len(sub(next.pos, self.pos)) > 3. { return w; } w.pos = ease(self.pos, next.pos, part); w.z = norm(ease(self.z, next.z, part)); w.fast = mix(self.fast, next.fast, part); w.phase += (next.phase - self.phase).rem_euclid(std::f64::consts::TAU) * part; w }
 }
 pub struct Crowd { pub all: Vec<Walker>, /// As in Traffic

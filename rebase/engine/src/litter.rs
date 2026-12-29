@@ -20,8 +20,8 @@ impl Marks {
         if self.all.len() >= MOST { self.all.pop_front(); } self.all.push_back(Strip { a: o.at, b: at, sa: from, sb: side, ka: o.k, kb: k, s: o.s }); self.open.insert(key, Open { at, side, k, s: o.s + far, fresh: false });
     }
     /// The player's wheels. The game marks the road where the tyre smokes: more than 0.1 of its own number
-    pub fn wheels(&mut self, car: &Vehicle, snow: bool) { // in snow every wheel leaves a track, a deeper one when it slides
-        for (i, w) in car.wheels.iter().enumerate() { let k = if snow { if w.touch && w.ground.is_some() { 0.55 + 0.45 * clamp(w.smoke, 0., 1.) } else { 0. } } else { match w.ground { Some(g) if w.touch && g.kind == 5 && w.smoke > 0.1 => 0.25 + 0.75 * w.smoke, _ => 0. } }; self.touch(0, i, w.spot.unwrap_or(car.pos), w.ground.map_or([0., 1., 0.], |g| g.n), 0.105, if w.spot.is_some() { k } else { 0. }); }
+    pub fn wheels(&mut self, who: u64, car: &Vehicle, snow: bool) { // in snow every wheel leaves a track, a deeper one when it slides
+        for (i, w) in car.wheels.iter().enumerate() { let k = if snow { if w.touch && w.ground.is_some() { 0.55 + 0.45 * clamp(w.smoke, 0., 1.) } else { 0. } } else { match w.ground { Some(g) if w.touch && g.kind == 5 && w.smoke > 0.1 => 0.25 + 0.75 * w.smoke, _ => 0. } }; self.touch(who, i, w.spot.unwrap_or(car.pos), w.ground.map_or([0., 1., 0.], |g| g.n), 0.105, if w.spot.is_some() { k } else { 0. }); }
     }
     /// Another car that slides after a hit
     pub fn slide(&mut self, land: &dyn Land, c: &crate::traffic::Other) {

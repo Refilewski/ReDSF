@@ -1,0 +1,11 @@
+# A cutscene of the game, drawn by our engine from your own copy: the game's cameras and cars. All of them with numbers and names: mod.bat film scenes
+# Without a line "shot" it is the whole scene. Write shots to cut it anew: cam=game is the game's camera at that second, every other camera works too, on=car9 follows another car of the scene
+# Not there: people on foot, the parts that the game plays as a film with actors, their voices
+size 1920x1080
+fps 60
+take scene:66
+style look=modern2 quality=best
+shot from=0 to=8.06 cam=game
+shot from=8.06 to=11.9 speed=0.7 cam=wheel
+shot from=12 to=21.34 cam=game
+shot from=21.5 to=27.4 cam=drone

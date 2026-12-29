@@ -40,7 +40,7 @@ layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   vec3 c2; uint carCell; vec3 c3; float relief; vec4 paint; vec4 coat;    // paint: power, bias, reflection, its power; coat: sheen, its power
   uint albedo, normal, baked, motion, id, depth, noise, colour;    // pictures of this frame
   vec3 rxOld; uint depthOld; vec3 ryOld; uint normalOld; vec3 rzOld; uint blue; // the last frame
-  uint shadow, bounce, shaft, detail;                              // finished light from the rays; how many rays, 0 to 3
+  uint shadow, bounce, shaft, detail;                              // finished light from the rays; how many rays, 0 to 3; 4: a film
   vec4 set0, set1, set2, set3;                                     // strengths of the effects, see render.rs
   Air air; Veil veil[2]; float veilMix;                            // clouds a moment ago and now
   uint scene;                                                      // the last picture before the picture effects, small; NONE: there is none

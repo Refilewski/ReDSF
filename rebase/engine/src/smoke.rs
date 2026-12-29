@@ -17,14 +17,14 @@ const TRAIL: f64 = 0.1;
 const EXHAUST: [[f64; 8]; 2] = [[22., 0.06, 0.01, 2., 0.5, 0.3, 0.1, 0.149], [2., 0.10, 0.05, 4., 1., 1.2, 0.2, 0.0314]];
 /// It is seen up to this far, m (visibleDistance)
 pub const SEEN: f64 = 40.;
-pub struct Smoke { /* from the exhausts: what is there, their picture and how much each pipe still owes */ gas: VecDeque<Puff>, haze: Image, owes: std::collections::HashMap<(u64, usize), [f64; 2]>, sparks: VecDeque<Spark>, line: Pipe, /* parts of a drop or a flake still owed: the hydrants, what falls off the car */ due: [f64; 3], pipe: Pipe, tex: Image, list: VecDeque<Puff>, owed: Vec<f64>, rnd: Random, dry: bool, /* seconds without a wheel on the road, how fast it fell */ air: (f64, f64), wave: f64 }
+pub struct Smoke { /* from the exhausts: what is there, their picture and how much each pipe still owes */ gas: VecDeque<Puff>, haze: Image, owes: std::collections::HashMap<(u64, usize), [f64; 2]>, sparks: VecDeque<Spark>, line: Pipe, /* parts of a drop or a flake still owed: the hydrants, what falls off the car */ due: [f64; 3], pipe: Pipe, tex: Image, list: VecDeque<Puff>, owed: Vec<f64>, /* the same for other cars of a film */ others: std::collections::HashMap<u64, Vec<f64>>, rnd: Random, dry: bool, /* seconds without a wheel on the road, how fast it fell */ air: (f64, f64), wave: f64 }
 impl Smoke {
     pub fn new(img: &png::Image, haze: &png::Image) -> Res<Smoke> {
         let pipe = gpu().graphics(&Look { vs: if gpu().ray { spv!("smoke.vert.rays") } else { spv!("smoke.vert") }, fs: spv!("smoke.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?;
         let line = gpu().graphics(&Look { vs: spv!("spark.vert"), fs: spv!("spark.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?;
-        Ok(Smoke { gas: VecDeque::new(), haze: Image::picture(haze.w, haze.h, &haze.px, RGBA8, false)?, owes: Default::default(), sparks: VecDeque::new(), line, due: [0.; 3], pipe, tex: Image::picture(img.w, img.h, &img.px, RGBA8, false)?, list: VecDeque::new(), owed: vec![], rnd: Random(0x2545F4914F6CDD1D), dry: true, air: (0., 0.), wave: 0. })
+        Ok(Smoke { gas: VecDeque::new(), haze: Image::picture(haze.w, haze.h, &haze.px, RGBA8, false)?, owes: Default::default(), sparks: VecDeque::new(), line, due: [0.; 3], pipe, tex: Image::picture(img.w, img.h, &img.px, RGBA8, false)?, list: VecDeque::new(), owed: vec![], others: Default::default(), rnd: Random(0x2545F4914F6CDD1D), dry: true, air: (0., 0.), wave: 0. })
     }
-    pub fn clear(&mut self) { self.gas.clear(); self.owes.clear(); self.list.clear(); self.sparks.clear(); }
+    pub fn clear(&mut self) { self.gas.clear(); self.owes.clear(); self.others.clear(); self.list.clear(); self.sparks.clear(); }
     /// Metal hits something: sparks fly from there. how: the push in N s, as for the sound; along: the speed of the thing that hits
     /// Two effects of the game together (`SfxParticles.fchunk`, both called Collision_Car_Sparks): orange drops that live 0.15 to 0.35 s and are pulled down with 20 m/s², and streaks of 0.02 to 0.06 s at 30 to 50 m/s whose dotted trail stays 0.1 s. How many and which way is ours, after a film of the game
     pub fn strike(&mut self, at: V3, how: f64, along: V3, floor: f64) {
@@ -60,6 +60,11 @@ impl Smoke {
     pub fn step(&mut self, car: &Vehicle, dt: f64) {
         if dt <= 0. { return; }
         if car.down == 0 { self.air = (self.air.0 + dt, car.vel[1]); } else { let (t, fell) = std::mem::take(&mut self.air); if t > 0.35 && fell < -2. && self.dry && car.afloat <= 0. { let much = clamp(-fell / 9., 0.2, 1.); let vel = car.vel; for p in car.wheels.iter().filter_map(|w| w.spot).collect::<Vec<_>>() { self.dust(p, much * 0.6, 0.3, vel); } } }
+        self.tyres(car, dt); self.go_on(dt);
+    }
+    /// The tyres of another car, in a film
+    pub fn also(&mut self, id: u64, car: &Vehicle, dt: f64) { if dt <= 0. { return; } let own = std::mem::replace(&mut self.owed, self.others.remove(&id).unwrap_or_default()); self.tyres(car, dt); let its = std::mem::replace(&mut self.owed, own); self.others.insert(id, its); }
+    fn tyres(&mut self, car: &Vehicle, dt: f64) {
         let r = &mut self.rnd; self.owed.resize(car.wheels.len(), 0.);
         for (w, owed) in car.wheels.iter().zip(&mut self.owed) {
             let much = if w.touch && w.ground.is_some_and(|g| g.kind == 5) && w.smoke > 0.1 { w.smoke } else { 0. }; let Some(spot) = w.spot.filter(|_| much > 0.) else { *owed = 0.; continue };
@@ -72,6 +77,9 @@ impl Smoke {
                     turn: r.next() * 6.3, spin, kind: (r.next() * 4.).floor(), a: 0.1 + 0.3 * much, fall: 0. });
             }
         }
+    }
+    /// What is in the air already
+    fn go_on(&mut self, dt: f64) {
         let drag = (-1.6 * dt).exp();
         for q in &mut self.list { q.t += dt; q.turn += q.spin * dt; q.v[0] *= drag; q.v[2] *= drag; q.v[1] -= q.fall * dt; q.p = add(q.p, q.v, dt); }
         for q in &mut self.sparks { q.t += dt; if q.streak { continue; } q.v[1] -= 20. * dt; let k = (-0.9 * dt).exp(); q.v = mulk(q.v, k); q.p = add(q.p, q.v, dt); if q.p[1] < q.floor + 0.01 && q.v[1] < 0. { q.p[1] = q.floor + 0.01; q.v = [q.v[0] * 0.6, -q.v[1] * 0.42, q.v[2] * 0.6]; } }

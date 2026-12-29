@@ -363,6 +363,18 @@ Points | Points | Punkte | Punti | Точки | Puntos | Punkty
 Always looks at the car | Regarde toujours la voiture | Schaut immer zum Auto | Guarda sempre l'auto | Всегда смотрит на машину | Siempre mira al coche | Zawsze patrzy na samochód
 Only the first point | Seulement le premier point | Nur der erste Punkt | Solo il primo punto | Только первая точка | Solo el primer punto | Tylko pierwszy punkt
 Shake of the hand | Tremblement de la main | Wackeln der Hand | Tremolio della mano | Дрожание руки | Temblor de la mano | Drżenie ręki
+On rails by the road | Sur rails au bord de la route | Auf Schienen am Straßenrand | Su binari a bordo strada | На рельсах у дороги | Sobre raíles junto a la calle | Na szynach przy drodze
+Crane by the road | Grue au bord de la route | Kran am Straßenrand | Gru a bordo strada | Кран у дороги | Grúa junto a la calle | Żuraw przy drodze
+Held in the hand | Tenue à la main | In der Hand gehalten | Tenuta in mano | В руках | En la mano | Trzymana w ręce
+On the door | Sur la portière | An der Tür | Sulla portiera | На двери | En la puerta | Na drzwiach
+On the body, by the wheel | Sur la carrosserie, près de la roue | An der Karosserie, beim Rad | Sulla carrozzeria, vicino alla ruota | На кузове, у колеса | En la carrocería, junto a la rueda | Na karoserii, przy kole
+On the bonnet, at the driver | Sur le capot, vers le conducteur | Auf der Haube, zum Fahrer | Sul cofano, verso il guidatore | На капоте, на водителя | En el capó, hacia el conductor | Na masce, na kierowcę
+Rails along the road | Rails le long de la route | Schienen entlang der Straße | Binari lungo la strada | Рельсы вдоль дороги | Raíles a lo largo de la calle | Szyny wzdłuż drogi
+Aperture | Ouverture | Blende | Apertura | Диафрагма | Apertura | Przysłona
+All sharp | Tout est net | Alles scharf | Tutto a fuoco | Всё резко | Todo nítido | Wszystko ostre
+Leans | Inclinaison | Neigung | Inclinazione | Наклон | Inclinación | Przechył
+Starts and stops gently | Démarre et s'arrête en douceur | Fährt sanft an und hält sanft | Parte e si ferma dolcemente | Плавно начинает и останавливается | Empieza y se detiene con suavidad | Łagodnie rusza i staje
+The car keeps its size (dolly zoom) | La voiture garde sa taille (travelling compensé) | Das Auto bleibt gleich groß (Dolly-Zoom) | L'auto mantiene la grandezza (dolly zoom) | Размер машины не меняется (долли-зум) | El coche mantiene su tamaño (dolly zoom) | Auto nie zmienia wielkości (dolly zoom)
 Change the film | Modifier le film | Film ändern | Modifica il film | Изменить фильм | Cambiar la película | Zmień film
 Cut here in two | Couper ici en deux | Hier teilen | Taglia qui in due | Разрезать здесь | Cortar aquí en dos | Przetnij tutaj na dwa
 A new shot after this one | Un nouveau plan après celui-ci | Neue Einstellung nach dieser | Nuova inquadratura dopo questa | Новый кадр после этого | Un plano nuevo después de este | Nowe ujęcie po tym
@@ -379,6 +391,7 @@ Drone behind | Drone derrière | Drohne dahinter | Drone alle spalle | Дрон 
 By the road | Au bord de la route | Am Straßenrand | A bordo strada | У дороги | Junto a la carretera | Przy drodze
 From afar | De loin | Aus der Ferne | Da lontano | Издалека | De lejos | Z daleka
 My own points | Mes propres points | Meine eigenen Punkte | I miei punti | Мои точки | Mis propios puntos | Moje własne punkty
+As in the game | Comme dans le jeu | Wie im Spiel | Come nel gioco | Как в игре | Como en el juego | Jak w grze
 {#} fps | {#} i/s | {#} Bilder/s | {#} fps | {#} кадр/с | {#} fps | {#} kl./s
 {#} fps ({#} shown) | {#} i/s ({#} affichées) | {#} Bilder/s ({#} gezeigt) | {#} fps ({#} mostrati) | {#} кадр/с (показано {#}) | {#} fps ({#} mostrados) | {#} kl./s (na ekranie {#})
 graphics card {#} ms | carte graphique {#} ms | Grafikkarte {#} ms | scheda grafica {#} ms | видеокарта {#} мс | tarjeta gráfica {#} ms | karta graficzna {#} ms
@@ -410,6 +423,9 @@ Enter: record | Entrée : enregistrer | Enter: aufnehmen | Invio: registra | Ent
 Esc: everything that can be set | Échap : tous les réglages | Esc: alles, was man einstellen kann | Esc: tutte le impostazioni | Esc: все настройки | Esc: todo lo que se puede ajustar | Esc: wszystkie ustawienia
 Ready: {} | Prêt : {} | Fertig: {} | Pronto: {} | Готово: {} | Listo: {} | Gotowe: {}
 Not recorded: {} | Non enregistré : {} | Nicht aufgenommen: {} | Non registrato: {} | Не записано: {} | No grabado: {} | Nie nagrano: {}
+Making the drives of the film {}. It opens by itself | Création des trajets du film {}. Il s'ouvrira tout seul | Die Fahrten des Films {} werden erstellt. Er öffnet sich von selbst | Creo i percorsi del film {}. Si aprirà da solo | Создаются поездки для фильма {}. Он откроется сам | Se están creando los recorridos de la película {}. Se abrirá sola | Powstają przejazdy filmu {}. Otworzy się sam
+The drives of this film could not be made: {} | Impossible de créer les trajets de ce film : {} | Die Fahrten dieses Films konnten nicht erstellt werden: {} | Impossibile creare i percorsi di questo film: {} | Не удалось создать поездки для этого фильма: {} | No se pudieron crear los recorridos de esta película: {} | Nie udało się zrobić przejazdów tego filmu: {}
+Wait until the work that is going on has ended | Attendez la fin du travail en cours | Warte, bis die laufende Arbeit fertig ist | Attendi la fine del lavoro in corso | Дождитесь окончания текущей работы | Espera a que termine el trabajo en curso | Poczekaj, aż skończy się trwająca praca
 The last minute is kept: {} | La dernière minute est gardée : {} | Die letzte Minute ist gesichert: {} | L'ultimo minuto è salvato: {} | Последняя минута сохранена: {} | Último minuto guardado: {} | Ostatnia minuta zachowana: {}
 J: make a film of it | J : en faire un film | J: einen Film daraus machen | J: fanne un film | J: сделать из неё фильм | J: hacer una película | J: zrób z niej film
 Point {#} of the camera at {#} s. Move on in time, fly on and press K again | Point {#} de la caméra à {#} s. Avancez dans le temps, volez plus loin et appuyez encore sur K | Kamerapunkt {#} bei {#} s. Geh in der Zeit weiter, flieg weiter und drück wieder K | Punto {#} della visuale a {#} s. Vai avanti nel tempo, vola e premi di nuovo K | Точка камеры {#} на {#} с. Сдвиньте время, летите дальше и снова нажмите K | Punto {#} de la cámara en {#} s. Avanza en el tiempo, vuela y pulsa K otra vez | Punkt kamery {#} przy {#} s. Przesuń czas, poleć dalej i znów naciśnij K

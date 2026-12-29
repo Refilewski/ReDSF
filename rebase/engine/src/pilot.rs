@@ -25,11 +25,19 @@ impl Way {
     fn most(&self, i: usize, grip: f64, top: f64) -> f64 { let mut v = top; for k in 0..45 { let b = self.bend(i + k, 3).abs() / (3. * STEP); if b > 0.004 { v = v.min((grip / b + 2. * 6.5 * k as f64 * STEP).sqrt()); } } v }
 }
 
-pub struct Pilot { wild: f64, rnd: Random, way: Way, end: Option<(u32, f64, f64, f64)>, plan: Plan, since: usize, beat: usize, stuck: f64, back: f64, lost: f64, pub spent: f64, corner: (bool, f64), pub corners: [u32; 2] }
+pub struct Pilot { wild: f64, rnd: Random, way: Way, end: Option<(u32, f64, f64, f64)>, plan: Plan, since: usize, beat: usize, stuck: f64, back: f64, lost: f64, pub spent: f64, corner: (bool, f64), pub corners: [u32; 2], /* behind another car of a film: the way is given, and how fast it may go now; where all others will be, every LOOK beats */ led: bool, pub limit: Option<f64>, pub known: Option<Vec<Vec<Thing>>> }
 impl Pilot {
     /// wild: 0 calm, 1 sideways round every corner that has room for it. name: another name, another way through the city
-    pub fn new(wild: f64, name: &str) -> Pilot { let seed = name.bytes().fold(0xCBF29CE484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001B3)); let mut rnd = Random(seed | 1); for _ in 0..8 { rnd.next(); } Pilot { wild, rnd, way: Way::default(), end: None, plan: CALM, since: 0, beat: 0, stuck: 0., back: 0., lost: 0., spent: 0., corner: (false, 0.), corners: [0; 2] } }
-    fn top(&self) -> f64 { 13. + 17. * self.wild }
+    pub fn new(wild: f64, name: &str) -> Pilot { let seed = name.bytes().fold(0xCBF29CE484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001B3)); let mut rnd = Random(seed | 1); for _ in 0..8 { rnd.next(); } Pilot { wild, rnd, way: Way::default(), end: None, plan: CALM, since: 0, beat: 0, stuck: 0., back: 0., lost: 0., spent: 0., corner: (false, 0.), corners: [0; 2], led: false, limit: None, known: None } }
+    /// Drives along these points, wherever the roads go, and stops at their end
+    pub fn after(&mut self, points: &[V3]) { let mut p: Vec<V3> = vec![]; for q in points { while let Some(l) = p.last().copied() { let d = sub(*q, l); let far = len(d); if far < STEP { break; } p.push(add(l, d, STEP / far)); } if p.is_empty() { p.push(*q); } } let n = p.len(); self.way = Way((0..n).map(|i| { let d = sub(p[(i + 1).min(n - 1)], p[i.saturating_sub(1)]); (p[i], norm([d[0], d[1], d[2] + if len(d) < 1e-6 { 1. } else { 0. }])) }).collect()); self.led = true; }
+    /// Metres of that way still ahead
+    pub fn left(&self) -> f64 { self.way.0.len() as f64 * STEP }
+    /// Does it think in this beat? Then `known` is wanted
+    pub fn thinks(&self) -> bool { self.beat % THINK == 0 }
+    /// The beats after now for which `known` says where everybody is
+    pub fn beats() -> impl Iterator<Item = usize> { (1..=FAR / LOOK).map(|k| k * LOOK) }
+    fn top(&self) -> f64 { self.limit.unwrap_or(13. + 17. * self.wild) }
     /// Has to be told every sixtieth of a second. walkers: people on foot
     pub fn drive(&mut self, r: &Roads, land: &(dyn Land + Sync), c: &Vehicle, traffic: &Traffic, walkers: &[Thing]) -> Input {
         const DT: f64 = 1. / 60.; self.follow(r, c.pos, norm([c.z[0], 0., c.z[2]]), DT); let v = c.speed(); if self.way.0.len() < 8 { return Input { brake: if v > 1. { 0.6 } else { 0. }, ..Input::default() }; }
@@ -40,7 +48,7 @@ impl Pilot {
     }
     /// Drops what lies behind and finds out how it goes on
     fn follow(&mut self, r: &Roads, pos: V3, flat: V3, dt: f64) {
-        if self.way.0.len() > 2 { let i = self.way.passed(0, pos); self.way.0.drain(..i); }
+        if self.way.0.len() > 2 { let i = self.way.passed(0, pos); self.way.0.drain(..i); } if self.led { return; }
         let astray = self.way.0.first().is_none_or(|w| self.way.off(0, pos).abs() > 16. || dot(w.1, flat) < -0.2 || (w.0[1] - pos[1]).abs() > 8.); self.lost = if astray { self.lost + dt } else { 0. };
         if self.way.0.is_empty() || self.lost > 1.5 { self.lost = 0.; self.way.0.clear(); let mut best = 1e9; self.end = None; for (id, s) in r.around(pos[0], pos[2], if self.beat == 0 { 90. } else { 30. }) { if !r.drives(id) { continue; } let long = r.roads[id as usize].long; let mut s = s; for _ in 0..3 { let (p, t) = r.at(id, s); s = clamp(s + dot(sub(pos, p), t), 0., long); }
             let (p, t) = r.at(id, s); let along = dot(t, flat); let dir = if along < 0. { -1. } else { 1. }; let x = dot(sub(pos, p), right(t)); let Some(l) = r.lane(id, s, if dir > 0. { 1 } else { 2 }, x) else { continue }; let q = sub(r.beside(id, s, l.mid).0, pos); if q[1].abs() > 6. { continue; } let cost = len(q) + 25. * (1. - along.abs()); if cost < best { best = cost; self.end = Some((id, s, l.mid, dir)); } } }
@@ -54,7 +62,7 @@ impl Pilot {
     fn think(&mut self, r: &Roads, land: &(dyn Land + Sync), c: &Vehicle, traffic: &Traffic, walkers: &[Thing]) {
         // where the others will be, when we go on as we do now
         let me = |c: &Vehicle| Thing { at: add(c.pos, c.z, (c.lo[2] + c.hi[2]) / 2.), long: (c.hi[2] - c.lo[2]) / 2., wide: (c.hi[0] - c.lo[0]) / 2., z: c.z, vel: c.vel }; let mut mine = Vec::with_capacity(FAR); { let mut q = c.clone(); let mut i = 0; for k in 0..FAR { let input = act(&self.way, i, &self.plan, &q, self.since + k, self.top()); for _ in 0..4 { q.step(land, input); } i = self.way.passed(i, q.pos); mine.push(me(&q)); } }
-        let others = traffic.foretell(r, land, &mine, walkers, LOOK, 120.);
+        let others = self.known.take().unwrap_or_else(|| traffic.foretell(r, land, &mine, walkers, LOOK, 120.));
         let old = Plan { start: self.plan.start - self.since as f64 / 60., end: self.plan.end - self.since as f64 / 60., hand: self.plan.hand - self.since as f64 / 60., ..self.plan }; let mut all = vec![old];
         for side in [0., -2.2, 2.2, -4.4, 4.4] { for pace in 0..3 { all.push(Plan { side, pace, ..CALM }); } } let mut n = || self.rnd.next(); let v = len(c.vel);
         // the next bend worth a slide

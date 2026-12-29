@@ -1,0 +1,20 @@
+# A parked car with open doors and people beside a road; the Challenger drives past them. Places are counted from the car (by=), so it works anywhere
+size 1920x1080
+fps 60
+take NAME-lead
+style look=modern2 quality=best hour=golden
+drive NAME-lead at=-4265,1248,103 car=62 seconds=12 wild=0.2 traffic=12 people=12
+
+# by=second,left,ahead,turn: beside the place where the car of the drive is at this second. Below 0 is right
+actor red car=171 by=5,-6.8,2,0
+actor ann person=3 by=5,-9.3,4,90
+actor bob person=1 by=5,-9.3,0,90
+cue 1 red open left 0.8
+cue 2 red open boot 1
+cue 0 red blink both
+cue 4 ann face 180
+cue 5.5 bob walk -9.3,6 speed=1.4
+
+shot from=1 to=3.5 cam=orbit angle=20,80 far=6 high=1 on=red stop=2.8
+shot from=3.5 to=6.5 speed=1,0.5,1 cam=side angle=150,210 loose=1 on=ann far=4 high=0.3 lens=35 stop=2 focus=car
+shot from=6.5 to=9 cam=crane

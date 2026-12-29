@@ -7,6 +7,8 @@ use std::{env, fs, path::{Path, PathBuf}};
 pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3, pub shell: Option<(V3, V3)>, pub hull: Vec<V3>, pub pipes: Vec<(V3, V3)> } // pipes: where the exhaust comes out and which way it blows; wheels: hub, radius; shell: the box the game uses in collisions; hull: the corners of the smaller boxes in it, which meet the ground
 
 const NEEDED: [&str; 10] = ["Install/MegaMesh.sp", "Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
+/// The game's files that are read, without the languages: for origin.rs
+pub fn read_from() -> Vec<&'static str> { NEEDED.iter().copied().filter(|f| !f.starts_with("Locale")).chain(["media/san_franciscoAI.fchunk", "Install/character_global.fchunk", "media/WWiseCollisions.fchunk", "Install/WWiseAmbient.sp"]).collect() }
 /// The first file of the game that is not there
 pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !crate::system::real(&p).is_file() }) }
 /// A file of the program itself: next to it, but for an application of macOS in the user's own folder, because an application is signed and is replaced as a whole

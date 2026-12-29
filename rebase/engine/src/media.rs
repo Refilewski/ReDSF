@@ -88,6 +88,11 @@ fn made(b: &[u8], loose: bool) -> Res<Made> {
     }
     Ok(Made { tables, names })
 }
+/// A table of the game's scripts that gives names to whole numbers. file: the end of the script's name
+pub fn numbers(game: &Path, file: &str, table: &str) -> Res<Vec<(String, i32)>> {
+    let b = Pack::open(&game.join("media/ScriptsLuaScripts.fchunk"))?.whole()?; let mut o = 0; let one = loop { let q = find(&b, format!("{file}\0").as_bytes(), o).ok_or(format!("no {file} in the scripts"))?; let from = q.saturating_sub(400); if let Some(h) = b[from..q].windows(5).rposition(|w| w == b"\x1bLuaQ") { break &b[from + h..]; } o = q + 4; };
+    guarded(file, || { let m = made(one, true)?; let t = *m.names.get(table).ok_or(format!("no {table}"))?; Ok(m.tables[t].iter().filter_map(|(k, v)| match v { Value::Text(v) => Some((k.clone(), v.parse().ok()?)), _ => None }).collect()) })
+}
 /// Shadows.lua: how much farther than 75 m towards the sun the game's shadow map starts, for every field of a grid over the city. More where tall buildings stand
 fn shades(b: &[u8]) -> Res<Vec<f32>> {
     let made = script(b)?; let t = *made.names.get("lightOffsetsTable").ok_or("no lightOffsetsTable")?; let mut out = vec![];

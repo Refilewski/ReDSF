@@ -8,7 +8,23 @@ ReDSF --mod cars                         the cars of the game and their numbers
 ReDSF --mod handling CAR                 the numbers a car drives with
 ReDSF --mod textures CAR FOLDER [png]    the pictures of a car, each with its number as name
 ReDSF --mod textures city FOLDER [png]   the shared pictures of the city
+ReDSF --mod film                         the example films
+ReDSF --mod film new NAME EXAMPLE        a copy of one, to change
+ReDSF --mod film scenes [SCENE]          the cutscenes of the game, or the cameras and cars of one
+ReDSF --mod film check NAME              is it written well, and when each shot begins
+ReDSF --mod film look NAME               a small picture of each shot; makes the drives it needs
+ReDSF --mod film record NAME             an MP4, needs ffmpeg
 png: also as PNG, to look at";
+/// Whole scenes as text: name and words. NAME in them becomes the name of the film, so that two films do not share their drives
+pub const FILMS: [(&str, &str); 5] = [("chase", include_str!("../../sdk/films/chase.film")), ("meeting", include_str!("../../sdk/films/meeting.film")), ("compare", include_str!("../../sdk/films/compare.film")), ("camera", include_str!("../../sdk/films/camera.film")), ("scene", include_str!("../../sdk/films/scene.film"))];
+/// The first line of an example says what it shows
+fn about(t: &str) -> &str { t.lines().next().unwrap_or("").trim_start_matches(['#', ' ']) }
+pub fn example(which: &str, name: &str) -> Res<String> { crate::recipe::plain(name)?; let t = FILMS.iter().find(|f| f.0 == which).ok_or_else(|| format!("no example {which}; there are {}", FILMS.map(|f| f.0).join(", ")))?.1; Ok(t.replace("NAME", name)) }
+/// `--mod film check|look|record NAME` in the words that the program itself has for films
+pub fn film_words(a: Vec<String>) -> Vec<String> {
+    let w: Vec<&str> = a.iter().map(|s| s.as_str()).collect(); if w.starts_with(&["--mod", "film", "scenes"]) && w.len() < 5 { return std::iter::once("--scenes".to_string()).chain(a[3..].iter().cloned()).collect(); } let ["--mod", "film", what @ ("check" | "look" | "record"), name] = w[..] else { return a }; let dir = data::films(); let stem = name.strip_suffix(".film").unwrap_or(name); let own = Path::new(name); let file = if own.is_file() { own.to_path_buf() } else { dir.join(format!("{stem}.film")) };
+    let out = dir.join(file.file_stem().unwrap_or_default()); let s = |p: &Path| p.to_string_lossy().into_owned(); let (file, out) = (s(&file), s(&out)); let l: Vec<String> = match what { "check" => vec!["--check".into(), file], "look" => vec!["--film".into(), file, "--still".into(), "shots".into(), "--draft".into(), "--out".into(), out], _ => vec!["--film".into(), file, "--out".into(), format!("{out}.mp4")] }; l
+}
 const HEAD: &str = "name = {}\nby = \nabout = \n";
 const HANDLING: &str = "# One change in a line: number of the car (* for all), what, how much. Take away the # in front to use a line.\n# The numbers of the cars: --mod cars. What a car has now: --mod handling 62\n# *1.2 multiplies, =35 sets, 5 adds. Names: mass power top grip brakes steering gears; every other number: p and its number\n# 62 power *1.2\n# *  grip  *1.1\n";
 const PLACES: &str = "# More rows on the page Places: Name = x y z direction. Metres and degrees\n# Top of the hill = -320 41 1947 180\n";
@@ -59,6 +75,8 @@ pub fn run(words: &[String]) -> Res<()> {
             if l.is_empty() { return Err("no mods here. --mod new NAME makes one".into()); } let known = data::find_game().map(|g| known(&g)).transpose()?; if known.is_none() { println!("The game was not found, so numbers of cars and textures are not checked"); }
             let mut bad = 0; for m in &l { println!("{} ({}): {}", m.name, m.key, m.holds()); for (n, f) in &m.cars { println!("  car {n}: {}", carfile::title(f).unwrap_or_default()); } for e in check(m, known.as_ref()) { println!("  ! {e}"); bad += 1; } } if bad > 0 { Err(format!("{bad} to put right")) } else { println!("All right"); Ok(()) }
         }
+        ["film"] => { for (n, t) in FILMS { println!("{n}: {}", about(t)); } Ok(()) }
+        ["film", "new", name, which] => { let t = example(which, name)?; let d = data::films(); let f = d.join(format!("{name}.film")); if f.exists() { return Err(format!("{} is there already", f.display())); } fs::create_dir_all(&d).and_then(|_| fs::write(&f, t)).map_err(|e| format!("{}: {e}", f.display()))?; println!("{}\nChange it with any editor of text, or in the program with J. What every word means: docs/SDK.md", f.display()); Ok(()) }
         ["cars"] => { for i in &data::garage(&data::need_game()?)?.list { println!("{:5} {} {}", i.id, i.model, i.class); } Ok(()) }
         ["handling", car] => {
             let g = data::garage(&data::need_game()?)?; let c = g.load(id(car)?, 0)?; println!("# {car} {}: the names, then every number that is not 0", model(&g.list, id(car)?)); for (n, l) in NAMES { println!("{car} {n} {}", l.iter().filter_map(|&i| c.drive.params.get(i)).map(|x| format!("{x}")).collect::<Vec<_>>().join(" ")); }
@@ -80,6 +98,11 @@ pub fn run(words: &[String]) -> Res<()> {
         let n = "2698ee34af521200"; assert_eq!(texture(n, &dds(b"DXT1", 16, 8, 5)), None); assert_eq!(texture(n, &dds(b"DXT5", 64, 64, 7)), None);
         for (n, b, say) in [("wall", dds(b"DXT1", 16, 16, 5), "name"), (n, dds(b"DXT3", 16, 16, 5), "DXT3"), (n, dds(b"DXT1", 16, 16, 1), "smaller"), (n, dds(b"DXT1", 18, 16, 5), "multiples"), (n, dds(b"DXT1", 16, 16, 5)[..200].to_vec(), "early"), (n, b"PNG".to_vec(), "DDS"), (n, dds(b"DXT1", 4, 4, 1)[..128].to_vec(), "early")] { assert!(texture(n, &b).unwrap().contains(say), "{say}"); }
         let mut b = dds(b"DXT1", 16, 16, 5); for i in 0..128 { let was = b[i]; b[i] = 0xFF; let _ = texture(n, &b); b[i] = was; }
+    }
+    #[test] fn example_films_are_whole() {
+        for (n, _) in FILMS { let t = example(n, "my-film").unwrap(); let f = crate::film::Film::read(&t).unwrap_or_else(|e| panic!("{n}: {e}")); assert!(!t.contains("NAME") && about(&t).len() > 20); if f.scene().is_some() { assert_eq!(crate::film::Film::read(&f.text()).unwrap().text(), f.text()); continue; } let has = |x: &str| f.drives.iter().any(|d| d.name == x); assert!(has(&f.take), "{n}");
+            for a in &f.cast { if let crate::cast::Role::Drives(d, _) = &a.role { assert!(has(d), "{n}: {d}"); } } for s in &f.shots { assert!(s.to <= f.drives[0].seconds, "{n}"); } assert_eq!(crate::film::Film::read(&f.text()).unwrap().text(), f.text()); } assert!(example("chase", "../x").is_err() && example("none", "x").is_err());
+        let w = |l: &str| film_words(l.split(' ').map(String::from).collect()); assert_eq!(w("--mod film check a")[0], "--check"); assert_eq!((w("--mod film scenes"), w("--mod film scenes 66")), (w("--scenes"), w("--scenes 66"))); assert!(w("--mod film record a")[3].ends_with("a.mp4")); for l in ["--mod film", "--mod check", "--mod film new a chase"] { assert_eq!(w(l).join(" "), l); }
     }
     #[test] fn nothing_is_written_into_the_game() {
         let d = std::env::temp_dir().join(format!("redsf-within-{}", std::process::id())); let game = d.join("The Game"); fs::create_dir_all(game.join("media")).unwrap(); fs::create_dir_all(d.join("The Game 2")).unwrap();

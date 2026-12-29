@@ -13,7 +13,7 @@ The user is still finding out **whether it is worth it**: cheap tries before arc
 | `ui/` | the game's interface read from its files: `scenes.py` (pages, objects, animations, `draw` to a picture), `check.py` (all packages); the pattern for `engine/src/scenes.rs` | works since 2026-12-28; what is played in the engine: `../docs/TODO.md`, "New wishes" |
 | `missions/` | the original Lua scripts on stand-ins; `luaread.py` writes them as readable text; `save.py` reads the user's save | mission 1 runs to its end |
 | `telemetry/` | crash reports and numbers from the program to Discord, only after a yes: the server between them (Cloudflare) and its test | on since 2026-12-28, in the hands of players since 0.1.2 r1: `../docs/telemetry.md` |
-| `sdk/` | `mod.bat`, which starts the tools for mods in the engine (`engine/src/sdk.rs`); cars come from `../../uni-ReDSF`, a repository of its own | works since 2026-12-29: `../docs/SDK.md` |
+| `sdk/` | `mod.bat`, which starts the tools for mods in the engine (`engine/src/sdk.rs`); `films/`: example films, built into the program; cars come from `../../uni-ReDSF`, a repository of its own | works since 2026-12-29: `../docs/SDK.md` |
 | `release.py` | the packages for a release on GitHub; the other systems are built there (`.github/workflows/build.yml`) | 0.1.3 of 2026-12-29 |
 | `common/` | shared by the scripts above: `paths.py` (places), `game.py` (start, stop, saves), `cpp.py` (32-bit builds), `stdio_mcp.py` (MCP servers and their tests), `inject.h`, `fake_game.h` | |
 | `../docs/FORMATS.md` | everything known about the game's files | |

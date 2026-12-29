@@ -514,12 +514,12 @@ traffic +0x5ca218 cars ; a ring of the cars that drive: +4 the next one, +0x14 i
 0x881DD0 physicsCar.exhaust ; smoke at every marker 77: all of it to 5 m/s, none from 10 m/s on, the player's car and the others
 
 # From driversf-forza-custom 1.1.0 (MIT), a few of them looked at in the program: where they and the code say the same there is no "?"
-0x7FFB10 getaway.tick ; the clock of an escape
-0x7FD7F0 getaway.isFull?
-0x7FEAA0 getaway.begin ; works out the share of one tick, 1 / (escape time * 40)
-0x7FD810 Getaway.SetSettings?
-getaway +0x204 escapeTime
-getaway +0x4a4 timer
+0x7FFB10 felony.countdown ; one step of a countdown that runs from 1 to 0
+0x7FD7F0 felony.notStarted ; is a countdown still whole
+0x7FEAA0 chase.begin ; the player is the police, not the hunted one (corrected 2026-12-29: it calls felony_chase in Lua); works out the share of one tick, 1 / (escape time * 40)
+0x7FD810 chase.setSettings ; from Chase.SetSettings
+chase +0x204 escapeTime
+chase +0x4a4 escapeCountdown
 0x7F1F60 stagedChase.one?
 0x7F18C0 stagedChase.two?
 0x7F1DA0 stagedChase.three?
@@ -631,3 +631,150 @@ getaway +0x4a4 timer
 0x6D1E60 panel.next ; what the panel shows next; the texts 246418 and 245966
 0x6CF100 panel.bar ; "n", "/", "of"
 0x845C50 targets.seen ; how far a sign is drawn: 300 m for a token
+
+# Police, read 2026-12-29 (docs/WORLD.md, "Police"). Where to look came from xob0t/DriverSFDecomp; every line here was read again in our own database
+# getaway: the player is hunted. chase: the player hunts. The settings of a getaway lie from +0x04 on, in the order of 0x685AD0
+getaway 0x804530
+chase 0x7FF070
+0x804530 getaway.step ; 40 times a second: new cars, tactics, caught, escaped. True: it is over
+0x803D40 getaway.stepArea ; 8 times a second: the circle of 500 m; Shift from level 4 on counts as outside
+0x803890 getaway.begin ; copies the settings, starts the countdowns
+0x8037B0 getaway.end
+0x803090 getaway.clear ; the empty object
+0x685AD0 getaway.readSetting ; one line of the scripts' table into its field
+0x6855E0 getaway.defaults ; what counts when the scripts say nothing
+0x804320 getaway.distances ; how many are near, near enough to catch, near enough for the counter; a wrecked or lost one leaves
+0x8032F0 getaway.addCar
+0x8034B0 getaway.removeCar
+0x803670 getaway.reinforce ; first a patrol car close by, only then a new one
+0x804E30 getaway.driverNumbers ; eight numbers of the driver, mixed by the cube of the player's skill
+0x804DB0 getaway.attackNumbers ; the group's attack for the driver
+0x802B70 getaway.beginTactic ; draws one of three: 1 ram the player, 2 fall back, 3 an accident
+0x802B20 getaway.stepTactic
+0x802A00 getaway.endTactics
+getaway +0x140 mode ; 0 police, 1 gangsters
+getaway +0x144 carsWanted
+getaway +0x148 carsAtMost
+getaway +0x14c escapeRadius2
+getaway +0x164 escapeTime
+getaway +0x168 cannotEscapeTime
+getaway +0x190 newOneAtDamage ; of the first police car, not of the player
+getaway +0x1c8 caughtBelowSpeed ; m/s
+getaway +0x1cc caughtTime
+getaway +0x1d0 caughtDelay ; 3 s, the scripts never set it
+getaway +0x1d8 caughtRadius2
+getaway +0x1dc cars ; up to 10, 0x38 bytes each: +0 vehicle, +4 driver, +8 tactic, +0x10 distance squared, +0x14 ticks of the tactic, +0x18 ticks until it is lost
+getaway +0x40c carCount
+getaway +0x448 newCarCountdown
+getaway +0x468 tacticCountdown
+getaway +0x480 escapeCountdown
+getaway +0x490 caughtCountdown
+getaway +0x4a0 caughtDelayCountdown
+getaway +0x4b0 cannotEscapeCountdown
+getaway +0x4c0 areaCountdown
+getaway +0x520 reinforceTicks ; new cars come only while this runs, 120 s
+getaway +0x544 canEscape
+0x7FF070 chase.step
+0x7FF590 chase.stepArea
+0x7FE2D0 chase.clear
+0x8069D0 patrolSpawner.step ; every 40th call: one more patrol car, at least 250 m from the others, 5 at most
+0x8066E0 patrolSpawner.enable ; off takes all of them away
+0x806640 patrolSpawner.removeAll
+0x8070E0 patrols.near ; a patrol car within a distance, and by road within twice as much
+0x801B60 felony.newCar ; draws 0 behind, 1 side, 2 ahead and takes the best place on the road; always 0 while an escape is counted
+0x80A8D0 crash.whoseFault ; by three rules, below
+0x80A800 crash.faultBoostOrFaster ; the one with ability 0, else the faster one
+0x80A7A0 crash.faultHeadOnFaster ; only against each other
+0x80A760 crash.faultFaster
+
+# The player's skill (PlayerAnalysis in Lua), read 2026-12-29, found the same way. Four channels: 0 race, 1 getaway, 2 chase, 3 missions
+skill game+0x6ec
+0x7F5580 skill.step ; 120 times a second; stands still in Shift
+0x7F50A0 skill.decay ; another share while nothing was scored for 5 s
+0x7F5230 skill.addEvent ; 0 slide, 1 jump, 2 overtaking, 3 in the wrong lane, 4 under a trailer, 5 a hit
+0x7F5290 skill.addSteady ; 0 speed, 1 driving without a hit, 2 alleys
+0x7F54D0 skill.pause
+0x7F57F0 skill.hit ; -2.5e-6 of the blow, and the clock without a hit begins anew
+0x7F59E0 skill.get ; 0 to 1
+0x7F5A90 skill.setGain
+0x7F6240 skill.withoutHit ; 0.00016 a step after 5 s above 26.8 m/s (60 mph)
+0x7F63A0 skill.speed ; 0.00048 a step times speed / the car's top speed
+0x7F6080 skill.alley ; 0.00016 a step above 26.8 m/s
+
+# Read 2026-12-29, found the same way
+0x73CE90 replayCamera.setMode ; 12 modes, 0 none; 2 to 5 are the cameras of the car
+0x883D20 physicsCar.scrapeSparks? ; from physicsCar.hit: a weak blow (below 5.75) that slides faster than 1.41 m/s
+0x89F5F0 collisionNumbers.defaults ; +0x82b8 2, slide squared; +0x82bc 5.75; +0x8308 0.002, scratches
+
+# Cutscenes, read 2026-12-29 (docs/FORMATS.md, "Cutscenes")
+0x66F290 cutscene.play ; from Lua
+0x66F3C0 cutscene.stop ; from Lua
+0x81E730 cutscene.read ; CTSN: number, length, tracks
+0x81ED10 cutsceneTrack.read ; properties, then keys of each channel
+0x81E7B0 cutsceneTrack.make ; a switch over the 20 kinds
+0x822990 curve.isSpline? ; kinds 2 and 6 to 8
+0x8229D0 curve.ease ; 3, 6 begin gently; 4, 7 end gently; 5, 8 both
+0x8230D0 curve.through4 ; third degree through four keys at uneven times
+0x821400 curve.squad ; for turns
+0x822BD0 cutscene.angles ; nose down, heading, lean -> matrix
+0x823710 cutsceneCamera.lens ; angle across, picture moved aside
+0x821F30 cutsceneTrack.parent ; own place times that of the track it hangs on
+0x828DF0 cutsceneCamera.target ; looks at a track and a point beside it
+0x828A80 cutsceneCamera.shake ; three waves, 120 times a second
+0x828620 cutsceneCamera.shakePlace
+0x8287B0 cutsceneCamera.shakeTurn
+0x827F60 cutsceneCamera.blend? ; 5 of 610 changes, not read
+
+0x82FBB0 cutsceneCar.make ; a track of kind 10
+0x82FF20 cutsceneCar.appear ; makes the car; its first speed is property 13 times that between the next two keys, or property 13 in m/s when they have the same time
+0x82FD00 cutsceneCar.step ; mode 0 (channel 3): cutsceneCar.lead, else only looks where the car is
+0x82F590 cutsceneCar.lead ; each step the speed that brings the car exactly to its place 1/120 s later, up to 99 m/s and 9.9 rad/s, and the pedals
+0x830670 cutsceneCar.mode ; 0 on the track, 1 and 2 behind points, 3 only pedals and physics
+0x82EEA0 cutsceneCar.points ; up to 32 places of the track, 1/64 s apart, for the car to follow
+0x8E1F40 vehicle.followPoints ; a car with full physics behind such points: looks 0.2 s ahead, once a beat; ours is follow.rs
+0x447310 driver.choose ; steering, pedals and handbrake for a wanted direction and speed, eleven cases by how far the tyres are bent
+0x446BE0 driver.pedals ; for a speed in half a second
+0x446DF0 driver.wheel ; for a direction, with the turning foreseen
+0x8DFFE0 vehicle.pushToPoints ; mode 1 of cutscenes: a little place, speed and turning at every step
+0x8E19D0 vehicle.pullToPoints? ; stronger, not used in cutscenes
+0x8B2DF0 driver.limits ; what tyres and engine of the car can do
+0x8C34F0 car.e0.bestPull ; the most the engine pushes at a speed, over all gears
+0x8C3980 car.e0.throttleFor
+0x8DD6C0 vehicle.physics.readState
+0x8D2E30 vehicle.givePoints ; mode 2 of the vehicle
+# People in cutscenes, read by GPT 2026-12-29, sizes and references checked on all 88 scenes
+0x82B400 cutsceneCarPerson.make
+0x82B5E0 cutscenePersonLoad.make
+0x82C1B0 cutsceneStreetPeople.make
+0x8292A0 cutscenePerson.make
+0x82B270 cutsceneCarPerson.occupant
+0x82B2D0 cutsceneCarPerson.update
+0x82B570 cutscenePersonLoad.update
+0x82C240 cutsceneStreetPeople.update
+0x829460 cutscenePerson.update
+0x821EA0 cutsceneTrack.embeddedByText
+0x821BF0 cutscene.embeddedByName
+0x829A90 cutscenePerson.modelIndex
+0x85DC60 animation.wrapClip
+0xBCACC0 animation.trackCount
+0x57F210 cutscenePerson.setClip
+0x57F2D0 cutscenePerson.advanceClip
+
+# Found by GPT after xob0t's notes (DriverSFDecomp), read again in our own database 2026-12-29
+0x7B1090 shift.outsideShield ; true when no zone is on, or the point is not inside its sphere (all three coordinates)
+0x40B110 math.sin ; a series, radians
+0x866320 random.unit ; 0 to 1, a state of 17 words
+0x8D11C0 vehicle.setDamage? ; never above 1, or above the car's own limit at +0xc0 when bit 2 of +0xec is set; kind 3 passes it to the physics
+# GPT 2026-12-29 after xob0t's notes, read in our database, not measured
+0x7C3390 shift.canTake ; may this car be taken: state, distance, damage below 1
+0x7BBC30 shift.isExcluded
+0x7BBC60 shift.isAllowed ; asked only when a mission limits the cars
+0x7BB8F0 shift.requiresInclusion
+0x7BC0A0 shift.blendMinHeight
+0x7BC110 shift.blendPanSpeed
+0x7B1570 shift.createShield
+0x7B16B0 shift.updateShieldRadius
+0x7B12E0 shift.deleteShield
+0x77ADA0 traffic.openDoors ; abandoned cars, 40 % for each front door
+0x829AF0 cutscenePerson.modelRecord
+0xDA86E0 cutscenePerson.initModelRecords

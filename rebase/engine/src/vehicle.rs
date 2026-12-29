@@ -74,6 +74,8 @@ pub struct Vehicle {
     pub afloat: f64, pub rough: f64, pub want: Input,
     /// Pressure of the boost and how long it still lasts; damage of the car, 1: a wreck (see `Damage::total`)
     pub boost: f64, blow: f64, pub worn: f64,
+    /// For drivers of the program (0x8AD830): the wheel turns as it is told, without the help for players; and a speed to hold instead of pedals
+    pub lead: bool, pub pace: Option<f64>,
 }
 
 /// Collisions: one blow changes the turning by at most HIT_SPIN; full friction from 64 km/h
@@ -96,7 +98,7 @@ impl Vehicle {
             pos: [0.; 3], q: [0., 0., 0., 1.], vel: [0.; 3], ang: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.],
             steer: 0., stick: 0., keys: 0., pad: 0., pad_was: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, hands: None, direct: false, foot: 0., tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
             gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0., pedal: [0.; 2], hull: d.hull.iter().map(|p| add(*p, com, -1.)).collect(), shell: d.shell.map_or((add(d.min, com, -1.), add(d.max, com, -1.)), |s| (add(s.0, com, -1.), add(s.1, com, -1.))), spun: (-9., 0.), knock: [0.; 3], afloat: 0., rough: 1., want: Input::default(),
-            safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, blows: vec![], boost: 0., blow: 0., worn: 0.,
+            safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, blows: vec![], boost: 0., blow: 0., worn: 0., lead: false, pace: None,
         };
         v.place(land, [0.; 3], 0.);
         v
@@ -151,6 +153,23 @@ impl Vehicle {
         for w in &mut self.wheels { w.roll = v; w.rim = v; }
     }
     fn rel(&self) -> f64 { if self.gear < 0 { self.p(275) } else { self.gears[self.gear as usize - 1] } }
+    /// Will one of the next two steps, one of the game, be one with forces?
+    pub fn due(&self) -> bool { self.tick + 2. * STEP > TICK - 1e-6 }
+    /// The most the engine pushes the car at this speed, in the best gear, for one beat (0x8C34F0), and that gear
+    fn best(&self, v: f64) -> (f64, usize) {
+        let p = |i: usize| self.p(i); let net = |rpm: f64| self.torque(rpm) * 0.25 * p(18) - ((rpm.abs() * p(359) + p(358)) * rpm + p(357)); let n = self.gears.len();
+        if v.abs() < self.crawl() { return (net(p(40)) / self.gears[0] / p(361), 1); }
+        if v < 0. { let rpm = v / (p(275) * self.conv); return (if rpm > p(42) { 0. } else { net(rpm) / p(275) / p(361) }, 0); }
+        (0..n).filter_map(|i| { let rpm = v / (self.gears[i] * self.conv); (rpm < p(186) * p(42) || i + 1 == n).then(|| (net(rpm) / self.gears[i] / p(361), i + 1)) }).fold((0., 1), |a, b| if b.0 > a.0 { b } else { a })
+    }
+    pub fn most(&self, v: f64) -> f64 { self.best(v).0 }
+    /// Already moving when it appears, in the gear that pulls best (0x8AE400)
+    pub fn launched(&mut self) { let v = self.speed(); let g = self.best(v).1; self.rolling(v, if g == 0 { -1 } else { g as i32 }); }
+    /// How far the pedal has to go for this push at this speed (0x8C3980). The game asks as if the car were in first gear: in a higher one it is all or nothing
+    pub fn throttle(&self, v: f64, push: f64) -> f64 {
+        let p = |i: usize| self.p(i); match self.best(v).1 { 0 => return -1., 1 => {} _ => return 1. } let rel = self.gears[0]; let rpm = v / (rel * self.conv); let low = (1. - p(364)) * p(40);
+        let k = (rel * p(361) * push + (rpm.abs() * p(359) + p(358)) * rpm + p(357)) / (self.torque(rpm) * 0.25 * p(18)).max(1e-9); if k >= 1. { return 1.; } clamp((rpm / (1. - p(364) * k.max(0.)) - low) / (p(42) - low), 0., 1.)
+    }
     /// Threshold of slow driving (0x8C2960), 5.5 m/s for the Challenger
     fn crawl(&self) -> f64 { (self.gears[0] * self.conv * self.p(40)).abs() * 2.5 }
 
@@ -354,6 +373,7 @@ impl Vehicle {
     /// and brakes with the engine, so the car passes through zero without a jerk. W works the same way when reversing.
     fn pedals(&mut self, input: Input) -> (f64, f64) {
         let Input { gas, brake, hand, .. } = input; let v = self.speed(); let axle = if hand { v } else { self.axle }; let was = self.gear;
+        if let Some(s) = self.pace { let k = (s - self.axle) * 0.05; return (clamp(k, 0., 1.), if s.abs() < 0.1 { 1. } else { clamp(-k, 0., 1.) }); }
         if self.hands.is_some() { self.obey(); return (gas, if gas < 0.1 && brake < 0.1 && axle.abs() < 1. { 1. } else { brake }); } // the pedals do what is written on them
         let limit = self.crawl(); let fast = axle.abs(); let both = gas - brake; let ahead = self.gear > 0; let (mut drive, mut stop) = (gas, brake);
         if fast >= limit {
@@ -473,7 +493,8 @@ impl Vehicle {
     pub fn beat(&mut self, land: &dyn Land, input: Input) {
         self.hands_on(input.steer);
         self.recover();
-        self.steering(dot(self.vel, self.x).atan2(self.speed().abs().max(0.5)), TICK);
+        if self.lead { let lock = self.p(298).to_radians(); let most = 4. * TICK; self.stick = input.steer; self.steer += clamp(clamp(input.steer, -1., 1.) * lock - self.steer, -most, most); }
+        else { self.steering(dot(self.vel, self.x).atan2(self.speed().abs().max(0.5)), TICK); }
 
         for i in 0..self.wheels.len() { self.cast(i, land); }
         self.forces(input);
@@ -507,7 +528,9 @@ impl Vehicle {
         let mean = |c: &Vehicle, f: fn(&Wheel) -> f64| { let (s, n) = c.wheels.iter().filter(|w| w.share > 0. && w.touch).fold((0., 0), |(s, n), w| (s + f(w), n + 1)); if n > 0 { s / n as f64 } else { 0. } };
         let road = mean(self, |w| w.roll); let slip = (mean(self, |w| w.slip) > 0.3 || mean(self, |w| w.ratio) > 0.7) && gas > 0.2;
         if still && self.gear > 0 { if self.hands.is_none() { self.gear = 1; } self.open = true; self.auto = true; }
-        self.engine(road, gas, slip, still); self.spread(road);
+        if let Some(s) = self.pace { // the wheels turn as fast as they are told (0x8BEE70)
+            self.gear = if s < 0. { -1 } else { self.best(s).1.max(1) as i32 }; self.axle = s; self.shaft = s / self.conv; self.rpm = self.p(40).max(self.shaft / self.rel()); self.clutch = 1.; self.open = false; self.auto = false; self.kick = 0.;
+        } else { self.engine(road, gas, slip, still); } self.spread(road);
 
         let (mut force, mut twist, mut along, mut drag) = ([0., m * self.p(if firm > 0 { 140 } else { 141 }) * TICK, 0.], [0.; 3], 0., 0.);
         let mut push = |f: V3, r: V3| { force = add(force, f, 1.); twist = add(twist, cross(r, f), 1.); };

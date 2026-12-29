@@ -1,0 +1,21 @@
+# Two police cars after a Challenger; the camera changes to one of them
+size 1920x1080
+fps 60
+take NAME-lead
+style look=modern2 quality=best hour=golden
+
+# How the drives are made when they are not there. Another place or another name: another chase
+drive NAME-lead at=-3045,-979,169 car=62 seconds=17 wild=0.3 traffic=16 people=0
+drive NAME-cop after=NAME-lead gap=12 car=271 seconds=17
+drive NAME-cop2 after=NAME-lead,NAME-cop gap=26 car=271 seconds=17
+
+# Others in the picture and what they do, in seconds of the drive
+actor cop take=NAME-cop
+actor cop2 take=NAME-cop2
+cue 0 cop siren on
+cue 0.6 cop2 siren on
+
+shot from=3.5 to=6.5 cam=front lens=50 far=9 high=0.7 stop=2.8
+shot from=6.5 to=9 cam=quarter on=cop
+shot from=9 to=11.5 cam=stand on=cop2
+shot from=11.5 to=15 speed=1,0.5,1 cam=drone

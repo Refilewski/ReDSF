@@ -73,6 +73,8 @@ An earlier sentence here said "at most 0.5 % of the height"; that holds only for
 
 ## Things on the street (2026-12-28)
 
+`python scenes.py 66 71`: the camera of the game's cutscenes against ours, moment by moment; plays each scene in the running game in its real time. `--again` compares the last recording without the game. Results: `film.md`, "The game's cutscenes".
+
 `python things.py [how many] [x z]`: ours looks for things with a free way to them, the game drives into the same ones at 17-20 m/s, and its own watch (`PropSystem.AddWatch`) says what was knocked over. 13 blows: no damage in 11, no loss of speed in 11 (`WORLD.md`, "Damage"). Again the same evening, 11 blows (2 more places did not work): no damage in 10, no loss of speed in 9; the one with damage (0.011, 1.15 m/s at once) passed 2.5 m from the thing, so it hit something else beside it. The car is put back afterwards, repaired.
 
 ## Next: driving

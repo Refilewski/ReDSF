@@ -49,6 +49,7 @@ Readable scripts of the game: `python ../missions/luaread.py` writes 1597 files 
 |---|---|---|
 | driversf-forza | MIT | cars, damage, lights, HUD, garage, handling: 3084 addresses, by far the most |
 | driversf-forza-custom | MIT | its offshoot, 1.1.0 of 2026-12-28: escapes, staged chases, sounds: 1988 addresses, 189 of them new. Read as text, nothing of it was run |
+| DriverSFDecomp (xob0t) | none (`NOTICE.md`) | 2026-12-29: notes on nearly every part of the engine: 9761 addresses. Read only: nothing of its code, headers, lists or texts goes into this repository; a rule counts once it was read in our own database |
 | dsf-enhanced | MIT | distance, regions of the city, vegetation |
 | MenusMaster | none | every page of the menu and HUD and its calls |
 | DriverNGToolkit, toolkit-launcher | none | hooks for loading loose files and Lua |

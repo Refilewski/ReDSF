@@ -53,6 +53,8 @@ impl Moment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum What { Hit, Jump, Drift, Near, Fast }
 impl What { pub fn name(self) -> &'static str { match self { What::Hit => "crash", What::Jump => "jump", What::Drift => "drift", What::Near => "near miss", What::Fast => "speed" } } }
 
+/// Take::car of somebody on foot, in a film
+pub const PERSON: u32 = u32::MAX;
 /// car, body, paint: which car it was; name: how it is called on the screen
 #[derive(Clone, Default)] pub struct Take { pub car: u32, pub body: usize, pub paint: usize, pub name: String, pub all: Vec<Moment> }
 impl Take {
@@ -66,6 +68,8 @@ impl Take {
     pub fn hits(&self, from: f64, to: f64) -> impl Iterator<Item = &Hit> { let i = self.all.partition_point(|m| m.t <= from); self.all[i..].iter().take_while(move |m| m.t <= to).flat_map(|m| &m.hits) }
     /// The part between two times; the clock starts anew
     pub fn cut(&self, from: f64, to: f64) -> Take { Take { all: self.all.iter().filter(|m| m.t >= from && m.t <= to).map(|m| Moment { t: m.t - from, ..m.clone() }).collect(), ..self.clone_head() } }
+    /// Only the car itself, `late` seconds later: an actor beside another take
+    pub fn alone(&self, late: f64) -> Take { Take { all: self.all.iter().map(|m| Moment { t: m.t + late, others: vec![], people: vec![], fallen: vec![], pos: m.pos, x: m.x, y: m.y, z: m.z, vel: m.vel, ang: m.ang, wheels: m.wheels.clone(), parts: m.parts.clone(), hits: m.hits.clone(), ..*m }).collect(), ..self.clone_head() } }
     fn clone_head(&self) -> Take { Take { car: self.car, body: self.body, paint: self.paint, name: self.name.clone(), all: vec![] } }
 
     /// What is worth showing, in the order of time. The limits are mine, set by looking at a few drives
