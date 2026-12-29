@@ -149,7 +149,7 @@ impl Page {
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids, texts })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().filter_map(|t| Some((t, said.get(&Prize::said(t, &said))?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids, texts })
     }
 }
 /// The number of a font is made of its name: CRC-32 that begins with 0
