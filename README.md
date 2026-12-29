@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.4-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.3" /></a>
+  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.4-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.4" /></a>
   <a href="https://discord.gg/GfZVqTF85T"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://youtu.be/LpmWz4ZcPQc"><img src="https://img.shields.io/badge/Film-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="Film on YouTube" /></a>
   <a href="https://ko-fi.com/refilewski"><img src="https://img.shields.io/badge/Ko--fi-2A6674?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi" /></a>
@@ -11,11 +11,12 @@
 
 <br />
 
-**ReDSF** is a fan project around the PC version of Driver: San Francisco (2011, patch 1.04): a new engine that reads the files of your own copy of the game, and the tools that run and measure the original beside it.
+**ReDSF** is a fan project around the PC version of Driver: San Francisco (2011, patch 1.04): a new engine that drives around its whole city with the files of your own copy of the game. **[For players](#-the-same-place-three-times)** comes first, **[for developers](#-how-close-original-is)** further down.
 
 - 🌉 &nbsp;Drive **all 150 cars** around the **whole city**, with traffic, people, police, damage, the game's sounds and its music
 - 🎯 &nbsp;**Original** is meant to be the same picture and the same driving as in 2011, and is [measured against the running game](#-how-close-original-is)
 - 🌅 &nbsp;**Modern** is meant to be different: ray-traced light, another sky, night, rain, storm and snow
+- 🐧 &nbsp;Windows and **Linux**: tested on Linux with **Intel integrated graphics** (HD Graphics 630), and on Windows with Radeon and GeForce
 - 🚧 &nbsp;**There are no missions and no story yet.** It is an experiment, not a replacement for the game
 - 🤖 &nbsp;Most of the code and of this page was written by an AI (Claude) that I direct
 - 🔒 &nbsp;Free for your own use, but not open source ([licence](#-licence))
@@ -29,6 +30,126 @@
 ![Four places: the game from 2011, the look Original and the look Modern](rebase/compare/images/looks.jpg)
 
 Left: the real game. Middle: **Original**. Right: **Modern**. If you like the art of 2011, use Original (in the menu under Graphics). Apart from the film, no picture on this page is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
+
+## ✦ Download and start
+
+You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
+
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.4) and unpack all of it into a folder of its own.
+2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
+3. Enter: drive. Esc: menu.
+
+From 0.1.4 on ReDSF asks GitHub at a start whether there is a newer version, and downloads it only after your yes. 0.1.3 and older have to be replaced by hand.
+
+**What it was driven on:**
+
+| System | Graphics card | How it ran | Version |
+|---|---|---|---|
+| **Linux x64**, laptop | **Intel HD Graphics 630, integrated** | **25 fps** in Original, quality Potato, 1920 × 1080, 2 minutes | 0.1.3 |
+| Windows x64 | GeForce RTX 4080 | 90 fps in Modern with ray tracing, 2560 × 1440, 18 minutes | 0.1.3 |
+| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.4 |
+
+Windows and Linux on ARM64 are in the downloads too, but only passed the tests that need no game. **macOS has no download**: GitHub, where the other systems are built, had no free Mac. You can build it from the source.
+
+AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64. Whatever computer you have, please write how it runs, on [GitHub](https://github.com/Refilewski/ReDSF/issues) or [Discord](https://discord.gg/GfZVqTF85T); the folder `logs` beside the program helps a lot. At the first start ReDSF asks whether it may send crash reports and a few numbers; without a yes it sends nothing ([what exactly](docs/telemetry.md)).
+
+| Keys | |
+|---|---|
+| W S A D, Space | drive, handbrake |
+| Left Ctrl, Left Alt | boost, ram (hold, let go) |
+| Left Shift | leaves the car to fly over the city and take another one |
+| Tab (held), the key above Tab | the map, a hint |
+| B, mouse, arrows | camera, looking round |
+| **Esc** | **menu: everything else, and a list of all keys** |
+
+Pads work with the game's own buttons, tried so far only with a PlayStation 4 pad being recognised.
+
+<details>
+<summary><b>What computer, how fast</b></summary>
+
+| | Minimum: Original, quality Potato or Low, 1280 × 720 to 1920 × 1080 | Recommended: Modern, quality High, 2560 × 1440 |
+|---|---|---|
+| System | Windows 10, 64-bit | Windows 11 |
+| Processor | 4 cores | 6 to 8 newer cores |
+| Memory | 8 GB | 16 GB |
+| Graphics card | Vulkan 1.3 and 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc, or the one inside a newer processor | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better |
+| Disk | 11 GB for the game's files, 80 MB for the engine (59 MB of it is NVIDIA's DLSS) | the same |
+
+Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11; everything else in the table is an estimate.
+
+Time of the card for one frame on an RX 9070 at 2560 × 1440, driving through an empty street by day, FSR 4 on in Modern from Low, without DLSS 5 (28 December 2026; 16.7 ms is 60 fps):
+
+| ms | Potato | Low | Medium | High | Ultra | Max |
+|---|---|---|---|---|---|---|
+| Original | 0.6 | 1.2 | 1.6 | 2.1 | 3.4 | 6.8 |
+| Modern | 2.0 | 3.8 | 5.0 | 6.4 | 10.3 | 20.7 |
+
+Traffic, people, night and rain cost more. The small card inside the processor draws Original on Potato at 1280 × 720 in 7.6 ms and Modern in 32 ms.
+
+</details>
+
+## ✦ Done and to do
+
+<p>
+  <a href="docs/DONE.md"><img src="docs/readme/done.svg" alt="Done from the real game: the whole list is in DONE.md" width="49%" /></a>
+  <a href="docs/TODO.md"><img src="docs/readme/todo.svg" alt="Still to do from the real game: the whole list is in TODO.md" width="49%" /></a>
+</p>
+
+| | There already | Missing |
+|---|---|---|
+| **City and light** | everything to the horizon, 19 moods, the picture of the consoles | leaves and thin wires far away differ a little |
+| **Driving** | tyres, engine, gears, brakes, springs, blows, boost, ram | along a wall the car turns a little less than in the game |
+| **Damage** | dents, glass, parts that hang and fall off, 335 pieces of things on the street | scratches, some springs of doors and lids are ours |
+| **Cameras** | behind, bonnet, bumper, the driver's eyes, Shift | replay, helicopter |
+| **Traffic and people** | roads, lanes, models, speeds, walks and jumps aside from the game | how drivers follow, overtake and cross is ours |
+| **Police** | when a chase begins and ends | barricades, helicopter, voices, a price for being caught; finding the way and ramming are ours |
+| **Interface** | speed, badges, boost bar, small map, signs of Shift, with the game's animations | main menu, pause menu, large map |
+| **City life** | 130 film tokens, 10 garages, money for driving well, 76 songs | upgrades in the garages, the challenges behind the tokens |
+| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 80 dares; the game's cutscenes play only in the film editor, without people |
+| **Several players** | nothing | split screen, 11 modes online |
+
+After that come things the original never had: very wide screens, your own music, better surfaces for Modern. No dates.
+
+## ✦ What is not from the game
+
+![Modern by day, at golden hour, at night and at sunset; traffic; a damaged car](rebase/compare/images/modern.jpg)
+
+- **Modern**: light, shadows and reflections from ray tracing, clouds with volume, five times of day, waves that carry the car. The colours of walls and roads are the game's; its files have no height or roughness of surfaces, so the depth of walls is worked out from their pictures, and roughness comes from ambientCG.
+- **Night, rain, storm and snow** in every look. The game has none of them, so there is nothing to compare them with. In Original and Console they are made with the means of 2011, without rays:
+
+![Night, rain, storm and snow in Original and in Modern](rebase/compare/images/weather.jpg)
+
+- **Updates** from GitHub, asked for at the start.
+- **Menu, texts of the hints, photo mode, film editor**, gears by hand, steering wheels.
+- **Mods**: folders with textures, driving and places, switched in the menu ([how](docs/MODS.md)). Cars out of your own copies of Assetto Corsa, BeamNG.drive, Forza Horizon 2 and car mods for GTA V are made by a program of its own, [uni-ReDSF](https://github.com/Refilewski/UNI-ReDSF).
+- **Optional**: FSR 4 and frame generation with AMD's libraries, DLSS 5 through OpenNR, NVIDIA's denoiser NRD, DLSS. None of these files are in the repository, and the engine works without them. NRD was measured against a reference and is worse than the engine's own denoiser (mean error 2.2 against 1.35 of 255 while driving), so it is off unless you choose it.
+
+## ✦ What is wrong and what nobody checked
+
+Known mistakes:
+
+- On a Radeon RX 6800S the program stops when it is switched to night ([issue 5](https://github.com/Refilewski/ReDSF/issues/5)). 0.1.4 has a guard against one possible cause; whether it helps is not known.
+- People can bunch up on a narrow pavement and stand in one another; one ramp can be driven through.
+- Pressing against a wall with the throttle keeps damaging the car.
+- Shift, flown backwards at the lowest height, can end under the map; from high up the sea in Original shows squares of different brightness.
+- Tyre smoke ends in a hard line on the road in Original and Console.
+- In our test 42 of 48 police chases reached the player. Money, garages and tokens are kept, but there is only one save.
+
+Not checked:
+
+- **NVIDIA and Intel cards, beyond one of each.** Only the two in the table above were tried. Version 0.1.2 r1 stopped at the start on an RTX 5070; whether that is repaired is not known. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
+- **Linux beyond one laptop.** It runs on the laptop with integrated Intel graphics; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
+- **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
+- **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. Two crash reports say that changing to full screen stops the program.
+- **Long drives.** What is new in 0.1.4 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
+- Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
+- The picture in motion: all comparisons of pictures were made standing still.
+
+---
+
+<h1 align="center">For developers</h1>
+
+How it is measured, what was found inside the game, and how to build it.
 
 ## ✦ How close Original is
 
@@ -68,116 +189,6 @@ Three cars, each test twice, 24 drives:
 
 The speed differs by 0.7 km/h (median). Until the first wall both cars stay close; after a scrape or a second hit they point in slightly different directions and drift apart. The game does not repeat itself to the metre either: the same keys twice give drives that differ by up to 6 m in length.
 
-## ✦ Done and to do
-
-<p>
-  <a href="docs/DONE.md"><img src="docs/readme/done.svg" alt="Done from the real game: the whole list is in DONE.md" width="49%" /></a>
-  <a href="docs/TODO.md"><img src="docs/readme/todo.svg" alt="Still to do from the real game: the whole list is in TODO.md" width="49%" /></a>
-</p>
-
-| | There already | Missing |
-|---|---|---|
-| **City and light** | everything to the horizon, 19 moods, the picture of the consoles | leaves and thin wires far away differ a little |
-| **Driving** | tyres, engine, gears, brakes, springs, blows, boost, ram | along a wall the car turns a little less than in the game |
-| **Damage** | dents, glass, parts that hang and fall off, 335 pieces of things on the street | scratches, some springs of doors and lids are ours |
-| **Cameras** | behind, bonnet, bumper, the driver's eyes, Shift | replay, helicopter |
-| **Traffic and people** | roads, lanes, models, speeds, walks and jumps aside from the game | how drivers follow, overtake and cross is ours |
-| **Police** | when a chase begins and ends | barricades, helicopter, voices, a price for being caught; finding the way and ramming are ours |
-| **Interface** | speed, badges, boost bar, small map, signs of Shift, with the game's animations | main menu, pause menu, large map |
-| **City life** | 130 film tokens, 10 garages, money for driving well, 76 songs | upgrades in the garages, the challenges behind the tokens |
-| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 80 dares, cutscenes |
-| **Several players** | nothing | split screen, 11 modes online |
-
-After that come things the original never had: very wide screens, your own music, better surfaces for Modern. No dates.
-
-## ✦ What is not from the game
-
-![Modern by day, at golden hour, at night and at sunset; traffic; a damaged car](rebase/compare/images/modern.jpg)
-
-- **Modern**: light, shadows and reflections from ray tracing, clouds with volume, five times of day, waves that carry the car. The colours of walls and roads are the game's; its files have no height or roughness of surfaces, so the depth of walls is worked out from their pictures, and roughness comes from ambientCG.
-- **Night, rain, storm and snow** in every look. The game has none of them, so there is nothing to compare them with. In Original and Console they are made with the means of 2011, without rays:
-
-![Night, rain, storm and snow in Original and in Modern](rebase/compare/images/weather.jpg)
-
-- **Menu, texts of the hints, photo mode, film editor**, gears by hand, steering wheels.
-- **Mods**: folders with textures, driving and places, switched in the menu ([how](docs/MODS.md)). Cars out of your own copies of Assetto Corsa, BeamNG.drive, Forza Horizon 2 and car mods for GTA V are made by a program of its own, [uni-ReDSF](https://github.com/Refilewski/UNI-ReDSF).
-- **Optional**: FSR 4 and frame generation with AMD's libraries, DLSS 5 through OpenNR, NVIDIA's denoiser NRD, DLSS. None of these files are in the repository, and the engine works without them. NRD was measured against a reference and is worse than the engine's own denoiser (mean error 2.2 against 1.35 of 255 while driving), so it is off unless you choose it.
-
-## ✦ What is wrong and what nobody checked
-
-Known mistakes:
-
-- People can bunch up on a narrow pavement and stand in one another; one ramp can be driven through.
-- Pressing against a wall with the throttle keeps damaging the car.
-- Shift, flown backwards at the lowest height, can end under the map; from high up the sea in Original shows squares of different brightness.
-- Tyre smoke ends in a hard line on the road in Original and Console.
-- In our test 42 of 48 police chases reached the player. Money, garages and tokens are kept, but there is only one save.
-
-Not checked:
-
-- **NVIDIA and Intel cards, beyond one of each.** 0.1.3 was driven on a GeForce RTX 4080 (Windows, Modern with ray tracing, 2560x1440, 90 fps, 18 minutes) and on an Intel HD Graphics 630 (Linux, Original, Potato, 1920x1080, 25 fps, 2 minutes). Version 0.1.2 r1 stopped at the start on an RTX 5070; whether 0.1.3 repaired that is not known. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
-- **Linux beyond one laptop.** It runs on a laptop with the Intel card above; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
-- **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
-- **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. It is not among the downloads.
-- **Long drives.** What is new in 0.1.4 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
-- Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
-- The picture in motion: all comparisons of pictures were made standing still.
-
-## ✦ Download and start
-
-You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
-
-| From [Releases](https://github.com/Refilewski/ReDSF/releases), 0.1.4 | Tried? |
-|---|---|
-| windows-x64 | yes, on a Radeon RX 9070, the small card inside a Ryzen and a GeForce RTX 4080 (0.1.3) |
-| linux-x64 | yes, on a laptop with an Intel HD Graphics 630 (0.1.3), and in Debian under WSL |
-| windows-arm64, linux-arm64 | only the tests without the game, on GitHub's machines |
-
-AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64. If you have a GeForce, an Intel card, Linux or an ARM64 computer, please write whether it works, on [GitHub](https://github.com/Refilewski/ReDSF/issues) or [Discord](https://discord.gg/GfZVqTF85T); the folder `logs` beside the program helps a lot. At the first start ReDSF asks whether it may send crash reports and a few numbers; without a yes it sends nothing ([what exactly](docs/telemetry.md)).
-
-| Keys | |
-|---|---|
-| W S A D, Space | drive, handbrake |
-| Left Ctrl, Left Alt | boost, ram (hold, let go) |
-| Left Shift | leaves the car to fly over the city and take another one |
-| Tab (held), the key above Tab | the map, a hint |
-| B, mouse, arrows | camera, looking round |
-| **Esc** | **menu: everything else, and a list of all keys** |
-
-Pads work with the game's own buttons, tried so far only with a PlayStation 4 pad being recognised.
-
-<details>
-<summary><b>What computer, how fast</b></summary>
-
-| | Minimum: Original, quality Potato or Low, 1280 × 720 to 1920 × 1080 | Recommended: Modern, quality High, 2560 × 1440 |
-|---|---|---|
-| System | Windows 10, 64-bit | Windows 11 |
-| Processor | 4 cores | 6 to 8 newer cores |
-| Memory | 8 GB | 16 GB |
-| Graphics card | Vulkan 1.3 and 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc, or the one inside a newer processor | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better |
-| Disk | 11 GB for the game's files, 80 MB for the engine (59 MB of it is NVIDIA's DLSS) | the same |
-
-Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11; everything else in the table is an estimate.
-
-Time of the card for one frame on an RX 9070 at 2560 × 1440, driving through an empty street by day, FSR 4 on in Modern from Low, without DLSS 5 (28 December 2026; 16.7 ms is 60 fps):
-
-| ms | Potato | Low | Medium | High | Ultra | Max |
-|---|---|---|---|---|---|---|
-| Original | 0.6 | 1.2 | 1.6 | 2.1 | 3.4 | 6.8 |
-| Modern | 2.0 | 3.8 | 5.0 | 6.4 | 10.3 | 20.7 |
-
-Traffic, people, night and rain cost more. The small card inside the processor draws Original on Potato at 1280 × 720 in 7.6 ms and Modern in 32 ms.
-
-</details>
-
-<details>
-<summary><b>From the source</b></summary>
-
-**Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
-
-**Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
-</details>
-
 ## ✦ How the game works inside
 
 Things found on the way, in the files, in `Driver.exe` and in the running game. File layouts are in [FORMATS.md](docs/FORMATS.md), forces and memory addresses in [physics.md](docs/physics.md).
@@ -210,6 +221,14 @@ Things found on the way, in the files, in `Driver.exe` and in the running game. 
 - The scripts are 1598 compiled Lua 5.1 files, still with names and line numbers.
 - The voices of the engines are cut into grains of two turns of the crankshaft (19 cars) or are loops (the rest). The music is Vorbis without its headers; the 598 codebooks needed to read it are inside `Driver.exe`.
 - The start configuration names the files of the city, the road data and the skies, and it has an entry for a second city, "City Art Dev". Those files are not in the released game.
+
+## ✦ Building it yourself
+
+**Windows:** install [Rust](https://rustup.rs), the [Vulkan SDK](https://vulkan.lunarg.com), Visual Studio with C++ and the Windows SDK, put the game in `Driver San Francisco/` and run `rebase/play.bat`.
+
+**Linux:** Rust, a C compiler, SDL3 and a new `glslc` (from the Vulkan SDK; the one of Ubuntu 24.04 is too old), then `cargo build --release --locked` in `rebase/engine`. The program asks for the folder of the game, or takes it from `DSF_GAME_DIR`.
+
+**macOS:** Rust and the tools of Homebrew (`shaderc`, `spirv-cross`); it draws with Metal ([more](docs/SYSTEMS.md)).
 
 ## ✦ The code
 
