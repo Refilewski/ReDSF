@@ -10,6 +10,9 @@ publish = false
 # rfd (MIT): questions of the system and the choice of a folder.
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+# Scripts of mods, each in a closed room (src/script.rs): Luau, the Lua made for scripts of strangers (mlua, luau0-src: MIT), and WebAssembly for every other language (wasmi: MIT or Apache-2.0).
+mlua = { version = "0.12.3", default-features = false, features = ["luau"] }
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate"] }
 
 # The program is ReDSF.exe; the library keeps the short name dsf
 [[bin]]

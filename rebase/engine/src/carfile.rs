@@ -20,6 +20,8 @@ impl<'a> Read<'a> {
 }
 
 
+/// More than any car needs (the heaviest tried: 303,000 triangles), and little enough that a small file cannot fill the memory
+const TRIANGLES: usize = 3_000_000; const SURFACES: usize = 1000; const PICTURES: usize = 1000;
 const MAGIC: &[u8; 8] = b"RDSFCAR2"; const KINDS: [Kind; 9] = [Kind::Paint, Kind::Glass, Kind::Trim, Kind::Tyre, Kind::Chrome, Kind::Lights, Kind::Gloss, Kind::Chassis, Kind::Decal];
 /// light: 0 in a dark corner. lamp: as in `Bend`
 #[derive(Clone, Copy, PartialEq, Debug)] pub struct Dot { pub p: [f32; 3], pub n: [f32; 3], pub uv: [f32; 2], pub light: f32, pub lamp: u8 }
@@ -48,7 +50,7 @@ impl Port {
             let (surface, wheel) = (r.u32()?, r.u8()? as i8 as i32); if surface as usize >= c.surfaces.len() || wheel < -1 || wheel >= c.wheels.len() as i32 { return Err("a part that belongs nowhere".into()); } let mut p = Pile { surface, wheel, dots: vec![], index: vec![] };
             for _ in 0..r.count(28)? { let at = r.floats()?; good(&at)?; let mut n = [0.; 3]; for x in &mut n { *x = r.u16()? as i16 as f32 / 32767.; } let uv = r.floats()?; good(&uv)?; p.dots.push(Dot { p: at, n, uv, light: r.u8()? as f32 / 255., lamp: r.u8()? }); } for _ in 0..r.count(4)? { p.index.push(r.u32()?); } if p.index.len() % 3 != 0 || p.index.iter().any(|&i| i as usize >= p.dots.len()) { return Err("a triangle without its corners".into()); } c.piles.push(p);
         }
-        if c.wheels.len() != 4 { return Err(format!("{} wheels", c.wheels.len())); } if r.at != b.len() { return Err("something stands behind the end".into()); } Ok(c)
+        if c.wheels.len() != 4 { return Err(format!("{} wheels", c.wheels.len())); } if c.triangles() > TRIANGLES || c.shade.len() / 9 > TRIANGLES || c.surfaces.len() > SURFACES || c.pictures.len() > PICTURES { return Err("too large".into()); } let wide = |k: usize| { let l = c.wheels.iter().map(|w| w.0[k]); l.clone().fold(f32::MIN, f32::max) - l.fold(f32::MAX, f32::min) }; if !(0.3..8.).contains(&wide(0)) || !(0.5..20.).contains(&wide(2)) { return Err("wheels in unusual places".into()); } if r.at != b.len() { return Err("something stands behind the end".into()); } Ok(c)
     }
     pub fn triangles(&self) -> usize { self.piles.iter().map(|p| p.index.len() / 3).sum() }
 
@@ -64,7 +66,7 @@ impl Port {
             let mut m = self.surfaces[surface as usize].material(); for (wheel, piles) in by { let from = m.verts.len() / 9; for p in piles { for &i in &p.index { let d = &p.dots[i as usize]; let q = put(d.p); for k in 0..3 { lo[k] = lo[k].min(q[k]); hi[k] = hi[k].max(q[k]); } m.verts.extend([q[0], q[1], q[2], d.n[0], d.n[1], d.n[2], d.uv[0], d.uv[1], if open { shade(m.kind, m.inside, d.n[1]) } else { d.light }]); if wheel < 0 { m.bend.push(Bend { to: q, turn: [0.; 4], scratch: [0.; 2], panel: NONE, part: NONE, lamp: d.lamp }); } } } m.groups.push((wheel, from as i32, (m.verts.len() / 9 - from) as i32)); }
             if !m.verts.is_empty() { c.materials.push(m); }
         }
-        if c.materials.is_empty() { return Err("a car without a shape".into()); } let key = self.name.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3)) | 1 << 63; /* numbers no texture of the game has */ c.textures = self.pictures.iter().enumerate().map(|(i, d)| (key.wrapping_add(i as u64) | 1 << 63, d.clone())).collect(); (c.panels, c.bodies, c.seats) = (vec![], 1, [None; 3]); c.shade = self.shade.chunks_exact(3).flat_map(|p| put([p[0], p[1], p[2]])).collect();
+        if c.materials.is_empty() { return Err("a car without a shape".into()); } if (0..3).any(|k| hi[k] - lo[k] > 60.) { return Err("a car of more than 60 m".into()); } let key = self.name.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3)) | 1 << 63; /* numbers no texture of the game has */ c.textures = self.pictures.iter().enumerate().map(|(i, d)| (key.wrapping_add(i as u64) | 1 << 63, d.clone())).collect(); (c.panels, c.bodies, c.seats) = (vec![], 1, [None; 3]); c.shade = self.shade.chunks_exact(3).flat_map(|p| put([p[0], p[1], p[2]])).collect();
         let coat = c.paints.first().copied().unwrap_or(Paint { c2: [0.3, 0.02, 0.02], c3: [0.3, 0.02, 0.02], power: 1., bias: 0., reflect: 0.5, reflect_power: 1., sheen: 0.1, sheen_power: 5. }); if !self.paints.is_empty() { c.paints = self.paints.iter().map(|(c, metal)| { let c = wide(*c); Paint { c2: c, c3: c.map(|x| x * if *metal { 0.45 } else { 0.8 }), ..coat } }).collect(); }
         let (lo, hi) = (wide(lo), wide(hi)); let hubs = which.iter().map(|&i| (wide(put(self.wheels[i].0)), self.wheels[i].1 as f64)).collect(); let d = &mut c.drive; (d.wheels, d.min, d.max) = (hubs, lo, hi);
         // what the car collides with: a box around it that begins above the road, a cabin on it, and points under the floor
@@ -77,7 +79,7 @@ impl Port {
 /// The car of a mod
 pub fn open(file: &Path) -> Res<Port> { guarded(&file.display().to_string(), || Port::read(&fs::read(file).map_err(|e| e.to_string())?)) }
 /// Only its name, for the list
-pub fn title(file: &Path) -> Option<String> { use std::io::Read as _; let mut b = [0u8; 12]; let mut f = fs::File::open(file).ok()?; f.read_exact(&mut b).ok()?; if &b[..8] != MAGIC { return None; } let mut t = vec![0; u32::from_le_bytes(b[8..].try_into().unwrap()).min(200) as usize]; f.read_exact(&mut t).ok()?; String::from_utf8(t).ok() }
+pub fn title(file: &Path) -> Option<String> { use std::io::Read as _; let mut b = [0u8; 12]; let mut f = fs::File::open(file).ok()?; f.read_exact(&mut b).ok()?; if &b[..8] != MAGIC { return None; } let mut t = vec![0; u32::from_le_bytes(b[8..].try_into().unwrap()).min(200) as usize]; f.read_exact(&mut t).ok()?; Some(crate::guard::tame(&String::from_utf8_lossy(&t), 60)) }
 
 #[cfg(test)] mod tests {
     use super::*;
@@ -92,6 +94,8 @@ pub fn title(file: &Path) -> Option<String> { use std::io::Read as _; let mut b 
         let b = small(); let p = Port::read(&b).unwrap(); assert_eq!((p.name.as_str(), p.like, p.triangles(), p.surfaces[0].kind, p.surfaces[1].picture), ("Test", 62, 2, Kind::Paint, None)); assert_eq!((p.piles[0].dots[1].uv, p.piles[0].dots[0].n, p.piles[0].dots[0].lamp), ([0.1, 0.], [0., 0., 1.], 24));
         for n in 0..b.len() { assert!(Port::read(&b[..n]).is_err(), "{n}"); let mut c = b.clone(); c[n] ^= 0xFF; let _ = Port::read(&c); } // cut or damaged: a message, never a crash
     }
+    /// 200,000 damaged cars: read or refused, and what is read fits on a car of the game without a number that is none
+    #[test] fn damaged_cars() { let b = small(); let mut d = crate::guard::tests::Dice(1); let mut good = 0; for _ in 0..200_000 { let c = crate::guard::tests::hurt(&b, &mut d); if let Ok(p) = Port::read(&c) { if let Ok(c) = p.on(base()) { good += 1; assert!(c.materials.iter().all(|m| m.verts.iter().all(|x| x.is_finite())) && c.drive.hull.iter().flatten().all(|x| x.is_finite())); } } } assert!(good > 1000, "{good}"); }
     /// A base with its wheels in another order, higher and further back than the ones of the shape
     fn base() -> Car { let wheels = [(-0.8, -1.4), (0.8, 1.2), (0.8, -1.4), (-0.8, 1.2)].map(|(x, z)| ([x, 0.35, z], 0.33)).to_vec(); let drive = crate::data::Drive { params: vec![0.; 607], wheels, hub_y: 0.3, min: [-1.; 3], max: [1.; 3], shell: None, hull: vec![], pipes: vec![] }; Car { shade: vec![], panels: vec![], scratches: None, grime: None, materials: vec![], textures: vec![], paints: vec![], bodies: 2, drive, seats: [Some([0.; 3]); 3] } }
     fn fits(p: &Port) {

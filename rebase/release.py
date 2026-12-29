@@ -50,6 +50,7 @@ def crates(target):
     kinds = {n["id"]: [d["pkg"] for d in n["deps"] if any(k["kind"] is None for k in d["dep_kinds"])] for n in tree["resolve"]["nodes"]}; root = tree["resolve"]["root"]; used, todo = set(), [root]
     while todo:
         if (p := todo.pop()) not in used: used.add(p); todo += kinds[p]
+    used |= {p["id"] for p in tree["packages"] if p["name"].startswith("luau0-src")}  # only a tool of the build for cargo, but Luau itself lies in it and is built in
     for p in sorted((p for p in tree["packages"] if p["id"] in used and p["id"] != root), key=lambda p: p["name"]):
         name = f"{p['name']} {p['version']}"; names.append(f"{name} ({p['license']})")
         for f in sorted(Path(p["manifest_path"]).parent.glob("*")):

@@ -104,6 +104,12 @@ impl Vehicle {
         v
     }
     pub fn p(&self, i: usize) -> f64 { self.params[i] }
+    pub fn numbers(&self) -> usize { self.params.len() }
+    /// For scripts of mods: one number of the handling while driving, with what `new` works out of it. false: there is no such number, or the car would come apart with it. How a car stands (its springs, its middle) stays as it was made
+    pub fn set_number(&mut self, i: usize, v: f64) -> bool {
+        let Some(&was) = self.params.get(i) else { return false }; if !v.is_finite() || was > 0. && v <= 0. || was != 0. && (v / was).abs() > 100. || was > 0. && v < was / 100. || i == 282 { return false; } Arc::make_mut(&mut self.params)[i] = v; let p = |i: usize| self.params[i];
+        match i { 0 => self.mass = v, 15 | 16 | 17 | 26 => self.inertia = [p(15) * p(26), p(16) * p(26), p(17) * p(26)], 360 | 361 => self.conv = p(361) * p(360) * RPM, _ => {} } if let Some(g) = i.checked_sub(276).and_then(|k| self.gears.get_mut(k)) { *g = v; } true
+    }
 
     /// Heading in degrees: front = (sin h, 0, cos h)
     pub fn place(&mut self, land: &dyn Land, at: V3, heading: f64) {

@@ -1,10 +1,16 @@
 //! Safe options and the detailed log. When the last start of the window ended with a crash, the next one asks whether to go on with less: no ray tracing, none of the extras of the makers of cards, the picture of the original.
 //! The user's own settings are not touched: with safe options the picture is kept in a file of its own (`data::style`). They stay on until they are switched off under About, so a card that cannot do more does not crash at every second start.
+//! When mods were on in that start, it asks first whether to leave them out this once (DSF_NO_MODS=1, which a program that starts itself again passes on).
 //! DSF_SAFE=1: on for this start; 0: off, and nothing is asked. DSF_DETAIL=1: the detailed log for this start
 use crate::log; use std::{collections::HashMap, env, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex}};
 
 static ON: AtomicBool = AtomicBool::new(false); pub(crate) static DETAIL: AtomicBool = AtomicBool::new(false);
 pub const QUESTION: &str = "The game was unstable the last time. Do you want to turn on safe options? They leave out ray tracing and the extras of the graphics card, and the picture is simpler. Your settings are kept. You can turn them off again under About.";
+pub const MODS: &str = "The game stopped the last time, and mods were on. Do you want to start without mods this once? Which mods are on is kept.";
+/// Mods are left out of this start
+pub fn no_mods() -> bool { env::var("DSF_NO_MODS").is_ok_and(|s| s != "0") }
+/// Were mods on in the start with this log (`mods::start` writes them down)
+fn modded(t: &str) -> bool { t.lines().any(|l| l.trim_start().split_once("  ").is_some_and(|l| l.1.starts_with("mod ") && !l.1.contains(" refused: "))) }
 fn note() -> Option<PathBuf> { crate::data::own("safe-options.txt") }
 fn wordy() -> Option<PathBuf> { crate::data::own("detailed-log.txt") }
 
@@ -26,10 +32,11 @@ pub const PICTURE: &str = "graphics-safe.txt";
 /// Before the card is opened. goes_on: the program has started itself again, so nothing is asked
 pub fn begin(goes_on: bool) {
     let there = |f: Option<PathBuf>| f.is_some_and(|f| f.exists()); let said = env::var("DSF_SAFE").ok(); let mut on = said.as_deref().map_or_else(|| there(note()), |s| s != "0"); let mut wide = there(wordy()) || env::var("DSF_DETAIL").is_ok_and(|s| s != "0");
-    if !goes_on && said.is_none() && env::var_os("DSF_ASIDE").is_none() && log::path().and_then(before).is_some_and(|t| unstable(&t)) {
+    if !goes_on && said.is_none() && env::var_os("DSF_ASIDE").is_none() { if let Some(t) = log::path().and_then(before).filter(|t| unstable(t)) {
         log::note("the last start ended badly"); wide = true; // so the next log says more, whatever the answer is
-        if !on && crate::system::ask(QUESTION) { on = true; if let Err(e) = choose(true) { log::note(&format!("safe options cannot be kept: {e}")); } }
-    }
+        let less = !no_mods() && modded(&t) && crate::system::ask(MODS); if less { env::set_var("DSF_NO_MODS", "1"); log::note("without mods this once"); } // one thing at a time: if it was the mods, the picture can stay
+        if !less && !on && crate::system::ask(QUESTION) { on = true; if let Err(e) = choose(true) { log::note(&format!("safe options cannot be kept: {e}")); } }
+    } }
     wide |= on; ON.store(on, Relaxed); DETAIL.store(wide, Relaxed); if on || wide { log::note(&format!("safe options: {on}, detailed log: {wide}")); }
     detail(|| format!("the computer: {} {}, {} threads, {}", env::consts::OS, env::consts::ARCH, std::thread::available_parallelism().map_or(0, |n| n.get()), env::var("PROCESSOR_IDENTIFIER").unwrap_or_default()));
 }
@@ -59,5 +66,6 @@ pub fn name(code: &[u8]) -> &'static str { NAMES.lock().unwrap_or_else(|e| e.int
         let d = env::temp_dir().join(format!("redsf-safe-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); let f = |n: &str, t: &str| { let p = d.join(n); fs::write(&p, t).unwrap(); p };
         f("2026-12-28_10-00-00_window_9.log", "old"); f("2026-12-29_09-00-00_window_7.log", "last"); f("2026-12-29_09-30-00_film_8.log", "film"); let now = f("2026-12-29_10-00-00_window_1.log", "now"); let t = before(&now); fs::remove_dir_all(&d).unwrap(); assert_eq!(t.as_deref(), Some("last"));
     }
-    #[test] fn the_question_is_translated() { assert!(include_str!("words.txt").lines().any(|l| l.starts_with(&format!("{QUESTION} | ")))); }
+    #[test] fn sees_mods_in_a_log() { assert!(modded("    0.000  asked for: \r\n    0.100  mod my car: 1 car\r\n")); assert!(!modded("    0.100  mod bad refused: A mod may hold no programs: a.exe\r\n    0.200  model 1\r\n")); assert!(!modded("    0.000  asked for: --mod check\r\n")); }
+    #[test] fn the_question_is_translated() { for q in [QUESTION, MODS] { assert!(include_str!("words.txt").lines().any(|l| l.starts_with(&format!("{q} | ")))); } }
 }

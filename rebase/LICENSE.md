@@ -2,7 +2,7 @@
 
 Version 1, 2026-12-28. Copyright (c) 2026 Refilewski (https://github.com/Refilewski)
 
-In short: use it and change it for yourself, and propose changes. Do not publish it, do not earn money with it, do not use its code for anything else. This is not an open source licence. What it does not allow needs my written permission; ask at https://github.com/Refilewski/ReDSF/issues.
+In short: use it and change it for yourself, and propose changes. Do not publish it, do not earn money with it, do not use its code for anything else. This is not an open source licence. The code is public so that others can help with repairs and features in this one project, not so that copies of it or other games are made from it. What it does not allow needs my written permission; ask at https://github.com/Refilewski/ReDSF/issues.
 
 ## What it covers
 

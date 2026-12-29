@@ -3,6 +3,8 @@ use crate::{carfile, cars::Info, data, mods::{self, Mod, NAMES}, pack::{Dds, Res
 use std::{collections::HashSet, fs, path::{Path, PathBuf}};
 
 pub const HELP: &str = "ReDSF --mod new NAME                     a new mod in the folder \"mods\", with examples to fill in
+ReDSF --mod new NAME lua|rust|c          the same with a script to begin with
+ReDSF --mod names                        what a script can read, change and hear of
 ReDSF --mod check [NAME or FOLDER]       reads a mod, or all of them, and says what is wrong
 ReDSF --mod cars                         the cars of the game and their numbers
 ReDSF --mod handling CAR                 the numbers a car drives with
@@ -17,6 +19,11 @@ ReDSF --mod film record NAME             an MP4, needs ffmpeg
 png: also as PNG, to look at";
 /// Whole scenes as text: name and words. NAME in them becomes the name of the film, so that two films do not share their drives
 pub const FILMS: [(&str, &str); 5] = [("chase", include_str!("../../sdk/films/chase.film")), ("meeting", include_str!("../../sdk/films/meeting.film")), ("compare", include_str!("../../sdk/films/compare.film")), ("camera", include_str!("../../sdk/films/camera.film")), ("scene", include_str!("../../sdk/films/scene.film"))];
+/// Scripts to begin with: files of the new mod and their words. The sources lie in a folder of their own, main.wasm is made from them
+const HEADER: &str = include_str!("../../sdk/scripts/c/redsf.h");
+fn script(language: &str) -> Res<Vec<(&'static str, &'static str)>> {
+    Ok(match language { "lua" => vec![("main.lua", include_str!("../../sdk/scripts/main.lua"))], "rust" => vec![("script/Cargo.toml", include_str!("../../sdk/scripts/rust/Cargo.toml")), ("script/src/lib.rs", include_str!("../../sdk/scripts/rust/src/lib.rs")), ("script/src/redsf.rs", include_str!("../../sdk/scripts/rust/src/redsf.rs"))], "c" | "c++" | "cpp" => vec![("script/main.c", include_str!("../../sdk/scripts/c/main.c")), ("script/redsf.h", HEADER)], l => return Err(format!("{l}: lua, rust or c")) })
+}
 /// The first line of an example says what it shows
 fn about(t: &str) -> &str { t.lines().next().unwrap_or("").trim_start_matches(['#', ' ']) }
 pub fn example(which: &str, name: &str) -> Res<String> { crate::recipe::plain(name)?; let t = FILMS.iter().find(|f| f.0 == which).ok_or_else(|| format!("no example {which}; there are {}", FILMS.map(|f| f.0).join(", ")))?.1; Ok(t.replace("NAME", name)) }
@@ -41,22 +48,23 @@ type Known = (HashSet<Uid>, HashSet<u32>, usize);
 /// What is wrong with a texture of a mod. None: nothing
 pub fn texture(name: &str, b: &[u8]) -> Option<String> {
     if name.len() != 16 || !name.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) { return Some("its name has to be the number of a texture of the game: 16 of 0-9 and a-f, small letters".into()); }
-    if b.len() < 128 || !b.starts_with(b"DDS ") { return Some("not a DDS file".into()); } let d = Dds { bytes: b.to_vec() }; let block = match d.kind() { b"DXT1" => 8, b"DXT5" => 16, k => return Some(format!("saved as {}: it has to be DXT1 (BC1), or DXT5 (BC3) with alpha", String::from_utf8_lossy(k).trim_matches('\0'))) };
-    let (w, h, n) = (d.w(), d.h(), d.mips()); if !(1..=16384).contains(&w) || !(1..=16384).contains(&h) { return Some(format!("a size of {w}x{h}")); } if n > 15 { return Some(format!("{n} levels")); }
+    if let Some(e) = crate::guard::picture(b) { return Some(e); } let d = Dds { bytes: b.to_vec() }; let block = if d.kind() == b"DXT1" { 8 } else { 16 };
+    let (w, h, n) = (d.w(), d.h(), d.mips());
     let need: usize = 128 + (0..n).map(|l| (w >> l).max(1).div_ceil(4) * (h >> l).max(1).div_ceil(4) * block).sum::<usize>(); if b.len() < need { return Some(format!("ends too early: {} bytes instead of {need}", b.len())); }
     if w % 4 != 0 || h % 4 != 0 { return Some(format!("{w}x{h}: both sides have to be multiples of 4")); } if n == 1 && w.max(h) > 8 { return Some("no smaller levels (mipmaps): it will flicker from far away. Save it with them".into()); } None
 }
 /// Everything that is wrong with a mod, in words. known: when there is a game here
 pub fn check(m: &Mod, known: Option<&Known>) -> Vec<String> {
-    let mut l: Vec<String> = m.wrong.iter().map(|w| format!("{w}: not understood")).collect(); let files = |d: &str| { let mut l: Vec<PathBuf> = fs::read_dir(m.dir.join(d)).map_or(vec![], |d| d.flatten().map(|f| f.path()).collect()); l.sort(); l };
+    if !m.refused.is_empty() { return m.refused.iter().map(|w| format!("refused. {w}")).collect(); } let mut l: Vec<String> = m.wrong.iter().map(|w| format!("{w}: not understood")).collect(); let files = |d: &str| { let mut l: Vec<PathBuf> = fs::read_dir(m.dir.join(d)).map_or(vec![], |d| d.flatten().map(|f| f.path()).collect()); l.sort(); l };
     for f in files("textures") {
         let (name, short) = (f.file_stem().map_or(String::new(), |n| n.to_string_lossy().into_owned()), f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())); if f.extension().is_none_or(|e| e != "dds") { l.push(format!("textures/{short}: left out, only .dds is read")); continue; }
         match fs::read(&f) { Err(e) => l.push(format!("textures/{short}: {e}")), Ok(b) => if let Some(e) = texture(&name, &b) { l.push(format!("textures/{short}: {e}")); } else if let (Some(k), Ok(u)) = (known, Uid::from_str_radix(&name, 16)) { if !k.0.contains(&u) { l.push(format!("textures/{short}: the game has no texture with this number")); } } }
     }
     for f in files("cars") { let short = f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()); if f.extension().is_none_or(|e| !e.eq_ignore_ascii_case("car")) { if f.extension().is_some_and(|e| e == "specs") { if let Some(Err(e)) = crate::handling::Specs::beside(&f) { l.push(format!("cars/{e}")); } } else { l.push(format!("cars/{short}: left out, only .car and .specs are read")); } continue; } match carfile::open(&f) { Err(e) => l.push(format!("cars/{short}: {e}")), Ok(c) => if c.like != 0 && known.is_some_and(|k| !k.1.contains(&c.like)) { l.push(format!("cars/{short}: it should drive like car {}, which the game does not have", c.like)); } } }
     let mut own: HashSet<u32> = m.cars.iter().map(|c| c.0).collect(); if let Some(k) = known { own.extend(&k.1); for c in m.handling.iter().filter_map(|c| c.car).filter(|c| !own.contains(c)) { l.push(format!("handling.txt: car {c} is neither in the game nor in this mod")); } }
+    if m.script.is_some() { if let Some(Err(e)) = crate::script::try_out(&m.key, &m.dir) { l.push(format!("script: {e}")); } }
     if let Some(k) = known { for c in &m.handling { if let Some(p) = c.what.iter().find(|p| **p >= k.2) { l.push(format!("handling.txt: there is no p{p}, the last one is p{}", k.2.saturating_sub(1))); } } }
-    if m.textures + m.handling.len() + m.places.len() + m.cars.len() == 0 { l.push("nothing in it yet".into()); } l
+    if m.textures + m.handling.len() + m.places.len() + m.cars.len() == 0 && m.script.is_none() && m.wrong.is_empty() { l.push("nothing in it yet".into()); } l
 }
 
 fn known(game: &Path) -> Res<Known> { let mut most = 0; let g = data::garage(game)?; let mut t: HashSet<Uid> = data::map(game)?.textures.keys().copied().collect(); let cars: HashSet<u32> = g.list.iter().map(|i| i.id).filter(|i| *i < 10_000).collect(); for &c in &cars { if let Ok(c) = g.load(c, crate::cars::ALL) { most = most.max(c.drive.params.len()); t.extend(c.textures.iter().chain(&c.scratches).chain(&c.grime).map(|t| t.0)); } } Ok((t, cars, most)) }
@@ -70,6 +78,14 @@ pub fn run(words: &[String]) -> Res<()> {
     let w: Vec<&str> = words.iter().map(|s| s.as_str()).collect(); let id = |s: &str| s.parse::<u32>().map_err(|_| format!("{s} is not the number of a car: --mod cars lists them"));
     match w[..] {
         ["new", name] => { let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; println!("{}\nPut things into it, see with --mod check whether they are right, then switch it on in the menu under Mods", d.display()); Ok(()) }
+        ["new", name, language] => {
+            let files = script(language)?; let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; for (f, t) in files { let f = d.join(f); let bad = |e: std::io::Error| format!("{}: {e}", f.display()); if let Some(p) = f.parent() { fs::create_dir_all(p).map_err(bad)?; } fs::write(&f, t).map_err(bad)?; }
+            println!("{}\n{}, see with --mod check whether it is right, then switch it on in the menu under Mods", d.display(), if language == "lua" { "The script is main.lua" } else { "The sources are in the folder script; make main.wasm from them as the first lines there say" }); Ok(())
+        }
+        ["names"] => {
+            use crate::script::{EVENTS, GET, SET}; println!("Read: redsf.get(name)"); for (n, t) in GET { println!("  {n:16} {t}"); } println!("\nChange: redsf.set(name, values)"); for (n, needs, t) in SET { println!("  {n:16} {:26} {t}", needs.chars().map(|c| if c == 'n' { "number" } else { "text" }).fold(vec![], |mut l: Vec<(&str, usize)>, w| { match l.last_mut() { Some(q) if q.0 == w => q.1 += 1, _ => l.push((w, 1)) } l }).iter().map(|(w, k)| if *k > 1 { format!("{k} {w}s") } else { w.to_string() }).collect::<Vec<_>>().join(", ")); }
+            println!("\nHear of: redsf.on(name, function(e) … end)"); println!("  {:16} once a picture; gets the seconds since the last one", "step"); for (i, (n, t)) in EVENTS.iter().enumerate() { println!("  {n:16} {t}  [{i}]"); } println!("\nKeep from start to start: redsf.keep(name, value), redsf.kept(name). A line in the log: print(…)\nThe number in [ ]: which event it is in WebAssembly"); Ok(())
+        }
         ["check", ref which @ ..] if which.len() < 2 => {
             let l: Vec<Mod> = match which.first() { None => mods::all(), Some(n) => { let d = [Some(PathBuf::from(n)), mods::folder().map(|d| d.join(n))].into_iter().flatten().find(|d| d.join("mod.txt").is_file()).ok_or(format!("{n}: no folder with a mod.txt in it"))?; vec![Mod::read(&fs::canonicalize(&d).map_err(|e| e.to_string())?).ok_or(format!("{n}: cannot be read"))?] } };
             if l.is_empty() { return Err("no mods here. --mod new NAME makes one".into()); } let known = data::find_game().map(|g| known(&g)).transpose()?; if known.is_none() { println!("The game was not found, so numbers of cars and textures are not checked"); }

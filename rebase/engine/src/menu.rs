@@ -190,9 +190,9 @@ impl Menu {
             }
             Page::Shop => { let q = &g.goals.got; let r: Vec<Row> = g.media.offers.iter().enumerate().filter(|(_, o)| q.cars.contains(&o.car) || q.offered(o)).filter_map(|(i, o)| { let c = g.cars.iter().find(|c| c.id == o.car)?; Some(row(&c.full(), &if q.cars.contains(&o.car) { "Yours".into() } else { money(o.price) }, Act::Offer(i)).tip(&format!("You have {}", money(q.money)))) }).collect(); if r.is_empty() { vec![head("Buy a garage first")] } else { r } }
             Page::Mods => {
-                let mut r = vec![]; if g.mods.0.is_empty() { r.push(info("No mods here yet", "")); } r.extend(g.mods.0.iter().enumerate().map(|(i, m)| { let about = if !m.wrong.is_empty() { format!("Not understood: {}", m.wrong.join("; ")) } else { let by = if m.by.is_empty() { String::new() } else { format!("By {}. ", m.by) }; format!("{by}{}", if m.about.is_empty() { m.holds() } else { format!("{} ({})", m.about, m.holds()) }) }; switch(&m.name, g.mods.1.contains(&m.key), Act::Mod(i)).tip(&about) }));
-                let mut now: Vec<&str> = dsf::mods::on().iter().map(|m| m.key.as_str()).collect(); let mut then: Vec<&str> = g.mods.0.iter().map(|m| m.key.as_str()).filter(|k| g.mods.1.iter().any(|w| w == k)).collect(); now.sort(); then.sort();
-                r.push(gap()); if now != then { r.push(info("Counts from the next start", "")); } r.push(row("Open the folder of mods", "", Act::Mods).tip("Every mod is a folder of its own. It holds only data, no programs")); r
+                let mut r = vec![]; if g.mods.0.is_empty() { r.push(info("No mods here yet", "")); } r.extend(g.mods.0.iter().enumerate().map(|(i, m)| { if !m.refused.is_empty() { return row(&m.name, "Refused", Act::None).tip(&m.refused[0]); } let about = if !m.wrong.is_empty() { format!("Not understood: {}", m.wrong.join("; ")) } else { let by = if m.by.is_empty() { String::new() } else { format!("By {}. ", m.by) }; format!("{by}{}", if m.about.is_empty() { m.holds() } else { format!("{} ({})", m.about, m.holds()) }) }; switch(&m.name, g.mods.1.contains(&m.key), Act::Mod(i)).tip(&about) }));
+                let mut now: Vec<&str> = dsf::mods::on().iter().map(|m| m.key.as_str()).collect(); let mut then: Vec<&str> = g.mods.0.iter().filter(|m| m.refused.is_empty()).map(|m| m.key.as_str()).filter(|k| g.mods.1.iter().any(|w| w == k)).collect(); now.sort(); then.sort();
+                r.push(gap()); if dsf::safe::no_mods() { r.push(info("Started without mods this once", "")); } else if now != then { r.push(info("Counts from the next start", "")); } r.push(row("Open the folder of mods", "", Act::Mods).tip("Every mod is a folder of its own. It holds only data, no programs")); r
             }
             Page::Places => g.places.iter().enumerate().map(|(i, p)| row(&p.name, if i == g.place { "Last" } else { "" }, Act::Place(i))).collect(),
             Page::View => {
@@ -351,6 +351,8 @@ impl Menu {
     }
     /// What has to be done now, under the round map
     pub fn order(&self, letters: &Font, size: (i32, i32), text: &str) { let (text, p) = (&say(text), self.pen(letters, size)); let mid = size.0 as f64 / p.k / 2.; let l = p.wide(text, 22.) / 2.; for s in [1., -1.] { p.band(mid, 178., s * (l + 30.), 34., [0., 0., 0., 0.42]); } p.text(text, mid - l, 206., 22., 1e4, white(0.95)); }
+    /// Texts of the scripts of mods
+    pub fn notes<'a>(&self, letters: &Font, size: (i32, i32), all: impl Iterator<Item = &'a crate::modding::Note>) { let p = self.pen(letters, size); for n in all { p.text(&n.text, n.at[0] + 1., n.at[1] + 1., n.size, 1e4, [0., 0., 0., 0.6 * n.colour[3]]); p.text(&n.text, n.at[0], n.at[1], n.size, 1e4, n.colour); } }
     pub fn hint(&self, letters: &Font, size: (i32, i32), text: &str) { let (text, p) = (&say(text), self.pen(letters, size)); let (w, mid) = (p.wide(text, 12.), size.0 as f64 / p.k / 2.); p.slab(mid - w / 2. - 16., 684., w + 32., 24., 4., [0.02, 0.022, 0.03, 0.7]); p.text(text, mid - w / 2., 701., 12., 1e4, [1., 1., 1., 0.85]); }
     /// Shift: the keys for the height beside the map, the car that is meant with what it can do, the key back to the own one where that one is (above.rs)
     pub fn above(&self, m: &Media, size: (i32, i32), s: &crate::above::Sheet, card: bool) {

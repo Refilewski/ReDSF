@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_GAME_DIR": str(GAME), "DSF_TELEMETRY": "", "DSF_DISCORD": ""}
     start = lambda **more: subprocess.Popen([exe], env={**env, **more}, cwd=tmp, stderr=subprocess.DEVNULL)
     log = lambda: max((tmp / "logs").glob("*_window_*.log"), key=lambda f: f.stat().st_mtime).read_text(encoding="utf-8", errors="replace")
-    question = lambda s: until(lambda: next((h for h in windows(exe, "#32770") if "unstable the last time" in words(h)), None), s)
+    question = lambda s, what="unstable the last time": until(lambda: next((h for h in windows(exe, "#32770") if what in words(h)), None), s)
     drawn = lambda: until(lambda: next((h for h in windows(exe, "dsf") if "fps" in title(h)), None), 40)
     def crash(): p = start(DSF_BREAK="1"); box = until(lambda: p.poll() is not None or next((h for h in windows(exe, "#32770") if "had to stop" in words(h)), None), 40); box is not True and box and user.PostMessageW(box, 0x10, 0, 0); return ended(p)
     p = None
@@ -49,6 +49,10 @@ with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True)
         p = start(); q = question(20); check("the next start asks", q); q and user.PostMessageW(q, 0x111, 7, 0); h = drawn()  # No
         check("No: everything as before, only the log says more", h and "Safe options" not in title(h) and not kept.exists() and "safe options: false, detailed log: true" in log(), h and title(h)); close(h, p)
         p = start(); h = drawn(); check("after a good end nothing is asked", h and "unstable the last time" not in log()); close(h, p)
+        good, evil = tmp / "mods/good", tmp / "mods/evil"; [d.mkdir(parents=True) for d in (good, evil)]; (good / "mod.txt").write_text("name = Good"); (good / "handling.txt").write_text("62 power *1.1"); (evil / "mod.txt").write_text("name = Evil"); (evil / "handling.txt").write_text("62 power *9"); (evil / "readme.txt").write_bytes(b"MZ\x90\0"); (tmp / "mods.txt").write_text("good\nevil")
+        crash(); t = log(); check("a mod with a program in it is refused, the other one is on", "mod good: 1 change" in t and "mod evil refused: A mod may hold no programs: readme.txt" in t and "mod evil: " not in t, t[-600:])
+        p = start(); q = question(20, "mods were on"); q and user.PostMessageW(q, 0x111, 6, 0); h = drawn(); t = log(); check("after a crash with mods: Yes starts without them, their list is kept", q and h and "without mods this once" in t and "mod good" not in t and "Safe options" not in title(h) and (tmp / "mods.txt").read_text() == "good\nevil", t[-600:]); close(h, p)
+        p = start(); h = drawn(); check("the start after that has them again", h and "mod good: 1 change" in log()); close(h, p); (tmp / "mods.txt").write_text("")
         crash(); before = own.read_text(); p = start(); q = question(20); q and user.PostMessageW(q, 0x111, 6, 0); h = drawn(); t = log()  # Yes
         check("Yes: safe options are on, and the title says so", q and h and "Safe options" in title(h) and kept.exists() and "safe options: true" in t, h and title(h)); check("the user's own settings are not touched", own.read_text() == before, own.read_text()[:80]); print("      " + " | ".join(l.strip() for l in t.splitlines() if "ray" in l.lower())[:400]); close(h, p)
         p = start(); h = drawn(); check("they stay on without a question", h and "Safe options" in title(h) and "unstable the last time" not in log())

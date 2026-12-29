@@ -5,7 +5,9 @@ Written on 2026-12-29. What a mod is and what each of its files says: `MODS.md`.
 | Command | What it does |
 |---|---|
 | `mod.bat new "My mod"` | a new folder in `mods`, with every file and examples that count once their `#` is gone |
-| `mod.bat check` | reads all mods, or the one that is named, and says what is wrong: names and formats of textures, numbers the game does not have, lines that are not understood, broken cars. Exit code 1 when something is |
+| `mod.bat new "My mod" lua` | the same with a script to begin with; also `rust` and `c` |
+| `mod.bat names` | everything a script can read, change and hear of |
+| `mod.bat check` | reads all mods, or the one that is named, and says what is wrong: names and formats of textures, numbers the game does not have, lines that are not understood, broken cars, mistakes in a script, which runs for five steps on made-up values. Exit code 1 when something is |
 | `mod.bat cars` | all cars of the game with their numbers |
 | `mod.bat handling 62` | what car 62 drives with: first the names, then every number that is not 0 |
 | `mod.bat film` | the example films |
@@ -56,8 +58,45 @@ Every word stands at the top of `rebase/engine/src/film.rs`, `cast.rs` and `reci
 
 **The same line gives the same drive**, to the last byte (tried once, the same program on one computer). The name of the drive counts too. Another version of the program may drive differently: then look at the shots again, places given with `by=` move along.
 
+## Scripts
+
+Written on 2026-12-29 (`rebase/engine/src/script.rs`, the game's side `modding.rs`). A script changes what happens while driving. The names are the same in every language; **the list is `mod.bat names`**, made from the program itself, so it is always the one that counts.
+
+```lua
+redsf.on("landed", function(e)
+    redsf.set("message", string.format("%.2f s in the air", e.time), 2)
+    redsf.set("boost.points", redsf.get("boost.full"))
+end)
+```
+
+| Language | File in the mod | State |
+|---|---|---|
+| **Lua** ([Luau](https://luau.org)) | `main.lua`; more files as `lua/NAME.lua`, taken in with `require("NAME")` | works |
+| **Rust** | `main.wasm`, built for `wasm32-unknown-unknown`; `mod.bat new NAME rust` writes a project | works |
+| **C, C++** | `main.wasm` made with clang; `mod.bat new NAME c` writes `redsf.h` and an example | **never compiled**: there is no clang for WebAssembly on the computer it was written on |
+| **C#, Go, Zig, AssemblyScript and others** | `main.wasm`, when the language can make one that needs nothing but the module `redsf` and, at most, simple functions of WASI preview 1 | not tried. C# makes files of many megabytes and may need more than there is |
+
+There are no `.dll` mods and there will be none: a library can do anything to the computer.
+
+- **Read** with `redsf.get(name)`: the car and every number of its handling, boost, what the player presses, camera, picture, the 16 nearest cars, police, money.
+- **Change** with `redsf.set(name, values…)`: place, speed, damage, paint and handling of the car, another car, boost, the player's input, pace of time, traffic, people, every setting of the picture (hour, weather, mood, quality), camera, Shift, other cars, texts on the screen, sounds, music. An unknown name or a wrong number of values is a mistake that names the line; an order that does not work out is written into the log.
+- **Hear of** with `redsf.on(name, function(e) … end)`: a key, a hit, a wreck, another car, Shift, a chase, a token, a jump and so on; `step` comes once a picture.
+- `redsf.keep(name, value)` and `redsf.kept(name)` keep up to 200 values from one start to the next (`mods-kept/` beside the program). `print` writes into the log.
+
+A script reads a copy of the state and leaves orders; the game carries them out after it has ended. So nothing a script does can break the engine in the middle of its work, and what is set shows in `get` in the next step. Nothing is written into the player's settings or progress. In the menu, photo mode, the film editor and recordings scripts stand still. Two mods that set the same thing: the later one in the alphabet wins.
+
+**In WebAssembly** the module exports `redsf_start()`, `redsf_step(f64)` and `redsf_event(i32)`, those it needs, and its `memory`. It gets from the module `redsf`: `get_number`, `get_text`, `set`, `log`, `keep`, `kept` (`rebase/sdk/scripts/c/redsf.h` says how). Texts are UTF-8 with a length, the values of `set` stand one in a line. The number of an event is its place in the list, its fields are read as `event.NAME`.
+
+**The room.** No files, no network, no programs, no clock but the game's, no bytecode. At most 64 MB of memory; 2 s to begin and 0.1 s a step in Lua, a counted number of instructions in WebAssembly; 256 orders a step, 200 lines in the log. A script that breaks a limit or makes a mistake is switched off for this start, its changes to picture, camera and pace are taken back, and the log says why.
+
+`api = 1` in `mod.txt` says which interface the mod is made for. The number grows when something is taken away or changes its meaning; a mod for a newer one does not run its script.
+
+**What a script cannot change yet:** the rules of the physics (only their numbers), new models and sounds, the player's money and progress (on purpose), missions and goals of its own on the map, menus of its own, single people on the street, where the police and other cars drive to, shaders. So the SDK does not reach the whole engine; what is left stands in `TODO.md`, 2.4.
+
+Tested 2026-12-29: `script::tests` (scripts without an end, without a limit of memory, with damaged bytes, reaching outside the mod or their memory), and in the real window every order there is, read back afterwards, beside a script without an end and one in Rust (`check_script.py`). Not tested: C, C++, C#, Linux, macOS.
+
 ## Passing a mod on
 
-Zip the folder. **What belongs in it is only what you made:** no untouched pictures of the game, no cars or pictures of other games or other people without their yes. A mod holds data only, so nobody can catch anything with it.
+Zip the folder. **What belongs in it is only what you made:** no untouched pictures of the game, no cars or pictures of other games or other people without their yes. ReDSF refuses a mod with programs or links in it (`MODS.md`, "Protection"), so leave tools and shortcuts out of the zip. That makes a mod much safer, but it is no proof.
 
-**Tested:** three unit tests (`sdk::tests`), and every command by hand on 2026-12-29. Films: unit tests, `rebase/film/check_mcp.py`, the first four examples by eye, `mod.bat film` with one of them recorded (9.3 s of 1080p60 in 11 s); on Linux and macOS not tried. **Missing:** models of things of the city, sounds, music, an order of the mods chosen by the player.
+**Tested:** three unit tests (`sdk::tests`), and every command by hand on 2026-12-29. Films: unit tests, `rebase/film/check_mcp.py`, the first four examples by eye, `mod.bat film` with one of them recorded (9.3 s of 1080p60 in 11 s); on Linux and macOS not tried. **Missing:** models of things of the city, sounds and music of one's own, an order of the mods chosen by the player.

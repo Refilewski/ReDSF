@@ -1,0 +1,17 @@
+# cargo build --release --target wasm32-unknown-unknown     (once before: rustup target add wasm32-unknown-unknown)
+# then copy target/wasm32-unknown-unknown/release/script.wasm to main.wasm beside mod.txt. This folder does not belong into the zip
+[package]
+name = "script"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+
+[workspace]

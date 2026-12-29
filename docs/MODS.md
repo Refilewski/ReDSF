@@ -4,7 +4,7 @@ Written on 2026-12-28, not judged by the user yet. Code: `src/mods.rs`. This is 
 
 **How to make one, with tools: `SDK.md`.**
 
-A mod is a folder with data, never a program: whoever takes one cannot catch anything with it. It lies in `mods/` beside `ReDSF.exe` or in any folder above it (`DSF_MODS_DIR` names another one). The menu lists them under "Mods", with a switch each, and opens the folder; a change counts from the next start. What is on stands in `mods.txt` beside the program. Pictures and films from the command line take only the mods named in `--mods a,b`.
+A mod is a folder with data, never a program ("Protection" below says what is checked, and that it is no proof). It lies in `mods/` beside `ReDSF.exe` or in any folder above it (`DSF_MODS_DIR` names another one). The menu lists them under "Mods", with a switch each, and opens the folder; a change counts from the next start. What is on stands in `mods.txt` beside the program. Pictures and films from the command line take only the mods named in `--mods a,b`.
 
 | File | What | Needed |
 |---|---|---|
@@ -26,6 +26,28 @@ A mod is a folder with data, never a program: whoever takes one cannot catch any
 `*` multiplies, `=` sets, a bare number is added. Names: `mass`, `power`, `top` (highest speed), `grip`, `brakes`, `steering` (lock), `gears`; any other number of the handling as `p` and its number (`FORMATS.md`). `mass` and `grip` stand for several numbers, so they can only be multiplied. Other cars on the street get the changes too, as far as they use those numbers.
 
 Of two mods with the same texture the later one in the alphabet wins; changes of driving add up. Do not pass on textures taken from the game or from other people's work.
+
+## Scripts
+
+`main.lua` or `main.wasm` in the mod's folder changes what happens while driving, in Lua, Rust, C, C++ and other languages: `SDK.md`, "Scripts".
+
+## Protection
+
+Written and tested on 2026-12-29 (`src/guard.rs`). At every start each mod is looked through before anything in it is read. **Refused as a whole**, with the file named in the menu, the log and `--mod check`:
+
+- a program, library, script of the system or shortcut (`.exe`, `.dll`, `.bat`, `.ps1`, `.lnk`, `.jar`, `.py`, `.sh`, … the list is in the code), or a file that begins like one, whatever it is called
+- a link or junction, also when the folder of the mod is one itself: nothing outside the folder is read
+- more than 20,000 files, 8 GB, 512 MB in one file or 6 folders inside one another. A text is read up to 1 MB
+
+**Scripts** run in a closed room without files, network or programs, with limits of time and memory (`SDK.md`, "The room").
+
+Pictures and cars are checked again when they are read: size, format, length, numbers without sense, at most 3 million triangles. A weight of 0 or less does not count. Names go to the menu and the log as one plain line. A new mod is off. **After a crash with mods on** the next start asks whether to leave them out this once; which ones are on is kept (`DSF_NO_MODS=1` does the same by hand).
+
+A film from somebody else may name only music on this computer and drives by name, no address of the network and no path of another computer; ffmpeg gets files only.
+
+**No promise:** this stops the known ways. A mistake in a reader can still be there, and no check finds everything. The program does not unpack zips, so take care where you unpack them.
+
+Tested: 20,000 damaged pictures and 200,000 damaged cars without a crash, harmful examples for each rule (`guard::tests`, `carfile::tests`), and in the window a mod with a program under the name `readme.txt` and the start after a crash (`check_safe.py`). Not tested: the page Mods by eye with a refused mod, Linux and macOS.
 
 ## Cars from other games
 

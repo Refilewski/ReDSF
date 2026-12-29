@@ -19,7 +19,7 @@
 - 🐧 &nbsp;Windows and **Linux**: tested on Linux with **Intel integrated graphics** (HD Graphics 630), and on Windows with Radeon and GeForce
 - 🚧 &nbsp;**There are no missions and no story yet.** It is an experiment, not a replacement for the game
 - 🤖 &nbsp;Most of the code and of this page was written by an AI (Claude) that I direct
-- 🔒 &nbsp;Free for your own use, but not open source ([licence](#-licence))
+- 🔒 &nbsp;Free for your own use. The source is public so that you can **help with repairs and features**, but it is not open source ([why](#-licence))
 
 [![Film on YouTube: one drive, Original on the left of the line, Modern on the right](rebase/compare/images/film.jpg)](https://youtu.be/LpmWz4ZcPQc)
 
@@ -255,6 +255,8 @@ Things found on the way, in the files, in `Driver.exe` and in the running game. 
 | [Lua 5.1.2](https://www.lua.org) | running the game's scripts | MIT |
 | [winit](https://github.com/rust-windowing/winit) | window, keys, mouse | Apache 2.0 |
 | [rfd](https://github.com/PolyMeilex/rfd) | the system's questions and folder windows | MIT |
+| [mlua](https://github.com/mlua-rs/mlua) with [Luau](https://github.com/luau-lang/luau) | mods in Lua | MIT |
+| [wasmi](https://github.com/wasmi-labs/wasmi) | mods in Rust, C and others, as WebAssembly | MIT or Apache 2.0 |
 | [SDL3](https://github.com/libsdl-org/SDL) | pads, wheels, sound on Linux | zlib |
 | [NRD](https://github.com/NVIDIA-RTX/NRD) and [DLSS](https://github.com/NVIDIA/DLSS) by NVIDIA | an optional denoiser; optional scaling on GeForce RTX | NVIDIA RTX SDKs, not in the repository |
 
@@ -262,9 +264,11 @@ People: [naymapl](https://github.com/naymapl) wrote the Metal renderer for macOS
 
 ## ✦ Licence
 
+**The source code is public so that others can help: repair mistakes, write features, look how it is done. It is not open source.** I want everybody to work on this one project and not on ten copies of it, and I do not want the code to become the base of somebody's own game. Repairs and features are welcome as an [issue](https://github.com/Refilewski/ReDSF/issues) or a pull request, and a fork on GitHub for that is fine; you stay the author of what you wrote.
+
 The engine (`rebase/`) has [a licence of its own](rebase/LICENSE.md), which is not open source: you may download and change it for yourself and propose changes, but not publish it, use it commercially or use its code for anything else. It may change. The projects above keep theirs.
 
-A fan project, not connected with Ubisoft. The repository has no files of the game, only pictures for comparison; the logos are drawn from scratch. ReDSF is free; if you want to support it, there is a [Ko-fi](https://ko-fi.com/refilewski).
+A fan project, not connected with Ubisoft (facts for press and AI assistants: [PRESS.md](docs/PRESS.md)). The repository has no files of the game, only pictures for comparison; the logos are drawn from scratch. ReDSF is free; if you want to support it, there is a [Ko-fi](https://ko-fi.com/refilewski).
 
 <p align="center">
   <img src="docs/readme/footer.svg" alt="" width="100%" />
