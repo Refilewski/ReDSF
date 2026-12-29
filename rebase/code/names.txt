@@ -280,7 +280,7 @@ physicsCar +0x1150 car
 0x886370 physicsCar.hit ; (result of a contact), after the blow is computed: damage, sounds, points. Found with first_calls at a wall
 0x8809F0 physicsCar.hitParts ; (strength, direction, place): damages the parts within 0.35 m of the place
 0x894600 contact.change ; (contact, changed contact, ?, ?): asked for each contact of a car BEFORE the blow is computed. Walls only (height of the normal up to 0.5): moves the point where they touch. 4 = leave it
-0x894060 contact.corner ; from contact.change: a contact at the corner of the car, sets +0x2fc of the changed one
+0x894060 contact.corner ; from contact.change: a contact at the corner of the car, sets +0x2fc of the changed one. cdecl (contact, changed contact, char), a contact is 0x310 bytes; rarely does anything: 2 of 397 calls at walls (Frida, 2026-12-29)
 physicsCar +0x1228 attached ; the other car, see physicsCar.attach
 
 # Driving, measured with the logger (docs/physics.md). The fields of car and controls that the logger knows (dsflog.FIELDS) are added by themselves, p276 of the specification too
@@ -395,6 +395,8 @@ car +0x133c slipBody
 0x5EFD80 luaD_throw
 0x5F0210 luaD_pcall
 0x5F1550 luaD_call
+0x5F0040 luaD_precall ; a function of the engine is called here, returns 1; for one of Lua it only gets ready and returns 0
+0x4AA170 online.frame ; once in every turn of the main loop, also offline; asks Windows about the network: 40 % of the time at full pace (measured 2026-12-29)
 0x5F1CA0 lua_pcall
 0x5F1D10 luaG_errormsg
 0x5F1E40 luaO_pushvfstring
@@ -628,6 +630,8 @@ chase +0x4a4 escapeCountdown
 
 # Film tokens, read 2026-12-29 (docs/WORLD.md, "Tokens, garages, money, the map")
 0x6363A0 lua.Menu.AddProgressBar
+0x6CE720 hint.show ; the text of the hint, iFocus_Button = 1; the scripts call it when the key goes down and write 0 when it is let go
+0xB0E6D0 menu.playScene ; PlayMenuScene of the pages: condition, scene, page, nReverseWay (1 backwards), speed, frames of blending
 0x6D1E60 panel.next ; what the panel shows next; the texts 246418 and 245966
 0x6CF100 panel.bar ; "n", "/", "of"
 0x845C50 targets.seen ; how far a sign is drawn: 300 m for a token
@@ -861,6 +865,8 @@ skill game+0x6ec
 0x89F250 contact.queueResponse ; builds and queues collision event from solver result
 0x89EA10 damage.alternateCurve ; scaled speed to the power 1.5
 0x882DF0 physicsCar.glassBreakAtMarker ; group 3 lookup on transition to crack stage 3
+0x523E80 particles.eventNames ; the numbers of the EParticleEvent_ names in the order the game counts them: 3 glassSmash, 13 exhaustSmoke
+0x540060 sound.glassBreak ; 1: event 0xC949864D, 2: 0x4E7F7327, at a place
 0x848370 audio.setGlobalRTPC ; game object 0xffffffff
 0x54C710 zapSound.updateLocalState ; reconciles local players for state 5
 0x505660 profile.loadForceFeedbackIni ; independent effect and tuning groups
@@ -882,3 +888,41 @@ skill game+0x6ec
 0x4A0270 mood.mix ; one after the other, each takes its share of what is left
 0x4A0400 mood.insert ; where in the list a mood comes, by its kind
 0x828150 cutsceneCamera.mix ; place, turn and angle of view between two cameras
+0x731EB0 commentary.find ; an event by its name, up to 250, capitals do not count
+0x84E400 music.pause ; also when a cutscene begins
+0x84E430 music.goOn ; also when a cutscene ends
+
+# Siren of the player (Claude 2026-12-29); effects, commentary, subtitles (GPT's eleventh task)
+0x88CF90 car.duty ; last byte of VSCT: 1 fire engine, 2 police, 3 ambulance, 4 when it is 8 (tow truck)
+0x8D2F50 vehicle.setSiren
+0x873150 car.hornFor ; no horn for a car with a duty
+0x54EA30 sirens.add
+0x54E540 sirens.remove
+0x54E600 sirens.play ; the event by kind
+0x54E930 sirens.update ; only so many of a kind
+0x8E6760 lamp.step ; +4 brightness, +8 its clock, +0xC kind, +0xD rhythm; measured in the running game
+0x8E6640 lamp.fade
+0x8E64F0 lamp.switch ; on: the clock starts at 0
+0x8E7F10 lamp.turnRate ; how fast a turning lamp turns, from its animation
+0x87B920 car.turnLamps ; turns the hinges of turning lamps while the siren is on
+0x8E6F00 lamps.tables ; how lamps flash, their colours
+0x519790 effect.getRuntimeState ; table 0xDE2588
+0xBE1D60 effect.advanceEmitter ; count births and subtract elapsed time
+0xBE0FD0 effect.varyFour ; independent signed spreads
+0x61D9A0 particleSystem.describeBlendFactor ; source and destination
+0x624140 particleSystem.readFrameTimes ; unbound
+0x731000 commentary.currentLine ; event and subtitle pair
+0x730FA0 commentary.fallbackLine ; clears subtitle ID
+0x72F360 speech.postSlot ; Wwise event
+0x72EF70 speech.eventCallback ; duration marker and end
+0x495A50 subtitles.findIndexEntry ; binary search
+0x4958C0 subtitles.startClock ; normalizes cue times
+
+# The game's clock and chance, the beginning: taken over by the bridge and tried in the running game, 2026-12-29. Where to look came from xob0t's DriverSFDecomp and driversf-forza
+0x85CF60 loop.main ; time since the last turn, at most one picture, handed to loop.tasks
+0x85D820 loop.tasks ; (where the rest goes, 64-bit ticks): runs whatever is due; a fixed time here makes the game faster or slower
+0x866370 random.sow ; (state of 17 words, number)
+0x866480 random.sowFromClock
+0x866500 random.make ; sows with 0x1e22b
+0x799890 start.film ; ubisoft.bik; +0x98: 0 not opened, 1 loading, 2 plays, 3 no file
+0x799B70 start.legal ; +0xa4: 4 waits 5 s from the time in +0xb8

@@ -75,8 +75,6 @@ pub fn route(roads: &Roads, from: V3, z: V3, to: V3) -> Vec<V3> {
     let Some(mut k) = end else { return vec![] }; let mut all = vec![k]; while let Some(p) = best.get(&k).and_then(|q| q.1) { all.push(p); k = p; if all.len() > 400 { return vec![]; } } all.reverse();
     let mut out = vec![]; for (i, (r, dir)) in all.iter().enumerate() { let (s0, s1) = if *dir > 0 { (0., long(*r)) } else { (long(*r), 0.) }; line(*r, *dir, if i == 0 { a } else { s0 }, if i + 1 == all.len() { b } else { s1 }, &mut out); } out
 }
-/// The bits of the lamps on the roof (Stands::back, `lamp` in surface.glsl): on, and which half of them
-pub fn beacon(time: f64, id: u64) -> u8 { let t = time * 3.2 + id as f64 * 0.37; 32 | if t.fract() < 0.5 { 64 } else { 128 } }
 /// Straight on for the tests
 pub fn chaser(id: u64, d: &crate::data::Drive, land: &dyn Land, at: V3, z: V3) -> Cop { let mut c = Vehicle::new(d, land); c.place(land, at, z[0].atan2(z[2]).to_degrees()); c.vel = mulk(z, FRESH); Cop::new(id, c) }
 

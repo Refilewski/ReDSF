@@ -42,14 +42,14 @@ impl Part {
 
 /// total: 0 new, 1 a wreck
 #[derive(Clone)]
-pub struct Damage { pub total: f64, pub parts: Vec<Part>, panels: Vec<Panel>, half: V3, reach: f64, /* the most that the front structure gets: p504 */ most: f64, seen: f64, was: Option<V3> }
+pub struct Damage { pub total: f64, pub parts: Vec<Part>, panels: Vec<Panel>, half: V3, reach: f64, /* the most that the front structure gets: p504 */ most: f64, seen: f64, was: Option<V3>, /* panels whose glass has just burst: where, which way, in the car */ burst: Vec<(V3, V3)> }
 
 /// Turns v around an axis of length 1
 pub fn around(v: V3, axis: V3, a: f64) -> V3 { let (s, c) = a.sin_cos(); add(add(mulk(v, c), cross(axis, v), s), axis, dot(axis, v) * (1. - c)) }
 
 impl Damage {
-    pub fn new(panels: &[Panel], d: &Drive) -> Damage { Damage { total: 0., parts: vec![Part::default(); panels.len()], panels: panels.to_vec(), half: mulk(sub(d.max, d.min), 0.5), reach: d.params[138], most: d.params.get(504).copied().filter(|m| *m > 0.).unwrap_or(1.), seen: 0., was: None } }
-    pub fn repair(&mut self) { self.total = 0.; self.seen = 0.; self.was = None; self.parts.fill(Part::default()); }
+    pub fn new(panels: &[Panel], d: &Drive) -> Damage { Damage { total: 0., parts: vec![Part::default(); panels.len()], panels: panels.to_vec(), half: mulk(sub(d.max, d.min), 0.5), reach: d.params[138], most: d.params.get(504).copied().filter(|m| *m > 0.).unwrap_or(1.), seen: 0., was: None, burst: vec![] } }
+    pub fn repair(&mut self) { self.total = 0.; self.seen = 0.; self.was = None; self.burst.clear(); self.parts.fill(Part::default()); }
     pub fn panels(&self) -> &[Panel] { &self.panels }
     /// How wide half the car is
     pub fn wide(&self) -> f64 { self.half[0] }
@@ -65,6 +65,10 @@ impl Damage {
         }
         self.sway(&Body::of(car), 1, land);
     }
+    /// The parts of a replay. on: it runs on, so glass that bursts now is told
+    pub fn show(&mut self, parts: &[Part], on: bool) { self.burst.clear(); if on { for ((q, a), b) in self.panels.iter().zip(&self.parts).zip(parts) { if a.crack < 3 && b.crack == 3 { self.burst.extend(q.glass); } } } self.parts.clear(); self.parts.extend_from_slice(parts); }
+    /// The glass that burst since the last question, in the world: where, which way
+    pub fn bursts(&mut self, car: &Body) -> Vec<(V3, V3)> { let out = |v: V3| add(add(mulk(car.axes[0], v[0]), car.axes[1], v[1]), car.axes[2], v[2]); self.burst.drain(..).map(|(at, to)| (add(car.pos, out(sub(at, car.com)), 1.), out(to))).collect() }
     /// The loose panels, so many steps of the physics later
     pub fn sway(&mut self, car: &Body, steps: usize, land: &dyn Land) {
         let push = self.was.map_or([0.; 3], |w| mulk(sub(car.vel, w), 1. / (STEP * steps.max(1) as f64))); self.was = Some(car.vel); let own = |v: V3| car.axes.map(|a| dot(v, a));
@@ -84,7 +88,7 @@ impl Damage {
             if self.gone(i) { continue; } let q = &self.panels[i]; let far = if q.role == 8 { far * 1.5 } else { far }; let away = dot(sub(q.mid, at).map(f64::abs), d) - dot(q.half, d) - 0.25; if away > far { continue; }
             let part = side(at[0] - q.mid[0]); let fall = 1. - (away.max(0.) / far).powi(2); let along = clamp(at[2] / self.half[2], -1., 1.); let mine = if q.flags & 1 << 23 != 0 { [0., 1., (-along).max(0.)][end] } else if q.flags & 1 << 22 != 0 { [1., 0., along.max(0.)][end] } else { 1. }; // parts of one end stay out of blows on the other
             let hit = PART * much * mine * fall / (1. - (side(at[0]) - part).abs()).max(0.5); if hit < 0.01 { continue; }
-            let p = &mut self.parts[i]; p.add(hit, part, if q.role == 37 && self.total < 1. { self.most } else { 1. }); let next = p.next(q, self.total, hit);
+            let p = &mut self.parts[i]; let whole = p.crack < 3; p.add(hit, part, if q.role == 37 && self.total < 1. { self.most } else { 1. }); if whole && p.crack == 3 { self.burst.extend(q.glass); } let next = p.next(q, self.total, hit);
             if next != p.state { p.state = next; if next == OFF { match car { Some(c) => p.free = Some(Free::new(q, p.angle, c, n)), None => p.state = HANGS } } }
         }
     }
@@ -138,5 +142,20 @@ impl Free {
         }
         self.pos[1] += up.min(0.05); let w = len(self.ang); if w > 15. { self.ang = mulk(self.ang, 15. / w); } if on { self.ang = mulk(self.ang, 0.985); }
         self.still = if on && len(self.vel) < 0.2 && len(self.ang) < 0.4 { self.still + STEP } else { 0. };
+    }
+}
+
+#[cfg(test)] mod tests { use super::*;
+    /// Every car of the game: the markers of the glass look into the car, as in all of the files; a blow does it once and not again, and that a replay does the same. Needs the game
+    #[test] fn glass_bursts_once() {
+        let Ok(game) = crate::data::need_game() else { return }; let g = crate::data::garage(&game).unwrap(); let (mut cars, mut front, mut back, mut burst) = (0, 0, 0, 0);
+        for id in g.list.iter().map(|i| i.id) {
+            let Ok(c) = g.load(id, 0) else { continue }; cars += 1;
+            for q in &c.panels { let Some((at, to)) = q.glass else { continue }; match q.role { 8 => front += 1, 38 => back += 1, _ => {} } assert!((len(to) - 1.).abs() < 1e-3 && (q.role != 8 || to[2] < 0.) && (q.role != 38 || to[2] > 0.), "{id}, {}: {at:?} {to:?}", q.role); }
+            let Some(i) = c.panels.iter().position(|q| q.role == 8 && q.glass.is_some()) else { continue }; let mut d = Damage::new(&c.panels, &c.drive); let body = Body { pos: [10., 0., 0.], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], com: [0.; 3], vel: [0.; 3], ang: [0.; 3] };
+            let mut n = 0; for _ in 0..40 { let was = d.parts.clone(); d.blow([0., 0.5, c.drive.max[2]], [0., 0., -1.], 15., false, None); let new = was.iter().zip(&d.parts).zip(&c.panels).filter(|((a, b), q)| a.crack < 3 && b.crack == 3 && q.glass.is_some()).count(); assert_eq!(d.bursts(&body).len(), new, "{id}"); n += (was[i].crack < 3 && d.parts[i].crack == 3) as usize; }
+            assert!(n <= 1, "{id}: {n} times"); burst += n; let all = d.parts.clone(); d.repair(); d.show(&all, true); assert_eq!(!d.bursts(&body).is_empty(), all.iter().zip(&c.panels).any(|(p, q)| p.crack == 3 && q.glass.is_some())); d.show(&all, true); assert!(d.bursts(&body).is_empty()); d.repair(); d.show(&all, false); assert!(d.bursts(&body).is_empty());
+        }
+        println!("{cars} cars, {front} windscreens, {back} rear windows, {burst} windscreens burst"); assert!(cars > 100 && front > 100 && burst > 100);
     }
 }

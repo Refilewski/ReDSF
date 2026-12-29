@@ -14,6 +14,8 @@ impl Prize {
     pub fn after(tokens: u32) -> Option<Prize> { match (tokens / SET, tokens % SET) { (_, 0) if tokens > 0 => Some(Prize { n: SET, says: [*FILMS.get(tokens as usize / SET as usize - 1)?, 245785] }), (_, 0) => None, (_, n) => Some(Prize { n, says: [246418, 245966] }) } }
     pub fn texts() -> impl Iterator<Item = u32> { FILMS.into_iter().chain([245785, 246418, 245966]) }
 }
+/// The game's hint while the police are after the player: "HINT", "Lose the cops quickly ..." (updateFreedriveHintText in its scripts)
+pub const CHASED: [u32; 2] = [235713, 245238];
 /// A film token on the street or on a roof
 #[derive(Clone, Copy, Debug)] pub struct Token { pub id: u32, pub at: V3 }
 /// A garage: where one drives in, where cars come out and their heading in degrees
@@ -24,15 +26,15 @@ impl Prize {
 pub const WORTH: u32 = 2000; pub const REACH: f64 = 3.5; pub const NEAR: f64 = 250.; // money for a token; metres to pick it up; metres within which the small map shows it
 pub const INSIDE: f64 = 10.; const EVERY: f64 = 20.; const RENT: f64 = 100.; // metres to be in a garage; every garage earns 100 a minute, paid every 20 s
 
-#[derive(Clone, Default, Debug, PartialEq)] pub struct Progress { pub money: u32, pub tokens: BTreeSet<u32>, pub garages: BTreeSet<u32>, pub cars: BTreeSet<u32>, /* has the player seen the first hints */ pub told: bool, clock: f64 }
+#[derive(Clone, Default, Debug, PartialEq)] pub struct Progress { pub money: u32, pub tokens: BTreeSet<u32>, pub garages: BTreeSet<u32>, pub cars: BTreeSet<u32>, clock: f64 }
 impl Progress {
     /// Lines "name numbers"; what is not understood is left out, so a damaged file costs as little as possible
     pub fn read(t: &str) -> Progress {
         let mut p = Progress::default();
-        for l in t.lines() { let mut w = l.split_whitespace(); let name = w.next().unwrap_or(""); let mut n = w.filter_map(|x| x.parse::<u32>().ok()); match name { "money" => p.money = n.next().unwrap_or(0), "tokens" => p.tokens.extend(n), "garages" => p.garages.extend(n), "cars" => p.cars.extend(n), "told" => p.told = n.next() == Some(1), _ => {} } }
+        for l in t.lines() { let mut w = l.split_whitespace(); let name = w.next().unwrap_or(""); let mut n = w.filter_map(|x| x.parse::<u32>().ok()); match name { "money" => p.money = n.next().unwrap_or(0), "tokens" => p.tokens.extend(n), "garages" => p.garages.extend(n), "cars" => p.cars.extend(n), _ => {} } }
         p
     }
-    pub fn text(&self) -> String { let l = |n: &str, s: &BTreeSet<u32>| s.iter().fold(n.to_string(), |a, x| format!("{a} {x}")); format!("money {}\n{}\n{}\n{}\ntold {}\n", self.money, l("tokens", &self.tokens), l("garages", &self.garages), l("cars", &self.cars), self.told as u8) }
+    pub fn text(&self) -> String { let l = |n: &str, s: &BTreeSet<u32>| s.iter().fold(n.to_string(), |a, x| format!("{a} {x}")); format!("money {}\n{}\n{}\n{}\n", self.money, l("tokens", &self.tokens), l("garages", &self.garages), l("cars", &self.cars)) }
     /// Tokens the car touched on its way from one picture to the next
     pub fn collect(&mut self, all: &[Token], from: V3, to: V3) -> usize {
         let way = sub(to, from); let long = dot(way, way); let mut n = 0;
@@ -66,7 +68,7 @@ pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
         assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [101., 0., 0.], [101., 0., 0.]), 1);
     }
     #[test] fn the_file_comes_back() {
-        let p = Progress { money: 77, tokens: [3, 130].into(), garages: [1].into(), cars: [].into(), told: true, clock: 0. }; assert_eq!(Progress::read(&p.text()), p); let q = Progress::read("money x\ntokens 5 y 7\nrubbish\n"); assert_eq!((q.money, q.tokens.len()), (0, 2));
+        let p = Progress { money: 77, tokens: [3, 130].into(), garages: [1].into(), cars: [].into(), clock: 0. }; assert_eq!(Progress::read(&p.text()), p); let q = Progress::read("money x\ntokens 5 y 7\nrubbish\n"); assert_eq!((q.money, q.tokens.len()), (0, 2));
     }
     #[test] fn nobody_buys_without_money() {
         let d = Depot { id: 2, name: "A".into(), at: [0.; 3], out: [0.; 3], heading: 0., price: 5000 }; let o = Offer { car: 9, price: 1000, garage: 2 }; let mut p = Progress { money: 4000, ..Default::default() }; assert_eq!(p.buy_garage(&d), Err(1000)); assert!(!p.offered(&o)); p.money = 6500;

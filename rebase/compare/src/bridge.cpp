@@ -1,5 +1,5 @@
 // dsf_bridge.dll: a bridge to the running Driver.exe 1.04 (PC). attach.exe loads it, also a new version in place of an old one without restarting the game; it writes nothing to the game's folder.
-// Six things, all through the pipe \\.\pipe\dsf-bridge (this computer only):
+// All through the pipe \\.\pipe\dsf-bridge (this computer only):
 //   1. Lua: a text run in the game's Lua, in the game's thread, between its own calls.
 //   2. Picture: a list of the drawing passes of a frame, and any of them or the finished frame saved to a file.
 //   3. Driving: throttle, brake and steering of the player's car put in before the physics step (on request).
@@ -7,6 +7,9 @@
 //   5. Which functions of the game run for the first time (code/live.py).
 //   6. Shift: the player's stick put in, the camera written down after each of its steps (1/120 s).
 //   7. The cameras of the car: where to look put in (as a stick), the camera and the car written down after each step (1/120 s).
+//   8. The beginning: without the film of Ubisoft, and the legal screen only as long as the game still loads.
+//   9. The clock and chance: a fixed piece of game time for each picture (faster or slower than real time), every random number from one seed.
+//  10. A scene: Lua at given steps of the game's clock (1/120 s), and a record of what happens: sounds, sirens, values.
 // Message: u32 kind, u32 length, content. Answer: u32 state (0 = good), u32 length, content.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -20,6 +23,7 @@
 #include <initializer_list>
 #include <intrin.h>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct lua_State;
@@ -61,12 +65,13 @@ void serveLua(lua_State* L) {
   luaTop(L, top);
   luaJob_.finish(!bad, r);
 }
+void sceneLua(lua_State* L);
 int __cdecl hookPcall(lua_State* L, int args, int results, int handler) {
   static int depth; static DWORD thread;
   bool mine = L == gameL && (!depth || thread == GetCurrentThreadId());
   if (mine) { thread = GetCurrentThreadId(); depth++; }
   int bad = luaPcall(L, args, results, handler);
-  if (mine && !--depth) { luaCalls_++; luaThread_ = thread; if (luaJob_.take()) serveLua(L); }
+  if (mine && !--depth) { luaCalls_++; luaThread_ = thread; sceneLua(L); if (luaJob_.take()) serveLua(L); }
   return bad;
 }
 
@@ -299,7 +304,7 @@ HRESULT WINAPI hookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b, 
 }
 
 // ---- 3. Driving ----
-struct Drive { float gas, brake, stick; uint32_t hand; };     // one entry for each physics step (0.04 s); stick = steering wheel -1..1
+struct Drive { float gas, brake, stick; uint32_t hand; };     // one entry for each physics step (0.04 s); stick = steering wheel -1..1; hand: 1 the handbrake, 8 the horn
 std::vector<Drive> plan_; volatile LONG at_ = -1; std::string track_, whole_; CRITICAL_SECTION lock_;   // whole_: the whole body of the car (0x1400 bytes) before each step and after it, as in the logger of physics/
 bool copy(void* to, uint32_t from, uint32_t n) {
   SIZE_T got = 0; if (from > 0xFFFF && ReadProcessMemory(GetCurrentProcess(), (const void*)from, to, n, &got) && got == n) return true;
@@ -311,10 +316,67 @@ uint32_t player() {
   uint32_t m = rd(rd(kEngine) + 0x684), gv = m && !rd(m + 0x688) ? rd(m + 0x678) : 0;
   uint32_t p = gv && rd(gv + 0x544) == 3 ? rd(rd(gv + 0x53C) + 8) : 0, body = p ? rd(p + 0x1150) : 0; return body ? body : p;
 }
+// ---- 10. A scene. Its time is the game's own clock, so it also holds at another pace and while the player's car is not driven (Shift) ----
+uint32_t ticks() { return rd(rd(rd(kEngine) + 0x7C) + 8); }   // steps of 1/120 s since the start
+struct Cue { uint32_t at; std::string text; }; std::vector<Cue> cues_; size_t cue_; std::string watch_lua_, record_; volatile LONG scene_; uint32_t began_, seen_, every_;   // scene_: 0 none, 1 waits for its plan of driving, 2 runs
+constexpr uint32_t kEnd = 0xFFFFFFFF; constexpr size_t kMost = 12u << 20;
+void tell(const char* f, ...) {
+  if (scene_ != 2) return; char b[900]; int n = snprintf(b, sizeof b, "%u ", ticks() - began_); va_list a; va_start(a, f); n += vsnprintf(b + n, sizeof b - n, f, a); va_end(a); n = n < (int)sizeof b - 1 ? n : (int)sizeof b - 2; b[n++] = '\n';
+  EnterCriticalSection(&lock_); if (record_.size() < kMost) record_.append(b, n); LeaveCriticalSection(&lock_);
+}
+LONG place() {                                                // which entry of the plan is due
+  LONG i = at_; if (i < 0 || !scene_) return i;
+  return scene_ == 1 ? 0 : (LONG)((ticks() - began_) / 4.8 + .5);  // 0.04 s are 4.8 steps
+}
+std::string runLua(lua_State* L, const std::string& t, bool& good) {
+  auto cells = (uint8_t**)((uint8_t*)L + 8); int top = (int)(cells[0] - cells[1]) / 8; int bad = luaLoad(L, t.data(), t.size(), "=scene"); if (!bad) bad = luaPcall(L, 0, 1, 0);
+  size_t n = 0; const char* s = luaStr(L, -1, &n); std::string r = s ? std::string(s, n) : ""; luaTop(L, top); good = !bad; for (char& c : r) if (c == '\n' || c == '\r') c = ' '; return r;
+}
+void sceneLua(lua_State* L) {
+  if (scene_ != 2) return;
+  uint32_t t = ticks() - began_; bool good;
+  while (scene_ == 2 && cue_ < cues_.size() && cues_[cue_].at <= t) { std::string text = cues_[cue_].text; cue_++; std::string r = runLua(L, text, good); tell(good ? "did %s" : "error %s", r.c_str()); }
+  if (seen_ != kEnd && t < seen_ + every_) return;
+  seen_ = t; float b[24] = {}, hurt = 0; uint32_t m = rd(rd(kEngine) + 0x684), gv = m ? rd(m + 0x678) : 0, body = player(); if (body) copy(b, body, 0x5C); if (uint32_t car = gv && rd(gv + 0x544) == 3 ? rd(rd(gv + 0x53C) + 8) : 0) copy(&hurt, car + 0x11C8, 4);   // physicsCar.damage, 0 to 1
+  uint32_t lamps = gv ? rd(gv + 0x55C) : 0; std::string r = watch_lua_.empty() ? "" : runLua(L, watch_lua_, good);
+  tell("now body=%d x=%.4f y=%.4f z=%.4f vx=%.4f vy=%.4f vz=%.4f zx=%.6f zz=%.6f damage=%.5f siren=%u lamps=%u %s", body != 0, b[12], b[13], b[14], b[16], b[17], b[18], b[8], b[10], hurt, gv ? rd(gv + 0x5F0) & 0xFF : 0, lamps ? rd(lamps + 0x220) >> 6 & 1 : 0, r.c_str());
+}
+constexpr uint32_t kSound = 0x00C54DA0; typedef uint32_t(__cdecl* SoundFn)(uint32_t, uint32_t, uint32_t, void*, void*, uint32_t, void*); SoundFn sound_;
+uint32_t __cdecl hookSound(uint32_t id, uint32_t who, uint32_t flags, void* call, void* cookie, uint32_t n, void* more) {
+  uint32_t from = (uint32_t)_ReturnAddress(), r = sound_(id, who, flags, call, cookie, n, more); tell("sound %08X who %08X from %08X%s", id, who, from, r ? "" : " silent"); return r;
+}
+
+// ---- 9. The clock and chance ----
+constexpr uint32_t kBeat = 0x0085D820; typedef uint32_t*(__thiscall* BeatFn)(uint32_t, uint32_t*, uint64_t); BeatFn beat_; float piece_, rate_; volatile LONG loops_; double due_;
+// The main loop hands the time since its last turn (at most one picture) to the list of things to do; here it gets a fixed piece instead, and waits only as long as the pace asks for
+uint32_t* __fastcall hookBeat(uint32_t self, void*, uint32_t* out, uint64_t budget) {
+  loops_++; float piece = piece_; if (piece <= 0) return beat_(self, out, budget);
+  LARGE_INTEGER hz, now; QueryPerformanceFrequency(&hz);
+  if (float rate = rate_; rate > 0) { for (;;) { QueryPerformanceCounter(&now); double t = (double)now.QuadPart / hz.QuadPart; if (t > due_ + .1 || t < due_ - 1) due_ = t; if (t >= due_) break; Sleep(due_ - t > .002 ? 1 : 0); } due_ += piece / rate; }
+  return beat_(self, out, (uint64_t)(hz.QuadPart * (double)piece + .5));
+}
+// The code for the online game talks to Windows once in every turn of the loop: at full pace that was 40 % of the time (measured 2026-12-29). When the clock is ours it gets a turn only as often as in ordinary play, 120 times in a real second.
+constexpr uint32_t kOnline = 0x004AA170; typedef void(__cdecl* OnlineFn)(); OnlineFn online_; double talked_;
+void __cdecl hookOnline() {
+  if (piece_ > 0) { LARGE_INTEGER hz, now; QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&now); double t = (double)now.QuadPart / hz.QuadPart; if (t - talked_ < 1. / 120 && t >= talked_) return; talked_ = t; }
+  online_();
+}
+// The game keeps many states of chance (17 words each), sown from the clock of Windows. With a seed every sowing gets a number that depends only on the seed, on who sows and how many times; a state from before the seed is sown anew when somebody draws from it, so only living ones are touched.
+constexpr uint32_t kSow = 0x00866370, kDraws[4] = {0x00866260, 0x008662A0, 0x008662E0, 0x00866320}; typedef void(__thiscall* SowFn)(uint32_t, uint32_t); SowFn sow_; typedef uint32_t(__thiscall* DrawNumber)(uint32_t); typedef double(__thiscall* DrawUnit)(uint32_t); DrawNumber number_[3]; DrawUnit unit_;
+volatile uint32_t seed_; CRITICAL_SECTION chance_; std::unordered_map<uint32_t, uint32_t> sown_, times_;
+void sowOne(uint32_t self, uint32_t from) { uint32_t n = seed_ * 0x9E3779B1u ^ from * 0x85EBCA6Bu ^ times_[from]++ * 0xC2B2AE35u; sown_[self] = 1; sow_(self, n ^ n >> 15); }
+void __fastcall hookSow(uint32_t self, void*, uint32_t n) { if (!seed_) return sow_(self, n); EnterCriticalSection(&chance_); sowOne(self, (uint32_t)_ReturnAddress()); LeaveCriticalSection(&chance_); }
+void drawn(uint32_t self, uint32_t from) { if (!seed_) return; EnterCriticalSection(&chance_); if (seed_ && !sown_.count(self)) sowOne(self, from); LeaveCriticalSection(&chance_); }
+uint32_t __fastcall hookDraw0(uint32_t self) { drawn(self, (uint32_t)_ReturnAddress()); return number_[0](self); }
+uint32_t __fastcall hookDraw1(uint32_t self) { drawn(self, (uint32_t)_ReturnAddress()); return number_[1](self); }
+uint32_t __fastcall hookDraw2(uint32_t self) { drawn(self, (uint32_t)_ReturnAddress()); return number_[2](self); }
+double __fastcall hookDraw3(uint32_t self) { drawn(self, (uint32_t)_ReturnAddress()); return unit_(self); }
+
 typedef void(__thiscall* StepFn)(uint32_t, uint32_t, uint32_t);
 StepFn step_;
 void __fastcall hookStep(uint32_t self, void*, uint32_t spec, uint32_t ctl) {
-  LONG i = at_;
+  if (scene_ == 1 && at_ >= 0 && player() == self) { began_ = ticks(); seen_ = kEnd; cue_ = 0; scene_ = 2; }   // a scene begins with a step of the car, so that its orders always fall on the same steps
+  LONG i = place();
   if (i < 0 || player() != self) return step_(self, spec, ctl);
   steps_++;
   EnterCriticalSection(&lock_);
@@ -322,9 +384,9 @@ void __fastcall hookStep(uint32_t self, void*, uint32_t spec, uint32_t ctl) {
     Drive d = plan_[i];
     *(float*)(self + 0xC0) = d.gas - d.brake; *(float*)(self + 0xC4) = d.gas < d.brake ? d.gas : d.brake; *(float*)(self + 0xC8) = d.gas; *(float*)(self + 0xCC) = d.brake;
     if (d.stick == d.stick) *(float*)(self + 0xDC) = d.stick;  // NaN = leave the game's steering
-    *(uint8_t*)(self + 0xD0) = (uint8_t)d.hand;
-    size_t n = whole_.size(); whole_.resize(n + 0x2800); copy(&whole_[n], self, 0x1400);
-    step_(self, spec, ctl); copy(&whole_[n + 0x1400], self, 0x1400);
+    *(uint8_t*)(self + 0xD0) = (uint8_t)(d.hand & 7);
+    size_t n = whole_.size(); if (!scene_) whole_.resize(n + 0x2800), copy(&whole_[n], self, 0x1400);
+    step_(self, spec, ctl); if (!scene_) copy(&whole_[n + 0x1400], self, 0x1400);
     float r[24]; memcpy(r, (void*)self, 0x5C); r[3] = *(float*)(self + 0xDC); r[7] = *(float*)(self + 0xC8); r[11] = *(float*)(self + 0xCC); r[23] = *(float*)(self + 0xBC);
     track_.append((char*)r, sizeof r);   // matrix (in its free fields: steering wheel, throttle, brake), speed, rotation, angle of the wheels
     at_ = i + 1;
@@ -335,16 +397,16 @@ void __fastcall hookStep(uint32_t self, void*, uint32_t spec, uint32_t ctl) {
 // Controls of the player, every frame: 0x8735D0 gets [throttle - brake, steering wheel, the smaller of them, ?, bytes: horn, handbrake, ...] and wakes a standing car.
 constexpr uint32_t kInput = 0x008735D0; typedef void(__thiscall* InputFn)(uint32_t, const uint32_t*); InputFn input_;
 void __fastcall hookInput(uint32_t self, void*, const uint32_t* c) {
-  LONG i = at_; uint32_t mine[6];
+  LONG i = place(); uint32_t mine[6];
   if (i < 0 || !player() || rd(self + 0x1150) != player()) return input_(self, c);
   memcpy(mine, c, sizeof mine); EnterCriticalSection(&lock_);
-  if (i < (LONG)plan_.size()) { Drive d = plan_[i]; float* f = (float*)mine; f[0] = d.gas - d.brake; if (d.stick == d.stick) f[1] = d.stick; f[2] = d.gas < d.brake ? d.gas : d.brake; ((uint8_t*)mine)[0x11] = (uint8_t)d.hand; }
+  if (i < (LONG)plan_.size()) { Drive d = plan_[i]; float* f = (float*)mine; f[0] = d.gas - d.brake; if (d.stick == d.stick) f[1] = d.stick; f[2] = d.gas < d.brake ? d.gas : d.brake; ((uint8_t*)mine)[0x10] = d.hand >> 3 & 1; ((uint8_t*)mine)[0x11] = (uint8_t)(d.hand & 7); }
   LeaveCriticalSection(&lock_); input_(self, mine);
 }
 // The angle of the wheels comes from 0x8AF860, called at 0x8B1DA3 before the physics step: the steering wheel must be ours there before the game works out the angle.
 const auto steering = (void(__thiscall*)(uint32_t))0x008AF860; constexpr uint32_t kSteer = 0x008B1DA3;
 void __fastcall hookSteer(uint32_t self) {
-  LONG i = at_;
+  LONG i = place();
   if (i >= 0 && player() == self) { EnterCriticalSection(&lock_); if (i < (LONG)plan_.size() && plan_[i].stick == plan_[i].stick) *(float*)(self + 0xDC) = plan_[i].stick; LeaveCriticalSection(&lock_); }
   steering(self);
 }
@@ -353,7 +415,7 @@ void __fastcall hookSteer(uint32_t self) {
 struct Stick { float ahead, side, turn; }; std::vector<Stick> fly_; std::string flown_; volatile LONG flyAt_ = -1; typedef void(__thiscall* PlainFn)(uint32_t); PlainFn stick_, aloft_;
 uint32_t shift() { return rd(rd(kEngine) + 0x678); }           // the part for player 0
 void __fastcall hookStick(uint32_t self) {
-  stick_(self); LONG i = flyAt_; if (i < 0 || self != shift() + 0xC4) return;
+  stick_(self); LONG i = flyAt_ < 0 || !scene_ ? flyAt_ : scene_ == 1 ? -1 : (LONG)(ticks() - began_); if (i < 0 || self != shift() + 0xC4) return;
   EnterCriticalSection(&lock_);
   if (i < (LONG)fly_.size()) { Stick s = fly_[i]; memcpy((void*)(self + 0x28), &s, sizeof s); *(uint8_t*)(self + 0x23) = s.side || s.ahead || s.turn; flyAt_ = i + 1; } else flyAt_ = -1;
   LeaveCriticalSection(&lock_);
@@ -417,6 +479,17 @@ uint32_t __fastcall hookMessage(uint32_t self, void*, uint32_t input) {
   if (memcmp(id, L"ID:249127", sizeof id)) return message_(self, input);
   auto answer = (void(__cdecl*)(uint32_t, uint32_t, int, uint32_t))rd(self + 0x10); if (!answer) return message_(self, input);
   closed_++; answer(rd(self + 4), self + 8, 1, self); return 3;
+}
+
+// ---- 8. The beginning ----
+constexpr uint32_t kFilm = 0x00799890, kLegal = 0x00799B70; typedef uint32_t(__thiscall* FilmFn)(uint32_t); FilmFn film0_; PlainFn legal_; LONG cut_;
+// State 3 is the game's own answer to a missing file: no film. Only before it has been opened
+uint32_t __fastcall hookFilm(uint32_t self) { if (!rd(self + 0x98)) { *(uint32_t*)(self + 0x98) = 3; cut_ |= 1; } return film0_(self); }
+// The legal screen waits 5 s in state 4, and what it starts afterwards throws away references that still wait for their files (0x188A6B8): found by driversf-forza (MIT), in-game-tests.md. So the wait ends early only after nothing has waited for half a second
+void __fastcall hookLegal(uint32_t self) {
+  static DWORD calm; if (rd(self + 0xA4) != 4 || rd(0x0188A6B8)) calm = 0; else if (!calm) calm = GetTickCount() | 1;
+  if (calm && GetTickCount() - calm > 500) { *(uint32_t*)(self + 0xB8) = 0; *(uint32_t*)(self + 0xBC) = 0; cut_ |= 2; }
+  legal_(self);
 }
 
 // ---- Which functions run: INT3 in place of the first byte of each. Its first call puts the byte back, so every function stops the game once, for microseconds ----
@@ -493,7 +566,7 @@ bool all(HANDLE h, void* b, DWORD n, bool write) {
 }
 bool serve(uint32_t kind, std::string& in, std::string& out) {
   if (kind == 0) {
-    char b[300]; snprintf(b, sizeof b, "lua %ld frames %ld steps %ld state %08x device %08x drive %ld threads %lu %lu server %ld", luaCalls_, frames_, steps_, (uint32_t)gameL, (uint32_t)gameDevice, at_, luaThread_, picThread_, closed_);
+    char b[300]; snprintf(b, sizeof b, "lua %ld frames %ld steps %ld state %08x device %08x drive %ld threads %lu %lu server %ld cut %ld loops %ld ticks %u scene %ld chance %u", luaCalls_, frames_, steps_, (uint32_t)gameL, (uint32_t)gameDevice, at_, luaThread_, picThread_, closed_, cut_, loops_, ticks(), scene_, (uint32_t)sown_.size());
     out = b; return true;
   }
   if (kind == 1) { bool ok = luaJob_.run(in, 8000, "the game does not run Lua now (menu, loading or a minimised window)"); out = luaJob_.out; return ok; }
@@ -544,8 +617,30 @@ bool serve(uint32_t kind, std::string& in, std::string& out) {
     EnterCriticalSection(&lock_); gazeAt_ = -1; gaze_.clear(); if (!in.empty()) { memcpy(&gazeKind_, in.data(), 4); gaze_.assign((Gaze*)(in.data() + 4), (Gaze*)(in.data() + in.size())); gazed_.clear(); gazeAt_ = 0; } LeaveCriticalSection(&lock_); return true;
   }
   if (kind == 14) { EnterCriticalSection(&lock_); out = gazed_; LeaveCriticalSection(&lock_); return true; }   // 80 floats for each step
+  if (kind == 15) {                                                  // the clock and chance: float seconds of the game for one picture (0 = real time), float how many times as fast as real time (0 = as fast as it can), u32 seed (0 = the game's own chance)
+    struct { float piece, rate; uint32_t seed; } q; if (in.size() != sizeof q) { out = "bad message"; return false; } memcpy(&q, in.data(), sizeof q);
+    if (!(q.piece >= 0 && q.piece <= .1f && q.rate >= 0)) { out = "a piece of at most 0.1 s, and a pace of 0 or more"; return false; }
+    static bool clock, chance; if (q.piece > 0 && !clock) clock = !memcmp((void*)kBeat, "\x83\xEC\x10\xF6\x05\x54\xA7\xFE\x00\x01", 10) && jump(kBeat, (void*)hookBeat, (void**)&beat_, 0xE9, 10);
+    static bool online; if (clock && !online) online = !memcmp((void*)kOnline, "\x83\x3D\x4C\xE6\x18\x01\x02", 7) && jump(kOnline, (void*)hookOnline, (void**)&online_, 0xE9, 7);
+    if (q.seed && !chance) {
+      static const void* mine[3] = {(void*)hookDraw0, (void*)hookDraw1, (void*)hookDraw2}; bool good = !memcmp((void*)kSow, "\x8B\x44\x24\x04\x53", 5) && !memcmp((void*)kDraws[3], "\x51\x8B\x01\x48\x33\xD2", 6); for (int i = 0; i < 3; i++) good = good && !memcmp((void*)kDraws[i], "\x8B\x01\x48\x33\xD2", 5);
+      chance = good && jump(kSow, (void*)hookSow, (void**)&sow_) && jump(kDraws[3], (void*)hookDraw3, (void**)&unit_, 0xE9, 6); for (int i = 0; i < 3; i++) chance = chance && jump(kDraws[i], (void*)mine[i], (void**)&number_[i]);
+    }
+    if ((q.piece > 0 && !clock) || (q.seed && !chance)) { out = "other bytes in the clock or in the random numbers of the game"; return false; }
+    EnterCriticalSection(&chance_); sown_.clear(); times_.clear(); seed_ = q.seed; LeaveCriticalSection(&chance_); rate_ = q.rate; piece_ = q.piece; return true;
+  }
+  if (kind == 16) {                                                  // a scene: u32 how often it is looked at (steps), then u32 step, u32 length, Lua; step 0xFFFFFFFF = the Lua that tells the values. It begins with the next plan of driving. Empty = the end
+    static bool hooked; if (!hooked && !in.empty()) hooked = !memcmp((void*)kSound, "\x83\xEC\x10\x53\x57", 5) && jump(kSound, (void*)hookSound, (void**)&sound_);
+    if (!in.empty() && !hooked) { out = "other bytes where the game starts its sounds"; return false; }
+    std::vector<Cue> all; std::string look; uint32_t every = 0; size_t at = 4; if (in.size() >= 4) memcpy(&every, in.data(), 4);
+    while (at < in.size()) { uint32_t h[2]; if (in.size() - at < 8) { out = "a bad scene"; return false; } memcpy(h, &in[at], 8); at += 8; if (h[1] > in.size() - at) { out = "a bad scene"; return false; } if (h[0] == kEnd) look = in.substr(at, h[1]); else all.push_back({h[0], in.substr(at, h[1])}); at += h[1]; }
+    scene_ = 0; at_ = -1; Sleep(60);        // the thread of Lua has left the old scene by then
+    if (in.empty()) return true;
+    EnterCriticalSection(&lock_); record_.clear(); LeaveCriticalSection(&lock_); cues_ = std::move(all); watch_lua_ = look; every_ = every ? every : 4; scene_ = 1; return true;
+  }
+  if (kind == 17) { uint32_t from = 0; if (in.size() == 4) memcpy(&from, in.data(), 4); EnterCriticalSection(&lock_); if (from < record_.size()) out = record_.substr(from); LeaveCriticalSection(&lock_); return true; }   // the record from this byte on: lines "step what ..."
   if (kind == 7) {                                                   // a new version of the bridge waits: give the game its code back and close the pipe. This library stays in memory, because a thread of the game may be in it right now
-    at_ = flyAt_ = gazeAt_ = -1; views(false); gone_ = true; WaitForSingleObject(watch_, 2000); undo();
+    at_ = flyAt_ = gazeAt_ = -1; scene_ = 0; piece_ = 0; seed_ = 0; views(false); gone_ = true; WaitForSingleObject(watch_, 2000); undo();
     if (IDirect3DDevice9* d = gameDevice) { listen(d, false); unslot(*(void***)d, 17, (void*)hookPresent, (void*)present_); }
     return true;
   }
@@ -560,6 +655,8 @@ DWORD WINAPI run(void*) {
   for (uint32_t c : kCalls) jump(c, (void*)hookPcall, 0, 0xE8);
   const uint8_t page[5] = {0x51, 0x53, 0x56, 0x8B, 0xF1};
   if (!memcmp((void*)kMessage, page, 5)) jump(kMessage, (void*)hookMessage, (void**)&message_);   // taken by the mod = the mod does it
+  if (!memcmp((void*)kFilm, "\x53\x56\x8B\xF1\x8B\x86\x98", 7)) jump(kFilm, (void*)hookFilm, (void**)&film0_, 0xE9, 10);
+  if (!memcmp((void*)kLegal, "\x83\xEC\x1C\x56\x8B\xF1", 6)) jump(kLegal, (void*)hookLegal, (void**)&legal_, 0xE9, 6);
   watch_ = CreateThread(0, 0, watch, 0, 0, 0);
   wchar_t host[MAX_PATH] = {}; GetModuleFileNameW(0, host, MAX_PATH); const wchar_t* pipe = wcsstr(host, L"\\obj\\test\\") ? L"\\\\.\\pipe\\dsf-bridge-test" : L"\\\\.\\pipe\\dsf-bridge";   // the test must not disturb the game
   while (!gone_) {
@@ -580,7 +677,7 @@ DWORD WINAPI run(void*) {
 }
 BOOL WINAPI DllMain(HMODULE m, DWORD why, void*) {
   if (why == DLL_PROCESS_ATTACH) {
-    DisableThreadLibraryCalls(m); InitializeCriticalSection(&lock_);
+    DisableThreadLibraryCalls(m); InitializeCriticalSection(&lock_); InitializeCriticalSection(&chance_);
     if (HANDLE h = CreateThread(0, 0, run, 0, 0, 0)) CloseHandle(h);
   }
   return TRUE;

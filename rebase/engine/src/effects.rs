@@ -41,6 +41,8 @@ fn events(file: &[u8], known: &HashMap<Uid, (String, Raw)>, wanted: &HashSet<u32
             let l: Vec<Uid> = (0..n).map(|k| u64_(file, head + 8 + 16 * k)).collect(); if l.iter().all(|u| known.contains_key(u)) { let id = u32_(file, head + 4); if wanted.contains(&id) { out.insert(id, l); } break; } }
     } out
 }
+/// EParticleEvent_glassSmash: glass of a car that bursts, number 3 of the list at 0x523E80
+pub const GLASS: u32 = 0x7E3C82A1;
 /// Columns and rows of the pictures of a material
 fn cut(file: &[u8], material: Uid) -> Res<[u32; 2]> {
     let mut from = 0; while let Some(o) = find(file, &material.to_le_bytes(), from) { from = o + 8; let near = &file[o..file.len().min(o + 0x1000)]; if find(&near[..near.len().min(200)], b"Material Header", 0).is_none() { continue; }

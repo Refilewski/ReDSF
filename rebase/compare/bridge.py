@@ -1,5 +1,5 @@
 """Talking to the running game (through dsf_bridge.dll) and to our engine (ReDSF.exe --remote)."""
-import os, struct, subprocess, sys, time
+import importlib, os, struct, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "common"))
@@ -7,7 +7,7 @@ import game
 from paths import REBASE
 
 PIPE = r"\\.\pipe\dsf-bridge"
-STATE, LUA, PICTURE, PLAN, TRACK, MENU, BODY, END, WHOLE, CONSOLE, FIRST, FLY, FLOWN, GAZE, GAZED = range(15)  # kinds of messages, described in src/bridge.cpp
+STATE, LUA, PICTURE, PLAN, TRACK, MENU, BODY, END, WHOLE, CONSOLE, FIRST, FLY, FLOWN, GAZE, GAZED, CLOCK, SCENE, RECORD = range(18)  # kinds of messages, described in src/bridge.cpp
 
 
 class Problem(ValueError):
@@ -94,6 +94,7 @@ return p.inZap and zapcontroller.getClosestCameraZapLevel(p.localID) > 0 or p.is
 
 def enter(limit=150, say=lambda s: None):
     """From the desktop to the city: start, attach, "Story" in the menu, then wait until the game shows the city (at the end the Shift view above the map)"""
+    importlib.reload(game)  # the MCP server may be hours older than game.py: on 2026-12-29 it started the game with sound because of that
     t0, said, sent = time.time(), None, False
     note = "the game already works" if game.running() else f"the game is started, copy of the saves: {game.start('before-bridge')}"
     while time.time() - t0 < limit:
@@ -101,7 +102,7 @@ def enter(limit=150, say=lambda s: None):
             attach(1); page = ask(MENU).decode()
             if page != said: said = page; say(f"{time.time() - t0:.0f} s: {page}")
             if page == "stage 1 page Main Menu" and not sent: time.sleep(.5); ask(MENU, b"play"); sent = True
-            elif page.startswith("stage 0 page -") and lua(IN_CITY) == "true": return note
+            elif page.startswith("stage 0 page -") and b" state 00000000 " not in ask(STATE) and lua(IN_CITY) == "true": return note
         except Problem: pass
-        time.sleep(.5)
+        time.sleep(.2)
     raise Problem(f"The game did not enter the city in {limit} s, last: {said}")

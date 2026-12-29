@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.4-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.4" /></a>
+  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.5-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.5" /></a>
   <a href="https://discord.gg/GfZVqTF85T"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://youtu.be/LpmWz4ZcPQc"><img src="https://img.shields.io/badge/Film-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="Film on YouTube" /></a>
   <a href="https://ko-fi.com/refilewski"><img src="https://img.shields.io/badge/Ko--fi-2A6674?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi" /></a>
@@ -35,7 +35,7 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.4) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.5) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -47,7 +47,7 @@ From 0.1.4 on ReDSF asks GitHub at a start whether there is a newer version, and
 |---|---|---|---|
 | **Linux x64**, laptop | **Intel HD Graphics 630, integrated** | **25 fps** in Original, quality Potato, 1920 × 1080, 2 minutes | 0.1.3 |
 | Windows x64 | GeForce RTX 4080 | 90 fps in Modern with ray tracing, 2560 × 1440, 18 minutes | 0.1.3 |
-| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.4 |
+| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.5 |
 
 Windows and Linux on ARM64 are in the downloads too, but only passed the tests that need no game. **macOS has no download**: GitHub, where the other systems are built, had no free Mac. You can build it from the source.
 
@@ -141,7 +141,7 @@ Not checked:
 - **Linux beyond one laptop.** It runs on the laptop with integrated Intel graphics; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. Two crash reports say that changing to full screen stops the program.
-- **Long drives.** What is new in 0.1.4 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
+- **Long drives.** What is new in 0.1.5 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - The picture in motion: all comparisons of pictures were made standing still.
 

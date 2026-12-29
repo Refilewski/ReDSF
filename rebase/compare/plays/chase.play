@@ -1,0 +1,12 @@
+# Two police cars come from behind while the player drives away
+size 320x180
+style look=original
+people 0
+traffic 0
+long 8
+at -3045,-978.7,172.5
+car 62
+0.3 gas 1
+2 chase 2
+4 want chase = 1
+7 want cops >= 1

@@ -136,15 +136,26 @@ void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
   s.albedo=mix(s.albedo,vec3(.2,.2,.205),bare); s.gloss*=1.-.75*bare; s.back*=1.-bare;
 }
 // How bright a lamp of the original game is by day: its running lights are always on. The numbers are from Driver.exe (driversf-forza, research/lights.md), times the mood's vehColourBoost
-bool siren(uint kind){ kind&=31u; return kind==9u||(kind>=13u&&kind<=15u); }
+// Sirens, numbered by `lamp` in cars.rs. Their rhythms from 0x8E6F00 of Driver.exe: seconds a round, parts of it, a bit for each part in which it is lit, how fast it gets brighter and darker a second (0x8E6640)
+struct Beat { float round_, parts; uint lit; float fast; };
+const Beat BEATS[16]=Beat[16](Beat(1.,1.,1u,3.6),Beat(1.,1.,1u,120.),Beat(1.,2.,1u,3.6),Beat(1.,2.,1u,120.),Beat(.6,2.,1u,3.6),Beat(.6,2.,1u,120.),Beat(2.,10.,1u,24.),Beat(2.,10.,0x20u,24.),Beat(1.,6.,1u,24.),Beat(1.,6.,8u,24.),
+  Beat(.5,4.,1u,24.),Beat(.5,4.,4u,24.),/* 0x10, 0x11 */Beat(2.,20.,0x115u,120.),Beat(2.,20.,0x45400u,120.),Beat(2.,20.,5u,120.),Beat(2.,20.,0x1400u,120.));
+// how bright, 0-1; t: seconds since the siren was switched on, begins anew after 6; the last part of every rhythm is dark
+float beat(uint i, float t){
+  Beat b=BEATS[i]; if(b.parts<1.5) return 1.; float one=b.round_/b.parts, at=t/one, part=mod(floor(at),b.parts); bool now=(b.lit>>uint(part)&1u)!=0u, was=(b.lit>>uint(mod(part+b.parts-1.,b.parts))&1u)!=0u;
+  if(now==was) return now?1.:0.; float k=min(fract(at)*one*b.fast,1.); return now?k:1.-k;
+}
+// Which of LAMPS
+uint tint(uint kind){ if(kind<192u) return kind>>5; kind-=192u; uint c=kind&3u; return kind>>2==1u?1u:kind>>2==3u?3u:c==0u?5u:c==1u?0u:c+1u; }
 float lamp(Frame f, CarMaterial m, uint kind){
   if(m.coat.z<0.) return 0.; // the car on the card of Shift
-  float brake=clamp(m.coat.z/3.,0.,1.); kind&=31u; int w=int(m.coat.w+.5); // reverse 1, indicators: lit on the left 2, right 4, blinking there 8, 16, lamps on the roof of the police 32, their first half 64, the second 128
-  if(siren(kind)) return (w&32)==0?0.:(w&(kind==9u||kind==14u?64:128))!=0?f.air.boost*7.:.15;
+  float brake=clamp(m.coat.z/3.,0.,1.); int w=int(m.coat.w); // reverse 1, indicators: lit on the left 2, right 4, blinking there 8, 16, the siren 32 and behind the point where it is in its 6 s
+  if(kind>=192u){ kind-=192u; uint i=kind>>2, c=kind&3u; bool runs=i==3u; if(i==1u) i=c==0u?0u:5u+c; else if(runs) i=10u+c; float on=(w&32)!=0?beat(i,fract(m.coat.w)*6.):0.; return f.air.boost*(runs?max(1.,10.*on):10.*on); }
+  kind&=31u;
   int side=kind==4u||kind==6u||kind==20u||kind==25u||kind==27u?1:kind==5u||kind==7u||kind==21u||kind==26u||kind==28u?2:0; if((w>>3&side)!=0) return (w>>1&side)!=0?f.air.boost*4.:0.; // which kinds are indicators: seen from where they sit on the cars; how bright is mine
   return f.air.boost*(kind==2u?brake:kind==3u?2.:kind==6u||kind==7u?.5*brake:kind==8u?float(w&1):kind==18u?3.:kind==19u?10.:kind>=20u&&kind<=23u?1.:kind>=24u&&kind<=28u?max(.2,brake):kind==29u?1.:0.);
 }
-const vec3 LAMPS[6]=vec3[6](vec3(.588,0.,0.),vec3(1.,.229,.001),vec3(1.,.361,0.),vec3(1.,.958,.76),vec3(.876,.892,1.),vec3(.03,.12,1.)); // the last one is ours: the blue half of the lamps on a police car
+const vec3 LAMPS[6]=vec3[6](vec3(.588,0.,0.),vec3(1.,.229,.001),vec3(1.,.361,0.),vec3(1.,.958,.76),vec3(.876,.892,1.),vec3(0.,.068,.586)); // the last one: the blue of sirens, 0 75 200 in the program (0x8E6F00)
 // What the player's car reflects in the original game: the picture of the scene, laid on half a ball turned to the camera (paint-re.md)
 vec3 shown(Frame f, vec3 r){
   if(f.scene==NONE) return sky(r); vec2 q=vec2(dot(r,f.right)*.5+.5,.5-dot(r,f.up)*.5-.5*clamp(-normalize(f.rz).y,0.,1.)); return min(textureLod(TEX(f.scene,EDGE),q,1.).rgb,6.);

@@ -97,6 +97,17 @@ Also in it: places of collectables, dares and missions, all moods as numbers, va
 **`live` and `first_calls` work with the real game since 2026-12-27.** What it showed: `car` led to a wrong object (two had been taken for one; corrected in `names.txt`), and `first_calls` closed the game, because 424 addresses in tables were texts and not functions. `live.safe` leaves them out; since then 35 000 functions waited through six drives without harm.
 Good practice: a clean drive first and look at the table of `drive` for jumps of the heading (a wall was touched). Leave out 0x900000-0xB00000, the library for the network, which works by itself at any time.
 
+## Frida (tried 2026-12-29)
+
+`frida` 17.32.3 from PyPI (wxWindows licence, installed with the user's consent) hooks functions of the running game from Python and JavaScript. Chosen instead of new C++ in the bridge. **There is no tool of ours yet**, only a trial with the original and the Challenger, drives of 4.5 s from (-432.7, 2009.1):
+- It attaches in 0.55 s beside our bridge, and the game went on running to the end of the trial and closed normally.
+- `Interceptor` on `contact.change` 0x894600 and `contact.corner` 0x894060: 794 calls, each with both contacts (0x310 bytes) before and after, arguments and result. All in one thread. The two are cdecl; for a method the object is in `this.context.ecx`.
+- What they showed: `contact.corner` changed the contact in 2 of 397 calls, `contact.change` in 277. The old suspicion against the corner (since 2026-12-28) came from reading alone.
+- `setHardwareWatchpoint` on `car+0x54`, on all 75 threads: one writer, 0x8B1A8B (in 0x8B1A20), 114 times in 4.5 s. The address is the instruction after the write. Only four such traps exist.
+- **Not known: whether recording disturbs the drive.** One drive each, with and without: heading 150 ended 0.8 m apart, heading 60 12.9 m apart (top speed 57 and 41 km/h). At walls the game's own runs differ too, so this has to be measured on an empty road, several times.
+- The bridge must have its own hooks in first (`state`, then the clock once): it refuses a function whose first bytes Frida has changed. Never replace `Present` of the device: the bridge kept the stand-in, and the screen stood still until the game was started again (2026-12-29).
+- Not tried: functions called very often, `Stalker` (branches; said to be weak in 32-bit programs).
+
 ## Ghidra
 
 Needed only to change the project or for what the database does not hold. bethington/ghidra-mcp 7.2.0 (Apache-2.0), project `dsf`:
@@ -111,7 +122,7 @@ Test: `python check.py`, also `python ../test.py code`. Without the database it 
 
 ## Next
 
-1. **The corner of a car at a wall**: `contact.corner` 0x894060 is the part of a wall contact that is not in our engine yet (`contact.change`, friction, the limit of turning and the recovery are, 2026-12-28). `physicsCar.hit` 0x886370 comes after the blow
+1. **Turning along a wall**: `contact.corner` 0x894060 is not in our engine, but it hardly ever acts ("Frida" above). So compare the recorded calls of `contact.change` 0x894600 with ours. `physicsCar.hit` 0x886370 comes after the blow
    The drive: (-432.7, 2009.1), heading 150, throttle 2.6 s, then 3.5 s with the wheel at 0.3. The game's heading ends at -1 to -42, ours at 84.
 2. **Names from cheap agents**: the user decides whether it goes on (traffic, police, damage), see the section above. `lua_map` has given 1895 certain names for nothing, so agents are only worth it for what Lua does not reach.
 

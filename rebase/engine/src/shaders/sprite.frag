@@ -10,7 +10,7 @@ void main(){
   float R=tint.x, s=R/88.4, d=distance(T,vec2(0.,tint.y)), low=clamp((T.y-tint.z)/(120.*s),0.,1.), inside=clamp((R-d)*k+.5,0.,1.)*clamp((T.y-tint.z)*k+.5,0.,1.), outside=clamp((R+2.9*s-d)*k+.5,0.,1.)*clamp((T.y-tint.z+3.5*s)*k+.5,0.,1.);
   o=vec4(0.); over(o,vec4(vec3((177.-39.*low*low)/255.),1.),outside*(1.-inside)); over(o,vec4(0.,0.,0.,.6),inside);
   vec4 s_=textureLod(TEX(tex,EDGE),(T-part.xy)/part.zw,0.)*inside; o=s_+o*(1.-s_.a);
-  over(o,vec4(0.,0.,0.,max(clamp((d-R)/(8.*s)+1.,0.,1.),clamp(1.-(T.y-tint.z)/(8.*s),0.,1.))),inside);
+  over(o,vec4(0.,0.,0.,max(clamp((d-R)/(8.*s)+1.,0.,1.),clamp(1.-(T.y-tint.z)/(8.*s),0.,1.))),inside); o*=zoom; // zoom: how far the map has faded in
 }
 #else
 void main(){ o=tint.a>0.?texture(TEX(tex,EDGE),T)*tint:textureLod(TEX(tex,SMOOTH),T,0.); }

@@ -55,13 +55,23 @@ pub enum Mask { None, Green, Alpha }
 pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, pub packed: bool, pub inside: bool, pub spec: f64, pub spec_power: f64, pub mask: Mask, pub reflect: f64, pub f0: f64, pub fresnel: f64, /* the original look: reflection (amount, least, bias, power), highlight (strength, power, mask), how the picture is read (anisotropy, smaller versions blended, how many levels sharper) */ pub shine: [f64; 4], pub filter: (u32, bool, f32), pub sharp: (f64, f64, Mask), pub colour: V3, pub verts: Vec<f32>, pub groups: Vec<(i32, i32, i32)>, pub bend: Vec<Bend> }
 /// What damage does to a point of the body: where it goes when fully crushed, the angles of its normal and how they change, its place on the sheet of scratches,
 /// which panel's damage it takes and which loose panel it moves with (NONE: none)
-/// lamp: what kind of lamp it is a part of (the game's number, 5 bits) and its colour (3 bits: red, two ambers, white, xenon), 0: none
+/// lamp: what kind of lamp it is a part of (the game's number, 5 bits) and its colour (3 bits: red, two ambers, white, xenon), from 192 on a siren, see `lamp`; 0: none
 #[derive(Clone, Copy)]
 pub struct Bend { pub to: [f32; 3], pub turn: [f32; 4], pub scratch: [f32; 2], pub panel: u16, pub part: u16, pub lamp: u8 }
 pub const NONE: u16 = u16::MAX;
+/// The number of a lamp for the shader (`lamp` and `tint` in surface.glsl). kind, rhythm and colour as in the file. A siren: 192 + 4 * its rhythm (0x10 and 0x11 stand at 12 and 13) + blue, red, white, xenon.
+/// The places of the rhythms 1 and 3, which no siren has, hold the ambers and the running lights that also flash. The headlights that flash (0x0B) are only sirens here, because in the city nothing else lights them (driversf-forza, research/lights-re.md)
+fn lamp(kind: u8, rhythm: u8, colour: u8) -> u8 {
+    let row = match rhythm { 0x10 => 12, 0x11 => 13, 12 | 13 | 1 | 3 => 0, r if r < 16 => r, _ => 0 };
+    match kind & 31 {
+        0x13 => 192 + 12 + (rhythm == 0x0B) as u8,
+        0x09 | 0x0B | 0x0D..=0x0F => 192 + match colour { 4 | 5 => 4 + match rhythm { 6 => 1, 7 => 2, _ => 0 }, c => row * 4 + match c { 6 => 1, 8 => 2, 9 => 3, _ => 0 } },
+        k => k | match colour { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 } << 5,
+    }
+}
 /// A panel with its own damage (UPVH, records with a body). role: 4 bonnet, 5 boot, 8 glass, 31-34 and 54-55 doors and wings, 35-36 bumpers, 38 the shell. over: the panel it hangs on. hinge: point, axis, limit. loose: it can come off
 #[derive(Clone, Debug)]
-pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3 }
+pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3, /* the marked place where its glass bursts, and which way */ pub glass: Option<(V3, V3)> }
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
 /// shade: triangles (points only) of the simpler body that throws the shadow in the game
@@ -129,7 +139,7 @@ impl Car {
 }
 
 /// One car of the list. class: the game's own label, like "Cop Car 04"
-pub struct Info { pub id: u32, pub model: String, pub class: String }
+pub struct Info { pub id: u32, pub model: String, pub class: String, /* what it is in the game (0x88CF90): 1 a fire engine, 2 police, 3 an ambulance, 4 a tow truck (only lamps, no siren), 0 nothing special */ pub duty: u8 }
 
 struct Params(HashMap<String, (u32, [u8; 16])>);
 impl Params {
@@ -211,17 +221,17 @@ impl Garage {
     pub fn open(path: &Path) -> Res<Garage> {
         let s = Pack::open(path)?; let root = root(&s)?; let common = *root.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; let nonr = common.down(&s, &["NONR"])?;
         let d = nonr.down(&s, &["SSLP"])?; let d = d.read(&s)?; let records: Vec<(u32, usize, u16)> = (0..u16_(&d, 2) as usize).map(|i| { let o = 0x1C + i * 6; (u16_(&d, o) as u32, u16_(&d, o + 2) as usize, u16_(&d, o + 4)) }).collect();
-        let d = nonr.down(&s, &["VSCT"])?; let d = d.read(&s)?; let short: HashMap<u32, String> = (0..u16_(&d, 6) as usize).map(|i| { let o = 8 + i * 28; (u16_(&d, o) as u32, text(&d[o + 6..o + 22])) }).collect();
+        let d = nonr.down(&s, &["VSCT"])?; let d = d.read(&s)?; let short: HashMap<u32, (String, u8)> = (0..u16_(&d, 6) as usize).map(|i| { let o = 8 + i * 28; (u16_(&d, o) as u32, (text(&d[o + 6..o + 22]), match d[o + 27] { k @ 0..=3 => k, 8 => 4, _ => 0 })) }).collect();
         // names longer than 16 letters are cut there; the list of source files has them whole
         let full = match root.iter().find(|e| e.is("BINF")) { Some(e) => e.read(&s)?.iter().map(|&c| c as char).collect::<String>(), None => String::new() }; let full: Vec<&str> = full.split("\\Vehicles\\Vehicles\\").skip(1).filter_map(|p| p.split_once("\\Model\\")).map(|p| p.0).filter(|p| !p.contains('\\')).collect();
         let mut list = vec![];
         for &(id, slot, kind) in &records {
-            if kind != 0 { continue; } let e = root.get(slot).ok_or("a car outside the archive")?; let name = short.get(&id).map_or("?", |s| s.as_str());
-            let model = if full.contains(&name) { name } else { full.iter().find(|f| f.to_lowercase().starts_with(&name.to_lowercase())).copied().unwrap_or(name) }; list.push(Info { id, model: model.replace('_', " "), class: e.name(&s)? });
+            if kind != 0 { continue; } let e = root.get(slot).ok_or("a car outside the archive")?; let name = short.get(&id).map_or("?", |s| s.0.as_str());
+            let model = if full.contains(&name) { name } else { full.iter().find(|f| f.to_lowercase().starts_with(&name.to_lowercase())).copied().unwrap_or(name) }; list.push(Info { id, model: model.replace('_', " "), class: e.name(&s)?, duty: short.get(&id).map_or(0, |s| s.1) });
         }
         let (mut looks, mut shared) = (HashMap::new(), HashMap::new()); let c = s.part(&common)?;
         common.walk(&c, "MACO", &mut |m| { let (u, l) = look(&c, m)?; looks.insert(u, l); Ok(()) })?; common.walk(&c, "TEXC", &mut |t| { shared.insert(u64_(&t.down(&c, &["UIDC"])?.read(&c)?, 0), t); Ok(()) })?;
-        for (id, f) in crate::mods::on().iter().flat_map(|m| &m.cars) { match crate::carfile::title(f) { Some(model) if !list.iter().any(|i| i.id == *id) => list.push(Info { id: *id, model, class: String::new() }), _ => crate::log::note(&format!("not a car that can be read: {}", f.display())) } }
+        for (id, f) in crate::mods::on().iter().flat_map(|m| &m.cars) { match crate::carfile::title(f) { Some(model) if !list.iter().any(|i| i.id == *id) => list.push(Info { id: *id, model, class: String::new(), duty: 0 }), _ => crate::log::note(&format!("not a car that can be read: {}", f.display())) } }
         Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, fleet: Default::default(), list })
     }
 
@@ -269,11 +279,13 @@ impl Garage {
         let mut table = |n: usize, size: usize| { let o = at; at += n * size; o }; let byte = |o: usize| h[o] as usize; let word = |o: usize| u16_(&h, o) as usize;
         let (hinges, shapes) = (table(byte(0x2A), 0x30), table(byte(0x2B), 0xB0));
         let marks = table(word(0x28), 0x20); let seats = [10u16, 11, 47, 57, 58].map(|role| (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == role).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64)));
+        // where the glass of a panel bursts: a marker chosen by the panel's role, for all others role 0, which few cars have; the marker's own z looks into the car (0x885050, 0x882DF0)
+        let burst = |role: u16| { let want = match role { 8 => 63, 38 => 64, 31 => 65, 54 => 66, 32 => 67, 55 => 68, _ => 0 }; (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == want).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]) }) };
         // the ends of the exhaust: role 77, it blows along the marker's own -z (0x88E310, 0x881DD0); there is room for four
         let pipes: Vec<(V3, V3)> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 77).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).take(4).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [-2. * (x * z + w * y), -2. * (y * z - w * x), 2. * (x * x + y * y) - 1.]) }).collect();
         for (n, size) in [ (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
         // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
-        let first = table(word(0x32), 0x40); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, h[o + 0x2F] & 31 | match h[o + 0x2E] { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 } << 5)).collect();
+        let first = table(word(0x32), 0x40); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, lamp(h[o + 0x2F], h[o + 0x2C], h[o + 0x2E]))).collect();
         let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
         let mut hubs: Vec<([f32; 3], [[f32; 3]; 3])> = (0..wheels).map(|i| { let o = first + i * 0x20; ([0, 4, 8].map(|k| f32_(&h, o + k)), turned([16, 20, 24, 28].map(|k| f32_(&h, o + k) as f64))) }).collect(); if hubs.is_empty() { return Err("no wheels".into()); }
         let params = handling(&data("VO3D")?)?; let hub_y = hubs.iter().map(|h| h.0[1] as f64).sum::<f64>() / wheels as f64;
@@ -303,7 +315,7 @@ impl Garage {
                 if body >= 0 && (body as usize) < byte(0x2B) {
                     let b = shapes + body as usize * 0xB0; let p = v(b + 0x30); let mid = [0, 1, 2].map(|k| -dot(v(b + k * 16), p)); let c = u32_(&h, r + 0x20) as i32; let half = if c >= 0 && boxes + c as usize + 0x70 <= h.len() { v(boxes + c as usize + 0x60) } else { [0.; 3] };
                     let hinge = if hinge >= 0 && (hinge as usize) < byte(0x2A) { let o = hinges + hinge as usize * 0x30; Some((v(o), v(o + 16), f32_(&h, o + 32) as f64)) } else { None };
-                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10), hinge, mid, half }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
+                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10), hinge, mid, half, glass: burst(u16_(&h, r + 0x0A)) }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
                 }
                 if let Some(o) = own { of_model.entry(int(0x2A) as u8).or_insert(o as u16); } if let (Some(p), true) = (part, int(0x34) > 0) { of_slot.entry(int(0x34) as u8).or_insert(p as u16); }
             }
@@ -386,5 +398,18 @@ impl Garage {
             for t in ib[q.first..q.first + q.count].chunks_exact(3) { let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().all(|&i| i < vb.count) { for i in t { shade.extend(vb.get(pos, i)[..3].iter().map(|x| x / 4096.)); } } }
         } }
         Ok(Car { seats, shade, panels, scratches, grime, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+    }
+}
+#[cfg(test)] mod duty {
+    /// Which cars have a siren: the table of the game names them. Needs the game
+    /// A siren and an ordinary lamp never share a number, and every rhythm keeps its own
+    #[test] fn lamps_of_sirens() {
+        use super::lamp; for k in 0..32 { for v in 0..0x12 { for c in 0..10 { let siren = matches!(k, 0x09 | 0x0B | 0x0D..=0x0F | 0x13); assert_eq!(lamp(k, v, c) >= 192, siren, "{k:x} {v:x} {c}"); } } }
+        assert_eq!([(9, 0x10, 0), (9, 0x11, 6), (0xF, 0xA, 6), (0xD, 0xF, 0), (0x13, 0xB, 8), (9, 6, 4)].map(|(k, v, c)| lamp(k, v, c)), [192 + 48, 192 + 53, 192 + 41, 192 + 60, 192 + 13, 192 + 5]);
+    }
+    #[test] fn who_has_a_siren() {
+        let Some(game) = crate::data::find_game() else { println!("no game here"); return }; let g = crate::data::garage(&game).unwrap(); let mut n = [0; 5];
+        for i in &g.list { n[i.duty as usize] += 1; if i.duty > 0 { println!("{} {} {}: {}", i.id, i.model, i.class, i.duty); } } println!("{n:?}");
+        let of = |id: u32| g.list.iter().find(|i| i.id == id).unwrap().duty; assert_eq!(crate::traffic::COPS.map(of), [2; 3]); assert_eq!(of(62), 0); assert!(n[1] > 0 && n[3] > 0 && n[4] > 0 && n[0] > 100);
     }
 }

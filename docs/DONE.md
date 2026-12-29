@@ -42,6 +42,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 
 | What | How it is known | Document |
 |---|---|---|
+| Glass of a car that bursts: at the third stage of cracks the game's four effects of `EParticleEvent_glassSmash` at the marker of that panel, with the game's sound; also the traffic's cars | program, files; a test goes through all 150 cars; not compared side by side | `WORLD.md`, "Glass" |
 | How much a blow does, which parts take it, when they come loose and fall off, three states of cracks in the glass | program, one blow measured | `WORLD.md`, "Damage" |
 | Dented shapes, hinges and bodies of the parts; the sheet of dents and scratches | files | `WORLD.md`, "Damage" |
 | Bollards, bins, lamp posts, shelters, hydrants fall over and break into the game's own 335 pieces | files | `WORLD.md`, "Things that fall over" |
@@ -80,6 +81,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | Roads, lanes, crossings, pavements: 1695 roads, 8014 stretches of lane | files, compared with the memory of the running game | `FORMATS.md`, "Roads for traffic" |
 | As many cars as in the game, its models for each road, its speed on each road | program, files | `WORLD.md`, "Traffic and people" |
 | Braking for a player who stands in the lane; driving on after a hit | measured | `WORLD.md`, "Traffic and people" |
+| The player's horn (H, left stick pressed); siren and lamps of police cars, fire engines and ambulances on the same key, only lamps on the tow truck; the rhythm of the lamps; the siren goes on in a car left through Shift | measured in the running game | `WORLD.md`, "Horn and siren" |
 | When drivers use the horn, how often and how long | program | `WORLD.md`, "Sound" |
 | 73 people with their faces, clothes and skeletons, the game's walks, sprint and eight jumps aside | files | `WORLD.md`, "Traffic and people" |
 | Police: what starts a chase, how many cars, where new ones come from, when it ends (the program's finer rules, read 2026-12-29, are not in yet: `TODO.md` 1.5) | files | `WORLD.md`, "Police" |
@@ -89,7 +91,10 @@ After every finished point: a line here, the point out of `TODO.md`.
 
 | What | How it is known | Document |
 |---|---|---|
+| The small map fades in over 20 frames when it appears, its key over 7.5 | files (scene `minimap_show`); not compared side by side | `WORLD.md`, "The map" |
 | Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
+| HINT shines at the beginning of a chase and every 180 s, with its sound and the game's hint | read in the scripts and the page, a test of ours and pictures; not measured in the running game | `WORLD.md`, "Hints" |
+| A hint is shown as long as its key is held, folds up by the same scene backwards, its two sounds of closing | read in the scripts and the page, a test of ours; not measured in the running game | `WORLD.md`, "Hints" |
 | The small map: the game's own model of the streets, its camera, how it unfolds | files and measured at one place | `WORLD.md`, "Tokens, garages, money, the map" |
 | Cutscenes: the cameras, their cuts and shaking, and the cars with pedals, gears and sirens, as `take scene:66` in a film. The cameras are measured beside the running game on 11 scenes (`compare/scenes.py`); cars that drive by themselves there do so with the game's own driver (scenes 60, 65, 66: 0.1 to 1.1 m from the game's; scene 39 is not right yet); faces and sounds are missing | files and program | `FORMATS.md`, "Cutscenes"; `film.md` |
 | The Bink films over the cutscenes (46 scenes), with alpha, music and the voices of the game's language. Which film, when and which sound track come from the files and the program; the right picture and sound measured against the files, not beside the running game | files and program | `FORMATS.md`, "Cutscenes"; `film.md` |
@@ -124,6 +129,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | The save `autosave.dat` | read only | `FORMATS.md`, "The save" |
 | Texts and subtitles in all languages | subtitles not used yet | `FORMATS.md` |
 | Names for functions and fields of `Driver.exe` | `../rebase/code/names.txt` | `code.md` |
+| One script played in the original and in ours, differences printed (`both.py`): situations put back, times of sounds, sirens, police and Shift, faster clock, start in 28 s instead of 46 s. Traffic does not repeat | tools, measured 2026-12-29 | `compare.md`, "One script in both" |
 
 ## How close
 

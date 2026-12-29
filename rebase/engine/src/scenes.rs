@@ -149,7 +149,7 @@ impl Page {
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids, texts })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids, texts })
     }
 }
 /// The number of a font is made of its name: CRC-32 that begins with 0
@@ -190,6 +190,7 @@ impl Stage {
     pub fn speak(&mut self, all: &HashMap<u32, String>) { for (id, t) in &mut self.page.texts { if let Some(n) = all.get(id) { *t = n.clone(); } } for (o, id) in &self.page.ids { if let (What::Words { text, .. }, Some(t)) = (&mut self.page.objects[*o].what, all.get(id)) { *text = t.clone(); } } }
     pub fn say(&mut self, object: &str, text: &str) { if let Some(&o) = self.page.names.get(object) { if self.said.get(&o).is_none_or(|t| t != text) { self.said.insert(o, text.into()); } } }
     /// One of the game's texts by its number, as its program does it ("ID:...")
+    pub fn text(&self, id: u32) -> Option<String> { self.page.texts.get(&id).cloned() }
     pub fn say_text(&mut self, object: &str, id: u32) { if let Some(t) = self.page.texts.get(&id).cloned() { self.say(object, &t); } }
     /// An object and all that hangs on it
     pub fn hide(&mut self, object: &str, hidden: bool) { if let Some(&o) = self.page.names.get(object) { if hidden { self.hidden.insert(o); } else { self.hidden.remove(&o); } } }

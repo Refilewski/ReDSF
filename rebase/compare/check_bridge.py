@@ -54,6 +54,11 @@ try:
     check("plan of a drive: 10 steps in a row", len(r) == 10 and all(r[i + 1][12] - r[i][12] == 1 for i in range(9)) and r[9][3] == .25 and abs(r[9][7] - .9) < 1e-6)
     check("body of the player's car", len(ask(bridge.BODY)) == 96)
 
+    ask(bridge.SCENE, struct.pack("<I", 1) + b"".join(struct.pack("<2I", t, len(b)) + b for t, b in ((0, b"return 'hello'"), (0, b"error('wrong', 0)"), (0xFFFFFFFF, b"return 'mine=5'")))); time.sleep(.1); early = ask(bridge.RECORD)
+    ask(bridge.PLAN, struct.pack("<3fI", 1, 0, 0, 0) * 5); time.sleep(.3); told = ask(bridge.RECORD).decode().splitlines(); ask(bridge.SCENE); time.sleep(.1); size = len(ask(bridge.RECORD)); time.sleep(.1)
+    check("a scene: waits for its plan, runs its Lua, tells mistakes and values, ends", not early and told[:2] == ["0 did hello", "0 error wrong"] and told[2].startswith("0 now body=1 ") and told[2].endswith(" mine=5") and len(ask(bridge.RECORD)) == size, told[:3])
+    ask(bridge.CLOCK, struct.pack("<2fI", 1 / 120, 5, 1)); e = fails(lambda: ask(bridge.CLOCK, struct.pack("<2fI", 9, 1, 1))); ask(bridge.CLOCK, struct.pack("<2fI", 0, 0, 0)); check("the clock and chance of the game can be taken over and given back", "at most 0.1 s" in e, e)
+
     def ran(): return {a for a, in struct.iter_unpack("<I", ask(bridge.FIRST))}
     names = {n: int(a, 16) for a, n in re.findall(r"^(0x\w+) (lua\w+)", (HERE.parent / "code/names.txt").read_text("utf-8"), re.M)}; code = {n: read(a) for n, a in names.items()}
     e = fails(ran); check("first calls: nothing waits yet", "nothing waits" in e, e); n = int(ask(bridge.FIRST, struct.pack(f"<{len(names)}I", *names.values())))

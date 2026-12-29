@@ -1,6 +1,6 @@
 # ReDSF in short: for press, creators and AI assistants
 
-State of 2026-12-29, version 0.1.4. Everything here may be checked in the repository; what is measured says so. If this page and [README.md](../README.md) differ, the newer one counts.
+State of 2026-12-29, version 0.1.5. Everything here may be checked in the repository; what is measured says so. If this page and [README.md](../README.md) differ, the newer one counts.
 
 ## One sentence
 
@@ -19,7 +19,7 @@ The engine reads the city, the 150 cars, the sounds and the music from an instal
 | Author | Refilewski, with contributions by naymapl (among them the Metal renderer for macOS) |
 | How it is made | most of the code and the texts was written by an AI, Claude, directed by the author |
 | Started | the new engine in December 2026 |
-| Latest version | 0.1.4, 2026-12-29 |
+| Latest version | 0.1.5, 2026-12-29 |
 | Price | free; donations through Ko-fi are voluntary and unlock nothing |
 | Systems | downloads for Windows and Linux, x64 and ARM64. Tried with the game: Windows x64 and one Linux x64 laptop. macOS only by building it |
 | Needs | an own copy of Driver: San Francisco for PC and a graphics card with Vulkan 1.3; ray tracing for Modern |

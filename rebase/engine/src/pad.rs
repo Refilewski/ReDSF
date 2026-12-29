@@ -71,6 +71,11 @@ struct One { id: u32, pad: P, kind: Kind, name: String }
 /// What the player feels, all 0-1: the slow and the fast motor, the motors in the triggers (Xbox One and Series); how hard the brake pushes back and how much the throttle trembles, how often in a second (DualSense)
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Feel { pub low: f64, pub high: f64, pub triggers: [f64; 2], pub brake: f64, pub gas: f64, pub beat: f64 }
 pub struct Pads { pub wheels: Wheels, pub depths: Depths, sdl: Option<Sdl>, open: Vec<One>, edges: Edges, began: Instant, looked: Option<Instant>, felt: (Feel, Instant), pub levels: Levels }
+/// How strongly the two motors run, as the game gives it to XInput (0xCD0B10): the slow one with a jump at 0.4, both still up to 0.05
+fn motors(low: f64, high: f64) -> [u16; 2] {
+    let (low, high) = (low.clamp(0., 1.), high.clamp(0., 1.));
+    [if low > 0.4 { low * 75365.25 - 9830.25 } else if low > 0.05 { low * 11468.626 + 5242.8 } else { 0. } as u16, if high > 0.05 { high * 57343. + 8192. } else { 0. } as u16]
+}
 impl Pads {
     /// SDL is started here; it takes a moment
     pub fn new() -> Pads {
@@ -102,7 +107,7 @@ impl Pads {
         let Some(s) = &self.sdl else { return }; let zero = Feel::default(); if self.open.is_empty() || f == zero && self.felt.0 == zero || f != zero && self.felt.1.elapsed() < Duration::from_millis(40) { return; }
         let u = |x: f64| (x.clamp(0., 1.) * 65535.) as u16; let was = std::mem::replace(&mut self.felt, (f, Instant::now())).0;
         unsafe { for o in &self.open {
-            (s.RumbleGamepad)(o.pad, u(f.low), u(f.high), 150); if o.kind == Kind::Xbox { (s.RumbleGamepadTriggers)(o.pad, u(f.triggers[0]), u(f.triggers[1]), 150); }
+            let [low, high] = motors(f.low, f.high); (s.RumbleGamepad)(o.pad, low, high, 150); if o.kind == Kind::Xbox { (s.RumbleGamepadTriggers)(o.pad, u(f.triggers[0]), u(f.triggers[1]), 150); }
             if o.kind == Kind::Sony5 { let e = effect(&f); if e != effect(&was) { (s.SendGamepadEffect)(o.pad, e.as_ptr().cast(), e.len() as c_int); } }
         } }
     }
@@ -128,6 +133,10 @@ fn effect(f: &Feel) -> [u8; 47] {
     #[test] fn the_boost_starts_and_ends_like_the_game() {
         let mut e = Edges::default(); let mut go = |up: f64, t: f64| { let mut l = [0.; LEVELS]; l[STICKS + 2] = up; e.step(&l, t).iter().map(|e| match e { Event::Down(_) => 'd', Event::Up(_) => 'u', _ => 'a' }).collect::<String>() };
         assert_eq!([go(0.7, 0.), go(0.9, 0.1), go(0.3, 0.2), go(0.3, 0.6), go(0.3, 0.61), go(0.1, 0.7), go(0.1, 9.)], ["", "d", "", "a", "", "u", ""]);
+    }
+    /// Against the sums of Driver.exe, worked out by hand from its numbers
+    #[test] fn motors_as_in_the_game() {
+        for (x, low, high) in [(0., 0, 0), (0.05, 0, 0), (0.1, 6389, 13926), (0.4, 9830, 31129), (0.41, 21069, 31702), (0.7, 42925, 48332), (1., 65535, 65535), (3., 65535, 65535)] { assert_eq!(motors(x, x), [low, high], "{x}"); }
     }
     #[test] fn triggers_that_push_back() { let e = effect(&Feel { brake: 1., ..Feel::default() }); assert_eq!((e[0], e[10], &e[21..24]), (12, 5, &[1, 20, 255][..])); assert_eq!(effect(&Feel::default())[21], 5); }
 }

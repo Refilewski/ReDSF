@@ -1,0 +1,22 @@
+# The Challenger on an empty bridge: throttle, a bend each way, the brake, the handbrake. For both.py: the same drive in the original
+size 320x180
+style look=original
+people 0
+traffic 0
+long 9
+at -3045,-978.7,172.5
+car 62
+0.5 gas 1
+3 gas 0.6
+3 steer -0.3
+3.6 steer 0.3
+4.8 steer -0.3
+5.4 steer 0
+6 gas 0
+6 brake 1
+7 brake 0
+7 steer 1
+7 hand 1
+8 steer 0
+2.9 want speed > 40
+5.9 want damage = 0

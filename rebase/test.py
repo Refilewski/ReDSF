@@ -29,7 +29,7 @@ PASSED = RESULTS / "passed.json"  # {group: when it last passed}
 LIMIT = 180  # seconds for a test
 LESS, MORE, INFO = "less", "more", "info"  # what is better; INFO: a change matters, but it is not known whether it is good
 SLACK = {"cost of a step [us]": 0.3}  # a measured time varies; all other numbers repeat to the last digit
-FILES = {"rust": ("engine", "telemetry", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "code": ("code", "common", "missions/luaread.py", "physics/dsflog.py")}
+FILES = {"rust": ("engine", "compare/plays", "compare/lamps.py", "compare/lamps.json", "try.py", "telemetry", "common", "lib"), "film": ("film", "common", "engine/src"), "lua": ("missions", "common", "lib/lua"), "compare": ("compare", "common", "engine/src/remote.rs", "engine/src/render.rs"), "logger": ("physics", "common"), "code": ("code", "common", "missions/luaread.py", "physics/dsflog.py")}
 MADE = {"target", "bin", "out", "logs", "hd", "nr", "__pycache__", "images"}  # folders with results, not with sources
 
 
@@ -109,6 +109,7 @@ def tests():
         rust("kerb", "62", good=r"^made up .*rocking: 0$", numbers=kerbs), rust("cars", good=r"^cars: 150 of 150 drive"), rust("looks", good=r"^looks: written and read back the same"),
         rust("roads", good=r"^roads: cars and people get along"), rust("police", good=r"^police: they catch up"), rust("shift", good=r"^shift: the eye stays outside, cars change hands"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
         Test("rust", "parts", "engine", ["cargo", "test", "--release", "--lib"], r"^test result: ok\. [1-9]"),
+        Test("rust", "played without a card", "engine", [py, "../try.py", "--built"], r"^tried: [1-9]\d* scripts, 0 not as wanted[\s\S]*^lamps: .* 0 not as in the game", data=maps),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),
         Test("rust", "telemetry", "engine", [py, "check_telemetry.py"], r"^OK\s*\Z", data=maps),

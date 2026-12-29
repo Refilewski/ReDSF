@@ -67,8 +67,8 @@ impl Game {
         let mut model = match self.twins.remove(&id) { Some(m) => m, None => self.kinds[o.model].1.twin()? }; let finer = if self.large { Finer::new(&model) } else { None }; /* reading them here stopped the picture for 70 ms */ model.paint = o.paint.min(model.paints.len() - 1); model.dust = 0.12; (model.snow, model.drops) = (-1., -1.);
         self.traffic.release(id); let damage = self.hurt.remove(&id).unwrap_or(whole); let next = self.seated(&drive, &o);
         // everything of the player's car changes hands
-        let old = (std::mem::replace(&mut self.model, model), std::mem::replace(&mut self.car, next), std::mem::replace(&mut self.damage, damage), std::mem::replace(&mut self.drive, drive), std::mem::replace(&mut self.id, car), std::mem::replace(&mut self.body, body), std::mem::replace(&mut self.seat, seat));
-        self.finer = finer; self.stand_down(); self.hub_at(None); self.leave(old); self.city.set_car(&self.model.entries()); self.begin(); self.was = self.car.pos; self.past.forget(); (self.blink, self.ram, self.look, self.unhurt, self.brake) = ((0, 0., 0.), Ram::default(), Default::default(), 1., 0.);
+        let wail = self.wail.take(); let old = (std::mem::replace(&mut self.model, model), std::mem::replace(&mut self.car, next), std::mem::replace(&mut self.damage, damage), std::mem::replace(&mut self.drive, drive), std::mem::replace(&mut self.id, car), std::mem::replace(&mut self.body, body), std::mem::replace(&mut self.seat, seat));
+        self.finer = finer; self.stand_down(); self.hub_at(None); self.leave(old, wail); self.wail = o.siren.filter(|_| !o.led); self.city.set_car(&self.model.entries()); self.begin(); self.was = self.car.pos; self.past.forget(); (self.blink, self.ram, self.look, self.unhurt, self.brake) = ((0, 0., 0.), Ram::default(), Default::default(), 1., 0.);
         let to = self.car.pos; if let Some(a) = &mut self.above { a.shift.down(from, to); a.hands = Hands::default(); a.auto = Input { gas: 0.3, ..Default::default() }; } if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } self.toast = (self.name(), 2.5); Ok(())
     }
     /// A car of the traffic as one that is really driven: the same place, direction, speed and turn
@@ -78,7 +78,7 @@ impl Game {
         let v = c.speed(); if v > 1. { for gear in 1..=c.gears.len() as i32 { c.rolling(v, gear); if c.rpm < c.p(42) * 0.72 { break; } } } c.rough = self.car.rough; c
     }
     /// The car that was left joins the traffic, when it is near enough to be seen there at all
-    #[allow(clippy::type_complexity)] fn leave(&mut self, (model, car, damage, drive, id, body, seat): (Model, Vehicle, Damage, Drive, u32, usize, Option<Seat>)) {
+    #[allow(clippy::type_complexity)] fn leave(&mut self, (model, car, damage, drive, id, body, seat): (Model, Vehicle, Damage, Drive, u32, usize, Option<Seat>), wail: Option<f64>) {
         let Some(r) = &self.roads else { return }; if len(sub(car.pos, self.car.pos)) > 260. || self.traffic.cars.len() + 1 >= dsf::city::CROWD / 2 { return; }
         let size = traffic::size(&drive); let at = add(car.world(mulk(car.com, -1.)), car.y, model.hub_y - size.wheel); let hurt = damage.parts.iter().any(|p| !p.whole()); let paint = model.paint;
         let known = (0..traffic::FIXED.min(self.kinds.len())).find(|&i| self.kinds[i].0 == id && self.makes[i].1 == body); let kind = known.unwrap_or_else(|| (traffic::FIXED..self.kinds.len()).find(|i| !self.traffic.cars.iter().any(|c| c.model == *i)).unwrap_or(self.kinds.len()));
@@ -86,7 +86,7 @@ impl Game {
         if known.is_some() { if hurt { self.twins.insert(new, model); } } else {
             let one = (id, model, [drive.params[40], drive.params[42]], seat, Damage::new(damage.panels(), &drive)); if kind < self.kinds.len() { (self.kinds[kind], self.makes[kind]) = (one, (drive, body)); } else { self.kinds.push(one); self.makes.push((drive, body)); }
         }
-        if hurt || damage.total > 0. { self.hurt.insert(new, damage); }
+        if let Some(o) = self.traffic.cars.iter_mut().find(|o| o.id == new) { o.siren = wail; } if hurt || damage.total > 0. { self.hurt.insert(new, damage); }
     }
 
     /// For the picture: the light on the car that is meant: where, how bright, and how far it reaches

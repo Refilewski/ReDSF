@@ -14,11 +14,11 @@ impl Deref for Held { type Target = HashSet<u16>; fn deref(&self) -> &HashSet<u1
 impl DerefMut for Held { fn deref_mut(&mut self) -> &mut HashSet<u16> { &mut self.keys } }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Action { Gas, Brake, Left, Right, Hand, Boost, Ram, Map, Shift, View, LookLeft, LookRight, LookBack, LookOff, LookUp, LookDown, Ahead, Back, AsideLeft, AsideRight, TurnLeft, TurnRight, Higher, Lower, Home, Next, Previous, Song, GearUp, GearDown, Hint, Pause }
+pub enum Action { Gas, Brake, Left, Right, Hand, Boost, Ram, Horn, Map, Shift, View, LookLeft, LookRight, LookBack, LookOff, LookUp, LookDown, Ahead, Back, AsideLeft, AsideRight, TurnLeft, TurnRight, Higher, Lower, Home, Next, Previous, Song, GearUp, GearDown, Hint, Pause }
 use Action::*;
 /// The parts of the list of keys in the menu, in their order
 pub const GROUPS: [&str; 5] = ["Driving", "Camera and map", "Shift", "Music", "Menu"];
-impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | GearUp | GearDown => 0, Map | Hint | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] }
+impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Brake | Left | Right | Hand | Boost | Ram | Horn | GearUp | GearDown => 0, Map | Hint | View | LookLeft | LookRight | LookBack | LookOff | LookUp | LookDown => 1, Next | Previous | Song => 3, Pause => 4, _ => 2 }] }
     /// When it counts: 1 in the car, 2 above the city, 3 always. The same key may do one thing here and another there
     fn when(self) -> u8 { match self { Shift | Next | Previous | Song | Pause => 3, _ if self.group() == GROUPS[2] => 2, _ => 1 } }
 }
@@ -26,9 +26,9 @@ impl Action { pub fn group(self) -> &'static str { GROUPS[match self { Gas | Bra
 /// For each action, in the order of the enum: what it does, for the menu; the game's names for it, with the place in the pair of an axis; the keys when the file does not say.
 /// Without a name the file is not asked: the user wants W S A D to drive and the arrows to turn the camera (2026-12-28), the other way round than the game, and M for the music, because W is the gas
 type Line = (Action, &'static str, &'static [(&'static str, usize)], &'static [u16]);
-const TABLE: [Line; 32] = [
+const TABLE: [Line; 33] = [
     (Gas, "Gas", &[], &[0x11]), (Brake, "Brake and reverse", &[], &[0x1F]), (Left, "Steer left", &[], &[0x1E]), (Right, "Steer right", &[], &[0x20]),
-    (Hand, "Handbrake", &[("Vehicle_HandBrake", 0)], &[0x39]), (Boost, "Boost", &[("Activate_Boost", 0)], &[0x1D]), (Ram, "Ram: hold, let go", &[("Activate_Ram", 0)], &[0x38]), (Map, "The map unfolds, while held", &[("Zoom_Minimap", 0)], &[0x0F]),
+    (Hand, "Handbrake", &[("Vehicle_HandBrake", 0)], &[0x39]), (Boost, "Boost", &[("Activate_Boost", 0)], &[0x1D]), (Ram, "Ram: hold, let go", &[("Activate_Ram", 0)], &[0x38]), (Horn, "Horn, or the siren", &[("Vehicle_Horn", 0)], &[0x23]), (Map, "The map unfolds, while held", &[("Zoom_Minimap", 0)], &[0x0F]),
     (Shift, "Up, and into another car", &[("Zap_In", 0), ("Zap_In_Ext", 0)], &[0x2A, MOUSE + 1]),
     (View, "Next camera", &[("Camera_Change", 0)], &[0x30]), (LookLeft, "Look left", &[], &[0x14B]), (LookRight, "Look right", &[], &[0x14D]), (LookBack, "Look back", &[], &[0x150]), (LookOff, "Mouse does not turn the camera", &[("Camera_DisableControl", 0)], &[MOUSE + 2]), (LookUp, "Look, camera up", &[], &[0x148]), (LookDown, "Look, camera down", &[], &[]),
     (Ahead, "Ahead", &[("Zap_Move_BackForward", 1)], &[0x11]), (Back, "Backwards", &[("Zap_Move_BackForward", 0)], &[0x1F]), (AsideLeft, "To the left", &[("Zap_Move_LeftRight", 0)], &[0x1E]), (AsideRight, "To the right", &[("Zap_Move_LeftRight", 1)], &[0x20]),
@@ -38,8 +38,8 @@ const TABLE: [Line; 32] = [
 
 /// The same for a pad, in the same order: the game's names, the buttons when the file does not say
 type PadLine = (&'static [(&'static str, usize)], &'static [u16]);
-const PADS: [PadLine; 32] = [
-    (&[("Vehicle_Accelerate", 0)], &[RTRIGGER]), (&[("Vehicle_Reverse", 0)], &[LTRIGGER]), (&[("Vehicle_Steer", 0)], &[half(0)]), (&[("Vehicle_Steer", 1)], &[half(1)]), (&[("Vehicle_HandBrake", 0)], &[PAD + 1]), (&[("Activate_Boost", 0)], &[half(2)]), (&[("Activate_Ram", 0)], &[PAD + 9]), (&[("Zoom_Minimap", 0)], &[PAD + 3]),
+const PADS: [PadLine; 33] = [
+    (&[("Vehicle_Accelerate", 0)], &[RTRIGGER]), (&[("Vehicle_Reverse", 0)], &[LTRIGGER]), (&[("Vehicle_Steer", 0)], &[half(0)]), (&[("Vehicle_Steer", 1)], &[half(1)]), (&[("Vehicle_HandBrake", 0)], &[PAD + 1]), (&[("Activate_Boost", 0)], &[half(2)]), (&[("Activate_Ram", 0)], &[PAD + 9]), (&[("Vehicle_Horn", 0)], &[PAD + 7]), (&[("Zoom_Minimap", 0)], &[PAD + 3]),
     (&[("Zap_In", 0)], &[PAD]), (&[("Camera_Change", 0)], &[PAD + 4]), (&[("Camera_LookLeft", 0)], &[half(4)]), (&[("Camera_LookRight", 0)], &[half(5)]), (&[("Camera_LookBack", 0)], &[PAD + 8]), (&[("Camera_DisableControl", 0)], &[PAD + 10]), /* not from the file: its Camera_LookUp is the stick pulled down, for a camera that tilts; the camera of the car has the stick itself (0x5B01E0) */ (&[], &[half(6)]), (&[], &[half(7)]),
     (&[("Zap_Move_BackForward", 1)], &[half(2)]), (&[("Zap_Move_BackForward", 0)], &[half(3)]), (&[("Zap_Move_LeftRight", 0)], &[half(0)]), (&[("Zap_Move_LeftRight", 1)], &[half(1)]), (&[("Zap_Look_LeftRight", 0)], &[half(4)]), (&[("Zap_Look_LeftRight", 1)], &[half(5)]),
     (&[("Zap_Down", 0), ("Zap_Down", 1)], &[half(7), LTRIGGER]), (&[("Zap_Up", 0), ("Zap_Up", 1)], &[half(6), RTRIGGER]), (&[("Zap_Return", 0)], &[PAD + 10]), (&[("Jukebox_NextTrack", 0)], &[PAD + 14]), (&[("Jukebox_PrevTrack", 0)], &[PAD + 13]), (&[("Jukebox_Pause", 0)], &[PAD + 12]), (&[], &[PAD + 10]), (&[], &[PAD + 2]), (&[("Focus", 0)], &[PAD + 2]), (&[("PauseButton", 0)], &[PAD + 6]),

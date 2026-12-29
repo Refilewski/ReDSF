@@ -1,6 +1,6 @@
 // attach.exe [seconds]: loads dsf_bridge.dll from its own folder into the running Driver.exe. An older version of the bridge there is replaced without restarting the game.
 // A copy from %TEMP%\dsf-bridge is loaded, so bin\dsf_bridge.dll can be built while the game runs. The name of the copy = date and size of the file.
-// Driver.exe starts twice and the first process goes away after about 20 s: only one in which the game's engine already works is taken.
+// Driver.exe starts twice and the first process goes away after about 20 s: only one that draws already is taken.
 #include "inject.h"
 #include <stdint.h>
 
@@ -9,14 +9,14 @@ bool test(const wchar_t* path) { return wcsstr(path, L"\\obj\\test\\") != 0; }
 int has(DWORD pid, const wchar_t* name) {
   int y = 0; libraries(pid, [&](const wchar_t* m) { if (!_wcsicmp(m, name)) y = 2; else if (!y && !_wcsnicmp(m, L"dsf-bridge-", 11)) y = 1; }); return y;
 }
-// The newest Driver.exe in which Lua (0x122B498) and the graphics device (0x19B0CD4) already work. The test program and the game keep out of each other's way.
+// The newest Driver.exe in which the graphics device (0x19B0CD4) already works: Lua (0x122B498) comes 18 s later, after the film that the bridge leaves out. The test program and the game keep out of each other's way.
 HANDLE find(DWORD& pid, bool testing) {
   HANDLE best = 0;
   processes([&](const wchar_t* exe, DWORD id) {
     if (_wcsicmp(exe, L"Driver.exe")) return;
-    HANDLE p = OpenProcess(kInject, FALSE, id); DWORD lua = 0, dev = 0, len = MAX_PATH; SIZE_T n; wchar_t path[MAX_PATH] = {};
-    if (p) { QueryFullProcessImageNameW(p, 0, path, &len); ReadProcessMemory(p, (void*)0x0122B498, &lua, 4, &n); ReadProcessMemory(p, (void*)0x019B0CD4, &dev, 4, &n); }
-    if (lua && dev && test(path) == testing) { if (best) CloseHandle(best); best = p; pid = id; } else if (p) CloseHandle(p);
+    HANDLE p = OpenProcess(kInject, FALSE, id); DWORD dev = 0, len = MAX_PATH; SIZE_T n; wchar_t path[MAX_PATH] = {};
+    if (p) { QueryFullProcessImageNameW(p, 0, path, &len); ReadProcessMemory(p, (void*)0x019B0CD4, &dev, 4, &n); }
+    if (dev && test(path) == testing) { if (best) CloseHandle(best); best = p; pid = id; } else if (p) CloseHandle(p);
   });
   return best;
 }

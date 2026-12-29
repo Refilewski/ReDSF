@@ -31,6 +31,7 @@ The graphics mod for the original game is not here any more (`ROOT/../ReDSF-mod`
 | Changed | Run |
 |---|---|
 | rebase | what the change needs, by your own choice (`AGENTS.md`, "Working within limits"): `python rebase/test.py --changed` or single tests; the engine's picture also `python rebase/compare/shots.py` and look at its sheet |
+| how it plays (Shift, horn, police, cars) | `python rebase/try.py [word]`: no card, no window, no sound, seconds. A new behaviour gets its script in `rebase/compare/plays` |
 | names, documents | `python tools/dev.py check` |
 
 4. Commit and push only with the user's consent, after `dev.py check`.
@@ -49,10 +50,11 @@ The graphics mod for the original game is not here any more (`ROOT/../ReDSF-mod`
 
 ## 3. A test in the game
 
-The user drives. Do not send keys or mouse. First make sure that the user is at the computer.
+The AI starts the game by itself whenever it needs it (`AGENTS.md`, rule 4) and drives through the tools below, never with keys or the mouse. Look first whether the user plays already. For a judgement by hand the user drives.
 
 | What | How |
 |---|---|
+| how the original behaves, and whether ours does the same | `python rebase/compare/both.py NAME` or MCP `play`; back to a place or a situation in a second: `situation`; slower or faster: `pace` |
 | rebase, comparison with our engine | MCP `dsf-pair`: `start_game` (copies the saves itself), `car`, `teleport`, `photos`, `drive`. The mods must be off. Description: `docs/compare.md` |
 | rebase, recording physics | the user starts `rebase/record.bat`: saves, game, logger, a summary at the end |
 | only the game, with a copy of the saves | `python -c "import sys; sys.path.insert(0, 'rebase/common'); import game; print(game.start('test'))"` |

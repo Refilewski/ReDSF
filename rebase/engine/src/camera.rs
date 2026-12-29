@@ -190,8 +190,8 @@ pub struct Look { /* radians, left above 0, now and one step ago; how far the st
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Loose { /* its rope hangs straight behind the car again */ Straight, /* turned by so much */ By(f64) }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Way { Behind, OnCar, Eyes }
 impl Look {
-    /// The mouse, in counts. One count is sensitivity x 0.0025 in every step; two steps to a picture at 60 a second (inferred) and the sensitivity 50 %
-    pub fn moved(&mut self, x: f64) { self.mouse = wrap(self.mouse + x * 0.5 * 0.0025 * 2.); self.idle = 0.; }
+    /// The mouse, in counts. One count is sensitivity x 0.0025 in every step; two steps to a picture at 60 a second (inferred). fast: the sensitivity, 0-1 (the game keeps it at +0x4D98 of the profile)
+    pub fn moved(&mut self, x: f64, fast: f64) { self.mouse = wrap(self.mouse + x * fast * 0.0025 * 2.); self.idle = 0.; }
     pub fn yaw(&self) -> f64 { let k = clamp(self.owed / CAM_STEP, 0., 1.); self.yaw[0] + wrap(self.yaw[1] - self.yaw[0]) * k }
     /// What the angle of the bonnet, the bumper and the driver is multiplied with: the stick up looks closer
     pub fn narrow(&self) -> f64 { 1. - 0.4 * mix(self.near[0], self.near[1], clamp(self.owed / CAM_STEP, 0., 1.)) }
@@ -300,7 +300,7 @@ fn fov(c: &Vehicle, x: f64) -> f64 {
             go(&mut l, way, [0.; 2], false, 400); assert!(deg(&l).abs() < 0.1 && !l.back); go(&mut l, way, [0.; 2], true, 60); assert!(l.back); go(&mut l, way, [0.; 2], false, 400);
             go(&mut l, way, [1., 0.], false, 400); assert!((deg(&l) + 90.).abs() < 0.5, "{way:?} right {}", deg(&l)); go(&mut l, way, [0., 1.], false, 400); assert!(deg(&l).abs() < 0.5 && (l.narrow() < 0.61) == (way != Way::Behind), "{way:?} up");
         }
-        let mut l = Look::default(); go(&mut l, Way::Behind, [0.; 2], false, 1); for _ in 0..40 { l.moved(4.); go(&mut l, Way::Behind, [0.; 2], false, 1); } let want = -40. * 4. * 0.0025 / RAD;
+        let mut l = Look::default(); go(&mut l, Way::Behind, [0.; 2], false, 1); for _ in 0..40 { l.moved(4., 0.5); go(&mut l, Way::Behind, [0.; 2], false, 1); } let want = -40. * 4. * 0.0025 / RAD;
         go(&mut l, Way::Behind, [0.; 2], false, 100); assert!((deg(&l) - want).abs() < 0.5, "{} {want}", deg(&l)); go(&mut l, Way::Behind, [0.; 2], false, 160); assert!(deg(&l).abs() < 0.5, "{}", deg(&l));
         println!("eyes: p439 {} p460 {}", v.p(439), v.p(460));
     }

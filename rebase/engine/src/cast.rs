@@ -131,7 +131,7 @@ pub fn person(at: &Spot, cues: &[Cue], who: &str, gait: Option<&Gait>, t: f64) -
         assert!(matches!(&q[0].deed, Deed::Walk(p, _) if near(p[0][0], 100.) && near(p[0][1], 200.) && near(p[1][0], 104.) && near(p[1][1], 201.)), "{:?}", q[0]); assert!(matches!(q[1].deed, Deed::Face(h) if near(h, 90.))); assert_eq!((&c[1..], &q[2]), (&cast[1..], &all[2]));
     }
     #[test] fn doors_swing_out() {
-        let q = |role, hinge, mid| Panel { role, over: None, flags: 3, hinge: Some(hinge), mid, half: [0.1, 0.3, 0.7] }; let p = [q(32, ([-0.96, -0.08, 0.76], [0., 1., 0.], 0.), [-0.86, -0.17, 0.04]), q(31, ([0.96, -0.08, 0.76], [0., -1., 0.], 0.), [0.86, -0.17, 0.04]), q(4, ([0., 0.14, 0.71], [-1., 0., 0.], 0.57), [0., 0.08, 1.57])];
+        let q = |role, hinge, mid| Panel { role, over: None, flags: 3, hinge: Some(hinge), mid, half: [0.1, 0.3, 0.7], glass: None }; let p = [q(32, ([-0.96, -0.08, 0.76], [0., 1., 0.], 0.), [-0.86, -0.17, 0.04]), q(31, ([0.96, -0.08, 0.76], [0., -1., 0.], 0.), [0.86, -0.17, 0.04]), q(4, ([0., 0.14, 0.71], [-1., 0., 0.], 0.57), [0., 0.08, 1.57])];
         for (d, k) in [(Door::Left, 0), (Door::Right, 0), (Door::Bonnet, 1)] { let (i, a) = swing(&p, d).unwrap(); let (at, axis, _) = p[i].hinge.unwrap(); let v = add(at, crate::damage::around(sub(p[i].mid, at), axis, a), 1.); assert!(v[k].abs() > p[i].mid[k].abs() + 0.3, "{d:?} {v:?}"); } assert!(swing(&p, Door::Boot).is_none());
     }
 }

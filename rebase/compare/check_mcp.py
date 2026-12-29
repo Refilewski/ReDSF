@@ -14,7 +14,7 @@ lua = (HERE / "game.lua").read_text("utf-8"); called = set(re.findall(r"\bD\.(\w
 with Client(HERE / "mcp_server.py") as c:
     def ok(name, /, wrong=False, **args):
         t = time.time(); text, bad = c.tool(name, **args); print(f"== {name} {args or ''} {time.time() - t:.1f} s\n{text}", flush=True); assert bad == wrong, name; return text
-    print(", ".join(c.tools)); assert len(c.tools) == 11
+    print(", ".join(c.tools)); assert len(c.tools) == 14
     ok("none", True); ok("teleport", True, x=1); ok("car", True, car="no such car"); ok("photos", True, name="../x"); ok("drive", True, test="none"); assert "62 Dodge Challenger" in ok("cars", name="challenger")
     if "game" in sys.argv:
         ok("state"); ok("traffic", cars=False, pedestrians=False); assert "Both" in ok("car", car="173", paint=2)

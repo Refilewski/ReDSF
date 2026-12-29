@@ -80,7 +80,7 @@ end
 function D.step()
 	local a = D.a
 	a.n = a.n + 1
-	if a.n > 1200 then error("too long: " .. a.stage, 0) end
+	if a.n > 60000 then error("too long: " .. a.stage, 0) end -- steps, not seconds: files load no faster when the clock runs faster. pair.py waits 25 real seconds
 	if a.stage == "loading" and TrafficSpooler.IsMissionVehicleLoaded(a.id) then
 		local p, deg = nil, 0
 		if localPlayer.inZap then
@@ -153,6 +153,67 @@ function D.quiet(on)
 		Menu.HideUI = 0
 		Menu.ShowHUD = 1
 	end
+	return "ok"
+end
+-- For scenes (both.py): the values that only Lua knows, in the words of a .play script
+function D.look()
+	local p, out = localPlayer, {}
+	local function put(k, f) local x = try(f) if x == true then x = 1 elseif not x then x = 0 end out[#out + 1] = k .. "=" .. tostring(x) end
+	put("shift", function() return p.inZap end)
+	put("car", function() return p.currentVehicle and p.currentVehicle.model_id end)
+	put("level", function() return p.inZap and zapcontroller.getTargetZapLevel(p.localID) end)
+	put("boost", function() return p.abilityPoints end)
+	put("boosting", function() return AbilityController.isAbilityActive("nitro") end)
+	put("ram", function() return abilities.ram.getState(p.localID) end)
+	put("chase", function() return Getaway.IsAGetawayActive() end)
+	put("cops", function() return p.currentVehicle and Getaway.IsBeingChased(p.currentVehicle.gameVehicle) and Getaway.NumberOfChasers(p.currentVehicle.gameVehicle) end)
+	put("aimed", function() local v = p.inZap and zapcontroller.GetTargetedGameVehicle(p.localID) return v and v.model_id end)
+	return table.concat(out, " ")
+end
+-- The same way as the key goes (controllerinterface.lua of the game), so it also costs what it costs. startAbility alone is free
+function D.ability(name, on)
+	local c = car()
+	if not c or not on and not c.abilityActive then return "nothing to do" end
+	if on then c:triggerAbility(function() end, name, localPlayer.localID) return "pressed" end
+	c:stopAbility(localPlayer.localID)
+	return "let go"
+end
+-- Shift as with the key: up, or down into the car that is meant
+function D.shift()
+	local p = localPlayer
+	if not p.inZap then p:SetZapLevel(1) return "up" end
+	local v = zapcontroller.GetTargetedGameVehicle(p.localID)
+	if not v then error("no car is meant", 0) end
+	p:ZapIntoVehicle(v, false, false, false)
+	return "into " .. tostring(v.model_id)
+end
+function D.speed(x)
+	local c = need()
+	local z = c.matrix[2]
+	c.velocity = v(z.x * x, z.y * x, z.z * x)
+	return "ok"
+end
+-- Police cars from behind: the order of the makers' own test function (debug.lua of the game, spawnChaser), in our words
+function D.chase(n)
+	local mine, all = need().gameVehicle, {}
+	removeUserUpdateFunction("dsf_pursuits")
+	for i = 1, n do all[i] = { modelID = 271 } end
+	local made = Spawn.Spawn({ type = "BehindVehicle", vehicle = mine, direction = "with", position = "randomLane", vehicles = all })
+	Getaway.Start(mine, nil, "Freedrive", nil)
+	local k = 0
+	for _, one in ipairs(made or {}) do
+		vehicleManager.registerVehicle({ gameVehicle = one })
+		Getaway.AddChaser(mine, one)
+		k = k + 1
+	end
+	return k .. " cars"
+end
+-- Everything that an earlier scene may have left behind
+function D.fresh()
+	try(Getaway.StopAll)
+	try(Chase.StopAll)
+	D.mine = nil
+	try(function() localPlayer.abilityPoints = 100 end)
 	return "ok"
 end
 function D.time(x) simulation.setSpeed(x) return tostring(simulation.getSpeed()) end

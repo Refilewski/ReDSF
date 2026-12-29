@@ -553,6 +553,8 @@ Buttons | Boutons | Tasten | Pulsanti | Кнопки | Botones | Przyciski
 Buttons of the pad | Boutons de la manette | Tasten des Gamepads | Pulsanti del pad | Кнопки геймпада | Botones del mando | Przyciski pada
 What every button does | Le rôle de chaque bouton | Was jede Taste tut | Cosa fa ogni pulsante | Что делает каждая кнопка | Qué hace cada botón | Co robi każdy przycisk
 No pad found | Aucune manette | Kein Gamepad gefunden | Nessun pad trovato | Геймпад не найден | No hay mando | Nie znaleziono pada
+Speed of the mouse | Vitesse de la souris | Geschwindigkeit der Maus | Velocità del mouse | Скорость мыши | Velocidad del ratón | Szybkość myszy
+How fast the mouse turns the camera behind the car | Vitesse à laquelle la souris tourne la caméra derrière la voiture | Wie schnell die Maus die Kamera hinter dem Auto dreht | Quanto velocemente il mouse ruota la telecamera dietro l'auto | Как быстро мышь поворачивает камеру за машиной | Con qué rapidez gira el ratón la cámara detrás del coche | Jak szybko mysz obraca kamerę za autem
 Shaking | Vibrations | Vibration | Vibrazione | Вибрация | Vibración | Wibracje
 Steering wheel | Volant | Lenkrad | Volante | Руль | Volante | Kierownica
 Setup and force | Réglage et force | Einrichtung und Kraft | Configurazione e forza | Настройка и сила | Configuración y fuerza | Ustawienie i siła
@@ -596,6 +598,7 @@ Steer right | Tourner à droite | Nach rechts lenken | Sterza a destra | Рул�
 Handbrake | Frein à main | Handbremse | Freno a mano | Ручной тормоз | Freno de mano | Hamulec ręczny
 Boost | Turbo | Nitro | Turbo | Форсаж | Turbo | Dopalacz
 Ram: hold, let go | Bélier : tenir, relâcher | Rammen: halten, loslassen | Speronata: tieni, rilascia | Таран: держать, отпустить | Embestir: mantén, suelta | Taran: przytrzymaj, puść
+Horn, or the siren | Klaxon ou sirène | Hupe oder Sirene | Clacson o sirena | Сигнал или сирена | Claxon o sirena | Klakson albo syrena
 The map unfolds, while held | Déplier la carte (maintenir) | Karte ausklappen (halten) | Apri la mappa (tieni premuto) | Раскрыть карту (держать) | Desplegar el mapa (mantener) | Rozłóż mapę (przytrzymaj)
 Up, and into another car | Monter, puis une autre voiture | Hoch und in ein anderes Auto | Su, e in un'altra auto | Вверх и в другую машину | Subir y a otro coche | W górę i do innego auta
 Next camera | Caméra suivante | Nächste Kamera | Visuale successiva | Следующая камера | Cámara siguiente | Następna kamera

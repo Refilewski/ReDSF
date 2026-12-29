@@ -4,3 +4,4 @@ psutil
 pefile
 flip-evaluator
 capstone
+frida

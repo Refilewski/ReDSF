@@ -44,11 +44,11 @@ pub fn music() -> (bool, usize, bool) { tune(&own("music.txt").and_then(|f| fs::
 fn tune(t: &str) -> (bool, usize, bool) { let v: Vec<usize> = t.split_whitespace().map_while(|x| x.parse().ok()).collect(); let at = |i: usize| v.get(i).copied().unwrap_or(0); (at(0) > 0, at(1), at(2) > 0) }
 pub fn keep_music((on, now, mixed): (bool, usize, bool)) { if let Some(f) = own("music.txt") { let _ = fs::write(f, format!("{} {now} {}", on as u8, mixed as u8)); } }
 /// Settings of the controls: gears by hand (0 or 1), strength of the wheel's force, does the depth of a key count (0 or 1)
-pub fn hands() -> [f64; 3] { let t = own("controls.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0., 0.6, 1.].map(|d| v.next().unwrap_or(d)) }
+pub fn hands() -> [f64; 4] { let t = own("controls.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default(); let mut v = t.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).map(|x| x.clamp(0., 1.)); [0., 0.6, 1., 0.5].map(|d| v.next().unwrap_or(d)) }
 /// The player's own keys, see `Controls::own`
 pub fn keys() -> Option<String> { fs::read_to_string(own("keys.txt")?).ok() }
 pub fn keep_keys(text: &str) -> Result<(), String> { let f = own("keys.txt").ok_or("the program does not know where it is")?; fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display())) }
-pub fn keep_hands(v: [f64; 3]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
+pub fn keep_hands(v: [f64; 4]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 /// The level of the boost's bar, 0-3 (boost.rs)
 pub fn bar() -> usize { env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
 pub fn keep_bar(level: usize) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("boost.txt"), level.to_string()); } }

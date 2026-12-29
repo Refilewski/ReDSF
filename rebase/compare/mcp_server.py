@@ -4,11 +4,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import paths  # noqa: F401
-import bridge, game, pair, views
+import both, bridge, game, pair, views
 from bridge import Problem
 from stdio_mcp import BOOLEAN, INTEGER, NUMBER, STRING, Picture, Server, list_of, one_of, text
 
-server = Server("dsf-pair", "The original game and our engine side by side: starts the game, the same car and place in both, pictures, drives, Lua inside the game. The mods must be off."); P = pair.Pair()
+server = Server("dsf-pair", "The original game and our engine side by side: starts the game, the same car and place in both, pictures, drives, Lua inside the game. The mods must be off."); P = both.Both()
 def f(v, n=2): return " ".join(f"{x:.{n}f}" for x in v)
 
 
@@ -82,6 +82,22 @@ def drive(test="straight", plan=None):
 
 @server.tool("Turns cars on the streets, pedestrians and police pursuits on or off in the game (pursuits are off by default).", _read=False, cars=BOOLEAN, pedestrians=BOOLEAN, pursuits=BOOLEAN)
 def traffic(cars=None, pedestrians=None, pursuits=None): return P.traffic(cars, pedestrians, pursuits)
+
+
+@server.tool("One script (compare/plays, or a file) played by the original and by ReDSF: where the two part, what the original did and when, its sounds. Starts the game if needed. First choice for a question of behaviour.", _read=False, script=text("part of the name, or a path"),
+             fast={**NUMBER, "description": "times real time, 5 without it; 0 = the game's own clock; 2 or less with traffic"}, again={**BOOLEAN, "description": "the kept recording of the original, without the game"}, events={**BOOLEAN, "description": "every sound, not only the first of each"})
+def play(script, fast=5, again=False, events=False): return "\n".join(both.one(P, f, fast, 1, again, every=events, say=lambda t: None) for f in both.files([script]))
+
+
+@server.tool("Remembers the situation of the running game (car, place, speed, traffic, mood) or takes the game back to it in about a second, without a new start.", _read=False, do=one_of("save", "back", "list"), name=text("name of the situation"))
+def situation(do="back", name="last"):
+    if do == "list": return "\n".join(sorted(p.stem for p in both.KEPT.glob("*.json"))) or "None."
+    if not str(name).replace("-", "").replace("_", "").isalnum(): raise Problem("name of the situation: letters, digits, - and _.")
+    P.lua("return ''"); s = P.remember(name) if do == "save" else P.back(name); return f"{do} {name}: car {s['car']} at {f(s['pose'][9:12])}, {s['traffic']}"
+
+
+@server.tool("How fast time runs in the original: 5 = five times as fast, 0.2 = slowly, 0 = its own clock again.", _read=False, fast=NUMBER)
+def pace(fast=0): P.lua("return ''"); P.clock(max(0, min(fast, both.NOW)), 0); return "The game's own clock." if not fast else f"{fast:g} times real time."
 
 
 @server.tool("A command straight to our engine, described in rebase/engine/src/remote.rs.", _read=False, command=STRING)

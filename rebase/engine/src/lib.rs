@@ -14,7 +14,7 @@ pub mod vehicle; pub mod damage; pub mod boost;
 pub mod stunts; pub mod controls; pub mod pad; pub mod wheel; pub mod depth; pub mod xr; pub mod camera; pub mod shift;
 pub mod canvas;
 pub mod vk;
-#[cfg(not(metal))] pub mod gpu;
+#[cfg(not(metal))] pub mod gpu; #[cfg(not(metal))] pub mod blank;
 #[cfg(metal)] #[path = "metal.rs"] pub mod gpu;
 pub mod system; pub mod font; pub mod win;
 pub mod relief;

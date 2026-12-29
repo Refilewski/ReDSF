@@ -1,0 +1,14 @@
+# Up out of a driving car, two heights further, down again one
+size 320x180
+style look=original
+people 0
+traffic 0
+long 8
+at -3045,-978.7,172.5
+car 62
+0.3 gas 1
+2 shift
+2.6 want shift = 1
+4 climb 1
+6 climb -1
+7.9 want shift = 1

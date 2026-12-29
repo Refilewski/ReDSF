@@ -44,6 +44,6 @@ void main(){
 #else
   vec3 g=normalize(cross(dFdx(R),dFdy(R))); if(dot(g,E)<0.) g=-g;
   // o2 of a lamp: how much light it gives and its colour; read only for the light of the original game
-  o0=vec4(s.albedo,s.gloss); o1=vec4(oct(n),oct(g)); o2=vec4(ao,dir,clamp(A,0.,1.),s.back); if(m.lamp!=0) o2.xy=vec2(G>0?sqrt(min(t.a*lamp(f,m,G)/8.,1.)):0.,float(siren(G)?(O.x>0.?0u:5u):G>>5)/7.); o3=(is.xy/is.w-was.xy/was.w)*.5; o4=0x8000u|D;
+  o0=vec4(s.albedo,s.gloss); o1=vec4(oct(n),oct(g)); o2=vec4(ao,dir,clamp(A,0.,1.),s.back); if(m.lamp!=0) o2.xy=vec2(G>0?sqrt(min(t.a*lamp(f,m,G)/8.,1.)):0.,float(tint(G))/7.); o3=(is.xy/is.w-was.xy/was.w)*.5; o4=0x8000u|D;
 #endif
 }

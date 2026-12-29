@@ -142,8 +142,8 @@ class Pair:
         bridge.ask(bridge.PLAN, struct.pack("<3fI", 1, 1, 0, 1) * 5 + struct.pack("<3fI", 0, 0, 0, 1) * 20)
         try: wait(lambda: len(bridge.ask(bridge.TRACK)) >= 25 * STEP, 4, "The car in the game does not wake up (time stands still, or a cutscene?).")
         finally: bridge.ask(bridge.PLAN)
-    def place_in_game(self, x, y, z, heading):
-        """A teleport in the game that puts the centre of mass of the car at the given point. The car stands still, repaired"""
+    def place_in_game(self, x, y, z, heading, near=False):
+        """A teleport in the game that puts the centre of mass of the car at the given point. The car stands still, repaired. near: that part of the city is loaded already, so without the fade and the waiting"""
         st = self.state()
         if "car" not in st: self.car_in_game(self.car[0], self.car[2]); st = self.state()
         id = int(float(st["car"])); self.lua("DSF.time(1)")
@@ -151,8 +151,8 @@ class Pair:
             self.wake(); self.lua("DSF.time(0)"); time.sleep(.15)  # Lua gives the origin of the model, physics and our engine the centre of mass
             m, b = nums(self.state()["pose"]), self.body()["pose"]; d = [b[9 + i] - m[9 + i] for i in range(3)]; self.com[id] = [sum(m[3 * k + i] * d[i] for i in range(3)) for k in range(3)]
         cx, cy, cz = self.com[id]; h = math.radians(heading); s, c = math.sin(h), math.cos(h)
-        at = f"({x - cx * c - cz * s:.4f},{y - cy + .03:.4f},{z + cx * s - cz * c:.4f},{heading:.4f})"; self.lua("DSF.time(1)"); self.lua("return DSF.teleport" + at)
-        wait(lambda: self.lua("return tostring(DSF.arrived)") == "true", 25, "The game did not finish the teleport in 25 s.")
+        at = f"({x - cx * c - cz * s:.4f},{y - cy + .03:.4f},{z + cx * s - cz * c:.4f},{heading:.4f})"; self.lua("DSF.time(1)")
+        if not near: bridge.ask(bridge.CLOCK, struct.pack("<2fI", 0, 0, 0)); self.lua("return DSF.teleport" + at); wait(lambda: self.lua("return tostring(DSF.arrived)") == "true", 25, "The game did not finish the teleport in 25 s.")
         for _ in range(2): self.lua("return DSF.put" + at); self.wake()  # the car keeps its speed through a teleport: the second time it stands straight
         wait(self.still, 6, "The car in the game does not want to stand at this place (it falls or rolls).")
         off = math.dist(self.body()["pose"][9:12], (x, y, z))

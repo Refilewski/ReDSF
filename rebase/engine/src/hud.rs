@@ -30,7 +30,7 @@ pub struct Sign { pub at: [f64; 2], pub r: f64, pub a: f64, pub house: bool }
 /// Unfolded it is the same dial, only larger. Everything is the game's: places and sizes from the scene expand_map (GUI_SinglePlayer, 15 frames), the camera as measured in the running game while it unfolds (0x75AB20 moves it along with the size of the picture)
 #[derive(Clone, Copy)] struct Dial { x: f64, /* middle of the picture: the arrow stands there on the small map, and north is counted from there */ mid: f64, y: f64, r: f64, top: f64, me: f64, up: f64, lean: f64, focus: f64, signs: f64 }
 /// Half the width of the small map's picture; the camera sees 110 degrees across it, and 73 from the first moment on when it unfolds, until it is let go
-const CARD: &str = "zap_stats_panel_enter"; const HINT: [&str; 2] = ["focus_highlight_entrance", "focus_expand"]; /* the panel of a token, its bar, how far the bar is */ const PRIZE: [&str; 3] = ["unlocks", "unlocks_bar", "unlocks_bar_animation"]; /* half of the sign of a token on the small map: 15 m of its camera (targetstyles.lua) */ const TOKEN: f64 = 4.05; const HALF_WIDE: f64 = 135.; const RAD: f64 = PI / 180.;
+const CARD: &str = "zap_stats_panel_enter"; /* two rings run together on the button of HINT: iFocus_Refreshed = 2 in the game's page */ const SHINE: &str = "focus_refreshed"; const HINT: [&str; 2] = ["focus_highlight_entrance", "focus_expand"]; /* the panel of a token, its bar, how far the bar is */ const PRIZE: [&str; 3] = ["unlocks", "unlocks_bar", "unlocks_bar_animation"]; /* half of the sign of a token on the small map: 15 m of its camera (targetstyles.lua) */ const TOKEN: f64 = 4.05; const HALF_WIDE: f64 = 135.; const RAD: f64 = PI / 180.;
 impl Dial {
     fn new(t: f64, opens: bool, wide: f64, times: f64) -> Dial {
         let (big, rim, mid) = (mix(1., 2.1225, t), mix(1., 2.13, t), mix(97., 169., t)); let lean = (8.183 * RAD * t).sin(); let focus = HALF_WIDE * big / ((if opens { 73. } else { 110. }) * RAD / 2.).tan();
@@ -50,7 +50,7 @@ impl Dial {
 }
 /// How clear the white of the speedometer is, measured on two pictures of the game, over a bright and a dark street; and of its unlit segments
 const LIT: f32 = 0.48; const UNLIT: f32 = 0.09;
-pub struct Hud { /* the game's own instruments, what they show in this frame, whether they are on (boost; speed), the state of the car before, was it burning */ stage: Option<Stage>, /* the hint: how far it is unfolded, in frames of the game's scene; its title, its parts, how long it stays in all */ note: (f64, String, Vec<String>, f64), /* is the map's key the drawn TAB */ pub tab: bool, /* in Shift: the sign in the middle (0 none, 1 the ring, 2 nothing to take) and the model on the card */ zapped: (u8, Option<u32>), sheet_: scenes::Sheet, lit: [bool; 2], was: (f64, bool), /* police cars after the player; those that only drive about */ pub cops: Vec<V3>, pub patrols: Vec<V3>, /* the boost or the ram is on */ pub burning: bool, /* how far the map is unfolded, 0-1; is it held open */ pub open: f64, pub opens: bool, chart: Pipe, streets: Option<Streets>, /* signs of a token: over the street, on the map */ token: [Image; 2], /* what the panel has to show next */ prize: Option<Prize>, plain: Pipe, arrows: Image, ready: Option<Ready>, pub mph: bool, pub wide: bool }
+pub struct Hud { /* HINT is to begin to shine */ shines: bool, /* the game's own instruments, what they show in this frame, whether they are on (boost; speed), the state of the car before, was it burning */ stage: Option<Stage>, /* the hint: how far it is unfolded, in frames of the game's scene; its title, its parts, how long it stays in all */ note: (f64, String, Vec<String>, f64), /* is the map's key the drawn TAB */ pub tab: bool, /* in Shift: the sign in the middle (0 none, 1 the ring, 2 nothing to take) and the model on the card */ zapped: (u8, Option<u32>), sheet_: scenes::Sheet, lit: [bool; 2], was: (f64, bool), /* police cars after the player; those that only drive about */ pub cops: Vec<V3>, pub patrols: Vec<V3>, /* the boost or the ram is on */ pub burning: bool, /* how far the map is unfolded, 0-1; is it held open */ pub open: f64, pub opens: bool, /* frames since the map appeared, up to 20 */ pub fresh: f64, chart: Pipe, streets: Option<Streets>, /* signs of a token: over the street, on the map */ token: [Image; 2], /* what the panel has to show next */ prize: Option<Prize>, plain: Pipe, arrows: Image, ready: Option<Ready>, pub mph: bool, pub wide: bool }
 
 fn level(d: V3) -> [f64; 2] { let l = d[0].hypot(d[2]); if l > 0. { [d[0] / l, d[2] / l] } else { [0., 1.] } }
 /// A letter as a shape, `px` high, its middle at x and the baseline at y
@@ -70,7 +70,7 @@ impl Hud {
     pub fn new(media: &Media) -> Res<Hud> {
         let a = &media.arrows;
         let [street, small] = &media.token; let sign = |e: &crate::map::Emblem| Image::picture(e.image.w, e.image.h, &premultiplied(&e.image.px), RGBA8, true); let chart = gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: spv!("sprite.frag.chart"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, ..Look::default() })?;
-        Ok(Hud { note: (0., String::new(), vec![], 0.), tab: true, stage: None, zapped: (0, None), sheet_: Default::default(), lit: [false; 2], was: (1., false), cops: vec![], patrols: vec![], burning: false, open: 0., opens: false, chart, streets: None, token: [sign(street)?, sign(small)?], prize: None, plain: flat()?, arrows: upload(a.w, a.h, &premultiplied(&a.px))?, ready: None, mph: false, wide: false })
+        Ok(Hud { shines: false, note: (0., String::new(), vec![], 0.), tab: true, stage: None, zapped: (0, None), sheet_: Default::default(), lit: [false; 2], was: (1., false), cops: vec![], patrols: vec![], burning: false, open: 0., opens: false, fresh: 20., chart, streets: None, token: [sign(street)?, sign(small)?], prize: None, plain: flat()?, arrows: upload(a.w, a.h, &premultiplied(&a.px))?, ready: None, mph: false, wide: false })
     }
     /// The game's own instruments instead of ours. None: ours
     /// The language has changed: the game's texts anew, and what is drawn once
@@ -84,8 +84,9 @@ impl Hud {
         if on[0] {
             s.set(LEFT[1], bars[0] * 160.); let was = self.was.1 && self.lit[0]; if self.burning && !was { s.stop(LEFT[6]); s.play(LEFT[2]); s.repeat(LEFT[3]); s.play(LEFT[4]); s.play(LEFT[5]); } if !self.burning && was { for n in &LEFT[2..6] { s.stop(n); } s.play(LEFT[6]); }
         }
-        // HINT and what it unfolds to; that it folds up the same way back is a guess
-        if on[0] != self.lit[0] { if on[0] { if first { s.step(5.); } s.play(HINT[0]); } else { for n in HINT { s.stop(n); } self.note.0 = 0.; } }
+        // HINT and what it unfolds to; it folds up by the same scene played backwards, as the game's page does (PlayMenuScene, nReverseWay 1)
+        if on[0] != self.lit[0] { if on[0] { if first { s.step(5.); } s.play(HINT[0]); } else { for n in HINT { s.stop(n); } s.stop(SHINE); self.note.0 = 0.; } }
+        if card.is_some() { s.stop(SHINE); self.shines = false; } else if on[0] && std::mem::take(&mut self.shines) && s.has(SHINE) { s.stop(SHINE); s.play(SHINE); }
         if on[0] {
             if let Some((title, text, left)) = card { if *title != self.note.1 || *left > self.note.3 || self.note.2.is_empty() { self.note.2 = s.parts("focus_objective_info", &crate::lang::say(text).to_uppercase(), 2); self.note.1 = title.clone(); self.note.3 = *left; s.say("focus_objective", &crate::lang::say(title).to_uppercase()); } let n = self.note.2.len(); let i = ((1. - left / self.note.3) * n as f64).max(0.) as usize; s.say("focus_objective_info", &self.note.2[i.min(n - 1)]); } else { self.note.3 = 0.; }
             self.note.0 = clamp(self.note.0 + if card.is_some() { 60. } else { -60. } * dt, 0., 17.); if self.note.0 > 0. { s.set(HINT[1], self.note.0); } else { s.stop(HINT[1]); }
@@ -104,16 +105,20 @@ impl Hud {
         if sign != self.zapped.0 { for n in ["zap_reticule", "zap_reticule_blocked"] { s.stop(n); } match sign { 1 => s.repeat("zap_reticule"), 2 => s.play("zap_reticule_blocked"), _ => {} } }
         if card != self.zapped.1 { match card.and_then(|id| media.labels.get(&id)) { None => s.stop(CARD), Some(l) => { if self.zapped.1.is_none() { s.play(CARD); } s.say("vehicle_brand_zap", &l.signs[0]); s.say("vehicle_model_zap", &l.signs[1]); for (i, much) in l.rates.iter().enumerate() { for j in 0..15 { s.dim(&format!("2d_stats_bar{:02}_block{:02}", i + 1, j + 1), if (j as f64) < (much * 15.).round() { 1. } else { 0.37 }); } } } } }
         s.shift(CARD, [right, down]); s.shift("zap_reticule", [right / 2., down / 2.]); s.shift("zap_reticule_blocked", [right / 2., down / 2.]); self.zapped = (sign, card);
-        for n in LEFT.into_iter().chain(HINT).chain(PRIZE) { s.shift(n, [0., down]); } for n in RIGHT { s.shift(n, [right, down]); } self.was = (bars[1], self.burning); self.lit = on; s.step(if first { 5. } else { dt }); self.sheet_ = s.sheet(); s.ready(&self.sheet_)
+        for n in LEFT.into_iter().chain(HINT).chain(PRIZE).chain([SHINE]) { s.shift(n, [0., down]); } for n in RIGHT { s.shift(n, [right, down]); } self.was = (bars[1], self.burning); self.lit = on; s.step(if first { 5. } else { dt }); self.sheet_ = s.sheet(); s.ready(&self.sheet_)
     }
     /// The game's panel for a token. False: its page has none
     pub fn wins(&mut self, p: Prize) -> bool { let there = self.stage.as_ref().is_some_and(|s| PRIZE.iter().all(|n| s.has(n))); if there { self.prize = Some(p); } there }
+    /// HINT shines once, 3 s long; when it is not on the screen now, as soon as it is
+    pub fn shine(&mut self) { self.shines = true; }
+    /// Texts of the game in the player's language
+    pub fn texts<const N: usize>(&self, ids: [u32; N]) -> Option<[String; N]> { let s = self.stage.as_ref()?; let all: Option<Vec<_>> = ids.iter().map(|i| s.text(*i)).collect(); all?.try_into().ok() }
     /// Does the game's own page show the hint
     pub fn hints(&self) -> bool { self.stage.as_ref().is_some_and(|s| s.has(HINT[0]) && s.has(HINT[1])) }
     /// Where the key of the hint and that of the map belong: middle, size, how clear, in units of the menu. dial: is the small map shown
     pub fn keys(&self, w: i32, h: i32, dial: bool) -> [Option<[f64; 4]>; 2] {
         let k = (w as f64 / 1280.).min(h as f64 / 720.); let hint = self.stage.as_ref().filter(|_| self.hints() && self.lit[0]).and_then(|s| { let v = |c| s.value(HINT[1], "focus_button", c).or_else(|| s.value(HINT[0], "focus_button", c)); let a = v(58)?; (a > 0.).then_some([s.value(HINT[0], "focus_button", 0)? * 1280., v(1)? * 720. + h as f64 / k - 720., 33., a]) });
-        [hint, (dial && !self.tab && self.folded()).then_some([w as f64 / k / 2. - 116., 53., 33., 1.])]
+        [hint, (dial && !self.tab && self.folded()).then_some([w as f64 / k / 2. - 116., 53., 33., (self.fresh / 7.5).min(1.)])]
     }
     /// Is the map as good as folded up: then its key stands beside it
     fn folded(&self) -> bool { self.open < if self.opens { 0.234 } else { 0.334 } }
@@ -121,6 +126,8 @@ impl Hud {
     pub fn card(&self) -> Option<V3> { let s = self.stage.as_ref()?; let v = |c| s.value(CARD, "Dummy_Vehicle", c); Some([v(14)?, v(15)?, v(16)?]) }
     /// Is there a map that can be unfolded
     pub fn unfolds(&self) -> bool { self.streets.is_some() }
+    /// Once a picture: is the map shown. When it appears it fades in evenly over 20 frames of 1/60 s, its key over 7.5 (the game's scene minimap_show)
+    pub fn appear(&mut self, shown: bool, dt: f64) { self.fresh = if shown { (self.fresh + dt * 60.).min(20.) } else { 0. }; }
     fn tinted(&self, screen: [f64; 2], tex: &Image, [x, y]: [f64; 2], r: f64, a: f64, light: f64) { let c = (light * a) as f32; put(&Push { tex: tex.tex, screen: f(screen), at: f([x - r, y - r]), turn: f([2. * r, 0., 0., 2. * r]), part: [0., 0., 1., 1.], tint: [c, c, c, a.max(0.004) as f32], ..Push::default() }); }
     /// Signs of tokens and garages over the city
     pub fn signs(&self, w: i32, h: i32, all: &[Sign]) { let Some(r) = &self.ready else { return }; self.bind(); let screen = [w as f64, h as f64]; for s in all { let least = 7. * h as f64 / 720.; let q = s.r * h as f64; let at = [s.at[0] * w as f64, s.at[1] * h as f64]; if s.house { self.tinted(screen, &r.house.tex, at, q.clamp(least, h as f64 * 0.12), s.a, 1.); } else { self.tinted(screen, &self.token[0], at, q, s.a, 1.); } } }
@@ -131,30 +138,32 @@ impl Hud {
     pub fn lay(&mut self, w: i32, h: i32, pos: V3, dir: V3) -> Res<()> { let (k, d) = self.dialled(w, h); if let Some(s) = &mut self.streets { s.lay(&d, k, pos, level(dir))?; } Ok(()) }
     /// The map around a place, small or unfolded. dir: which way is up; front: where the arrow points
     pub fn dial(&self, media: &Media, got: &Progress, w: i32, h: i32, pos: V3, dir: V3, front: V3) {
-        let Some(r) = &self.ready else { return }; let screen = [w as f64, h as f64]; let look = level(dir); let g = gpu(); let (k, d) = self.dialled(w, h); let left = (d.x * k).round() - 135. * k; let open = self.open > 0. && self.streets.is_some();
+        let Some(r) = &self.ready else { return }; let screen = [w as f64, h as f64]; let look = level(dir); let g = gpu(); let (k, d) = self.dialled(w, h); let left = (d.x * k).round() - 135. * k; let clear = self.fresh / 20.; let open = self.open > 0. && self.streets.is_some();
         if let Some(tex) = self.streets.as_ref().and_then(|s| s.tex()) {
-            let [x, y, wide, tall] = d.frame(); g.bind(&self.chart); g.push(&Push { tex, k: k as f32, screen: f(screen), at: f([x * k, y * k]), turn: f([wide * k, 0., 0., tall * k]), part: f([x - d.x, y - d.me, wide, tall]), tint: f([d.r, d.y - d.me, d.top - d.me, 0.]), ..Push::default() }); g.draw(4, 1);
+            let [x, y, wide, tall] = d.frame(); g.bind(&self.chart); g.push(&Push { tex, k: k as f32, screen: f(screen), at: f([x * k, y * k]), turn: f([wide * k, 0., 0., tall * k]), part: f([x - d.x, y - d.me, wide, tall]), tint: f([d.r, d.y - d.me, d.top - d.me, 0.]), zoom: clear as f32, ..Push::default() }); g.draw(4, 1);
         }
         g.bind(&self.plain); let on = |p: V3| d.held(d.spot(look, sub(p, pos)), false);
-        let put = |s: &Sprite, [x, y]: [f64; 2], size: f64| self.tinted(screen, &s.tex, [x * k, y * k], s.w / 2. * size * d.signs, 1., 1.);
+        let put = |s: &Sprite, [x, y]: [f64; 2], size: f64| self.tinted(screen, &s.tex, [x * k, y * k], s.w / 2. * size * d.signs, clear, 1.);
         // red around the cars of a chase; it stays inside of the dial
         for p in &self.cops { let (q, inside) = on(*p); if inside { put(&r.dots[2], q, ((d.room(q) + 4.) / 25.).clamp(0.2, 1.)); } }
         // tokens: only close ones on the small map, the game's first level of that ability
-        for t in media.tokens.iter().filter(|t| !got.tokens.contains(&t.id)) { if !open && (t.at[0] - pos[0]).hypot(t.at[2] - pos[2]) > progress::NEAR { continue; } if let (q, true) = on(t.at) { self.tinted(screen, &self.token[1], q.map(|v| v * k), TOKEN * k * d.signs, 1., 1.); } }
+        for t in media.tokens.iter().filter(|t| !got.tokens.contains(&t.id)) { if !open && (t.at[0] - pos[0]).hypot(t.at[2] - pos[2]) > progress::NEAR { continue; } if let (q, true) = on(t.at) { self.tinted(screen, &self.token[1], q.map(|v| v * k), TOKEN * k * d.signs, clear, 1.); } }
         for p in &self.patrols { if let (q, true) = on(*p) { put(&r.dots[0], q, 1.); } } for p in &self.cops { put(&r.dots[1], on(*p).0, 1.); }
         if open { for g in &media.depots { if let (q, true) = on(g.at) { put(&r.house, q, 1.); } } }
         let home = media.garages.iter().map(|q| q.1).min_by(|a, b| (a[0] - pos[0]).hypot(a[1] - pos[2]).total_cmp(&(b[0] - pos[0]).hypot(b[1] - pos[2]))); if let Some(q) = home { let (at, inside) = on([q[0], pos[1], q[1]]); if !open || !inside { put(&r.house, at, 1.); } }
-        let n = Dial { me: d.mid, ..d }.held([-look[0], look[1]], true).0; let a = (n[1] - d.mid).atan2(n[0] - d.x); let (c, s) = (a.cos(), a.sin()); let e = r.drop.w * d.signs; self.sprite(screen, &r.drop.tex, [e * c, e * s, -e * s, e * c], [n[0] * k - (e * c - e * s) / 2., n[1] * k - (e * s + e * c) / 2.], [0., 0., 1., 1.]); put(&r.north, n, 1.);
-        self.arrow(screen, [d.x * k, d.me * k], look, front, k * d.signs); if self.tab && self.folded() { self.sprite(screen, &r.key.tex, [r.key.w, 0., 0., r.key.h], [left + r.key.x, r.key.y], [0., 0., 1., 1.]); }
+        let n = Dial { me: d.mid, ..d }.held([-look[0], look[1]], true).0; let a = (n[1] - d.mid).atan2(n[0] - d.x); let (c, s) = (a.cos(), a.sin()); let e = r.drop.w * d.signs; self.dim(clear, screen, &r.drop.tex, [e * c, e * s, -e * s, e * c], [n[0] * k - (e * c - e * s) / 2., n[1] * k - (e * s + e * c) / 2.], [0., 0., 1., 1.]); put(&r.north, n, 1.);
+        self.arrow(screen, [d.x * k, d.me * k], look, front, k * d.signs, clear); if self.tab && self.folded() { self.dim((self.fresh / 7.5).min(1.), screen, &r.key.tex, [r.key.w, 0., 0., r.key.h], [left + r.key.x, r.key.y], [0., 0., 1., 1.]); }
     }
     /// The signs of Shift: the game's own ones, with the bar of the boost, and true; or our ring
     pub fn zap(&self, w: i32, h: i32, which: usize, a: f64) -> bool { let Some(s) = &self.stage else { self.aim(w, h, which, a); return false }; s.draw(&self.sheet_, w, h); true }
     /// The middle of the picture in Shift, drawn by us
     fn aim(&self, w: i32, h: i32, which: usize, a: f64) { let Some(r) = &self.ready else { return }; self.bind(); let s = &r.aims[which]; self.tinted([w as f64, h as f64], &s.tex, [w as f64 / 2., h as f64 / 2.], s.w / 2., a, 1.); }
-    fn arrow(&self, screen: [f64; 2], [x, y]: [f64; 2], look: [f64; 2], front: V3, k: f64) {
+    fn arrow(&self, screen: [f64; 2], [x, y]: [f64; 2], look: [f64; 2], front: V3, k: f64, clear: f64) {
         let a = (-front[0] * look[1] + front[2] * look[0]).atan2(front[0] * look[0] + front[2] * look[1]); let (c, s, e) = (a.cos() * 19. * k, a.sin() * 19. * k, 1. / 256.);
-        self.sprite(screen, &self.arrows, [c, s, -s, c], [x - (c - s) / 2., y - (s + c) / 2.], [29. * e, 103. / 128., 24. * e, 24. / 128.]);
+        self.dim(clear, screen, &self.arrows, [c, s, -s, c], [x - (c - s) / 2., y - (s + c) / 2.], [29. * e, 103. / 128., 24. * e, 24. / 128.]);
     }
+    /// A sprite that is only partly there
+    fn dim(&self, a: f64, screen: [f64; 2], tex: &Image, turn: [f64; 4], at: [f64; 2], part: [f64; 4]) { if a >= 1. { return self.sprite(screen, tex, turn, at, part); } put(&Push { tex: tex.tex, screen: f(screen), at: f(at), turn: f(turn), part: f(part), tint: [a.max(0.004) as f32; 4], ..Push::default() }); }
     fn sprite(&self, screen: [f64; 2], tex: &Image, turn: [f64; 4], at: [f64; 2], part: [f64; 4]) { put(&Push { tex: tex.tex, screen: f(screen), at: f(at), turn: f(turn), part: f(part), ..Push::default() }); }
     fn still(&self, screen: [f64; 2], s: &Sprite) { self.sprite(screen, &s.tex, [s.w, 0., 0., s.h], [s.x, s.y], [0., 0., 1., 1.]); }
 

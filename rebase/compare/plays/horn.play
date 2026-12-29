@@ -1,0 +1,13 @@
+# An ordinary car: the horn as long as the key is held, no siren
+size 320x180
+style look=original
+people 0
+traffic 0
+long 1.5
+car 62
+0.5 horn 1
+0.6 want horn = 1
+0.6 want siren = 0
+1 want horn = 1
+1.1 horn 0
+1.2 want horn = 0

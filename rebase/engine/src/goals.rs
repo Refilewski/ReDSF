@@ -3,12 +3,21 @@ use crate::Game; use dsf::{controls::Action, hud::Sign, math::*, progress::{self
 
 /// The game's event for a token
 const PICKED: u32 = dsf::wwise::hash("HUD_Gen_TokenPickup_OneShot");
+/// After so many seconds HINT shines again
+const AGAIN: f64 = 181.;
 /// How far away the signs in the city are seen
 const FAR: [f64; 2] = [300., 120.]; // tokens: the game's (0x845C50)
 /// The game draws the sign of a token at this size of its model (targetstyles.lua)
 const SIGN: f64 = 0.7;
-pub struct Goals { pub got: progress::Progress, /* is it written to the disk: not in tests and pictures */ pub kept: bool, last: Option<V3>, /* the garage the car stands in */ pub at: Option<usize>, hint: usize, /* title, text, seconds left */ pub card: Option<(String, String, f64)>, /* the money shown last, and how many seconds it still stands in the corner */ pub purse: (u32, f64) }
-impl Goals { pub fn new() -> Goals { Goals { got: Default::default(), kept: false, last: None, at: None, hint: 0, card: None, purse: (0, 0.) } } }
+pub struct Goals { pub got: progress::Progress, /* is it written to the disk: not in tests and pictures */ pub kept: bool, last: Option<V3>, /* the garage the car stands in */ pub at: Option<usize>, hint: usize, /* title, text, seconds left */ pub card: Option<(String, String, f64)>, /* the key that holds the hint open, and for how long it has */ pub held: Option<(u16, f64)>, /* while HINT may shine: seconds until it does so again */ call: Option<f64>, /* the money shown last, and how many seconds it still stands in the corner */ pub purse: (u32, f64) }
+impl Goals { pub fn new() -> Goals { Goals { got: Default::default(), kept: false, last: None, at: None, hint: 0, card: None, held: None, call: None, purse: (0, 0.) } }
+    /// Time goes by for the hint. As in the game it stays as long as its key is down; one that came by itself goes after its seconds. True: it went just now
+    pub fn wait(&mut self, dt: f64) -> bool { let Some(c) = &mut self.card else { self.held = None; return false }; c.2 = (c.2 - dt).max(0.); if let Some(h) = &mut self.held { h.1 += dt; return false; } if c.2 > 0. { return false; } self.card = None; true }
+    /// Does HINT begin to shine now: when a chase begins, for then the hint is a new one, and every 180 s during it, counted anew when the hint was read (hintButtonReminder in the game's scripts, which wait 1 s before they count). Never while the hint is open
+    pub fn calls(&mut self, chase: bool, dt: f64) -> bool { if !chase { self.call = None; return false; } let open = self.held.is_some(); let t = self.call.map(|t| t - dt); if open || t.is_none_or(|t| t <= 0.) { self.call = Some(AGAIN); return !open; } self.call = t; false }
+    /// A key is let go, or with None all of them: the hint that it held folds up. Gives its sound: another one within the first half second, while the panel still opens (focusHintPromptState in the game's scripts)
+    pub fn release(&mut self, k: Option<u16>) -> Option<u32> { let (_, long) = self.held.take_if(|h| k.is_none_or(|k| k == h.0))?; self.card.take()?; Some(sound::NOTE[if long < 0.5 { 2 } else { 1 }]) }
+}
 
 impl Game {
     /// From now on the player's own progress, and it is kept
@@ -29,7 +38,6 @@ impl Game {
             if self.goals.got.garages.contains(&d.id) { if self.damage.total > 0. { self.damage.repair(); } self.toast = (format!("Garage {name}: the car is repaired    {}: cars and garages", self.controls.name(Action::Pause)), 5.); if let Some(s) = &self.sound { s.ui(sound::SELECT); } }
             else { self.toast = (format!("Garage {name} is for sale: {}    you have {}    {}: buy it", money(d.price), money(self.goals.got.money), self.controls.name(Action::Pause)), 6.); }
         } }
-        if !self.goals.got.told && self.goals.kept { self.goals.got.told = true; self.write_goals(); self.give_hint(); }
     }
     pub fn buy_garage(&mut self, i: usize) -> Result<(), String> {
         let Some(d) = self.media.depots.get(i).cloned() else { return Ok(()) };
@@ -45,6 +53,7 @@ impl Game {
     /// The key: the next hint. What is near comes first
     pub fn give_hint(&mut self) {
         if self.above.is_some() { let t = self.above_help(); let long = 8f64.max(t.len() as f64 * 0.075); self.goals.card = Some(("Shift".into(), t, long)); self.unfold(); return; }
+        if let (true, Some([t, l])) = (self.police.chase, self.hud.texts(progress::CHASED)) { self.goals.card = Some((t, l, 8.)); self.unfold(); return; }
         let c = &self.controls; let k = |a| c.name(a); let me = self.car.pos; let ahead = self.car.z;
         let way = |p: V3| { let d = sub(p, me); let side = dot(d, dsf::roads::right(norm([ahead[0], 0., ahead[2]]))); let on = d[0] * ahead[0] + d[2] * ahead[2]; format!("{} m {}{}", (d[0].hypot(d[2]) / 10.).round() * 10., if on.abs() > side.abs() { if on > 0. { "ahead" } else { "behind you" } } else if side > 0. { "to the right" } else { "to the left" }, if d[1] > 8. { ", higher up" } else if d[1] < -8. { ", lower down" } else { "" }) };
         let near = |a: &V3, b: &V3| len(sub(*a, me)).total_cmp(&len(sub(*b, me)));
@@ -55,6 +64,13 @@ impl Game {
         all.extend([("Shift", format!("{}: up over the city, and down into another car.", k(Action::Shift))), ("Boost and ram", format!("Hold {} for the boost. Hold {} and let go to ram.", k(Action::Boost), k(Action::Ram))), ("Repair", "Drive into a garage of your own, or choose Repair the car in the menu.".into())]);
         let i = self.goals.hint % all.len(); self.goals.hint += 1; let (t, s) = all.swap_remove(i); self.goals.card = Some((t.into(), s, 8.)); self.unfold();
     }
+    /// What the hint does by itself while time runs
+    pub fn hint_time(&mut self, dt: f64) {
+        let went = self.goals.wait(dt); let calls = self.goals.calls(self.police.chase, dt); if calls { self.hud.shine(); } if let Some(s) = &self.sound { if went { s.ui(sound::NOTE[1]); } if calls { s.ui(sound::NOTE[3]); } }
+    }
+    /// The key of the hint goes down, and up again
+    pub fn hold_hint(&mut self, k: u16) { self.give_hint(); self.goals.held = Some((k, 0.)); }
+    pub fn drop_hint(&mut self, k: Option<u16>) { if let (Some(e), Some(s)) = (self.goals.release(k), &self.sound) { s.ui(e); } }
     fn unfold(&self) { if let Some(s) = &self.sound { s.ui(sound::NOTE[0]); } }
     /// The garages seen from above in Shift, through everything and always as large
     pub fn landmarks(&self, (eye, at, fov): (V3, V3, f64)) -> Vec<Sign> {
@@ -67,5 +83,20 @@ impl Game {
         let place = |p: V3, size: f64, far: f64| { let q = sub(p, eye); let z = dot(q, d); let l = len(q); if z < 0.5 || l > far { return None; } let (a, b) = (dot(q, x) / z / wide, dot(q, y) / z / tall); if a.abs() > 1.1 || b.abs() > 1.1 || self.free(eye, mulk(q, 1. / l), l - 0.6) < l - 1.5 { return None; } Some(([0.5 + a / 2., 0.5 - b / 2.], size / z / tall / 2., clamp((far - l) / 25., 0., 1.))) };
         let tokens = self.media.tokens.iter().filter(|t| !self.goals.got.tokens.contains(&t.id)).filter_map(|t| place(add(t.at, [0., 1.5, 0.], 1.), SIGN * self.media.token[0].reach, FAR[0])).map(|(at, r, a)| Sign { at, r, a, house: false });
         let mut all: Vec<Sign> = self.media.depots.iter().filter_map(|g| place(add(g.at, [0., 7.9, 0.], 1.), 2.6, FAR[1])).map(|(at, r, a)| Sign { at, r, a, house: true }).chain(tokens).collect(); all.sort_by(|a, b| a.r.total_cmp(&b.r)); all
+    }
+}
+#[cfg(test)] mod tests {
+    use super::*;
+    fn open(held: bool) -> Goals { let mut g = Goals::new(); g.card = Some(("Map".into(), "Hold Tab".into(), 8.)); if held { g.held = Some((41, 0.)); } g }
+    /// The hint stays while its key is down, however long, and goes with it and with no other key
+    #[test] fn a_hint_goes_with_its_key() {
+        let mut g = open(true); for _ in 0..1200 { assert!(!g.wait(1. / 60.)); } assert!(g.card.is_some(), "gone after 20 s with the key down"); assert_eq!(g.release(Some(15)), None); assert!(g.card.is_some()); assert_eq!(g.release(Some(41)), Some(sound::NOTE[1])); assert!(g.card.is_none() && g.held.is_none());
+        let mut g = open(true); g.wait(0.2); assert_eq!(g.release(None), Some(sound::NOTE[2])); assert!(g.card.is_none());
+        let mut g = open(false); assert_eq!(g.release(Some(41)), None); assert!(!g.wait(7.9) && g.card.is_some()); assert!(g.wait(0.2) && g.card.is_none());
+    }
+    /// HINT shines when a chase begins and again after three minutes, not without a chase and not while the hint is open
+    #[test] fn hint_shines_in_a_chase() {
+        let mut g = Goals::new(); let mut run = |g: &mut Goals, chase: bool, s: f64| (0..(s * 10.) as usize).filter(|_| g.calls(chase, 0.1)).count();
+        assert_eq!(run(&mut g, false, 400.), 0); assert_eq!(run(&mut g, true, 180.), 1); assert_eq!(run(&mut g, true, 2.), 1); g.held = Some((41, 0.)); assert_eq!(run(&mut g, true, 400.), 0); g.held = None; assert_eq!(run(&mut g, true, 180.), 0); assert_eq!(run(&mut g, true, 2.), 1); assert_eq!(run(&mut g, false, 1.), 0); assert_eq!(run(&mut g, true, 1.), 1);
     }
 }
