@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 extern "C" { fn mt_fx_there(between: bool) -> bool; }
 /// Can this Mac do it: larger pictures, the frame in between
-pub fn there() -> (bool, bool) { static T: OnceLock<(bool, bool)> = OnceLock::new(); *T.get_or_init(|| unsafe { (mt_fx_there(false), mt_fx_there(true)) }) }
+pub fn there() -> (bool, bool) { static T: OnceLock<(bool, bool)> = OnceLock::new(); *T.get_or_init(|| if crate::safe::on() { (false, false) } else { unsafe { (mt_fx_there(false), mt_fx_there(true)) } }) }
 
 /// The camera of this frame. jitter in pixels, y down; angle: the field of view from top to bottom, radians; ms: since the last frame
 #[derive(Clone, Copy)] pub struct Eye { pub jitter: [f32; 2], pub near: f32, pub angle: f32, pub ms: f32, pub fresh: bool, pub at: [f32; 3], pub up: [f32; 3], pub right: [f32; 3], pub ahead: [f32; 3] }

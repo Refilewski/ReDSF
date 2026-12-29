@@ -51,6 +51,9 @@ pub fn folder(question: &str) -> Option<PathBuf> { crate::log::asking(question, 
 /// Can the libraries of AMD and NVIDIA that need Direct3D 12 work here? They are made for Windows on x64; under Wine and Proton there is no way to share pictures with them
 pub fn direct3d() -> bool { cfg!(all(windows, target_arch = "x86_64")) && !own::wine() }
 
+/// The program has no console of its own on Windows. For what is asked for in one (--mod) it writes into the one it was started from; output that goes to a file stays there
+pub fn console() { #[cfg(windows)] { use std::os::windows::io::AsRawHandle; if !std::io::stdout().as_raw_handle().is_null() { return; } /* attaching would take the file away */ let Ok(k) = Library::open(OsStr::new("kernel32.dll"), Reach::System) else { return }; let f = k.get(c"AttachConsole"); if !f.is_null() { unsafe { std::mem::transmute::<*const c_void, extern "system" fn(u32) -> i32>(f)(u32::MAX); } } } }
+
 /// The end of a program that used the graphics card, when everything is written. The libraries in it do not get to tidy up: AMD's amdihk64.dll writes past a block of its own and frees it then, which ended now and then with 0xC0000374
 pub fn leave(code: u32) -> ! { use std::io::Write; let _ = std::io::stdout().flush(); end(code) }
 

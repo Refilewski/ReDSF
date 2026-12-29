@@ -5,7 +5,7 @@ use std::{ffi::c_void, ptr::{null, null_mut}, sync::OnceLock};
 
 const UPSCALER: &str = "amd_fidelityfx_upscaler_dx12.dll"; const FRAMES: &str = "amd_fidelityfx_framegeneration_dx12.dll"; const UP: u64 = 0x0001_0000; const GEN: u64 = 0x0002_0000;
 /// Are the libraries on this computer at all: the upscaler, the frame generation
-pub fn there() -> (bool, bool) { static T: OnceLock<(bool, bool)> = OnceLock::new(); *T.get_or_init(|| (file(UPSCALER).is_some(), file(FRAMES).is_some())) }
+pub fn there() -> (bool, bool) { static T: OnceLock<(bool, bool)> = OnceLock::new(); *T.get_or_init(|| { let on = !crate::safe::on(); (on && file(UPSCALER).is_some(), on && file(FRAMES).is_some()) }) }
 
 /// The camera of this frame. jitter in pixels, y down; angle: the field of view from top to bottom, radians; ms: since the last frame
 #[derive(Clone, Copy)] pub struct Eye { pub jitter: [f32; 2], pub near: f32, pub angle: f32, pub ms: f32, pub fresh: bool, pub at: [f32; 3], pub up: [f32; 3], pub right: [f32; 3], pub ahead: [f32; 3] }

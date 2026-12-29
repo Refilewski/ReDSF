@@ -112,6 +112,7 @@ def tests():
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),
         Test("rust", "telemetry", "engine", [py, "check_telemetry.py"], r"^OK\s*\Z", data=maps),
+        Test("rust", "safe options", "engine", [py, "check_safe.py"], r"^OK\s*\Z", data=maps),
         Test("rust", "telemetry server", "telemetry", [shutil.which("node") or "node", "check.mjs"], r"^OK\s*\Z"),
         picture("modern"), picture("original", "--style", "look=original"), picture("no-rays", "--style", "rays=0 film=2 mood=Fog"),
         Test("film", "MCP and recording", "film", [py, "check_mcp.py"], r"^OK\s*\Z", data=maps),

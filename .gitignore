@@ -4,6 +4,7 @@
 *.dngc
 *.fchunk
 *.dds
+*.car
 dsf-data.bin
 
 # OpenNR / OptiScaler: other people's binaries and weights, only on the disk

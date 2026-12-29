@@ -2,11 +2,13 @@
 // the game's mood (f.air), which ones is known from driversf-forza (MIT), research/paint-re.md. Used by drawing and by rays: with RAYS_ the textures get an explicit level.
 #ifdef RAYS_
 float lod_=0.; // for a texture one pixel wide
-#define TAP(t,s,uv) textureLod(TEX(t,s),uv,max(0.,lod_+log2(float(textureSize(tex2[nonuniformEXT(t)],0).x))))
+// Functions, not macros: a choice (a?b:c) in what they are given would else be made between a texture and its use. That is not allowed in SPIR-V, and glslang before 15 writes it all the same
+vec4 TAP(uint t, int s, vec2 uv){ float l=max(0.,lod_+log2(float(textureSize(tex2[nonuniformEXT(t)],0).x))); return textureLod(TEX(t,s),uv,l); }
 #define TAPS(t,s,uv,b) TAP(t,REPEAT,uv)
 #else
 #define TAP(t,s,uv) texture(TEX(t,s),uv,f.bias)
-#define TAPS(t,s,uv,b) texture(sampler2D(tex2[nonuniformEXT(t)],smp[nonuniformEXT(PLAIN?(s):REPEAT)]),uv,f.bias+(PLAIN?(b):0.)) // the original look: as sharp as in the game
+#define TAPS(t,s,uv,b) taps(f,t,int(s),uv,b)
+vec4 taps(Frame f, uint t, int s, vec2 uv, float b){ int k=PLAIN?s:REPEAT; float l=f.bias+(PLAIN?b:0.); return texture(sampler2D(tex2[nonuniformEXT(t)],smp[nonuniformEXT(k)]),uv,l); } // the original look: as sharp as in the game. A function for the same reason
 vec2 gx_, gy_; // how the place in a facade tile changes from pixel to pixel
 #endif
 struct Vertex { vec3 pos, nrm; vec4 uv; vec2 uv3; vec4 light; float h; };

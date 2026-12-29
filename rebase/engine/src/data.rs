@@ -18,8 +18,8 @@ pub fn own(name: &str) -> Option<PathBuf> {
 fn note() -> Option<PathBuf> { own("game-folder.txt") }
 pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, game.to_string_lossy().as_bytes()); } }
 
-/// Settings of the picture, next to the program
-pub fn style() -> Option<PathBuf> { own("graphics.txt") }
+/// Settings of the picture, next to the program; with safe options (safe.rs) in a file of their own
+pub fn style() -> Option<PathBuf> { own(if crate::safe::on() { crate::safe::PICTURE } else { "graphics.txt" }) }
 
 /// How the window stands on the screen, next to the program
 pub fn window() -> crate::win::Show { own("window.txt").and_then(|f| fs::read_to_string(f).ok()).map_or(Default::default(), |t| crate::win::Show::read(&t)) }

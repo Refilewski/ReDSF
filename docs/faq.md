@@ -46,6 +46,10 @@ They are meant to: the engine uses the game's own numbers for each car and was c
 
 No, on the road they are only something to look at. The original game has no such weather, so there is nothing to compare with. If you want slippery roads as an option, say so in the forum ideas.
 
+### It crashes. What can I do?
+
+Start it again: after a crash it asks whether to turn on safe options. They leave out ray tracing and the extras of the graphics card, and your settings are kept. You can turn them off, and a detailed log on, under Esc, About. Please send the newest file from the folder `logs`.
+
 ### Does ReDSF send anything about me?
 
 Only if you say yes. At the first start it asks, and "Send nothing" is chosen first; you can change it later under Esc, About. You can allow crash reports alone (the log of a start that ended badly, with the version and the system), or also a few numbers after a normal end: version, system, graphics card and driver, style and quality, size of the picture, minutes and fps. Folders, your user name and the name of the computer are taken out of the logs, and there is no number that stands for you or your computer. Details: https://github.com/Refilewski/ReDSF/blob/main/docs/telemetry.md
@@ -56,4 +60,4 @@ No. **Original** is meant to be the picture of 2011, **Console** brings back the
 
 ### Can I use cars from Forza, or the DSForza mod?
 
-Not yet. That mod is made for the original game, so its cars do not work here. An importer of our own is planned: it will read the cars from the unpacked files of your own copy of Forza Horizon 2 (Xbox One). There is no date.
+The cars of that mod do not work here: it is made for the original game. An importer of our own is being tried out. It makes mods from the files of your own copies of Assetto Corsa, BeamNG.drive and Forza Horizon 2 (Xbox One), from car mods for GTA V, and from models you made yourself (.obj). The other Forzas are written but not tried on a real car. Encrypted files are not opened. It is not in a release yet.

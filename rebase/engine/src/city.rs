@@ -58,6 +58,8 @@ struct Fine { back: Receiver<(Uid, Dds)>, now: Option<(Uid, Slow)>, tex: HashMap
 
 /// 0 solid, 1 with holes, 2 transparent; is it made of leaves; is it lit without a map; does it lie on a wall and so throws no shadow
 type Kind = (u8, bool, bool, bool);
+/// Where the draws of a piece begin, and the next piece in the same buffer, is a multiple of this. The shaders promise the card such addresses (`buffer_reference_align`); until 2026-12-29 half of them were only multiples of 4, which a Radeon forgives and other cards need not
+const ROOM: usize = 16;
 fn bake(m: Mesh, kinds: &[Kind]) -> Baked {
     let mut order: Vec<_> = m.groups.iter().filter(|g| g.count > 0).collect(); order.sort_by_key(|g| (kinds[g.material], g.material)); let mut p = Piece { min: [f64::MAX; 3], max: [f64::MIN; 3], ..Piece::default() }; let mut data = m.verts; p.split[0] = data.len() as u64; let mut first = 0; let (mut index, mut chunks): (Vec<u32>, Vec<Chunk>) = (vec![], vec![]);
     for g in order {
@@ -67,7 +69,7 @@ fn bake(m: Mesh, kinds: &[Kind]) -> Baked {
         let t = own.chunks_exact(3).map(|t| { let mut b = cull::Tri { lo: [f32::MAX; 3], hi: [f32::MIN; 3], at: [t[0], t[1], t[2]] }; for &i in t { let v = &data[i as usize * 32..][..32]; let h = |o: usize| from_half(u16::from_le_bytes([v[o], v[o + 1]])) as f32; let wide = if leaf { h(18).abs() * h(22).abs().max(1.) + SWAY } else { 0. }; for k in 0..3 { let x = f32::from_le_bytes(v[k * 4..][..4].try_into().unwrap()); b.lo[k] = b.lo[k].min(x - wide); b.hi[k] = b.hi[k].max(x + wide); } } b }).collect();
         cull::cut(t, p.draws.len() as u32 - 1, 0, &mut index, &mut chunks); p.cuts[kind as usize] = chunks.len() - if kind == 1 { p.cuts[0] } else { 0 };
     }
-    data.extend(bytes(&index)); p.split[1] = data.len() as u64; data.extend(bytes(&p.draws));
+    data.extend(bytes(&index)); data.resize(data.len().next_multiple_of(ROOM), 0); p.split[1] = data.len() as u64; data.extend(bytes(&p.draws));
     let wide = ((p.max[0] - p.min[0]) / DECK).ceil().max(0.) as usize; let point = |i: u32| -> V3 { std::array::from_fn(|k| f32::from_le_bytes(data[i as usize * 32 + k * 4..][..4].try_into().unwrap()) as f64) };
     for t in m.groups.iter().filter(|g| kinds[g.material].2).flat_map(|g| m.index[g.first..g.first + g.count].chunks_exact(3)) {
         let [a, b, c] = [point(t[0]), point(t[1]), point(t[2])]; let n = cross(sub(b, a), sub(c, a)); if n[1].abs() < 0.7 * len(n) || n[1] == 0. { continue; } if p.decks.1.is_empty() { p.decks = (wide, vec![f32::MIN; wide * ((p.max[2] - p.min[2]) / DECK).ceil() as usize]); }
@@ -86,7 +88,7 @@ fn bake(m: Mesh, kinds: &[Kind]) -> Baked {
             let (pos, turn, r) = ([f(0), f(4), f(8)], h(16), h(18)); let q = f3(add(add(pos, a, r * turn.cos()), b, r * turn.sin())); data.extend(bytes(&q));
         }
     }
-    p.split[2] = data.len() as u64; data.extend(bytes(&chunks)); data.resize(data.len() + chunks.len() * 2 * CMD as usize, 0); Baked { data, piece: p, loose: None, chunks }
+    p.split[2] = data.len() as u64; data.extend(bytes(&chunks)); data.resize((data.len() + chunks.len() * 2 * CMD as usize).next_multiple_of(ROOM), 0); Baked { data, piece: p, loose: None, chunks }
 }
 /// Points of a thing where it is now; of a hidden one all in one place, so nothing of it is drawn
 fn placed(points: &[u8], m: &crate::props::Moved) -> Vec<u8> { if !m.hidden { return crate::map::moved(points, m.from, m.at, m.turn); } let mut out = points.to_vec(); for v in out.chunks_exact_mut(32) { v[..12].copy_from_slice(bytes(&f3(m.from))); } out }

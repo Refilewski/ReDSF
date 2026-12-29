@@ -40,7 +40,7 @@ fn api() -> Option<&'static Api> {
     }).as_ref()
 }
 /// Is the library on this computer
-pub fn there() -> bool { api().is_some() }
+pub fn there() -> bool { !crate::safe::on() && api().is_some() }
 
 /// A camera as it was in one frame. axes: right, up, ahead; angle: half of the picture's width and height at a distance of 1
 #[derive(Clone, Copy, PartialEq, Debug)] pub struct Eye { pub at: [f32; 3], pub axes: [[f32; 3]; 3], pub angle: [f32; 2], pub near: f32, pub jitter: [f32; 2] }

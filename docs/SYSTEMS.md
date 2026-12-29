@@ -12,7 +12,7 @@ Written on 2026-12-28. Marks: *measured* here, *estimated*, *from memory* (check
 | Windows ARM64 | built here (`build.ps1 -Arm`) and on GitHub's ARM64 machine, where the 75 tests without the game pass; the game itself was never started there |
 | Linux ARM64 | the same, on GitHub's machine |
 | macOS (ARM64) | **draws with Metal** since 2026-12-28 (below); tried with the game on an M1 (8 GB, macOS 27.3): Original, night, rain, Modern without and with rays, the window, the 75 tests. Not tried: an M3 or newer, driving judged by a player, HDR (not written), pads |
-| GeForce | never tried. Nothing of a maker is needed any more; DLSS is written |
+| GeForce | **stops at the start** in Modern (first report, 2026-12-29: RTX 5070, driver 621.72, 3840x2120, 0.1.2-r1): the first frame, in "light rays" (`bounce.comp`), less than a second after "shadow smoothing", so not the 2 s limit of Windows. **Likely cause repaired on 2026-12-29, not proven**: the shaders with rays read the list of things to draw from addresses that were not multiples of 8, as they had promised (`Draws` in `common.glsl`, `ROOM` in `city.rs`). Radeon forgives that. The checks on the card (GPU-AV) counted 9093 such mistakes before and 0 after, by day and at night in rain, and found nothing else. Whether it was the crash, only a GeForce can tell: ask the reporter. Since then the log names the part that did not finish and what `VK_EXT_device_fault` says. DLSS is written |
 | Intel | never tried. Its clock (36 bits), its rule for pictures beside buffers in memory and the missing 64-bit integers are taken care of |
 
 - **One picture on two drivers:** Original at 640x360 differs by 2.4 of 255 in the mean between the RX 9070 and lavapipe, Modern at 320x180 by 4.2. Seen: white dots on the road and a few on chrome, only on lavapipe. They are in the picture of marks on the asphalt (`m.marks`) as it is read, so the driver seems to unpack this compressed picture differently (a guess, not proven). Look for them on the first real GeForce or Intel.
@@ -89,7 +89,7 @@ One street in driving traffic, without DLSS 5 and frame generation; time of the 
 **Later on 2026-12-28, after `cull.rs`** (`engine.md`, "What is not drawn"): the weakest card, Original Potato at 720p, needs 9 to 12 ms with 60 cars and 60 people, so 80 to 110 fps; Modern Potato 50 ms, Modern Lowest 37 ms (27 fps); Lowest is called Potato since later that day, the old Potato is gone. See "Weak computers" there.
 
 Memory of the computer 0.7 GB in use, 2 GB asked for; of the card 1.4 GB in Original, 2.4 GB in Modern at 720p (2.5 at 1440p). The program is 10 MB, the game 11 GB. Vulkan errors 0 on both cards. The processor: 6 s of work in a run of 3.5 s with 60 cars and 60 people, loading included; a slow processor was not tried.
-Try a card: `DSF_GPU="(TM) Graphics"` (a part of its name). `DSF_NO_RAYS=1`: a card without ray tracing. `DSF_NO_AMD=1`: without AMD's extensions.
+Try a card: `DSF_GPU="(TM) Graphics"` (a part of its name). `DSF_NO_RAYS=1`: a card without ray tracing. `DSF_NO_AMD=1`: without AMD's extensions. `DSF_SAFE=1`: without both and every other extra. `DSF_DETAIL=1`: the log names every compute shader.
 
 ## Requirements, first version
 

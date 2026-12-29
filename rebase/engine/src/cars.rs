@@ -206,7 +206,7 @@ fn turned(q: [f64; 4]) -> [[f32; 3]; 3] {
 }
 
 pub const ALL: usize = usize::MAX;
-pub struct Garage { pack: Pack, root: Vec<Entry>, slots: HashMap<u32, usize>, looks: HashMap<Uid, Look>, shared: HashMap<Uid, Entry>, pub list: Vec<Info> } // slots: car + 1000 * kind -> entry
+pub struct Garage { pack: Pack, root: Vec<Entry>, slots: HashMap<u32, usize>, looks: HashMap<Uid, Look>, shared: HashMap<Uid, Entry>, fleet: std::sync::OnceLock<Vec<(u32, Vec<f64>)>>, pub list: Vec<Info> } // slots: car + 1000 * kind -> entry
 impl Garage {
     pub fn open(path: &Path) -> Res<Garage> {
         let s = Pack::open(path)?; let root = root(&s)?; let common = *root.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; let nonr = common.down(&s, &["NONR"])?;
@@ -221,17 +221,30 @@ impl Garage {
         }
         let (mut looks, mut shared) = (HashMap::new(), HashMap::new()); let c = s.part(&common)?;
         common.walk(&c, "MACO", &mut |m| { let (u, l) = look(&c, m)?; looks.insert(u, l); Ok(()) })?; common.walk(&c, "TEXC", &mut |t| { shared.insert(u64_(&t.down(&c, &["UIDC"])?.read(&c)?, 0), t); Ok(()) })?;
-        Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, list })
+        for (id, f) in crate::mods::on().iter().flat_map(|m| &m.cars) { match crate::carfile::title(f) { Some(model) if !list.iter().any(|i| i.id == *id) => list.push(Info { id: *id, model, class: String::new() }), _ => crate::log::note(&format!("not a car that can be read: {}", f.display())) } }
+        Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, fleet: Default::default(), list })
     }
 
     /// The sounds of a car: its table of events, its bank and, for 19 cars, the grains of the engine
     pub fn voice(&self, car: u32) -> Res<crate::sound::Voice> {
-        guarded(&format!("Sounds of car {car}"), || { let e = self.slots.get(&car).and_then(|&i| self.root.get(i)).ok_or("not in the game")?; let s = &self.pack; let v = e.down(s, &["NONR", "VSRT"])?; let g = match v.kid(s, "GRBK")? { Some(g) => Some(g.read(s)?), None => None }; crate::sound::Voice::read(&v.down(s, &["VSVH"])?.read(s)?, &v.down(s, &["SBAK"])?.read(s)?, g.as_deref()) })
+        let car = match crate::mods::car(car) { Some(f) => self.under(f, crate::carfile::open(f)?.like), None => car }; guarded(&format!("Sounds of car {car}"), || { let e = self.slots.get(&car).and_then(|&i| self.root.get(i)).ok_or("not in the game")?; let s = &self.pack; let v = e.down(s, &["NONR", "VSRT"])?; let g = match v.kid(s, "GRBK")? { Some(g) => Some(g.read(s)?), None => None }; crate::sound::Voice::read(&v.down(s, &["VSVH"])?.read(s)?, &v.down(s, &["SBAK"])?.read(s)?, g.as_deref()) })
     }
     /// The bank of tyres, wind and knocks that all cars share
     pub fn common_voice(path: &Path) -> Res<Vec<u8>> { let s = Pack::open(path)?; let e = *root(&s)?.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; Ok(e.down(&s, &["NONR", "VSRT", "SBAK"])?.read(&s)?.into_owned()) }
+    /// The handling of every car of the game with four wheels: what a car from outside is measured against (handling.rs)
+    pub fn fleet(&self) -> &[(u32, Vec<f64>)] {
+        self.fleet.get_or_init(|| { let one = |id: u32| -> Res<Option<Vec<f64>>> { let e = self.slots.get(&id).and_then(|&i| self.root.get(i)).ok_or("not in the game")?; let part = |t| -> Res<Vec<u8>> { Ok(e.down(&self.pack, &["NONR", t])?.read(&self.pack)?.into_owned()) }; let h = part("UPVH")?; if h.len() < 0x54 || u16_(&h, 0x52) != 4 { return Ok(None); } Ok(Some(handling(&part("VO3D")?)?)) };
+            self.list.iter().filter(|i| i.id < 1000).filter_map(|i| guarded(&format!("Handling of car {}", i.id), || one(i.id)).ok().flatten().map(|p| (i.id, p))).collect() })
+    }
+    /// Which car of the game a car from outside stands on: the one it names, or (0) the nearest to its real numbers
+    fn under(&self, f: &Path, like: u32) -> u32 { if like != 0 { return like; } crate::handling::Specs::beside(f).and_then(|s| s.ok()).and_then(|s| crate::handling::nearest(&s, self.fleet())).unwrap_or(62) }
+    /// A car from outside, with its real numbers turned into the game's when it brings some
+    fn other(&self, f: &Path) -> Res<Car> {
+        let p = crate::carfile::open(f)?; let mut c = p.on(self.read(self.under(f, p.like), 0)?)?;
+        match crate::handling::Specs::beside(f) { Some(Ok(s)) => { let d = &mut c.drive; let z = |up: bool| d.wheels.iter().map(|w| w.0[2]).fold(0., |a: f64, b| if a == 0. || (b > a) == up { b } else { a }); let (a, b) = (z(false), z(true)); crate::handling::make(&s, &mut d.params, self.fleet(), b - a, (a + b) / 2., d.hub_y); } Some(Err(e)) => crate::log::note(&e), None => {} } Ok(c)
+    }
     /// body: which version of the body; ALL: all of them at once, for the tests
-    pub fn load(&self, car: u32, body: usize) -> Res<Car> { guarded(&format!("Car {car}"), || self.read(car, body).map(|mut c| { crate::mods::tune(car, &mut c.drive); c })) }
+    pub fn load(&self, car: u32, body: usize) -> Res<Car> { guarded(&format!("Car {car}"), || match crate::mods::car(car) { Some(f) => self.other(f), None => self.read(car, body) }.map(|mut c| { crate::mods::tune(car, &mut c.drive); c })) }
     fn read(&self, car: u32, body: usize) -> Res<Car> {
         let entry = |kind: u32| self.slots.get(&(car + kind * 1000)).and_then(|&i| self.root.get(i)).copied(); let main = entry(0).ok_or("not in the game")?; let clean = entry(2).ok_or("no exterior")?;
         let mut parts = vec![]; for e in [Some(main), entry(1), Some(clean)] { parts.push(match e { Some(e) => Some((e, self.pack.part(&e)?)), None => None }); }

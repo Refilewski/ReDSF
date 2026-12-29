@@ -148,7 +148,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [ ] Own music from a folder (MP3, FLAC, OGG)
 - [ ] Distance, height and angle of the cameras in the menu
 - [ ] The whole menu tried on a television; colour of the interface
-- [ ] Mods: writing the game's textures out to be changed, an order chosen by the user, sounds, models
+- [ ] Mods (tools: `SDK.md`): an order chosen by the user, sounds, models
 - [ ] **Script for sharper makers' badges** (naymapl writes it, 2026-12-28): makes `badges.png` from the player's own game files at the installation or the first start; the file itself never goes into the repository (rule 11 of `../CLAUDE.md`)
 - [ ] A mirror that shows what is behind, if the original has none (1.3)
 
@@ -160,7 +160,12 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 ## 2.4 Cars of one's own, Forza, Blender
 
-- [ ] One standing car from Forza beside the same car of Driver (details below)
+- [~] Cars of other games as mods (the user, 2026-12-29: one importer, a repository of its own, `../uni-ReDSF` beside this one): the engine reads one format (`carfile.rs`, `MODS.md`), and makes the handling out of the car's real numbers (`handling.rs`). Tried on real cars and seen in the engine: Assetto Corsa, Forza Horizon 2, BeamNG.drive, Grand Theft Auto V (Legacy, Enhanced, FiveM), `.obj`. Its README has the table. Left:
+  - a real car of a newer Forza (Horizon 3 to 6, Motorsport 5 to 8, unpacked) and of Forza Horizon 1 or Motorsport 4: written, no copy here
+  - getting away from a standstill: 13 % off in the middle, no better than the nearest car as it is
+  - front lamps that glow, dents, the page in the menu, two-tone paint of BeamNG, Need for Speed
+  - a licence for uni-ReDSF (the user chooses; MIT proposed); the user makes its repository on GitHub, then push and a link to it in our `README.md`
+  - a window for it: today it is a command line program (the user asked about one on 2026-12-29, not decided)
 - [ ] A garage with names and order: plate, height, camber, tyres, colour of the lights, stickers, saving a look as a file
 - [ ] Textures made in Blender for Modern (details below; the user: "later")
 
@@ -171,6 +176,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [~] **Anonymous telemetry to Discord after a yes on the first screen, and crash logs** (the user, 2026-12-28). Written, tested and on (`#reports`, worker `redsf-reports`), not judged. In the hands of players since 0.1.2 r1, `faq.md` says what is sent. How: `telemetry.md`
 - [~] **A Discord server for ReDSF** (the user, 2026-12-28). Made: roles, channels, tags, the first batch of findings and the list of missing pictures of the interface (`discord.md`, `tools/redsf_bot.py`). The bot's MCP is `@discord-mcp/cli` 0.34.1 in `C:\discord-mcp` (the user: it stays there, never delete it). Also there: example posts, 56 pictures of the interface, the icon, `#donate`, the welcome screen, the onboarding, the news channels (the user switched "Community" on). The welcome and the rules are posted, the invite stands in `../README.md`, `#faq` comes from `faq.md`, `#download` from the latest release. Left: the user puts the invite under the film on YouTube. Later: GitHub's releases into `#updates`, the forums joined with a ReDSF website as on FH2Mods
 - [~] **Pull requests 1, 2 and 3 of naymapl** (read, added and closed on 2026-12-28; not merged, the user's word): Metal on macOS, keys that can be changed in the menu, seven languages, sharp logo, sound of 19 cars, horns, voices, breaking things, money for driving, sparks, shadows without rays, people who keep out of walls. Checked here on Windows: the 17 pictures are the same as before, tests as before. Changed by us: things on the street take no speed either (measured). **To measure in the running game (1:1), read from the program or made up until now:** money for driving (limits and sums), the jump aside of people and when they shout, how often they scold, how many sparks and bits fly, loudness of horns and of the cars made of grains, the paint each car begins with, shelters, phone boxes and hydrants in `compare/things.py`. Not a thing of the original: the window begins 40 m further down the street. To decide by the user: a package for macOS (needs macOS 26, unsigned)
+- [ ] **GeForce crash: ask the reporter in `#bugs` to try a build with the repair of 2026-12-29** (`SYSTEMS.md`, "GeForce"); likely cause repaired, not proven
 - [ ] Testers with a GeForce, an Intel card, a real Linux, a Steam Deck, ARM64, a wheel, a Hall keyboard, an Xbox pad and a DualSense (`SYSTEMS.md`, `CONTROLS.md`)
 - [ ] A program that updates itself, with the way back to the version before
 - [ ] Android through GameNative and Winlator
@@ -231,7 +237,7 @@ The user, 2026-12-28: "I want such features as they have, add to the to-do what 
 
 ## Cars from Forza
 
-**Cars from Forza, ported into the engine** (the user, 2026-12-28: "we do it"). Begin with driversf-forza (MIT): its converter `forza2dsf` puts Forza's cars into the original game; whole copy: `git show 11a3d25:rebase/lib/driversf-forza/<file>`. Everybody uses the files of their own copy of Forza: no model, texture or sound of it goes into the repository or a release. The source is Forza Horizon 2 for Xbox One (the user, 2026-12-28). `forza2dsf` and its parser know only the Xbox 360 files, so they help with the parts of a car and the materials, not with reading; the format comes from what the FH2 modding community knows. Proposal: the engine takes the cars directly, not through Driver's format, so that shape and materials stay whole. First step: one standing car (shape, paint, glass) beside the same car of Driver.
+**Cars from Forza, ported into the engine** (the user, 2026-12-28: "we do it"). Begin with driversf-forza (MIT): its converter `forza2dsf` puts Forza's cars into the original game; whole copy: `git show 11a3d25:rebase/lib/driversf-forza/<file>`. Everybody uses the files of their own copy of Forza: no model, texture or sound of it goes into the repository or a release. The source is Forza Horizon 2 for Xbox One (the user, 2026-12-28). `forza2dsf` in our copy knows only the Xbox 360 files; the version of the end of December reads Forza Horizon 4 too, whose format is close, but its reader is GPL-3.0 (ForzaTech-extraction-tools), so nothing of it is taken; the format comes from what the FH2 modding community knows. Proposal: the engine takes the cars directly, not through Driver's format, so that shape and materials stay whole. First step: one standing car (shape, paint, glass) beside the same car of Driver.
 **How it is built (the user agreed on 2026-12-28; the work itself is for later):** no program of its own. In the menu, Cars, "Add cars from Forza": choose the folder with the unpacked files (remembered like the game's), tick cars or take all, a bar shows the progress while one can drive on, finished cars appear in the list. The work is done by a second copy of ReDSF in the background, as with the small pictures of the cars, so a mistake there does not stop the game.
 Each car is one file in `cars/` beside the program, in a format of ours with the version of the importer (old ones are offered to be made again); deleting the file removes the car. Other sources, for example Blender, can write the same format later.
 Order: the command alone first (`ReDSF --import-car`) with one car, then lamps, wheels, the cabin and driving, the menu only when the cars look right, damage last. The program does not unpack Forza's files, and the text for players has to say so.

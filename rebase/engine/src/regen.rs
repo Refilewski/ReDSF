@@ -10,7 +10,7 @@ use std::{ptr::null, sync::OnceLock};
 const DENOISER: u64 = 0x0005_0000; const VERSION: u32 = 1 << 22 | 2 << 12 | 1; const DIFFUSE: u32 = 1 << 4; // light from around, with the length of the ray in alpha
 const DLL: &str = "amd_fidelityfx_denoiser_dx12.dll";
 /// Is the library on this computer at all
-pub fn there() -> bool { static T: OnceLock<bool> = OnceLock::new(); *T.get_or_init(|| file(DLL).is_some()) }
+pub fn there() -> bool { static T: OnceLock<bool> = OnceLock::new(); *T.get_or_init(|| !crate::safe::on() && file(DLL).is_some()) }
 
 /// What the network is told about the camera. view, projection: rows, a point is a row in front of them; jitter in pixels; moved: old place minus new
 pub struct Eye { pub view: [f32; 16], pub projection: [f32; 16], pub jitter: [f32; 2], pub moved: [f32; 3], pub frame: u32, pub fresh: bool }

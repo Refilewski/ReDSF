@@ -1,0 +1,96 @@
+//! What somebody who makes a mod needs, in the program itself: `ReDSF.exe --mod …` (docs/SDK.md). Reads the game of whoever runs it; what `textures` writes out belongs to the game and is only for working on it
+use crate::{carfile, cars::Info, data, mods::{self, Mod, NAMES}, pack::{Dds, Res, Uid}, png};
+use std::{collections::HashSet, fs, path::{Path, PathBuf}};
+
+pub const HELP: &str = "ReDSF --mod new NAME                     a new mod in the folder \"mods\", with examples to fill in
+ReDSF --mod check [NAME or FOLDER]       reads a mod, or all of them, and says what is wrong
+ReDSF --mod cars                         the cars of the game and their numbers
+ReDSF --mod handling CAR                 the numbers a car drives with
+ReDSF --mod textures CAR FOLDER [png]    the pictures of a car, each with its number as name
+ReDSF --mod textures city FOLDER [png]   the shared pictures of the city
+png: also as PNG, to look at";
+const HEAD: &str = "name = {}\nby = \nabout = \n";
+const HANDLING: &str = "# One change in a line: number of the car (* for all), what, how much. Take away the # in front to use a line.\n# The numbers of the cars: --mod cars. What a car has now: --mod handling 62\n# *1.2 multiplies, =35 sets, 5 adds. Names: mass power top grip brakes steering gears; every other number: p and its number\n# 62 power *1.2\n# *  grip  *1.1\n";
+const PLACES: &str = "# More rows on the page Places: Name = x y z direction. Metres and degrees\n# Top of the hill = -320 41 1947 180\n";
+
+/// Names of folders that every system takes and mods.txt can remember
+fn plain(name: &str) -> Res<&str> { let n = name.trim(); if n.is_empty() || n.len() > 60 || n.starts_with('.') || !n.chars().all(|c| c.is_ascii_alphanumeric() || " -_.".contains(c)) || n.ends_with('.') { return Err("the name of a mod: letters without accents, digits, space, - and _".into()); } Ok(n) }
+pub fn new(home: &Path, name: &str) -> Res<PathBuf> {
+    let d = home.join(plain(name)?); if d.exists() { return Err(format!("{} is there already", d.display())); } let bad = |e: std::io::Error| format!("{}: {e}", d.display());
+    for k in ["textures", "cars"] { fs::create_dir_all(d.join(k)).map_err(bad)?; } for (f, t) in [("mod.txt", HEAD.replace("{}", name.trim())), ("handling.txt", HANDLING.into()), ("places.txt", PLACES.into())] { fs::write(d.join(f), t).map_err(bad)?; } Ok(d)
+}
+
+/// Of the game here: the numbers of its textures and of its cars, and how many numbers the handling of a car has
+type Known = (HashSet<Uid>, HashSet<u32>, usize);
+/// What is wrong with a texture of a mod. None: nothing
+pub fn texture(name: &str, b: &[u8]) -> Option<String> {
+    if name.len() != 16 || !name.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) { return Some("its name has to be the number of a texture of the game: 16 of 0-9 and a-f, small letters".into()); }
+    if b.len() < 128 || !b.starts_with(b"DDS ") { return Some("not a DDS file".into()); } let d = Dds { bytes: b.to_vec() }; let block = match d.kind() { b"DXT1" => 8, b"DXT5" => 16, k => return Some(format!("saved as {}: it has to be DXT1 (BC1), or DXT5 (BC3) with alpha", String::from_utf8_lossy(k).trim_matches('\0'))) };
+    let (w, h, n) = (d.w(), d.h(), d.mips()); if !(1..=16384).contains(&w) || !(1..=16384).contains(&h) { return Some(format!("a size of {w}x{h}")); } if n > 15 { return Some(format!("{n} levels")); }
+    let need: usize = 128 + (0..n).map(|l| (w >> l).max(1).div_ceil(4) * (h >> l).max(1).div_ceil(4) * block).sum::<usize>(); if b.len() < need { return Some(format!("ends too early: {} bytes instead of {need}", b.len())); }
+    if w % 4 != 0 || h % 4 != 0 { return Some(format!("{w}x{h}: both sides have to be multiples of 4")); } if n == 1 && w.max(h) > 8 { return Some("no smaller levels (mipmaps): it will flicker from far away. Save it with them".into()); } None
+}
+/// Everything that is wrong with a mod, in words. known: when there is a game here
+pub fn check(m: &Mod, known: Option<&Known>) -> Vec<String> {
+    let mut l: Vec<String> = m.wrong.iter().map(|w| format!("{w}: not understood")).collect(); let files = |d: &str| { let mut l: Vec<PathBuf> = fs::read_dir(m.dir.join(d)).map_or(vec![], |d| d.flatten().map(|f| f.path()).collect()); l.sort(); l };
+    for f in files("textures") {
+        let (name, short) = (f.file_stem().map_or(String::new(), |n| n.to_string_lossy().into_owned()), f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())); if f.extension().is_none_or(|e| e != "dds") { l.push(format!("textures/{short}: left out, only .dds is read")); continue; }
+        match fs::read(&f) { Err(e) => l.push(format!("textures/{short}: {e}")), Ok(b) => if let Some(e) = texture(&name, &b) { l.push(format!("textures/{short}: {e}")); } else if let (Some(k), Ok(u)) = (known, Uid::from_str_radix(&name, 16)) { if !k.0.contains(&u) { l.push(format!("textures/{short}: the game has no texture with this number")); } } }
+    }
+    for f in files("cars") { let short = f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()); if f.extension().is_none_or(|e| !e.eq_ignore_ascii_case("car")) { if f.extension().is_some_and(|e| e == "specs") { if let Some(Err(e)) = crate::handling::Specs::beside(&f) { l.push(format!("cars/{e}")); } } else { l.push(format!("cars/{short}: left out, only .car and .specs are read")); } continue; } match carfile::open(&f) { Err(e) => l.push(format!("cars/{short}: {e}")), Ok(c) => if c.like != 0 && known.is_some_and(|k| !k.1.contains(&c.like)) { l.push(format!("cars/{short}: it should drive like car {}, which the game does not have", c.like)); } } }
+    let mut own: HashSet<u32> = m.cars.iter().map(|c| c.0).collect(); if let Some(k) = known { own.extend(&k.1); for c in m.handling.iter().filter_map(|c| c.car).filter(|c| !own.contains(c)) { l.push(format!("handling.txt: car {c} is neither in the game nor in this mod")); } }
+    if let Some(k) = known { for c in &m.handling { if let Some(p) = c.what.iter().find(|p| **p >= k.2) { l.push(format!("handling.txt: there is no p{p}, the last one is p{}", k.2.saturating_sub(1))); } } }
+    if m.textures + m.handling.len() + m.places.len() + m.cars.len() == 0 { l.push("nothing in it yet".into()); } l
+}
+
+fn known(game: &Path) -> Res<Known> { let mut most = 0; let g = data::garage(game)?; let mut t: HashSet<Uid> = data::map(game)?.textures.keys().copied().collect(); let cars: HashSet<u32> = g.list.iter().map(|i| i.id).filter(|i| *i < 10_000).collect(); for &c in &cars { if let Ok(c) = g.load(c, crate::cars::ALL) { most = most.max(c.drive.params.len()); t.extend(c.textures.iter().chain(&c.scratches).chain(&c.grime).map(|t| t.0)); } } Ok((t, cars, most)) }
+fn save(to: &Path, u: Uid, d: &Dds, look: bool) -> Res<()> { let bad = |e: std::io::Error| format!("{}: {e}", to.display()); fs::write(to.join(format!("{u:016x}.dds")), &d.bytes).map_err(bad)?; if look { if let Ok(p) = d.rgba() { fs::write(to.join(format!("{u:016x}.png")), png::write(&p)).map_err(bad)?; } } Ok(()) }
+fn model(l: &[Info], id: u32) -> String { l.iter().find(|i| i.id == id).map_or(String::new(), |i| i.model.clone()) }
+
+/// Does a folder, there or not yet, lie in another one
+fn within(to: &Path, home: &Path) -> bool { let Ok(home) = fs::canonicalize(home) else { return false }; let Ok(to) = std::path::absolute(to) else { return true }; to.ancestors().find_map(|a| fs::canonicalize(a).ok()).is_none_or(|a| a.starts_with(&home)) }
+/// words: what follows --mod
+pub fn run(words: &[String]) -> Res<()> {
+    let w: Vec<&str> = words.iter().map(|s| s.as_str()).collect(); let id = |s: &str| s.parse::<u32>().map_err(|_| format!("{s} is not the number of a car: --mod cars lists them"));
+    match w[..] {
+        ["new", name] => { let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; println!("{}\nPut things into it, see with --mod check whether they are right, then switch it on in the menu under Mods", d.display()); Ok(()) }
+        ["check", ref which @ ..] if which.len() < 2 => {
+            let l: Vec<Mod> = match which.first() { None => mods::all(), Some(n) => { let d = [Some(PathBuf::from(n)), mods::folder().map(|d| d.join(n))].into_iter().flatten().find(|d| d.join("mod.txt").is_file()).ok_or(format!("{n}: no folder with a mod.txt in it"))?; vec![Mod::read(&fs::canonicalize(&d).map_err(|e| e.to_string())?).ok_or(format!("{n}: cannot be read"))?] } };
+            if l.is_empty() { return Err("no mods here. --mod new NAME makes one".into()); } let known = data::find_game().map(|g| known(&g)).transpose()?; if known.is_none() { println!("The game was not found, so numbers of cars and textures are not checked"); }
+            let mut bad = 0; for m in &l { println!("{} ({}): {}", m.name, m.key, m.holds()); for (n, f) in &m.cars { println!("  car {n}: {}", carfile::title(f).unwrap_or_default()); } for e in check(m, known.as_ref()) { println!("  ! {e}"); bad += 1; } } if bad > 0 { Err(format!("{bad} to put right")) } else { println!("All right"); Ok(()) }
+        }
+        ["cars"] => { for i in &data::garage(&data::need_game()?)?.list { println!("{:5} {} {}", i.id, i.model, i.class); } Ok(()) }
+        ["handling", car] => {
+            let g = data::garage(&data::need_game()?)?; let c = g.load(id(car)?, 0)?; println!("# {car} {}: the names, then every number that is not 0", model(&g.list, id(car)?)); for (n, l) in NAMES { println!("{car} {n} {}", l.iter().filter_map(|&i| c.drive.params.get(i)).map(|x| format!("{x}")).collect::<Vec<_>>().join(" ")); }
+            for (i, x) in c.drive.params.iter().enumerate().filter(|p| *p.1 != 0.) { println!("{car} p{i} ={x}"); } Ok(())
+        }
+        ["textures", what, to, ref more @ ..] if more.is_empty() || more == ["png"] => {
+            let (game, look, to) = (data::need_game()?, !more.is_empty(), Path::new(to)); if within(to, &game) { return Err("not into the folder of the game: that one is only read".into()); } fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?; let mut n = 0;
+            if what == "city" { let m = data::map(&game)?; for (&u, &e) in &m.textures { save(to, u, &m.texture(e)?, look)?; n += 1; } } else { let c = data::garage(&game)?.load(id(what)?, crate::cars::ALL)?; for (u, d) in &c.textures { save(to, *u, d, look)?; n += 1; } }
+            println!("{n} pictures in {}\nThey belong to the game: change them for your mod, do not pass on the untouched ones", to.display()); Ok(())
+        }
+        _ => Err(HELP.into()),
+    }
+}
+
+#[cfg(test)] mod tests {
+    use super::*; use crate::mods::How;
+    fn dds(kind: &[u8; 4], w: u32, h: u32, mips: u32) -> Vec<u8> { let mut b = vec![0u8; 128]; b[..4].copy_from_slice(b"DDS "); b[12..16].copy_from_slice(&h.to_le_bytes()); b[16..20].copy_from_slice(&w.to_le_bytes()); b[28..32].copy_from_slice(&mips.to_le_bytes()); b[84..88].copy_from_slice(kind); let n: usize = (0..mips).map(|l| ((w >> l).max(1).div_ceil(4) * (h >> l).max(1).div_ceil(4)) as usize * if kind == b"DXT1" { 8 } else { 16 }).sum(); b.resize(128 + n, 0); b }
+    #[test] fn textures_of_a_mod() {
+        let n = "2698ee34af521200"; assert_eq!(texture(n, &dds(b"DXT1", 16, 8, 5)), None); assert_eq!(texture(n, &dds(b"DXT5", 64, 64, 7)), None);
+        for (n, b, say) in [("wall", dds(b"DXT1", 16, 16, 5), "name"), (n, dds(b"DXT3", 16, 16, 5), "DXT3"), (n, dds(b"DXT1", 16, 16, 1), "smaller"), (n, dds(b"DXT1", 18, 16, 5), "multiples"), (n, dds(b"DXT1", 16, 16, 5)[..200].to_vec(), "early"), (n, b"PNG".to_vec(), "DDS"), (n, dds(b"DXT1", 4, 4, 1)[..128].to_vec(), "early")] { assert!(texture(n, &b).unwrap().contains(say), "{say}"); }
+        let mut b = dds(b"DXT1", 16, 16, 5); for i in 0..128 { let was = b[i]; b[i] = 0xFF; let _ = texture(n, &b); b[i] = was; }
+    }
+    #[test] fn nothing_is_written_into_the_game() {
+        let d = std::env::temp_dir().join(format!("redsf-within-{}", std::process::id())); let game = d.join("The Game"); fs::create_dir_all(game.join("media")).unwrap(); fs::create_dir_all(d.join("The Game 2")).unwrap();
+        for (t, is) in [("The Game", true), ("The Game/new/deeper", true), ("The Game/media", true), ("The Game 2", false), ("The Game 2/../The Game/x", true), ("out", false), (".", false)] { assert_eq!(within(&d.join(t), &game), is, "{t}"); } fs::remove_dir_all(d).unwrap();
+    }
+    #[test] fn a_new_mod_is_right_once_something_is_in_it() {
+        let home = std::env::temp_dir().join(format!("redsf-sdk-{}", std::process::id())); let d = new(&home, "My mod").unwrap(); assert!(new(&home, "My mod").is_err()); for bad in ["", "../x", "a/b", "C:x", ".x", "x."] { assert!(new(&home, bad).is_err(), "{bad}"); }
+        let m = Mod::read(&d).unwrap(); assert_eq!((m.name.as_str(), m.wrong.len()), ("My mod", 0)); assert_eq!(check(&m, None), ["nothing in it yet"]);
+        // the examples count once the # in front is gone
+        for f in ["handling.txt", "places.txt"] { let t = fs::read_to_string(d.join(f)).unwrap(); let l: String = t.lines().filter_map(|l| l.strip_prefix("# ")).filter(|l| l.starts_with("62 ") || l.starts_with("*  ") || l.starts_with("Top ")).map(|l| format!("{l}\n")).collect(); fs::write(d.join(f), l).unwrap(); }
+        let m = Mod::read(&d).unwrap(); assert_eq!((m.handling.len(), m.places.len(), m.handling[0].how), (2, 1, How::Times)); assert!(check(&m, Some(&(HashSet::new(), HashSet::from([62]), 400))).is_empty()); assert_eq!(check(&m, Some(&(HashSet::new(), HashSet::new(), 400))).len(), 1);
+        fs::write(d.join("textures/2698ee34af521200.dds"), dds(b"DXT1", 16, 16, 5)).unwrap(); fs::write(d.join("textures/note.png"), "").unwrap(); fs::write(d.join("cars/x.car"), "x").unwrap(); let m = Mod::read(&d).unwrap(); assert_eq!((check(&m, None).len(), check(&m, Some(&(HashSet::new(), HashSet::from([62]), 400))).len()), (2, 3)); fs::remove_dir_all(home).unwrap();
+    }
+}

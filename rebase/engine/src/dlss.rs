@@ -45,7 +45,7 @@ fn level(scale: f64) -> i32 { if scale >= 0.99 { 5 } else if scale >= 0.62 { 2 }
     fn places() -> (PathBuf, PathBuf) { let to = std::env::temp_dir(); (crate::system::path(&[FILE]).and_then(|f| Some(f.parent()?.to_path_buf())).unwrap_or(to.clone()), to) }
     fn with<T>(f: impl FnOnce(*const u16, *const Info) -> T) -> T { let (from, to) = places(); let (from, to) = (wide(&from), wide(&to)); let list = [from.as_ptr()]; f(to.as_ptr(), &Info { paths: Paths { list: list.as_ptr(), n: 1 }, own: null(), log: Log { say: told, level: 1, only: true } }) }
     /// Is it worth asking: a GeForce, and the network's file
-    fn likely(vendor: u32) -> bool { tried() || vendor == NVIDIA && crate::system::path(&[FILE]).is_some() }
+    fn likely(vendor: u32) -> bool { !crate::safe::on() && (tried() || vendor == NVIDIA && crate::system::path(&[FILE]).is_some()) }
     fn tried() -> bool { std::env::var_os("DSF_DLSS").is_some() }
     /// What the card has to be opened with
     pub fn wants(vk: VkInstance, card: VkPhysicalDevice, vendor: u32) -> Vec<std::ffi::CString> {

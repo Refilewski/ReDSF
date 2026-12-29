@@ -4,6 +4,7 @@
 //!   check hits 62 FILES       blows against walls in such recordings, the game next to ours
 //!   check jump FILE and 12 numbers  onto the ramp truck and off it, the game next to ours: place and axes of the truck in the game
 //!   check track 62            measurements on a flat plane
+//!   check specs FOLDER         the handling made for cars of other games, against the maker's: NUMBER.specs of cars that the game has too
 //!   check city 62 1           15 minutes of random driving, seed 1
 //!   check turn 62 171         turns on a flat plane
 //!   check kerb 62             rocking on kerbs
@@ -45,6 +46,29 @@ fn run(c: &mut Vehicle, land: &dyn Land, s: f64, mut input: impl FnMut(f64) -> I
 }
 const NONE: Input = Input { gas: 0., brake: 0., steer: 0., hand: false, boost: false, ram: false };
 fn slide(c: &Vehicle) -> f64 { (c.vel[0] * c.x[0] + c.vel[2] * c.x[2]).atan2(c.speed()).abs() }
+
+/// Seconds from standing to 60 and to 100 mph on the speedometer, the top speed there in km/h, metres to stop from 60 mph, turning at full lock from 80 km/h in deg/s
+fn dash(d: &Drive) -> [f64; 5] {
+    let mut o = [0.; 5]; let mut c = Vehicle::new(d, &Flat); run(&mut c, &Flat, 2., |_| NONE, |_, _| {}); run(&mut c, &Flat, 60., |_| Input { gas: 1., ..NONE }, |s, k| for (i, v) in [60., 100.].into_iter().enumerate() { if o[i] == 0. && dsf::handling::shown(k.speed()) * 2.23694 >= v { o[i] = s; } }); o[2] = dsf::handling::shown(c.speed()) * 3.6;
+    let start = |v: f64| { let mut c = Vehicle::new(d, &Flat); run(&mut c, &Flat, 2., |_| NONE, |_, _| {}); c.vel = [0., 0., v]; c.rolling(v, 3); c };
+    let mut c = start(26.82); let from = c.pos[2]; run(&mut c, &Flat, 5., |_| Input { brake: 1., ..NONE }, |_, k| if o[3] == 0. && k.speed() < 0.1 { o[3] = k.pos[2] - from; }); let mut c = start(80. / 3.6); let mut n = 0.; run(&mut c, &Flat, 3., |_| Input { steer: 1., ..NONE }, |s, k| if s > 1.5 { o[4] += k.ang[1].abs() * D; n += 1.; }); o[4] /= n; o
+}
+/// dir: files NUMBER.specs with the real numbers of cars that the game has too (uni-ReDSF writes them; they come from another game, so they are not in the repository and test.py does not run this). Each is worked out without its own car being known and then held against the maker's numbers, and driven beside it
+fn specs(dir: &str) -> Res {
+    use dsf::handling::*; let g = dsf::data::garage(&dsf::data::need_game()?)?; let mut l: Vec<_> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "specs")).collect(); l.sort();
+    let what = [0usize, 1, 13, 16, 18, 42, 160, 298, 30, 32, 361, 366, 367, 368, 369, 276, 277, 278, 279]; let mut off: Vec<Vec<f64>> = vec![vec![]; what.len()]; let mut runs: Vec<[Vec<f64>; 5]> = vec![Default::default(); 2]; let mut wrong = 0;
+    for f in &l {
+        let Some(id) = f.file_stem().and_then(|n| n.to_str()).and_then(|n| n.parse::<u32>().ok()) else { continue }; let s = match Specs::beside(f) { Some(Ok(s)) => s, e => { println!("{id}: {e:?}"); wrong += 1; continue; } }; let own = g.load(id, 0)?.drive; if own.wheels.len() != 4 { continue; }
+        let fleet: Vec<_> = g.fleet().iter().filter(|c| c.0 != id && (c.1[0] - own.params[0]).abs() + (c.1[18] - own.params[18]).abs() > 1e-3).cloned().collect(); let under = nearest(&s, &fleet).ok_or("no car to stand on")?; let mut d = own.clone(); d.params = fleet.iter().find(|c| c.0 == under).unwrap().1.clone();
+        let z = |i: fn(f64, f64) -> f64, a: f64| own.wheels.iter().map(|w| w.0[2]).fold(a, i); let (a, b) = (z(f64::min, 99.), z(f64::max, -99.)); let plain = d.clone(); make(&s, &mut d.params, &fleet, b - a, (a + b) / 2., own.hub_y); if !d.params.iter().all(|x| x.is_finite()) { println!("{id}: a number without sense"); wrong += 1; continue; }
+        for (k, &i) in what.iter().enumerate() { let (x, y) = (d.params[i], own.params[i]); off[k].push(if i == 32 || i == 30 { x - y } else if y != 0. { x / y - 1. } else { 0. }); } let (x, y, n) = (dash(&d), dash(&own), dash(&plain)); let show = |v: [f64; 5]| v.map(|v| f1(v)).join(" ");
+        println!("{id:4} on {under:4}: worked out {} | the game {} | the car under it {} | real 0-60 {} 0-100 {}", show(x), show(y), show(n), f1(s.to_60.unwrap_or(0.)), f1(s.to_100.unwrap_or(0.))); for k in 0..5 { if y[k] > 0. && x[k] > 0. && n[k] > 0. { runs[0][k].push((x[k] / y[k] - 1.).abs()); runs[1][k].push((n[k] / y[k] - 1.).abs()); } else { println!("  {id}: run {k} did not end"); } }
+    }
+    let mid = |v: &[f64], q: f64| { let mut v = v.to_vec(); v.sort_by(f64::total_cmp); v.get(((v.len() as f64 - 1.) * q) as usize).copied().unwrap_or(0.) };
+    println!("numbers against the game's own: the middle, and how far off nine of ten are"); for (k, &i) in what.iter().enumerate() { let far: Vec<f64> = off[k].iter().map(|x| x.abs()).collect(); println!("  p{i}: {:+.3} {:.3}", mid(&off[k], 0.5), mid(&far, 0.9)); }
+    for (k, n) in ["0-60 mph", "0-100 mph", "top speed", "braking", "turning"].iter().enumerate() { println!("{n}: off by {:.1} % (nine of ten {:.1} %), without the conversion {:.1} % ({:.1} %)", 100. * mid(&runs[0][k], 0.5), 100. * mid(&runs[0][k], 0.9), 100. * mid(&runs[1][k], 0.5), 100. * mid(&runs[1][k], 0.9)); } println!("{} cars", runs[0][0].len()); Ok(wrong == 0)
+}
+fn f1(x: f64) -> String { f(x, 1) }
 
 fn track(d: &Drive) -> Res {
     let new = || { let mut c = Vehicle::new(d, &Flat); run(&mut c, &Flat, 2., |_| NONE, |_, _| {}); c };
@@ -575,6 +599,7 @@ fn main() {
         let game = data::need_game()?; let garage = data::garage(&game)?; let drive = |id| -> Result<Drive, String> { Ok(garage.load(id, 0)?.drive) }; let world = || -> Result<World, String> { Ok(World::new(nine(&data::map(&game)?)?)) };
         match arg(0) {
             "track" => track(&drive(id(1))?),
+            "specs" => specs(&a[1]),
             "city" => city(&drive(id(1))?, &world()?, arg(2).parse().unwrap_or(1)),
             "turn" => { for i in 1..a.len().max(2) { turns(id(i), garage.list.iter().find(|c| c.id == id(i)).map_or("", |c| c.class.as_str()), &drive(id(i))?); } Ok(true) }
             "kerb" => { let c = nine(&data::map(&game)?)?; let mins: Vec<P2> = c.iter().map(|c| c.min).collect(); kerb(&drive(id(1))?, &World::new(c), &mins) }

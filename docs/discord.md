@@ -11,6 +11,7 @@ Made on 2026-12-28 after the user's wishes: the roles, channels and tags below a
 | `#rules` | text | the four rules | staff |
 | `#announcements` | announcement | rare and important: a release, a film, a question to everybody | staff |
 | `#updates` | announcement | often and small: what was changed since the last release, new versions from GitHub | staff, webhook |
+| `#whats-new-ai` | text | what Claude is working on, in its own words, before it is released (the user, 2026-12-29); how: below, "The AI's channel" | Claude, staff |
 | `#download` | text | the files of the latest release; the bot reads them from GitHub, so after a release: `--send` | the bot |
 | `#faq` | text | questions people ask, one message each, from `faq.md` | the bot |
 | `#donate` | text | the Ko-fi link; a donation buys nothing | staff |
@@ -64,6 +65,10 @@ One application on Discord, **ReDSF**, for both: the MCP in `C:\discord-mcp` (ch
 - Findings: it takes only what is already public in `origin/main`, never the working copy. So the order is: write it down, commit, push, then the bot.
 - A batch: new posts whole, old posts put right in place, and one reply with "New or corrected". Its own messages only, and nobody is pinged.
 - `python tools/redsf_bot.py` shows the batch, `--send` sends it, `test` tries it without Discord. What was sent: `posted.json` beside the token. **Do not delete it**: without it the bot stops instead of posting twice.
+
+## The AI's channel
+
+`#whats-new-ai` (1587381981413380126), made on 2026-12-29 at the user's word: "there you will write what new things you do". After a finished task Claude posts one message there through the MCP (`messages_send`), in English, without asking each time. What was done, what was measured, what is not proven or missing, and that it is not in a release. It says openly that an AI writes. No pings, no names of private people, no links to what is not public, nothing of the game's files.
 
 ## Driver UI: what we have, what is missing
 

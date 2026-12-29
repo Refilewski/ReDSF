@@ -8,7 +8,7 @@ pub const NAMES: [(&str, &[usize]); 7] = [("mass", &[0, 15, 16, 17]), ("power", 
 /// car: None means all of them
 #[derive(Clone, PartialEq, Debug)] pub struct Change { pub car: Option<u32>, pub what: Vec<usize>, pub how: How, pub by: f64 }
 #[derive(Clone, PartialEq, Debug)] pub struct Spot { pub name: String, pub at: V3, pub heading: f64 }
-#[derive(Clone, Default, Debug)] pub struct Mod { /* the folder: this is what mods.txt remembers */ pub key: String, pub name: String, pub by: String, pub about: String, pub dir: PathBuf, pub textures: usize, pub handling: Vec<Change>, pub places: Vec<Spot>, /* lines that could not be read */ pub wrong: Vec<String> }
+#[derive(Clone, Default, Debug)] pub struct Mod { /* the folder: this is what mods.txt remembers */ pub key: String, pub name: String, pub by: String, pub about: String, pub dir: PathBuf, pub textures: usize, pub handling: Vec<Change>, pub places: Vec<Spot>, /* cars of its own (carfile.rs), each with its number */ pub cars: Vec<(u32, PathBuf)>, /* lines that could not be read */ pub wrong: Vec<String> }
 
 fn lines(t: &str) -> impl Iterator<Item = (usize, &str)> { t.trim_start_matches('\u{feff}').lines().enumerate().map(|(i, l)| (i + 1, l.split('#').next().unwrap_or("").trim())).filter(|l| !l.1.is_empty()) }
 /// "62 power *1.2", "* p298 =35": which car, what, how much
@@ -26,10 +26,16 @@ impl Mod {
         for (_, l) in lines(&head) { if let Some((k, v)) = l.split_once('=') { let v: String = v.trim().chars().take(120).collect(); match k.trim() { "name" if !v.is_empty() => m.name = v, "by" => m.by = v, "about" => m.about = v, _ => {} } } }
         for (n, l) in lines(&text("handling.txt").unwrap_or_default()) { match change(l) { Some(c) => m.handling.push(c), None => m.wrong.push(format!("handling.txt, line {n}")) } }
         for (n, l) in lines(&text("places.txt").unwrap_or_default()) { match spot(l) { Some(s) => m.places.push(s), None => m.wrong.push(format!("places.txt, line {n}")) } }
-        m.textures = fs::read_dir(dir.join("textures")).map_or(0, |d| d.flatten().filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("dds"))).count()); Some(m)
+        m.textures = fs::read_dir(dir.join("textures")).map_or(0, |d| d.flatten().filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("dds"))).count());
+        let mut cars: Vec<PathBuf> = fs::read_dir(dir.join("cars")).map_or(vec![], |d| d.flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("car"))).collect()); cars.sort(); for f in cars { let Some(n) = f.file_stem().and_then(|n| n.to_str()) else { continue }; m.cars.push((number(&m.key, n), f)); } Some(m)
     }
-    pub fn holds(&self) -> String { let some = |n: usize, one: &str, more: &str| match n { 0 => None, 1 => Some(format!("1 {one}")), n => Some(format!("{n} {more}")) }; let l: Vec<String> = [some(self.textures, "texture", "textures"), some(self.handling.len(), "change of driving", "changes of driving"), some(self.places.len(), "place", "places")].into_iter().flatten().collect(); if l.is_empty() { "Nothing in it".into() } else { l.join(", ") } }
+    pub fn holds(&self) -> String { let some = |n: usize, one: &str, more: &str| match n { 0 => None, 1 => Some(format!("1 {one}")), n => Some(format!("{n} {more}")) }; let l: Vec<String> = [some(self.textures, "texture", "textures"), some(self.handling.len(), "change of driving", "changes of driving"), some(self.places.len(), "place", "places"), some(self.cars.len(), "car", "cars")].into_iter().flatten().collect(); if l.is_empty() { "Nothing in it".into() } else { l.join(", ") } }
 }
+
+/// The number of a car in a mod: always the same for the same names, far above the numbers of the game (62 to 303), so films and handling.txt can name it
+fn number(key: &str, file: &str) -> u32 { 10_000 + format!("{key}/{file}").to_lowercase().bytes().fold(0x811C_9DC5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) % 50_000 }
+/// The car with this number, when one of the mods that are on has it
+pub fn car(id: u32) -> Option<&'static Path> { on().iter().rev().flat_map(|m| &m.cars).find(|c| c.0 == id).map(|c| c.1.as_path()) }
 
 /// DSF_MODS_DIR, or "mods" next to the program or above it
 pub fn folder() -> Option<PathBuf> { env::var_os("DSF_MODS_DIR").map(PathBuf::from).or_else(|| crate::data::own("mods").filter(|d| d.is_dir())).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("mods")).find(|d| d.is_dir())) }
@@ -59,6 +65,7 @@ pub fn tune(car: u32, d: &mut Drive) { for m in on() { apply(&m.handling, car, &
         assert_eq!(spot("Hill = 1 2 -3 90"), Some(Spot { name: "Hill".into(), at: [1., 2., -3.], heading: 90. })); for bad in ["Hill 1 2 3 4", "= 1 2 3 4", "Hill = 1 2 3", "Hill = 1 2 inf 4"] { assert!(spot(bad).is_none(), "{bad}"); }
         let mut p = vec![10.; 20]; apply(&[change("7 mass *2").unwrap(), change("8 power *3").unwrap(), change("* p1 5").unwrap(), change("* p500 *2").unwrap()], 7, &mut p); assert_eq!((p[0], p[15], p[17], p[18], p[1]), (20., 20., 20., 10., 15.));
     }
+    #[test] fn a_car_keeps_its_number() { let n = number("mazda", "rx-7"); assert_eq!(n, number("Mazda", "RX-7")); assert_ne!(n, number("mazda", "rx-8")); assert!((10_000..60_000).contains(&n)); }
     #[test] fn a_whole_mod() {
         let d = env::temp_dir().join(format!("redsf-mod-{}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(d.join("textures")).unwrap(); assert!(Mod::read(&d).is_none());
         fs::write(d.join("mod.txt"), "\u{feff}name = A test\r\nby=me # nobody\r\n").unwrap(); fs::write(d.join("handling.txt"), "# all\n* grip *1.1\nnonsense\n").unwrap(); fs::write(d.join("textures/0000000000000001.dds"), b"DDS ").unwrap();

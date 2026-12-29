@@ -37,7 +37,9 @@ fn crashed(now: &Path, since: SystemTime) -> Vec<PathBuf> {
     all.sort(); all.reverse(); all.retain(|p| fs::read(p).is_ok_and(|b| bad(&String::from_utf8_lossy(&b)))); all.truncate(REPORTS); all
 }
 /// Did this start end badly: a crash, a mistake, or a hang that never went on. A mistake that was caught does not count
-fn bad(t: &str) -> bool { let last = |w: &str| t.rfind(w); !t.contains(SENT) && (t.contains(log::STOPPED) || t.contains("  CRASH: ") || t.contains("  ended with a mistake: ") || last("  HANG: ").is_some_and(|h| last("  it goes on, after ").is_none_or(|g| g < h) && last("  ended").is_none_or(|e| e < h))) }
+fn bad(t: &str) -> bool { !t.contains(SENT) && broke(t) }
+/// The same, sent or not
+pub fn broke(t: &str) -> bool { let last = |w: &str| t.rfind(w); t.contains(log::STOPPED) || t.contains("  CRASH: ") || t.contains("  ended with a mistake: ") || last("  HANG: ").is_some_and(|h| last("  it goes on, after ").is_none_or(|g| g < h) && last("  ended").is_none_or(|e| e < h)) }
 fn told(f: &Path, what: &str) { if let Ok(mut f) = fs::File::options().append(true).open(f) { let _ = write!(f, "           {SENT}{what}\r\n"); } }
 
 /// The program has to stop now: sends the log of this start, when the user wants that. Give the answer to `wait`

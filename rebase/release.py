@@ -92,7 +92,7 @@ def pack(key, files):
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--others", type=Path); a = a.parse_args()
     subprocess.run(["pwsh", "-NoProfile", "-File", str(ENGINE / "build.ps1"), "-Public"], check=True)
-    pack("windows-x64", [("ReDSF.exe", checked(EXE)), ("SDL3.dll", (SDL / "SDL3.dll").read_bytes()), ("NRD.dll", checked(NRD)), ("nvngx_dlss.dll", dlss()), ("NVIDIA-LICENCE.txt", b"\n\n\n".join(f.stem.encode() + b"\n\n" + f.read_bytes() for f in NVIDIA))])
+    pack("windows-x64", [("ReDSF.exe", checked(EXE)), ("mod.bat", (HERE / "sdk/mod.bat").read_bytes()), ("SDL3.dll", (SDL / "SDL3.dll").read_bytes()), ("NRD.dll", checked(NRD)), ("nvngx_dlss.dll", dlss()), ("NVIDIA-LICENCE.txt", b"\n\n\n".join(f.stem.encode() + b"\n\n" + f.read_bytes() for f in NVIDIA))])
     for key in SYSTEMS:
         if a.others and key != "windows-x64" and (d := a.others / key).is_dir(): f = d / ("ReDSF.exe" if key.startswith("windows") else "ReDSF"); pack(key, [(f.name, checked(f))])
 

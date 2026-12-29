@@ -16,7 +16,7 @@ const uint NONE=0xFFFFFFFFu;
 
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Words { uint w[]; };
 struct Draw { uint material, first, move, count; };
-layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Draws { Draw d[]; };
+layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Draws { Draw d[]; };
 struct Piece { Words verts, index; Draws draws; uint cell, car; }; // car: its points are laid out in another way
 layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Pieces { Piece p[]; };
 struct Cell { uint top, walls; vec2 corner; }; // light maps
