@@ -54,6 +54,10 @@ Start it again: after a crash it asks whether to turn on safe options. They leav
 
 Only if you say yes. At the first start it asks, and "Send nothing" is chosen first; you can change it later under Esc, About. You can allow crash reports alone (the log of a start that ended badly, with the version and the system), or also a few numbers after a normal end: version, system, graphics card and driver, style and quality, size of the picture, minutes and fps. Folders, your user name and the name of the computer are taken out of the logs, and there is no number that stands for you or your computer. Details: https://github.com/Refilewski/ReDSF/blob/main/docs/telemetry.md
 
+### Does ReDSF update itself?
+
+From the version after 0.1.3 on, on Windows and Linux. At a start it asks GitHub whether there is a newer release, and the first screen asks you: Yes, No, or Never show again. Nothing is downloaded without a yes, and settings, saves and mods stay. GitHub sees your internet address, as with every visit; ReDSF sends nothing else for this. You can switch it off, or go back to the version before, under Esc, About. Where there is no finished build for your system (macOS), it only says that there is a new version on GitHub.
+
 ### Is it only the modern look?
 
 No. **Original** is meant to be the picture of 2011, **Console** brings back the colours and the film grain that the PC version came without, and **Modern** has ray-traced light and other times of day. You can switch between them while driving.

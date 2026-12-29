@@ -22,6 +22,7 @@ Another folder later: Esc, About, "Choose the folder of the game".
 {needs}
 There are no missions yet.
 ReDSF asks once whether it may send crash reports and a few numbers to its author. Without a yes it sends nothing; later: Esc, About.
+At a start it asks GitHub whether there is a newer version, and downloads it only after a yes. Off: Esc, About, "Look for new versions".
 For your own use only: do not publish it, sell it or use its code for something else (ReDSF-LICENCE.txt).
 When something is wrong: the folder "logs" beside the program has a file for every start.
 """

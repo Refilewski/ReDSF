@@ -132,6 +132,9 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 - **Icon and version**: `build.ps1` (rc.exe) and `build.rs`, from `docs/icon.ico`; `docs/logo.py` draws it.
 
 - **Crash reports and numbers** (`telemetry.rs`, the question: `Page::Tell`): only after a yes, to `#reports` on Discord: `telemetry.md`.
+- **New versions** (`update.rs`, the page: `Page::Update`; the user's wish of 2026-12-29): at every start of the window it asks GitHub for the latest release. When there is a newer one, the first screen asks once: Yes, No (chosen first, asks again at the next start), Never show again (`updates.txt`; back on under About, "Look for new versions"). Yes downloads the package of this system, checks size and SHA-256 against what GitHub says, unpacks it with the system's `tar`, changes the files and starts the new program. The old files go to `previous-version`; About, "Back to the version before" brings them back. Settings, saves and mods are not in a package and stay. When a file cannot be moved, all go back.
+  Only a word and a link to GitHub: no package for this system (macOS), built from the source (`Cargo.toml` above the program), the game inside, a folder that cannot be written. `ReDSF.exe --update [look | back]` does the same without the window. A release has to keep the names of `release.py`; pre-releases are not offered.
+  Tried on Windows by `check_update.py` with a made-up GitHub, also in the window. **Not tried**: a real release (0.1.3 has no updater, so the first one to be offered is the one after the next), Linux, a Mac. **Not there**: a signature of our own; whoever takes over the GitHub account could send out an update. Tests: `DSF_UPDATE` (another address), `DSF_UPDATE_PAGE` (pictures of the page).
 
 ## Build and code
 
