@@ -217,6 +217,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 # Part 3: the project
 
+- [x] **Release 0.1.5** published on 2026-12-29 as the latest, all four systems (run 52618064364 from bd6740a; Windows x64 built here from the commit after it, which only changes the build script and documents): horn and sirens, hints, glass, people, props and films in cutscenes, scripts of mods. `rust shift` still fails, `kerb` is still worse than its saved numbers
 - [x] **Release 0.1.4** published on 2026-12-29 as the latest, from ce81a0e, all four systems (run 52554117850): updater, guard against the crash at night (not proven), film engine. `rust shift` still fails, named in the notes. The shaders are no longer compiled on a Mac but on Windows with the Vulkan SDK (the user). The README has players first, developers below (the user). Not announced in `#announcements`
 - [x] **Release 0.1.3** published on 2026-12-29 as the latest, from 49c8509, all four systems (run 52489872222): pull request 4 written anew, cars of mods, repair for GeForce (not proven). `rust shift` still fails, named in the notes. Not announced in `#announcements`
 - [x] **Release 0.1.2 r1** published on 2026-12-28 as the latest, from 6c5f6f5, all four systems (run 52395658433), notes with what does not work, `rust shift` failing named in them. Not announced in `#announcements`
