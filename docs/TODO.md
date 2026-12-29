@@ -27,7 +27,7 @@ The one plan for ReDSF (the user, 2026-12-28). **What is still to be done stands
 
 **The films of 0.1.3** (2026-12-29) are finished, the user has not judged the second TikTok one and has published nothing (`film.md`).
 
-**To resume (2026-12-29, night):** the people of the cutscenes and the editor's page "Cars and people" are written and tested without a window (steps 4 to 6 of the film engine below), not committed. Next: scene 39 and the Bink parts over our picture, then sounds of the scenes; or red lights after the game (1, "Red lights").
+**To resume (2026-12-29, night):** the people of the cutscenes and the editor's page "Cars and people" are written and tested without a window (steps 4 to 6 of the film engine below), committed and pushed (6667440). Next: scene 39 and the Bink parts over our picture, then sounds of the scenes; or red lights after the game (1, "Red lights").
 
 **To resume (2026-12-29):** the cameras of the cutscenes are measured beside the running game and repaired (`film.md`, "The game's cutscenes"). Cars of a scene in modes 1 to 3 drive by themselves like in the game (`engine/src/follow.rs`). **Waiting: the reporter of issue 5 was asked on 2026-12-29 to try 0.1.4 (crash at night, in 1.1). Next:** the people of the story (step 6 below: models and skeletons are found). GPT also read Shift and missions in xob0t's notes; the new points stand in 1.4 and with the missions. All of that is committed and pushed (91984a0), and so are the updater (8f07d05) and the guard against the crash (3ef1a44), released as 0.1.4.
 

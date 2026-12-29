@@ -40,6 +40,7 @@ SOURCES = [  # forum, tag, document, chapter (as it begins; "A > B": B inside A)
     (CODE, "Files", "docs/FORMATS.md", "Roads for traffic", "Roads for traffic"),
     (CODE, "Files", "docs/FORMATS.md", "People", "People"),
     (CODE, "Files", "docs/FORMATS.md", "Animations", "Animations (AGRA)"),
+    (CODE, "Files", "docs/FORMATS.md", "Cutscenes", "Cutscenes: cutscenes.sp"),
     (CODE, "Interface", "docs/FORMATS.md", "Interface", "The interface: GUI_*.fchunk"),
     (CODE, "Interface", "docs/FORMATS.md", "Signs of a film token", "Signs of a film token"),
     (CODE, "Interface", "docs/FORMATS.md", "Streets of the minimap", "Streets of the minimap"),
