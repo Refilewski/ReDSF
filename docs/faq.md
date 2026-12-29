@@ -24,7 +24,7 @@ A newer graphics card than the original: Vulkan 1.3 with an up-to-date driver an
 
 ### Does it run on NVIDIA or Intel cards?
 
-It should, because it asks for nothing that belongs to one maker, but I have only AMD cards and have not seen it. The first report from a GeForce (RTX 5070, 0.1.2 r1) was a stop at the start in Modern; 0.1.3 has a repair for the likely cause, not tried on such a card yet. If you try it, please say how it went in the forum does-it-run, also when everything works.
+Yes, on the ones it was tried on: 0.1.3 ran on a GeForce RTX 4080 (Modern with ray tracing, 2560x1440, 90 fps) and on an Intel HD Graphics 630 (Original at the lowest quality, 1920x1080, 25 fps). An RTX 5070 stopped at the start with 0.1.2 r1; whether 0.1.3 repaired it is not known yet. If you try it, please say how it went in the forum does-it-run, also when everything works.
 
 ### Do I need a processor with AVX2?
 
@@ -32,7 +32,7 @@ No, any 64-bit processor should start it. It was not tried on an old one, so how
 
 ### Does it work on Linux?
 
-There is a Linux version since 0.1.2, for x64 and ARM64. So far it was tried only in Debian under WSL, where the processor draws, never on a real graphics card. White dots on the road were seen there.
+There is a Linux version since 0.1.2, for x64 and ARM64. 0.1.3 runs on a laptop with an Intel HD Graphics 630: 25 fps in Original at the lowest quality, 1920x1080. In Debian under WSL, where the processor draws, white dots were seen on the road.
 
 ### Will there be a macOS version?
 

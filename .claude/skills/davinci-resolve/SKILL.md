@@ -9,14 +9,16 @@ State, finished films and the user's songs: `docs/film.md`. Here is the order of
 
 ## 1. Before anything
 
-- **The user does two things only:** opens any project in Resolve and Workspace > Console (set to Lua). The Console may lie behind other windows. While a timeline is being built nobody clicks or plays in Resolve.
+- **The user does nothing** (2026-12-29): `start` opens Resolve, a new project and the Console by itself in about 15 s, `finish` saves, closes it and plays the film on the TV. Only if `start` fails: any project, Workspace > Console (Lua). Nobody clicks or plays in Resolve while a timeline is being built.
+- **Either Resolve or ReDSF, never both** (rule 12 of `AGENTS.md`), also not for a single picture.
+- **Never minimise Resolve or push its window off the screen** (tried 2026-12-29): minimised it hides the Console, off the screen it says "Your GPU memory is full" and refuses clips. Behind other windows is fine, `start` puts it there. That message can stay open: OK, `finish` or a restart, a new timeline name.
 - **Record first, open Resolve after that.** Resolve left in the background beside long recordings lost the graphics card once.
 - `state` tells whether the Console answers, which project and timeline are open. Never ask the user to click something that a tool can do.
 - The tools of a new MCP server appear only in a new session. Without them, the same from `rebase/film`: `python -c "import resolve_server as r; print(r.state())"` (`r.cut`, `r.render`, `r.rendering`, `r.ask` for a piece of Lua).
 
 | Tool of `dsf-resolve` | What it does |
 |---|---|
-| `start`, `state` | starts Resolve; project, timeline and every clip on it |
+| `start`, `finish`, `state` | opens Resolve ready to work; saves, closes and plays a film; project, timeline and every clip on it |
 | `cut` | clips in order on a **new** timeline of a project of its own, with grade, zoom, effects, captions, music. The user's open project is saved and left alone |
 | `look` | the timeline's picture at up to 6 seconds, with grades and captions. For questions while editing |
 | `render`, `rendering` | H.264 into `engine/films`; how far it is |
@@ -69,6 +71,11 @@ For a song that is not from the game: `python rebase/film/song.py song.wav --bea
 
 - **Calm** (user, 2026-12-27, after a wild edit of 147 cuts): no fast changes, slow comparisons (one line over the picture in 7 s), nothing played backwards. Start from `rebase/film/plans/calm.py`. The wild effects only when the user asks for them.
 - **The car hits nothing** (user, 2026-12-27): no other car, no wall, and it does not head for one. It drives nicely and drifts. The driver of `--drive` (`engine/src/pilot.rs`) sees to it; `--stills` names shots with a blow.
+- **Everything drawn is in the style of Driver: San Francisco, as so far** (user, 2026-12-29): captions, signs, icons, cards, thumbnails and transitions come from `captions.py` (slanted gold letters, our logo) and follow the game's own interface; no other fonts, colours or ready-made templates. The mood is Driver's: warm, hazy light, San Francisco, handsome cars, funk, soul and blues of the game's soundtrack.
+- **Show the whole engine, not only the news** (user, 2026-12-29, about the first TikTok film of 0.1.3: "kiepski", not all the new things in it): people should see what they install and what it can already do. Varied cars, places, weather, light and cameras; no two similar shots in a row.
+- **Made to reach many people** (user, 2026-12-29): the strongest moving picture and a true hook in the first second, on TikTok recorded upright, short shots, an end that leads into the beginning. Captions away from the edges, where TikTok has its buttons.
+- **Frames blended from 120 a second** (user, 2026-12-29: "remember it"), in every shot: `FPS = 120` and `--finish`; it leaves out scenes of `play(…)`, those have to be blended separately.
+- **The final edit is made in DaVinci Resolve** (user, 2026-12-29), not put together with ffmpeg alone.
 
 What the user said counts more than this list.
 
@@ -124,6 +131,7 @@ Resolve's own log: `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\logs\dav
 
 ## 7. Finishing
 
+0. Play the finished film for the user, unasked, on the TV: `python rebase/film/play_film.py film.mp4` takes the second screen, or the main one when there is no other (user, 2026-12-29).
 1. Send the small copy, name the length, the song and what you yourself find weak. Ask for a verdict, not for praise.
 2. In `docs/film.md`: the film, its plan, the user's verdict in their own words. A new trap goes into the table above.
 3. Broken and unfinished files of your own go to the Recycle Bin. `python tools/dev.py check`. Publishing a film is the user's decision.

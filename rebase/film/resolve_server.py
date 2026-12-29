@@ -1,7 +1,7 @@
 """MCP server dsf-resolve: DaVinci Resolve, also the free one, puts our recordings together.
 
 The free Resolve lets no program in from outside, its menu of scripts is empty since 21.1 and its Lua reads no files. What is left is its Console, where the user
-may type Lua: resolve_console.ps1 types there and reads the answers, the way a screen reader does. The user only opens it: any project, Workspace > Console.
+may type Lua: resolve_console.ps1 types there and reads the answers, the way a screen reader does. `start` opens it: a new project, Workspace > Console (resolve_open.ps1).
 Nothing is opened to the network and nothing is put into Resolve. The whole scripting interface is there (`run`); its description: C:/ProgramData/Blackmagic Design/
 DaVinci Resolve/Support/Developer/Scripting (README.md; in Lua with a colon: resolve:GetProjectManager()). Written for 21.2.2, 2026-12-27.
 """
@@ -130,11 +130,32 @@ for try = 1, 4 do if p:ExportCurrentFrameAsStill({word(str(f))}) then return end
     return out
 
 
-@server.tool("Starts DaVinci Resolve, if it does not run. The user opens a project and Workspace > Console; Resolve remembers it for the next time.", _read=False)
+def engine_runs(): return "redsf.exe" in subprocess.run(["tasklist", "/fi", "imagename eq ReDSF.exe"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.lower()
+
+
+@server.tool("Starts DaVinci Resolve and opens a new project and the Console by itself, in about 15 s, without mouse and keyboard; the window goes behind the others. Not while ReDSF runs: the card's memory is not enough for both.", _read=False)
 def start():
-    seen = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "Get-Process Resolve -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.MainWindowHandle }"], capture_output=True, text=True).stdout.split()
-    if any(h != "0" for h in seen): return state()  # one without a window is a leftover of an earlier run (seen 2026-12-27): a new one starts beside it
-    os.startfile(PROGRAM); return "Resolve is starting. The user opens a project and, when it is not there, Workspace > Console"
+    if engine_runs(): raise ValueError("ReDSF runs. Either Resolve or the engine, never both: end the engine first")
+    seen = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "Get-Process Resolve -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.MainWindowHandle }"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.split()
+    if not any(h != "0" for h in seen): os.startfile(PROGRAM)  # one without a window is a leftover of an earlier run (seen 2026-12-27): a new one starts beside it
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "resolve_open.ps1"), "open", time.strftime("ReDSF start %Y-%m-%d %H%M%S")], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=110, creationflags=0x08000000)
+    if r.returncode: raise ValueError((r.stderr or r.stdout).strip()[:600])
+    return state()
+
+
+@server.tool("Saves the open project and closes Resolve. Only when a project of ours is open (its name begins with ReDSF) and nothing is being drawn; plays a finished film of engine/films on the TV afterwards, when one is named.", _read=False, film=text("file in engine/films to play for the user, may be left out"))
+def finish(film=None):
+    to = media(film) if film else None
+    ask("""local m = resolve:GetProjectManager(); local p = m:GetCurrentProject(); if p:IsRenderingInProgress() then error("it still renders", 0) end
+if p:GetName():sub(1, 5) ~= "ReDSF" then error("the user's own project is open: " .. p:GetName() .. ". Resolve stays open", 0) end; if not m:SaveProject() then error("the project was not saved. Resolve stays open", 0) end""")
+    try: ask("resolve:Quit()", 5)
+    except ValueError: pass  # it closes before it answers
+    for _ in range(30):
+        if "resolve.exe" not in subprocess.run(["tasklist", "/fi", "imagename eq Resolve.exe"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.lower(): break
+        time.sleep(1)
+    else: raise ValueError("Resolve is still there after 30 s: it may ask something")
+    if to: import play_film; play_film.play(to)
+    return "saved and closed" + (f", {Path(to).name} plays" if to else "")
 
 
 if __name__ == "__main__": server.run()
