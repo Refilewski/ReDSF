@@ -58,13 +58,21 @@ impl Whole {
 
 /// How much coarser the two simpler shapes are [m]. A shape is used where this is less than a pixel
 const COARSE: [f32; 2] = [0.03, 0.08];
+/// A quick sum for the tables of points: the usual one of Rust guards against chosen keys and took most of the time of loading a car
+#[derive(Default, Clone, Copy)] struct Quick(u64);
+impl std::hash::Hasher for Quick {
+    fn write(&mut self, b: &[u8]) { for c in b.chunks(8) { let mut w = [0; 8]; w[..c.len()].copy_from_slice(c); self.write_u64(u64::from_le_bytes(w)); } }
+    fn write_u64(&mut self, x: u64) { self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x517C_C1B7_2722_0A95); }
+    fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
+}
+type Table<K> = std::collections::HashMap<K, u32, std::hash::BuildHasherDefault<Quick>>;
 /// The numbers of the points of one draw: equal points become one, and for the distance points that lie close together too. The points stay where they are, so a dent shows in every shape
 /// v: 9 numbers a point. own: what else has to be equal; side: what may not be mixed even from afar (panel, bones). first: number of the first point
 fn weave(v: &[u32], own: impl Fn(usize) -> [u32; 8], side: impl Fn(usize) -> u32, first: u32, index: &mut Vec<u32>) -> [(u32, u32); 3] {
-    use std::collections::HashMap; let n = v.len() / 9; let mut out = [(0, 0); 3]; let mut same: HashMap<([u32; 9], [u32; 8]), u32> = HashMap::with_capacity(n); let whole: Vec<u32> = (0..n).map(|i| *same.entry((v[i * 9..][..9].try_into().unwrap(), own(i))).or_insert(i as u32)).collect();
+    let n = v.len() / 9; let mut out = [(0, 0); 3]; let mut same: Table<([u32; 9], [u32; 8])> = Table::with_capacity_and_hasher(n, Default::default()); let whole: Vec<u32> = (0..n).map(|i| *same.entry((v[i * 9..][..9].try_into().unwrap(), own(i))).or_insert(i as u32)).collect();
     for (k, o) in out.iter_mut().enumerate() {
         let at = index.len() as u32; if k == 0 { index.extend(whole.iter().map(|i| i + first)); } else {
-            let size = COARSE[k - 1]; let mut near: HashMap<([i32; 3], [i8; 3], [i32; 2], u32), u32> = HashMap::new(); let to: Vec<u32> = (0..n).map(|i| { if whole[i] != i as u32 { return 0; } let p = &v[i * 9..][..9]; let f = |j: usize| f32::from_bits(p[j]); let uv = [p[6] & 65535, p[6] >> 16].map(|h| (crate::pack::from_half(h as u16) as f32 * 16.).floor() as i32); *near.entry((std::array::from_fn(|j| (f(j) / size).floor() as i32), std::array::from_fn(|j| (f(3 + j) * 1.5).round() as i8), uv, side(i))).or_insert(i as u32) }).collect();
+            let size = COARSE[k - 1]; let mut near: Table<([i32; 3], [i8; 3], [i32; 2], u32)> = Table::default(); let to: Vec<u32> = (0..n).map(|i| { if whole[i] != i as u32 { return 0; } let p = &v[i * 9..][..9]; let f = |j: usize| f32::from_bits(p[j]); let uv = [p[6] & 65535, p[6] >> 16].map(|h| (crate::pack::from_half(h as u16) as f32 * 16.).floor() as i32); *near.entry((std::array::from_fn(|j| (f(j) / size).floor() as i32), std::array::from_fn(|j| (f(3 + j) * 1.5).round() as i8), uv, side(i))).or_insert(i as u32) }).collect();
             for t in whole.chunks_exact(3) { let [a, b, c] = [0, 1, 2].map(|j| to[t[j] as usize]); if a != b && b != c && c != a { index.extend([a, b, c].map(|i| i + first)); } }
         }
         *o = (at, index.len() as u32 - at);
@@ -92,19 +100,24 @@ impl Model {
         let scratches = match &c.scratches { Some((u, t)) => { let more = crate::mods::texture(*u).or_else(|| dir.as_ref().and_then(|d| crate::hd::read(d, *u))); let t = more.as_ref().unwrap_or(t); Some(Arc::new(match if t.mips() > 1 { Image::compressed(t, false)? } else { None } { Some(t) => t, None => { let i = t.rgba()?; Image::picture(i.w, i.h, &i.px, RGBA8, true)? } })) } None => None };
         let grime = match &c.grime { Some((_, t)) if t.mips() > 1 => Image::compressed(t, false)?.map(Arc::new), Some((_, t)) => { let i = t.rgba()?; Some(Arc::new(Image::picture(i.w, i.h, &i.px, RGBA8, true)?)) } None => None };
         let mut order: Vec<_> = c.materials.iter().map(|m| (match m.kind { Kind::Paint => 0, Kind::Glass => 1, Kind::Decal => 3, _ => 2 }, m)).collect(); order.sort_by_key(|m| match m.0 { 3 => 1, 1 => 2, _ => 0 }); let cabin = order.iter().map(|m| m.1.inside).collect(); // transparent ones last
-        let (mut data, mut draws, mut materials, mut solid, mut whole) = (vec![], vec![], vec![], 0, vec![]); let (mut index, mut lods) = (vec![], vec![]); let wheels = c.drive.wheels.len() as u32; let rim = c.rim(); let wide = (c.drive.max[0] - c.drive.min[0]) / 2.; // the parts: body, wheels, panels
+        let (mut data, mut draws, mut materials, mut solid, mut whole) = (vec![], vec![], vec![], 0, vec![]); let (mut index, mut lods, mut first) = (vec![], vec![], 0u32); let wheels = c.drive.wheels.len() as u32; let rim = c.rim(); let wide = (c.drive.max[0] - c.drive.min[0]) / 2.; // the parts: body, wheels, panels
         for (i, (prog, m)) in order.into_iter().enumerate() {
             for &(wheel, from, count) in &m.groups {
                 let mut piles: Vec<(u32, Whole)> = vec![]; let new = || Whole { verts: vec![], bend: vec![], glass: prog == 1 };
                 if wheel >= 0 { let mut w = new(); w.verts.extend(&m.verts[from as usize * 9..(from + count) as usize * 9]); piles.push((wheel as u32 + 1, w)); } else { let held = rim.as_ref().map(|r| r.own(&m.verts[..count as usize * 9])); for t in (0..count as usize).step_by(3) { // each loose panel on its own
                     let b = m.bend[t].part; let k = if b == NONE && held.as_ref().is_some_and(|h| h[t / 3]) { wheels + 1 + c.panels.len() as u32 } else if b == NONE { 0 } else { wheels + 1 + b as u32 }; let j = piles.iter().position(|p| p.0 == k).unwrap_or_else(|| { piles.push((k, new())); piles.len() - 1 }); piles[j].1.verts.extend(&m.verts[t * 9..t * 9 + 27]); piles[j].1.bend.extend(&m.bend[t..t + 3]);
                 } }
-                for (part, w) in piles { draws.push(Draw { material: i as u32, first: (data.len() / 36) as u32, part, count: w.verts.len() as u32 / 9 }); let v = w.points(&[], wide); let b = |i: usize| w.bend.get(i); lods.push(weave(&v, |i| b(i).map_or([0; 8], |b| { let (p, t) = (b.to.map(f32::to_bits), b.turn.map(f32::to_bits)); [p[0], p[1], p[2], t[0], t[1], t[2], t[3], b.panel as u32] }), |i| b(i).map_or(0, |b| b.panel as u32), (data.len() / 36) as u32, &mut index)); data.extend(bytes(&v)); whole.push(w); }
+                for (part, w) in piles { draws.push(Draw { material: i as u32, first, part, count: w.verts.len() as u32 / 9 }); first += w.verts.len() as u32 / 9; whole.push(w); }
             }
             if prog == 0 || prog == 2 { solid = draws.len(); }
             materials.push(Material { tex: m.tex.map_or(!0, |t| textures[t].tex), prog, packed: m.packed as u32, inside: m.inside as u32, spec: [m.spec as f32, m.spec_power as f32, match m.mask { Mask::Green => 1., Mask::Alpha => 2., Mask::None => 0. }, 0.], reflect: f3([m.reflect, m.f0, m.fresnel]),
                 push: if m.inside { 0.06 } else if prog == 3 { -0.004 } else { 0. }, base: f3(m.colour), lamp: (m.kind == Kind::Lights) as u32, shine: m.shine.map(|x| x as f32), sharp: [m.sharp.0 as f32, m.sharp.1 as f32, match m.sharp.2 { Mask::Green => 1., Mask::Alpha => 2., Mask::None => 0. }, (m.kind == Kind::Chrome) as u32 as f32], filters: match m.filter { (0 | 1, ..) => 4, (a, true, _) => crate::city::sampler(a), (a, ..) => crate::city::sampler(a) + 2 }, sharper: m.filter.2, c2: [0.; 3], cell: 0, c3: [0.; 3], marks: !0, paint: [0.; 4], coat: [0.; 4], soil: [0.; 4], grime: !0 }); // interior 6 cm farther, decals 4 mm closer
         }
+        // the points and their numbers: every draw by itself, on four threads
+        let turn = std::sync::atomic::AtomicUsize::new(0); let mut woven: Vec<_> = std::thread::scope(|s| { let work = || { let mut out = vec![]; loop { let k = turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed); let Some(w) = whole.get(k) else { return out }; let v = w.points(&[], wide); let b = |i: usize| w.bend.get(i); let mut own = vec![];
+            let l = weave(&v, |i| b(i).map_or([0; 8], |b| { let (p, t) = (b.to.map(f32::to_bits), b.turn.map(f32::to_bits)); [p[0], p[1], p[2], t[0], t[1], t[2], t[3], b.panel as u32] }), |i| b(i).map_or(0, |b| b.panel as u32), draws[k].first, &mut own); out.push((k, v, l, own)); } };
+            let all: Vec<_> = (0..4).map(|_| s.spawn(work)).collect(); all.into_iter().flat_map(|t| t.join().expect("the points of a car")).collect() });
+        woven.sort_by_key(|w| w.0); for (_, v, l, own) in woven { let from = index.len() as u32; lods.push(l.map(|(at, n)| (at + from, n))); index.extend(own); data.extend(bytes(&v)); }
         data.resize(data.len().next_multiple_of(16), 0); let a = data.len() as u64; data.extend(bytes(&draws)); if materials.len() > 64 { return Err(format!("{} materials in a car, there is room for 64", materials.len())); }
         let mut own = vec![]; for k in 0..=wheels + 1 + c.panels.len() as u32 { let d: Vec<Draw> = draws[..solid].iter().filter(|d| d.part == k).copied().collect(); if !d.is_empty() { own.push((k, data.len() as u64, d.clone())); data.extend(bytes(&d)); } }
         let low = data.len() as u64; data.extend(bytes(&c.shade)); let numbers = data.len() as u64; data.extend(bytes(&index)); let points = c.shade.len() as u32 / 3;

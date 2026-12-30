@@ -414,7 +414,9 @@ impl V {
 }
 
 /// A sign of the game as a picture. reach: how far it goes from its middle, in units of its model
-#[derive(Clone)] pub struct Emblem { pub image: crate::png::Image, pub reach: f64 }
+#[derive(Clone)] pub struct Emblem { pub image: crate::png::Image, pub reach: f64, pub veil: Option<Veil> }
+/// The second layer of the big sign, 5.6 cm before it (hotspot.matxml): it draws what is behind it once more, bent by waves, with specks and a pale blue below. corners: three for each triangle, place (y up), colour and place on the pictures; pictures: colour, waves, specks
+#[derive(Clone)] pub struct Veil { pub corners: Vec<[f32; 8]>, pub pictures: [crate::png::Image; 3] }
 /// The game's two signs of a film token, over the street and on the small map (289 and 290 in targetstyles.lua): flat models with coloured corners
 const TOKENS: [Uid; 2] = [0x2D48F77060211210, 0x2D48F8737A211210];
 pub fn emblems(game: &Path) -> Res<[Emblem; 2]> {
@@ -422,16 +424,18 @@ pub fn emblems(game: &Path) -> Res<[Emblem; 2]> {
     guarded("The signs of a token", || {
         for e in root(&p)? {
             if e.kid(&p, "NONR")?.is_none() { continue; } let l = Library::read(&p, e)?; if TOKENS.iter().any(|t| !l.parts.contains_key(t)) { continue; } let (mut pictures, mut laid) = (HashMap::new(), HashMap::new());
-            e.walk(&p, "TEXC", &mut |t| { pictures.insert(u64_(&t.down(&p, &["UIDC"])?.read(&p)?, 0), t.down(&p, &["DXTC"])?); Ok(()) })?; e.walk(&p, "MACO", &mut |m| { let (_, uid, _, v) = material(&p, m)?; laid.insert(uid, v.get("g_texDiffuseMap").map_or(0, |v| u64_(&v.1, 0))); Ok(()) })?;
+            e.walk(&p, "TEXC", &mut |t| { pictures.insert(u64_(&t.down(&p, &["UIDC"])?.read(&p)?, 0), t.down(&p, &["DXTC"])?); Ok(()) })?; e.walk(&p, "MACO", &mut |m| { let (_, uid, _, v) = material(&p, m)?; laid.insert(uid, ["g_texDiffuseMap", "g_texNormalTex", "g_texNoiseTex"].map(|n| v.get(n).map_or(0, |v| u64_(&v.1, 0)))); Ok(()) })?;
             let one = |uid: &Uid| -> Res<Emblem> {
-                let (mut all, mut reach) = (vec![], 0f64);
+                let (mut all, mut reach, mut veil) = (vec![], 0f64, None);
                 for s in l.parts[uid].subs.iter().filter_map(|u| l.subs.get(u)) {
                     let v = l.vbs.get(&s.vb).ok_or("no corners")?; let [at, tint, uv] = [POSITION, COLOUR, UV0].map(|k| v.attr(k)); let (Some(at), Some(tint), Some(uv)) = (at, tint, uv) else { return Err("other corners than expected".into()) };
                     let threes: Vec<[crate::canvas::Corner; 3]> = l.ibs.get(&s.ib).ok_or("no triangles")?[s.first..s.first + s.count].chunks_exact(3).map(|t| [0, 1, 2].map(|k| { let n = s.base + t[k] as usize; let (a, c, u) = (at.get(n), tint.get(n), uv.get(n)); ([a[0] as f64, a[1] as f64], c.map(|x| x / 255.), [u[0] as f64, u[1] as f64]) })).collect();
-                    let deep = l.ibs[&s.ib][s.first..s.first + s.count].iter().map(|t| at.get(s.base + *t as usize)[2]).sum::<f32>() / s.count.max(1) as f32; if deep < -0.01 { continue; } /* a dark cloth with soft edges, 8 cm behind the big sign: in the running original nothing dark is seen around it (2026-12-30) */ for c in threes.iter().flatten() { reach = reach.max(c.0[0].abs()).max(c.0[1].abs()); }
-                    let pic = match laid.get(&s.material).and_then(|t| pictures.get(t)) { Some(t) => Some(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?), None => None }; all.push((deep, (threes, pic)));
+                    let deep = l.ibs[&s.ib][s.first..s.first + s.count].iter().map(|t| at.get(s.base + *t as usize)[2]).sum::<f32>() / s.count.max(1) as f32; if deep < -0.01 {
+                        if let Some(names) = laid.get(&s.material) { let mut out = vec![]; for n in names { let t = pictures.get(n).ok_or("a picture of the veil is missing")?; out.push(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?); } if let Ok(pictures) = out.try_into() { veil = Some(Veil { corners: threes.iter().flatten().map(|(p, c, t)| [p[0] as f32, p[1] as f32, c[0], c[1], c[2], c[3], t[0] as f32, t[1] as f32]).collect(), pictures }); } } continue;
+                    } for c in threes.iter().flatten() { reach = reach.max(c.0[0].abs()).max(c.0[1].abs()); }
+                    let pic = match laid.get(&s.material).and_then(|t| pictures.get(&t[0])) { Some(t) => Some(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?), None => None }; all.push((deep, (threes, pic)));
                 }
-                all.sort_by(|a, b| a.0.total_cmp(&b.0)); let all: Vec<_> = all.into_iter().map(|a| a.1).collect(); Ok(Emblem { image: crate::canvas::models(256, reach, &all), reach })
+                all.sort_by(|a, b| a.0.total_cmp(&b.0)); let all: Vec<_> = all.into_iter().map(|a| a.1).collect(); Ok(Emblem { image: crate::canvas::models(256, reach, &all), reach, veil })
             }; return Ok([one(&TOKENS[0])?, one(&TOKENS[1])?]);
         } Err("they are not there".into())
     })

@@ -28,6 +28,12 @@ impl Solid {
         let d = [x - self.c[0], -self.c[1], z - self.c[2]]; let (mut lo, mut hi) = (-1e9f64, 1e9f64);
         for k in 0..3 { let (n, h) = (self.ax[k], self.h[k]); let at = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]; if n[1].abs() < 1e-6 { if at.abs() > h { return None; } continue; } let (a, b) = ((-h - at) / n[1], (h - at) / n[1]); lo = lo.max(a.min(b)); hi = hi.min(a.max(b)); } (lo < hi).then_some((lo, hi))
     }
+    /// How far a ball of radius r rolls along a line (d: 1 m long) until it touches. None: not within `long`, or it touches from the start
+    fn stops(&self, from: V3, d: V3, long: f64, r: f64) -> Option<f64> {
+        let q = sub(from, self.c); let (at, by) = (self.ax.map(|a| dot(q, a)), self.ax.map(|a| dot(d, a))); let mut t = 0.;
+        for _ in 0..64 { let off = [0, 1, 2].map(|k| ((at[k] + by[k] * t).abs() - self.h[k]).max(0.)); let gap = len(off) - r; if gap < 1e-3 { return (t > 0.).then_some(t); } t += gap; if t >= long { return None; } }
+        Some(t)
+    }
     /// Is it in the way of something between two heights, at a place at its edge? A leaning box is not a column: under the ends of bridges lie blocks 30 m thick whose top is the road itself, and the sides of tunnels lean over it
     pub fn blocks(&self, x: f64, z: f64, floor: f64, roof: f64) -> bool {
         if self.hi < floor || self.lo > roof { return false; } if self.ax.iter().any(|a| a[1].abs() > 0.9999) { return true; } let (dx, dz) = (self.c[0] - x, self.c[2] - z); let l = dx.hypot(dz).max(1e-6);
@@ -51,6 +57,8 @@ pub trait Land {
     fn shore(&self, _x: f64, _z: f64) -> V3 { [0.; 3] }
     /// How fast the ground at this place and height moves by itself: the deck of a truck
     fn moves(&self, _x: f64, _z: f64, _h: f64) -> V3 { [0.; 3] }
+    /// How far a ball of 1 m gets from one point towards another until a box stops it; what stops it within the first metre does not count (0x7B5350)
+    fn hit(&self, _from: V3, _to: V3) -> Option<f64> { None }
     /// Is there something narrow to drive onto near the car: then its whole underside is looked at, not only the corners
     fn narrow(&self) -> bool { false }
 }
@@ -142,6 +150,11 @@ impl Land for World {
             if h <= top && best.is_none_or(|q| h > q.h) && inside(&b.hull, x, z) { best = Some(Surface { h, n, kind: -1 }); }
         }
         best
+    }
+    fn hit(&self, from: V3, to: V3) -> Option<f64> {
+        let way = sub(to, from); let long = len(way); if !(1e-5..=300.).contains(&long) { return None; } let d = mulk(way, 1. / long); let mut best = long; let n = (way[0].hypot(way[2]) / BOX_CELL).ceil().max(1.);
+        for i in 0..n as usize { let p = add(from, way, (i as f64 + 0.5) / n); for b in self.solids(p[0], p[2], 1. + BOX_CELL / 2.) { if let Some(t) = b.stops(from, d, best, 1.) { if t > 1. { best = t; } } } }
+        (best < long).then_some(best)
     }
     fn known(&self, x: f64, z: f64) -> bool { let mut any = false; self.surfaces(x, z, |_| any = true); any }
     /// GRTD walls are almost vertical (n.y = 0.1), so their upper part overlaps what is behind them

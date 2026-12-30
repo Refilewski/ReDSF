@@ -55,6 +55,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | How many people by the place: the game's own table of 32 x 32 densities times the area of the pavement near | program and measured 2026-12-30 at 11 places: pavement the same to 1 m², people within 2 at nine of them, 33 to 205 | `WORLD.md`, "Traffic and people" |
 | People keep apart on the pavement | measured 2026-12-30: in the game 2 pairs below 0.6 m among 1950 people seen, both passing each other head-on; ours 0 among 5948 (586 before). How ours give way is our own | `WORLD.md` |
 | Shift at the street rises on the way back too, and stays 3 m above the ground (0x7B61B0) | measured 2026-12-30 (`pair.py shift shift-back`) and read; what is left: `TODO.md`, 1.1 | `compare.md` |
+| Shift at the street: the eye goes under decks (0x7B56C0, 0x7B5350: a ball of 1 m, not a line) | measured 2026-12-30 at five decks: height 0.01 to 0.02 m apart on the average at four of them (2.5 m and at most 6.3 m before, at the lowest one), 0.33 m at the fifth; `check decks` | `compare.md`, "Under decks" |
 | The eye of Shift: how fast its rings turn, their sizes and brightness at each height; the turning ring of the interface (`zap_reticule`) | rings recorded in the running game 2026-12-30: 0.1 rad/s in both (the game at 60 pictures a second), the change of the height at most 0.0006 of the way apart; the ring of the interface from its file, not recorded | `WORLD.md`, "Shift" |
 
 ## Cameras
@@ -119,6 +120,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 |---|---|---|
 | 130 film tokens and 10 garages at their places, prices, which cars each garage sells | files | `WORLD.md`, "Tokens, garages, money, the map" |
 | Signs of the tokens over the street and on the map, the panel with its bar, the 13 titles | files and program | `WORLD.md`, the same chapter |
+| The sign's second layer: smears, blue splashes, specks; clear when nearer than 4.5 m | files (material and mesh), its movement and the clearness measured in the running game 2026-12-30; the look compared side by side, not by numbers | `WORLD.md`, the same chapter |
 | Money for drifts, jumps, overtaking, near misses, boost, turns and rolls | program | `WORLD.md`, the same chapter |
 
 ## Sound and music

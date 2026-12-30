@@ -52,6 +52,7 @@ loading | chargement | lädt | caricamento | загрузка | cargando | wczyt
 Building the city | Construction de la ville | Die Stadt wird gebaut | Costruzione della città | Построение города | Construyendo la ciudad | Budowanie miasta
 Reading the ground | Lecture du sol | Der Boden wird gelesen | Lettura del terreno | Чтение поверхности | Leyendo el suelo | Wczytywanie podłoża
 Getting the car ready | Préparation de la voiture | Das Auto wird vorbereitet | Preparazione dell'auto | Подготовка машины | Preparando el coche | Przygotowanie samochodu
+Taking pictures of the cars, only this once | Photos des voitures, une seule fois | Die Autos werden fotografiert, nur dieses eine Mal | Foto delle auto, solo questa volta | Съёмка машин, только один раз | Fotos de los coches, solo esta vez | Robienie zdjęć samochodów, tylko ten jeden raz
 Letting the traffic out | Mise en route de la circulation | Der Verkehr rollt an | Avvio del traffico | Запуск уличного движения | Soltando el tráfico | Wypuszczanie ruchu na ulice
 
 # Words of many rows

@@ -556,7 +556,9 @@ chase +0x4a4 escapeCountdown
 0x7B7330 shift.roundCorner ; the eye round it, at most 3 m a step
 0x7B7960 shift.noCorner ; when it does not turn round it
 0x7D15A0 cityLock.walls ; the walls of the districts that are not open yet
-0x7B56C0 shift.rays ; lowers the eye under decks and ceilings (ours does not)
+0x7B56C0 shift.rays ; how high the eye may be under a deck: balls rolled from the middle to the eye, and straight up over the eye to 12.5 m; a third one from behind a car longer than 6 m (not in ours)
+0x7B5350 shift.ball ; (from, to, less, out, how many, not nearer than, mask, radius): a ball of 1 m, the first hit further than 1 m, 0.1 m lower
+0x7B6170 shift.liftSpeed ; 0.07 of the way in each step, up and down
 0x5B9340 shift.eyeOffWalls
 0x5B0A90 camera.chaseStep ; +0x4F0 +0x514 shock, +0x588 direction, +0x5DC sway, +0x5F4 look, +0x610 stick out, +0x614 slack
 0x5B5C60 camera.eyeBlow ; function 12 of the class: a blow, half of it for the head

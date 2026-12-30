@@ -80,6 +80,10 @@ Read on 2026-12-29 by GPT (Codex) in the game's own scripts and in our database,
 **Lost:** only by the time limit, when there is one. It begins with the first progress, not with the sign, and stops when the progress is gone. After the loss about 600 steps to try again.
 **Won:** 1000, 1000, 3000, 5000, 10,000, 15,000, 20,000 and 30,000 for chapters 0 to 7, only the first time; the count and the unlocking of abilities also only then. The reward is shown after 2 s and goes after 5.
 
+**Read again on 2026-12-30** (Timmy, the user's ChatGPT; checked by Claude): the scripts' own table has exactly 80 dares, 49 stunts and 31 of speed, by chapter 0 to 7: 1, 11, 12, 12, 12, 12, 12, 8. The game's own `goalsystem.lua`, run alone, does what "Run" says: after A, B, C a break of A leads back to A and clears B and C, and meeting all again counts once.
+A timer has two meanings: a limit after which the dare is lost, or (`timerComplete`) how long something must be held. Do not take every timer for a limit.
+A jump is the straight distance from the take-off, begins only when the car stands upright enough (its up points up by at least 0.5) and is told from 1 m on; 3 m more in one step end it (0x787DC0). Jumping off a car asks for more than 22.5 m/s of the own speed and more than 13.5 m/s against that car (0x7896F0); a dare sets the second to 10 (0x78B650). m/s after the program, not measured.
+
 | Kind | What counts |
 |---|---|
 | Jump, one | metres of this jump and what landing has credited since the start, whole metres rounded down; only after landing |

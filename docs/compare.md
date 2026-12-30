@@ -98,6 +98,19 @@ Shift, four flights, the same evening:
 
 **Past houses** (2026-12-30): the game holds the middle of the picture 3 m inside of the outline of the roads (0x7C0500, 0x7DD430) and turns the eye round the corner that hides it (0x7B7330). Ours does the same now; sideways and ahead 0.2 to 1.0 m apart on the average (at most 2.4). **One flight still differs by 20 m, and by luck:** on the hill, straight on into an edge. The game stops the flight when an edge takes more than 0.39 m of one step (0x7C0180, 0.15 squared metres). There ours lost 0.40 m and stood still for a moment, the game about 0.26 m and flew on: it depends on where within a step the edge is met.
 
+**Under decks** (2026-12-30; the function found by Timmy, the user's ChatGPT, the rest by Claude): the game rolls a ball of 1 m from 2 m over the middle towards the eye, and from the height of the middle straight up over the eye, to 12.5 m above it. What it touches first, less 0.1 m, is how high the eye may be; the height goes 0.07 of the way there in each step (0x7B6170), and the lift of a flight falls away. 3 m above the ground count more than a deck. As a line instead of a ball the eye was exactly 1 m too high.
+The same flight (up, 0.6 s ahead, 1 s back) in both, height of the eye after the way up:
+
+| Place | Clearance | Apart on average | At most |
+|---|---|---|---|
+| (-816, 1823) | 5.8 m | 0.01 m (whole eye 2.51 before) | 0.25 m (6.28 before) |
+| (923, -3718) | 6.8 m | 0.01 m | 0.25 m |
+| (-1627, 727) | 7.0 m | 0.02 m | 0.33 m |
+| (1345, -3603) | 7.5 m | 0.01 m | 0.15 m |
+| (-3033, -2541) | 7.9 m | 0.33 m | 2.89 m: the game's deck reaches about 5 m further than our boxes |
+
+Two more places could not be tried (the car rolled away). Without the game: `check decks`, 153 places with something over the eye (`decks list` prints them for a flight in the game).
+
 An earlier sentence here said "at most 0.5 % of the height"; that holds only for the average of the high flights. At street height the eye was 4 m and 8 deg off until 2026-12-30: the edge of the roads, which only the game kept (above). The angle of view agrees except in the first step (60 deg in the game, ours already 90); the lean had the opposite sign in the two columns of the table until 2026-12-30 (only in the script, the picture always leaned the right way). Not in the MCP server and not in `check_bridge.py` yet.
 
 ## Things on the street (2026-12-28)

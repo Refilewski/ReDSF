@@ -27,8 +27,10 @@ const IN: f64 = 2.5; const EDGE: f64 = 1.5; const ROUND: f64 = 3.; const NEAR: f
 pub const TURN: f64 = 0.12 * 0.12 * 120.; const LEAN: f64 = 0.2;
 /// The camera goes in steps of 1/120 s. In each it gathers GAIN (`MomentumMultiplier` 3) of the speed, or keeps 0.95 of it once nobody steers; the eye goes 0.05 of the way to where it belongs, and looks at the place in the middle itself. All of it confirmed on recordings of the running game (2026-12-28, `compare/`, tests `shift` and so on)
 const TICK: f64 = 1. / 120.; const GAIN: f64 = 3. / 120.; const LOSE: f64 = 0.05; const EYE: f64 = 0.05;
-/// A flight ahead at the street lifts the eye by so many metres for each m/s, gathered with SOON of the way in each step (0x7B61B0; SOON fitted to the recording, within 0.12 m). A change of height goes CLIMB of the way in each step
-const LIFT: f64 = 0.12; const SOON: f64 = 0.08; const CLIMB: f64 = 10. / 120.;
+/// A flight ahead at the street lifts the eye by so many metres for each m/s, gathered with SOON of the way in each step (0x7B61B0, 0x7B6170). A change of height goes CLIMB of the way in each step
+const LIFT: f64 = 0.12; const SOON: f64 = 0.07; const CLIMB: f64 = 10. / 120.;
+/// The looks for a deck begin so far past the place in the middle, as seen from the eye (0xF2E060 + 0.2)
+const AHEAD: f64 = 1.2;
 /// Higher up the ground under the middle is followed with so much of the way in each step, and where there is none the last height stays (0x7C0E00)
 const CALM: f64 = 0.01;
 /// On the way up from the street the eye follows the height only so fast until it is halfway to the second one (measured 0.024-0.026 instead of 0.05 a step; the game does it with the ground under the eye, 0x7B61B0)
@@ -98,6 +100,12 @@ impl Shift {
     /// Street lift must clear the ground by 3 m even in reverse (0x7B61B0).
     fn minimum(&self, land: &dyn Land, p: V3) -> f64 {
         land.ground(p[0], p[2], self.spot[1] + 1.).map_or(self.spot[1], |g| g.h) + 3.
+    }
+    /// How high over the place in the middle the eye may be at the street, when a deck is over it or between it and that place (0x7B56C0). Not built: its third look, from behind the car that was left, which counts only for cars longer than 6 m
+    fn capped(&self, rise: f64, land: &dyn Land) -> Option<f64> {
+        if self.level != 0 || self.low() <= 0.5 { return None; } let h = self.hold?; let e = add(self.late?, [0., 1., 0.], rise); let floor = self.minimum(land, e) - 3.;
+        let y = h[1] + norm(sub(h, e))[1] * AHEAD; let look = |from: V3, to: V3| land.hit(from, to).map(|t| add(from, norm(sub(to, from)), t)[1] - 0.1).filter(|y| *y > floor).map(|at| at - y);
+        [look([h[0], y + 2., h[2]], e), look([e[0], y, e[2]], [e[0], e[1] + 12.5, e[2]])].into_iter().flatten().min_by(f64::total_cmp)
     }
     /// The eye as it is shown comes after the real one, so that it swings into a turn
     fn trail(&mut self, land: &dyn Land) {
@@ -184,7 +192,7 @@ impl Shift {
         } else if let Some(h) = &mut self.hold { *h = add(*h, way, 1.); if !self.follow { if low > 0.5 { if let Some(g) = land.ground(h[0], h[2], h[1] + 2.) { h[1] = g.h; } } else if let Some(g) = land.ground(h[0], h[2], h[1] + 25.) { h[1] += (g.h - h[1]) * CALM; } } }
         let (aside, on) = ((self.go[0] * x[0] + self.go[1] * x[2]) / most, self.go[0] * z[0] + self.go[1] * z[2]);
         let yaw = wrap(self.yaw + hand); if self.aim.is_none() { let by = aside * look * TURN * self.free() * dt; if by.abs() > hand.abs() { self.round(by - hand); } if self.yaw != yaw && self.hidden(roads) { self.yaw = yaw; } } let fast = self.go[0].hypot(self.go[1]) >= 1.; self.bank += (if fast { LEAN * aside * low } else { 0. } - self.bank) * EYE;
-        let rise = LIFT * (on * look).abs() * low; /* it rises on the way back too: 0x416220 takes the sign away, measured with pair.py shift shift-back */ self.soar += (2. * rise - self.soar) * SOON; self.lift = rise.min(self.soar);
+        let rise = LIFT * (on * look).abs() * low; /* it rises on the way back too: 0x416220 takes the sign away, measured with pair.py shift shift-back */ let cap = self.capped(rise, land); self.soar += (cap.map_or(2. * rise, |c| c - LEVELS[0].up) - self.soar) * SOON; self.lift = if cap.is_some() { 0. } else { rise }.min(self.soar);
         if self.stage == Stage::Above && self.level == 0 && rank(self.up) < 1.2 { if let (Some(r), Some(h)) = (roads, self.hold) { self.behind(h, r, land); self.spot = h; self.settle(); self.trail(land); if self.up == goal && (rank(self.shown()) - rank(goal)).abs() < 0.1 { self.there = true; } return; } } self.edge = None;
         for k in [0, 2] { self.eye[k] = clamp(self.eye[k], -8000., 8000.); } let e = self.eye; let under = self.place(land).or_else(|| if low > 0.5 { land.ground(e[0], e[2], self.floor + self.up - 0.4).or_else(|| land.ground(e[0], e[2], 1e4)).map(|g| g.h) } else { Some(self.hold.unwrap_or(self.spot)[1]) /* so high over the place in the middle, not over what lies under the eye */ }).unwrap_or(if low > 0.5 { self.floor } else { 0. }).max(0.);
         let soon = if low > 0.5 { land.ground(e[0] + self.go[0] * 0.09, e[2] + self.go[1] * 0.09, self.floor + self.up).map_or(under, |g| g.h.max(under)) } else { under }; self.floor += (soon - self.floor) * (1. - (-dt * mix(1.5, if soon > self.floor { 14. } else { 7. }, low)).exp()); let on = add([e[0], self.floor, e[2]], z, 22.); let rise = land.ground(on[0], on[2], self.floor + 9.).map_or(0., |g| clamp(((g.h - self.floor) / 22.).atan(), -0.4, 0.4)); self.lean += (rise - self.lean) * (1. - (-dt * 3.).exp());

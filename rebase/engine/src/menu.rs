@@ -58,9 +58,9 @@ const START: usize = 8; // gaps above the first screen's own rows, for the name
 const FIRST: f64 = 132.; const STEP: f64 = 28.; const TALL: f64 = 504.; const WIDE: f64 = 468.; const LEFT: f64 = 40.; // in units of a screen 720 high
 /// Rows end at END, values at VEND, whatever the leaning edge of the panel does; from VALUE on a click changes a value; BAR: the line of a slider, from where, how long
 const END: f64 = 456.; const VEND: f64 = END - 18.; const VALUE: f64 = 262.; const BAR: (f64, f64) = (VALUE + 16., VEND - VALUE - 16.);
-pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, /* the user's own badges for this window: how many times the game's size, and the thread that still reads them */ large: (usize, Option<std::thread::JoinHandle<Result<dsf::png::Image, String>>>), icons: Option<Image>, /* the name in its two sizes: on the first screen, at the top of the menu */ logos: [Option<Logo>; 2], asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
+pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, /* the user's own badges for this window: how many times the game's size, and the thread that still reads them */ large: (usize, Option<std::thread::JoinHandle<Result<dsf::png::Image, String>>>), icons: Option<Image>, /* the thread that reads them: width, height, pixels */ reading: Option<std::thread::JoinHandle<Result<(usize, usize, Vec<u8>), String>>>, /* the name in its two sizes: on the first screen, at the top of the menu */ logos: [Option<Logo>; 2], asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
 impl Menu {
-    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, large: (0, None), white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, logos: [None, None], asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
+    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, large: (0, None), white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, reading: None, logos: [None, None], asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
     /// Draws the name anew for another size of the window. Before `draw`, outside of drawing
     pub fn ready(&mut self, size: (i32, i32)) -> Result<(), String> { if !self.open { return Ok(()); } let i = match self.page { Page::Start => 0, Page::Main => 1, _ => return Ok(()) }; let tall = NAME[i] * unit(size); if self.logos[i].as_ref().is_none_or(|l| !l.suits(tall)) { self.logos[i] = Some(Logo::new(tall)?); } Ok(()) }
     /// A sharper sheet of the makers' badges, when the user has one: `badges.png` among the program's own files, the game's sheet (1024 x 500) made larger, everything at its old place.
@@ -71,12 +71,19 @@ impl Menu {
             let p = std::fs::read(&f).map_err(|e| e.to_string()).and_then(|b| dsf::png::read(&b))?; if p.w < w || (p.w * h).abs_diff(p.h * w) > p.w { return Err(format!("{} x {} is not {w} x {h} made larger", p.w, p.h)); } let k = k.min(p.w / w); Ok(p.smaller(w * k, h * k)) })); } }
         if self.large.1.as_ref().is_some_and(|t| wait || t.is_finished()) { match self.large.1.take().map(|t| t.join()) { Some(Ok(Ok(p))) => self.badges = Image::picture(p.w, p.h, &premultiplied(&p.px), RGBA8, false)?, Some(Ok(Err(e))) => dsf::log::note(&format!("badges.png: {e}")), _ => {} } } Ok(())
     }
-    /// While cars are being chosen, now and then: takes the small pictures from the disk. When there are none yet, another copy of the program makes them, for about half a minute
-    pub fn fetch(&mut self, cars: &[data::Name]) {
-        if self.icons.is_some() || !self.cars() { return; } let Some(f) = icons::file(cars) else { return };
-        if let Ok(b) = std::fs::read(&f) { if let Ok(p) = dsf::png::read(&b) { self.icons = Image::picture(p.w, p.h, &premultiplied(&p.px), RGBA8, true).ok(); } }
-        else if !self.asked { self.asked = true; if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).arg("--icons").spawn(); } }
+    /// Now and then: the small pictures of the cars are read from the disk on a thread of their own, as soon as they are there, and go to the card when cars are being chosen. wait: at once, for a picture.
+    /// Without a file of them, or with a broken one, another copy of the program makes them (`Game::pictures` was cut off)
+    pub fn fetch(&mut self, cars: &[data::Name], wait: bool) {
+        if self.icons.is_some() || self.asked && self.reading.is_none() && !self.cars() { return; } let Some(f) = icons::file(cars) else { return };
+        if self.reading.is_none() { match std::fs::metadata(&f) {
+            Ok(m) if m.len() == 0 => return, // none are wanted
+            Ok(_) => { let (w, h) = (icons::ROW * icons::W, cars.len().div_ceil(icons::ROW) * icons::H); self.reading = Some(std::thread::spawn(move || std::fs::read(&f).map_err(|e| e.to_string()).and_then(|b| dsf::png::read(&b)).and_then(|p| if (p.w, p.h) == (w, h) { Ok((w, h, premultiplied(&p.px))) } else { Err(format!("{} x {} is not {w} x {h}", p.w, p.h)) }))); }
+            Err(_) => { if self.cars() { self.take(); } return; }
+        } }
+        if !self.cars() || !wait && !self.reading.as_ref().is_some_and(|r| r.is_finished()) { return; }
+        match self.reading.take().map(|r| r.join()) { Some(Ok(Ok((w, h, px)))) => self.icons = Image::picture(w, h, &px, RGBA8, true).map_err(|e| dsf::log::note(&format!("the pictures of the cars: {e}"))).ok(), Some(Ok(Err(e))) => { if !self.asked { dsf::log::note(&format!("the pictures of the cars: {e}")); } self.take(); } _ => {} }
     }
+    fn take(&mut self) { if !self.asked { self.asked = true; if let Some(Err(e)) = std::env::current_exe().ok().map(|exe| std::process::Command::new(exe).arg("--icons").spawn()) { dsf::log::note(&format!("the pictures of the cars: {e}")); } } }
     /// The first screen of the program, with the city behind it
     pub fn begin(&mut self) { (self.open, self.page, self.at, self.top) = (true, Page::Start, 0, None); self.before.clear(); self.go(Page::Start, &[]); self.before.clear(); self.at = START; }
     /// Is the program still at its first screen: then the camera looks at the city, except while a car is being chosen
