@@ -1,0 +1,11 @@
+# Hold the nose against the wall for ten seconds.
+size 320x180
+style look=original
+people 0
+traffic 0
+long 11
+at -417.39,1980.2,209.1
+car 62
+0.5 gas 1
+10.5 gas 0
+10.5 want damage = 0

@@ -1,0 +1,11 @@
+# Approach the same wall at about 50 km/h.
+size 320x180
+style look=original
+people 0
+traffic 0
+long 4
+at -412.25,1989.42,209.1
+car 62
+0.5 gas 1
+2.0 want speed > 40
+3.9 want damage > 0

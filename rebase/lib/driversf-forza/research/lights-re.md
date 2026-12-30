@@ -473,3 +473,180 @@ Sheet of the frames with the lamp boxes and numbers: attached to the PR
   dumps on a ported car's front and rear (TraceStartSeconds timed to its phases).
 - Which colour pass (0 or 1) the game picks at which settings was not traced; both have the
   same emission.
+
+## 6. Free-roam headlight toggle (`mod_headlights.cpp`, Part of #122)
+
+Confirmed-static disassembly of `Driver.exe` PC 1.04 supporting `tools/asi/src/mod_headlights.cpp`.
+
+### `GameVehicle::setLights` and `Lights::setLights` (confirmed-static)
+
+`GameVehicleResource.setLights` (`0x00652810`, Lua binding) resolves the named light mask via
+`0x0063ED00` (`"Headlights"` → bit 0 = `1`) and calls `GameVehicle::setLights` at `0x006528C2`:
+
+```text
+void __thiscall GameVehicle::setLights(GameVehicle* gv, uint32_t target, uint32_t mask, uint32_t on)
+  VA: 0x008D0470 (ret 0x0C); Lua calls with target = 3 (vehicle + linked trailer)
+  - If target == 3 and [gv + 0x574] != nullptr and [trailer + 0x75] != 0:
+      calls 0x008CECD0([trailer + 4], mask, on) to update linked trailer lights.
+  - Updates cached light mask at [gv + 0x530]:
+      cached = (cached & ~mask) | (on ? mask : 0)
+  - Loads Lights* at [gv + 0x55C] (same object as [physics_vehicle + 0x12E0]).
+  - If Lights* != nullptr and mask != 0x1FFF:
+      calls Lights::setLights (0x008E7AD0, __thiscall, ret 8):
+        updates live mask [lights + 0x220], re-evaluates all lamps whose type table
+        (0x00E3A998) includes mask (types 0x01, 0x0B, 0x1D for bit 0), marks dirty
+        bits at [lights + 0x224], and triggers smooth fade via 0x008E64F0.
+```
+
+Calling `0x008D0470(gv, 3, 1, new_on)` instead of `0x008E7AD0` alone keeps `[gv + 0x530]`
+synchronised with `[lights + 0x220]` (so lights rebuilds at `0x008E8140` / `0x008E8436` preserve
+the toggled state), updates linked trailers, and drives `mod_popup_lamps.cpp` (`0x0087D7F3` reads
+`[lights + 0x220] & 1` on the next `0x0087D540` tick).
+
+Exhaustive audit of all 18 callers of `0x008E7AD0` (`0x008CED05`, `0x008D04D0`, `0x008D1CC6`,
+`0x008D1CF0`, `0x008D3FA6..0x008D40FD`, `0x008D8A1E`, `0x008D8A46`, `0x008E7BDC`, `0x008E7DB9`,
+`0x008E8190`, `0x008E8470`): init/reset only sets `DaytimeRunning` (mask `4`), indicators only
+touch bits `3` and `4` (masks `8` and `0x10`), and rebuilds restore all bits from the saved mask.
+Nothing in free-roam driving clears `Headlights` (bit 0).
+
+### Local player vehicle lookup and driving-state guards (confirmed-static)
+
+`0x00538270` (120 Hz fixed-timestep simulation tick, vtable `0x00DE3254` slot `+0x08`) calls
+`PlayerController::Update` (`0x007A88E0`) at **`0x00538570`** (`ECX = [Engine + 0x688]`, original
+bytes `E8 6B 03 27 00`) on the simulation thread. Inside `0x007A88E0`, the engine checks player
+ownership and reads `Vehicle_Accelerate` (`0x4C`), `Vehicle_Reverse` (`0x4F`), `Vehicle_Steer`
+(`0x49`), `Vehicle_HandBrake` (`0x4E`), and `Vehicle_Horn` (`0x51`) before calling `0x008CEC20`
+(at `0x007A8AC6`) on `GameVehicle*`. (Note: `0x008CEC50` → `0x008DBC00` is a ~25 Hz sub-step
+accumulator check `dt_accum > 0.04`, not an ownership flag, so it is intentionally not used to
+gate key presses.)
+
+Engine pointers (`Engine = *(uint8_t**)0x00FE7228`) checked by `mod_headlights.cpp`:
+
+| Subsystem | Pointer / Address | Field & active-driving requirement | Evidence |
+| --- | --- | --- | --- |
+| Time manager | `[Engine + 0xCC]` | `u8 [+0x188] == 0` (simulation not paused) | `0x0053A7E0`, `0x00797520` |
+| Sim speed | `float [0x00F2D3F0]` | `> 0.0f` (`simulation.pause()` writes `0.0f`) | `0x00647230` → `0x0079DAE0` |
+| GameStatus | `[Engine + 0x578]` | `u8 [+0x44] == 0` (`simulationPaused == false`) | `0x0062A4B0` (`setSimulationPaused`) |
+| ReplaySystem | `[Engine + 0x22C]` | `u32 [+0x4E588] != 2` (`!IsPlayingBack()`) | `0x00646360`, `0x00538291` |
+| Local player count | `[Engine + 0x744]` | `*(i32*)count > 0` | `0x007A8916..0x007A8934` |
+| ZapController | `[Engine + 0x678]` | `i32 [+0x3B0] == 0` and `i32 [+0x3B4] == 0` (`getZapLevel(0) == 0`, not shifting) | `0x0065F020`, `0x007BAA80/90` |
+| LocalPlayerMgr | `[Engine + 0x568]` | bucket 0 (`+0x1D0`) node with `u32 [+8] == 0`: `u8 [+0x21] == 0` (`inZap`) and `u8 [+0x29] == 0` (`showingEndScreen`) | `0x00629D60`, `0x00629EE0`, `0x0062A350` |
+| PlayerController | `[Engine + 0x688]` | `u8 [+0x54A] == 0` (not locked/cutscene), `[+0x520] != 0` and `[+0x530] != 0` (driving ActionMap active) | `0x007A8962..0x007A89AB` |
+| PlayerVehicleMgr | `[Engine + 0x684]` | `u32 [+0x688] == 0` (in vehicle; `2` = none), `GameVehicle* gv = [+0x678] != 0` | `0x007A7650`, `0x007A7340` |
+| GameVehicle | `gv` | `u32 [+0x554] == 1` (player-controlled), `[+0x55C] != 0` (`Lights*` present) | `0x007A8A6A`, `0x008D04BC` |
+| Window focus | `GetForegroundWindow()` | window PID == `GetCurrentProcessId()` | Win32 |
+
+Because `0x00538270` stops stepping while paused (Main Menu, Pause Menu, Garage), a second 5-byte
+call hook at **`0x005988BD`** (`call 0x00852F10`, `InputMgr::Update`, original bytes
+`E8 4E A6 2B 00`, runs every rendered frame regardless of pause state) sets an atomic flag whenever
+the simulation is paused or the game window is unfocused. On the first driving tick after resuming,
+`mod_headlights.cpp` latches the current key/button states without firing so holding the bind across
+pause/Shift/Alt-Tab never misfires.
+
+### `InputMgr` layout and controller state (confirmed-static)
+
+`InputMgr` (`[Engine + 0x68]`, initialised at `0x00853268`, polled at `0x00852F10`):
+
+- `+0x04`: `u8 initialized`
+- `+0x08`: `HWND game_hwnd`
+- `+0x348`: 1 DirectInput gamepad slot (size `0x16C`, count `u16 [+0x654] <= 1`; polled by `0x00854680`):
+  - `+0xA8`: `u8 active`
+  - `+0xEC..+0x10B`: `u8 rgbButtons[32]` (`& 0x80` when pressed, `0x008548C5`)
+  - `+0x10C..+0x10F`: `u8 pov0_up/down/left/right` (`rgdwPOV[0]` == `0`, `18000`, `27000`, `9000`, `0x008547DF..0x00854818`)
+- `+0x4B4`: 1 XInput gamepad slot (size `0x174`, count `u16 [+0x656] <= 1`; polled by `0x008564E0` via `XINPUT1_3.dll` ordinal 2 at `0x00B72ED2`):
+  - `+0x18`: `u16 XINPUT_GAMEPAD.wButtons`
+  - `+0x1A` / `+0x1B`: `u8 bLeftTrigger` / `u8 bRightTrigger`
+  - `+0x28`: `u32 last_error` (`0 == ERROR_SUCCESS`, connected)
+  - `+0xAC`: `u32 active` (`!= 0`, `0x00852F6B`)
+
+`mod_headlights.cpp` reads DSF's already-polled XInput and DirectInput slots directly (with a
+1 Hz-throttled lazy `XInputGetState` fallback across ports 0..3 if DSF's XInput slot 0 is
+inactive, never calling `LoadLibraryA` inside `DllMain`).
+
+### Default PC control map audit (`media/defaultInputControlSet*.txt`)
+
+| Input | File | Used while driving / camera / jukebox | Default chosen & reason |
+| --- | --- | --- | --- |
+| Keyboard | `defaultInputControlSet1.txt` | Arrows (drive), `Space` (handbrake), `H` (horn), `LShift` (Shift), `LAlt` (ram), `LCtrl` (boost), `Tab` (minimap), `` ` `` (focus), `A`/`D`/`S` (camera look), `B` (camera), `Q`/`E`/`W` (jukebox), `X`/`Z`/`C`/`V` (car/zap swap), `Enter` (trunk), `Esc` (pause), `M` (player list) | **`L`** — completely unbound in Simulation and Visuals (only `Scroll_Stick_Right` in Frontend menus, where the toggle is inactive), clear of WASD rebinds, mnemonic for Lights. |
+| Controller (Preset 1, default) | `defaultInputControlSet2.txt` | `RT`/`LT` (gas/brake), `LS` (steer/boost), `LS` click (horn), `RS` (camera), `RS` click (look back/action), `A` (ability/trunk), `B` (handbrake), `X` (focus/swap), `Y` (Shift/minimap), `LB` (ram), `RB` (Zap return/cam), `Start` (pause), `Back` (camera), `DPadLeft/Right/Down` (jukebox prev/next/pause) | **`DPadUp`** — the sole face/dpad/shoulder button completely unbound while driving on default Preset 1 (`Zap_ActiveVehicle_One` is Shift-only), and maps uniformly to POV 0 Up (`+0x10C`) on DirectInput gamepads. (On Preset 2, `defaultInputControlSet3.txt`, `DPadUp` is `Focus`; players on Preset 2 can rebind `pad=LB+DPadUp` or any chord in `dsfcars.ini`.) |
+
+### In-game verification (confirmed-runtime)
+
+Two headless VM runs (`vm1-20261221-175611` and `vm1-20261221-180018`) on `MAZ_RX7_97` (ID 1,
+FH1 pop-up car) and vanilla `241` (RUF CTR YellowBird, regular `0x1D` headlamps), overriding
+`[headlights] key=E` for `run-test.ps1`'s `-MenuKeys` table:
+
+- Driving toggle ON lights both cars' headlamps and raises `MAZ_RX7_97`'s pop-up pods cleanly
+  via `mod_popup_lamps.cpp`; driving toggle OFF dims both cars' headlamps and stows the pods
+  flush (`dsfcars.log`: exactly 4 toggle events per run, ON then OFF on each car).
+- Pressing the toggle key inside the Pause Menu (`Esc`) or inside Shift (`LShift`, verified by
+  `localPlayer.inZap=true` → `false` in `Driver.log`) produced zero toggle events and zero
+  misfires upon resuming driving.
+
+## 7. Frame render-pass order, `SortMode`, depth-in-alpha (`T#3.a`), and soft particles (`#910`)
+
+Confirmed-static disassembly of `Driver.exe` PC 1.04 and `media/SfxParticles.fchunk` explaining
+how DSF orders opaque geometry, transparent vehicle glass/lamps, and soft particles (tyre smoke).
+
+### Render targets and pass execution order (confirmed-static)
+
+`RenderMgr` (`[Engine + 0x14]`, `0x00698240..0x006983B0`) creates the scene render targets:
+
+- `[RenderMgr + 0x24]` (`GetRT_24` `0x00697C80`), `+0x28`, `+0x2C`, and `+0x30` all alias the
+  **same** full-resolution `A16B16G16R16F` Main Scene HDR target (`T#3`).
+- `[RenderMgr + 0x34]` (`GetRT_34` `0x00697CC0`) is a separate **quarter-resolution** (`W >> 2`,
+  `H >> 2`, `0x006982FF..0x00698302`) particle accumulation target.
+
+The view constructor (`0x006BFEF8..0x006C0688`) registers render passes by numeric pass ID, and
+`0x006C1780` packs each draw's 64-bit sort key with `pass_id` (`& 0x7F`) in bits 57–63 and
+`SortMode` (`& 3`) in bits 55–56 (MARP type 10 loaded into `[MaterialPass + 0x14]` at
+`0x00BBA419..0x00BBA435`; `0x006C1EC0`: `0` = opaque front-to-back with shader batching,
+`1` = transparent back-to-front via `0xFFFF - depth`, `2` = transparent front-to-back,
+`3` = sequential counter):
+
+| Pass ID | Target | `MODL` / queue (`0x006C2625..0x006C275D`) | Engine param block & render states | Role |
+| --- | --- | --- | --- | --- |
+| `0x4A` | `GetRT_24` (`T#3`) | Opaque (`extra & 2 == 0`, e.g. `0x5`, `SortMode = 0`) | Default (`0x01D46B38`): `rs_colorwriteenable = 0xF` (**RGBA**) | Draws opaque world & vehicles (`GLOBAL_Chassis`, `*_Lights`, `FORZA_LampBacking`, `FORZA_Decal`, `FORZA_Trim`, `FORZA_Dashboard`). Every vanilla opaque shader writes **`oC0.w = 1.0 - clipPos.z / clipPos.w`** (`GeneralFunctions.hlsl:352`) into **`T#3.a`**. |
+| `0x50` | `GetRT_30` (same `T#3`) | Transparent (`extra & 2 != 0`, e.g. `0x7`, `SortMode = 1`, priority `9`) | `[view + 0x144]` (`0x006C0631..0x006C066D`): `rs_alphablendenable = 1`, **`rs_colorwriteenable = 7` (RGB only)**, `g_zBufferTexture = T#3` | Draws transparent vehicle surfaces (`GLOBAL_Glass`, `GLOBAL_Wheel_Blur_SpokeDisc`, `FORZA_LensMultiply`, `FORZA_LensReflect`, `FORZA_LampCover`, `FORZA_LampGlass`) **before** particles while hardware-masking alpha writes so **`T#3.a` is never modified**. |
+| `0x51` | `GetRT_34` (¼-res particle RT) | Particles (`eax == 2`, priority `8`; `0x00522C60` → `0x00520F60`) | `[view + 0x148]` (`0x006C05B1..0x006C0682`): `rs_alphablendenable = 1`, `rs_srcblendalpha = ZERO`, `rs_destblendalpha = INVSRCALPHA` (`particles.a *= 1 - srcA`), **`rs_zwriteenable = 0`**, **`rs_ztestenable = 0`**, **`g_zBufferTexture = GetRT_24` (`T#3`)** (`0x00521A45` → `0x0053AC20`) | Draws tyre smoke and other soft particles with no hardware Z-test, performing all depth testing and soft fading in the pixel shader against `T#3.a`. |
+| Post | `T#6` | `PostProcessCombinerPixel.hlsl` (`C0305A02`) | `g_samAlpha = T#3`, `g_samParticles = GetRT_34` | Composites `clamp(T#3.rgb * particles.a + particles.rgb, 0, 6)`. |
+
+### Soft-particle depth test (`media/SfxParticles.fchunk`, `3A781CFF` & `AF41ACD3`, confirmed-static)
+
+`0x00521975..0x005219FD` uploads `g_v4SoftParticleParams = (0, -P_22, 1 - P_22, -P_32)` from
+the camera projection matrix `P`. Both soft-particle pixel shaders in `basicParticles.fx`
+(`3A781CFF` unlit, `AF41ACD3` lightmapped) read `T#3.a` via `g_zBufferSampler`:
+
+```hlsl
+float encoded  = tex2D(g_zBufferSampler, screenUV).w;                   // T#3.a
+float depth    = 1.0 - encoded;                                         // DecodeDepthPC (GeneralFunctions.hlsl:357)
+float sceneZ   = g_v4SoftParticleParams.w / (g_v4SoftParticleParams.y - depth);
+float distance = sceneZ - particleViewZ;
+clip(distance);                                                         // texkill if sceneZ < particleViewZ
+float soft     = saturate(distance * 4.0);
+```
+
+When an opaque Pass `0x4A` shader writes `oC0.w = 1.0 - clipPos.z / clipPos.w`, `sceneZ`
+recovers the exact linear view-space depth in metres. If an opaque Pass `0x4A` shader writes
+constant `oC0.w = 1.0`, `DecodeDepthPC` evaluates `depth = 0.0` → `sceneZ = (-P_32)/(-P_22) = nearPlane`,
+so `distance < 0` for every particle in front of it and `texkill` cuts a sharp smoke-free hole
+matching that surface's silhouette.
+
+### Root cause and verification of `#910` (confirmed-static + confirmed-runtime)
+
+Among all 16 custom `GPCH` shaders in `src/dsfforza/convert/shaders/`, `FORZA_Decal_*`,
+`FORZA_Trim_*` (opaque mode), and `FORZA_Dashboard*` already wrote `1.0 - clipPos.z / clipPos.w`
+to `oC0.w`, whereas `FORZA_LampBacking_Full` (`E9E06928`) and `FORZA_LampBacking_LOD1`
+(`E2C46C8B`) returned constant `1.0`. Because every converted Forza car routes opaque lamp
+housings/bulbs through `FORZA_LampBacking` behind its lenses/covers, `T#3.a` read `1.0` across
+every lamp pixel, `texkill`ing tyre smoke over every headlamp and taillight while vanilla
+`*_Lights` (`GPCH 130/155/161/173`) and `GLOBAL_Glass` windows stayed covered by smoke.
+
+Passing `o.pos.zw` in `TEXCOORD6` (`lmZw.zw`, zero extra interpolators) and returning
+`1.0 - i.lmZw.z / i.lmZw.w` (`FORZA_LampBacking_Full` `00BC2664`, `FORZA_LampBacking_LOD1`
+`4D999677`) fixes wheel-smoke ordering across all 723 ported cars. Verified in headless VM1
+burnout runs (`vm1-20261221-200914` before vs `vm1-20261221-201212` after, `stage=finished`,
+`crashed=False`, cars `1` `MAZ_RX7_90`, `3` `BMW_M6_13`, `4` `RUF_Yellowbird_87`, and vanilla
+`241` `RUF_CTR_YellowBird_1987`): before, dense wheel smoke vanished over both `lights_glass`
+(`MAZ_RX7_90`) and `detail_glass_red` (`BMW_M6_13`) taillights; after, smoke smoothly veils
+the taillights identically to the car body and vanilla `241`.

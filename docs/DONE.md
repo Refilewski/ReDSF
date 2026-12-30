@@ -48,13 +48,21 @@ After every finished point: a line here, the point out of `TODO.md`.
 | Bollards, bins, lamp posts, shelters, hydrants fall over and break into the game's own 335 pieces | files | `WORLD.md`, "Things that fall over" |
 | They cost the car neither life nor speed | measured | `compare.md`, "Things on the street" |
 | They stand again when the game would have forgotten their square (the 18 nearest are kept) | program | `WORLD.md` |
+| In a blow a car is 1.7329255 times as heavy as its mass in the handling data, its turning inertia stays (0x8AE650) | program and measured 2026-12-30: 48 starts off the metal ramp from the game's own state, 0.3 to 0.9 m apart after 1.5 s, none stopped by the ramp (5 before the edge was repaired) | `compare.md`, "Off the metal ramp" |
+| Pressing against a wall with the gas costs no health; a blow counts the push of the solver divided by the mass (0x89EA90) | measured 2026-12-30: 10 s of pressing cost nothing in both; at 48 km/h into a wall 0.027 in the game, at 50 km/h 0.033 in ours | `check pressure`, `pressure.play`, `blow.play` |
+| Things that stand in the street and cannot be knocked over are solid: metal ramps, steps, containers, signs (3881 of them, block `JNR!`), and posts are round posts, not flat walls | measured 2026-12-30 on the metal ramp at (-2509, -286): height at most 0.31 m apart, the game's own two drives 0.46 | `FORMATS.md`, "Collisions" |
+| The bumps of dirt, sand and grass (0x8ABD00) | measured 2026-12-30: 558 contacts of wheels, at most 6 mm apart, the bumps up to 71 mm; four drives on dirt (`plays/dirt_*`) at most 1.2 km/h and 0.57 m apart after 3 s. Which road the user meant is not known | `physics.md` |
+| How many people by the place: the game's own table of 32 x 32 densities times the area of the pavement near | program and measured 2026-12-30 at 11 places: pavement the same to 1 m², people within 2 at nine of them, 33 to 205 | `WORLD.md`, "Traffic and people" |
+| People keep apart on the pavement | measured 2026-12-30: in the game 2 pairs below 0.6 m among 1950 people seen, both passing each other head-on; ours 0 among 5948 (586 before). How ours give way is our own | `WORLD.md` |
+| Shift at the street rises on the way back too, and stays 3 m above the ground (0x7B61B0) | measured 2026-12-30 (`pair.py shift shift-back`) and read; what is left: `TODO.md`, 1.1 | `compare.md` |
+| The eye of Shift: how fast its rings turn, their sizes and brightness at each height; the turning ring of the interface (`zap_reticule`) | rings recorded in the running game 2026-12-30: 0.1 rad/s in both (the game at 60 pictures a second), the change of the height at most 0.0006 of the way apart; the ring of the interface from its file, not recorded | `WORLD.md`, "Shift" |
 
 ## Cameras
 
 | What | How it is known | Document |
 |---|---|---|
 | Behind the car, bonnet, bumper, the driver's eyes: place, angle of view, sway, lean, blows | measured | `compare.md`, "The cameras as tests" |
-| Looking aside and back with the stick and the mouse | measured (stick), program (mouse) | `CONTROLS.md` |
+| Looking aside and back with the stick and the mouse | measured (stick and mouse, 2026-12-30) | `CONTROLS.md` |
 | Camera of the boost and of the ram | measured | `WORLD.md` |
 | Camera of Shift: heights, distance, angle of view, turning, leaning, swinging | measured | `compare.md` |
 
@@ -62,6 +70,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 
 | What | How it is known | Document |
 |---|---|---|
+| At the street the middle keeps 3 m inside of the outline of the roads, and the eye goes round the corners of houses | program and measured 2026-12-30: backwards past houses at most 1.9 m apart, 43 before | `compare.md`, "Shift" |
 | The five heights (one is shut in the single game), speeds, time at 0.2 | files and measured | `WORLD.md`, "Shift" |
 | Which car is chosen, and how it gets faster when it is taken | files, program | `WORLD.md`, "Shift" |
 | The ring, the red sign, the card of the car with the turning model, the rings over the picture, the net of streets at the top | files, compared with the running game at three places | `WORLD.md`, "Shift" |
@@ -130,6 +139,7 @@ After every finished point: a line here, the point out of `TODO.md`.
 | Texts and subtitles in all languages | subtitles not used yet | `FORMATS.md` |
 | Names for functions and fields of `Driver.exe` | `../rebase/code/names.txt` | `code.md` |
 | One script played in the original and in ours, differences printed (`both.py`): situations put back, times of sounds, sirens, police and Shift, faster clock, start in 28 s instead of 46 s. Traffic does not repeat | tools, measured 2026-12-29 | `compare.md`, "One script in both" |
+| Recorders of the running game (functions, Lua calls, who writes a field), a state with proof for names, one table of distances, a flat plate 1000 m above the city in both | tools, tried in the running game 2026-12-30 | `code.md`, "Recording calls"; `compare.md` |
 
 ## How close
 

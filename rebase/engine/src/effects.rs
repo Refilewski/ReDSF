@@ -9,6 +9,8 @@ impl<const N: usize> Keys<N> {
     pub fn at(&self, x: f64, luck: f64) -> [f64; N] { self.between(&std::array::from_fn(|i| std::array::from_fn(|n| self.to[i][n] + self.off[i][n] * luck)), x) }
 }
 /// Bits that start on a ball around the place. at, off: how far out, the angle around, the angle down from straight up; even: spread around by their number
+/// Pictures of light: a star, a spark, a streak, a flash (chosen by naymapl, pull request 4), and up to how many metres wide: the flashes of 2 to 3 m hid the whole car in light
+const SHINES: [u64; 4] = [0x29E114296FA8F800, 0x2972C74521771200, 0x2976A4492A771200, 0x2973015127771200]; const SMALL: f64 = 0.7;
 #[derive(Clone, Copy, Debug)] pub struct Ball { pub at: V3, pub off: V3, pub even: bool }
 /// Two numbers side by side: the middle, and how far it may be off either way
 #[derive(Clone, Debug)] pub struct Effect {
@@ -18,6 +20,7 @@ impl<const N: usize> Keys<N> {
     /* m/s², and a push that turns with the blow */ pub pull: V3, pub push: V3, /* N for each m/s */ pub drag: f64, /* how much of the wind of the city, of gusts of its own */ pub wind: [f64; 2], /* the speed it keeps when it bounces; None: it falls through the ground */ pub bounce: Option<f64>, /* no new bits when the eye is further away */ pub seen: f64,
     pub tint: Keys<4>, /* times this, only with `lit` */ pub glow: Keys<1>, pub turn: Keys<1>, pub wide: Keys<1>, pub tall: Keys<1>, pub field: Keys<1>, /* starts at any field */ pub any: bool, /* turns over also when it lies still */ pub restless: bool,
     /* a streak along its way */ pub axial: bool, /* the light of the city falls on it, darker below: how much */ pub lit: bool, pub shade: [f64; 2], /* no hard line where it meets the ground */ pub soft: bool,
+    /* its picture is one of light: counts only for `beyond.rs`, in the game it covers */ pub shines: bool,
 }
 pub struct Effects { pub all: Vec<Effect>, pub events: HashMap<u32, Vec<usize>>, pub pics: Vec<Dds>, /* what a car loses in a crash: metal, glass of a lamp */ pub car: [usize; 2] }
 /// Before every name: its key and its length
@@ -76,7 +79,7 @@ impl Effects {
                 life: pair(0x0A73172B, 0x7ADABBFE, [4., 0.]), mass: pair(0xA377013F, 0x6083922A, [1., 0.]), size: pair(0x38B47E33, 0x1CA65DBC, [0.1, 0.]), place: q.way(0x4F444454, [0.; 3]), ball: q.on(0xDC1F226B, false).then(|| Ball { at: q.way(0x8A1AE4D3, [0.; 3]), off: q.way(0x9DDF7A45, [0.; 3]), even: q.on(0x510B568E, true) }),
                 out: q.on(0xAE77ECC6, false).then(|| pair(0x2C8802B1, 0xC0A893D0, [0., 0.])), speed: q.keys([0xC9EE6D46, 0x76611667, 0x1393CC9F], 4, 0.), pull: q.way(0x22295116, [0., -9.8, 0.]), push: q.way(0x0D34A6E1, [0.; 3]), drag: q.one(0x9A8AD3A3, 0.5), wind: pair(0x2B952E7C, 0x32BB820B, [1., 0.1]), bounce: q.on(0xFB571F44, false).then(|| q.one(0x80D05041, 0.3)), seen: q.one(0x1E46EF49, 256.),
                 tint: q.keys([0x5F8B400B, 0x6CECD55E, 0x4B9E305F], 4, 1.), glow: { let mut g = q.keys([0xF04453C3, 0, 0x4B9E305F], 1, 1.); g.off = [[0.]; 4]; g }, turn: q.keys([0xB3A1B867, 0xF72A189A, 0x476E38F7], 1, 0.), wide: q.keys([0x13B6690B, 0x132E082A, 0x69800835], 1, 1.), tall: q.keys([0x64B1599D, 0x04551C69, 0x54E02185], 1, 1.), field: q.keys([0x95563A1D, 0x93259D1C, 0x28AD4566], 1, 0.),
-                any: q.on(0x6A65ADA0, true), restless: q.on(0xDD118AAA, false), axial: q.on(0x5EA2A71E, false), lit: q.on(0xEFFC64BD, false), shade: pair(0xBA0B370A, 0x02C47047, [1., 0.]), soft: q.on(0xD4C10A35, false) });
+                any: q.on(0x6A65ADA0, true), restless: q.on(0xDD118AAA, false), axial: q.on(0x5EA2A71E, false), lit: q.on(0xEFFC64BD, false), shade: pair(0xBA0B370A, 0x02C47047, [1., 0.]), soft: q.on(0xD4C10A35, false), shines: SHINES.contains(&sheet) && q.one(0x38B47E33, 0.1) * q.keys::<1>([0x13B6690B, 0x132E082A, 0x69800835], 1, 1.).to.iter().fold(0f64, |a, v| a.max(v[0])) < SMALL });
         }
         let place = |u: &Uid| uids.binary_search(u).unwrap(); Ok(Effects { events: named.iter().map(|(e, l)| (*e, l.iter().map(place).collect())).collect(), car: car.map(|u| place(&u)), all, pics })
     }
@@ -91,6 +94,7 @@ impl Effects {
         let Ok(g) = crate::data::need_game() else { return }; let wanted: HashSet<u32> = crate::map::shots(&g).unwrap().values().flat_map(|l| l.iter().map(|s| s.event)).collect(); let e = Effects::read(&std::fs::read(g.join("media/SfxParticles.fchunk")).unwrap(), &wanted).unwrap();
         println!("{} events, {} effects, {} pictures", e.events.len(), e.all.len(), e.pics.len()); for w in &wanted { assert!(e.events.contains_key(w), "{w:x}"); } let of = |n: u32| e.events[&n].iter().map(|k| e.all[*k].name.as_str()).collect::<Vec<_>>();
         assert!(of(0xC038C1E0).contains(&"wood_frags") && of(0x23251D42).contains(&"Collision_Bin_Rubbis") && of(0x78A81617).contains(&"propglass"));
+        for q in e.all.iter().filter(|q| q.shines) { println!("light: {} pic {} size {:?} wide {:?} life {:?} axial {} lit {} tint {:?}", q.name, q.pic, q.size, q.wide.to, q.life, q.axial, q.lit, q.tint.to[0]); }
         for q in &e.all { let d = &e.pics[q.pic]; assert!(q.life[0] > 0. && q.life[0] < 20. && q.size[0] > 0. && q.size[0] < 10. && q.mass[0] > 0. && (0. ..=20.).contains(&q.lasts) && q.bounce.is_none_or(|b| (0. ..=1.).contains(&b)) && d.w() as u32 >= q.cut[0], "{q:?}"); }
     }
 }

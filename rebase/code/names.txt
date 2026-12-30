@@ -476,10 +476,10 @@ car +0x133c slipBody
 0xBCC0B0 animation.unpackTurn ; three of the four parts, 15 bits each; the low bits say which one is missing and its sign
 0xBCBC10 animation.unpackPlace ; i16 / 4096 m
 0xBCA840 animation.toFigure ; from bones seen from their parents to the figure, then times the way back of the standing one
-0x57F5B0 animation.pedestrian? ; poses people on the street, feet put on the ground (driversf-forza)
+0x57F5B0 animation.pedestrian? ; poses people on the street, feet put on the ground (driversf-forza); not called once in a free drive with 72 pedestrians around (2026-12-30)
 0x1214400 cockpitPose ; 64 times turn and place, 0x20 bytes each: the arms in the cockpit
 0x5B01E0 camera.lookAround ; behind the car: angle = -atan2(stick x, stick y), so down is back; dead zone 0.05; plus half a turn while Camera_LookBack (138) is held
-0x5B0020 camera.mouseAsStick ; for 2 s after the mouse moved, the stick is the sine and cosine of the angle of the mouse (+0x690)
+0x5B0020 camera.mouseAsStick ; for 2 s after the mouse moved, the stick is the sine and cosine of the angle of the mouse (+0x690); measured 2026-12-30 with compare/mouse.py: only sideways, up and down do nothing
 0x5B0100 camera.lookAhead ; stick up x (1 - x^2), moves the camera by p555-p558, which are 0 for every car seen
 0x5B5D60 camera.eyeLook ; the driver's eyes: direction of the stick, up to p460 = 135 degrees times how far it is pushed
 0x5B7D00 camera.eyeTurn ; eases with p439, jumps when it is more than p460
@@ -508,6 +508,10 @@ traffic +0x5ca218 cars ; a ring of the cars that drive: +4 the next one, +0x14 i
 # The blow of two bodies, read and measured on the ramp truck on 2026-12-28
 0xC05F90 contact.solve ; the push of a contact after Chatterjee and Ruina 1998, from friction, bounce and hold of the contact
 0xBEFC10 contact.push ; calls contact.solve
+0xBF16C0 contact.blow ; first min(25 * depth, 1.5) m/s off the speed at the point, then contact.push
+0xBD1440 body.setMass ; keeps 1 / mass at +0xD0 of its record of 0xE0 bytes
+0xBCFD40 body.mass
+0x8AE650 car.parameterChanged ; parameter 0: the body gets 1.7329255 times the mass; 15 to 17: its inertia, unchanged
 0x8920F0 contact.ofCars ; car against car: friction 0.5 times the factor of speed, bounce 0.001, hold 1
 0xE37550 materials ; 0x20 bytes each: +0 bounce, +4 friction, +8 hold; those of the two things are multiplied. Cars are 9, the deck of the ramp truck 22
 
@@ -540,9 +544,19 @@ chase +0x4a4 escapeCountdown
 0x779960 traffic.replan? ; how often a driver thinks: 16 times a second near the player, down to 0.5
 0x7BA580 shift.input ; +0x28 ahead, +0x2C right, +0x30 turn by hand, +0x23 pressed
 0x7C0180 shift.collided ; speed again from the way it really went
-0x7B61B0 shift.lift ; how high the eye is at the street, 6 + rise
+0x7B61B0 shift.lift ; how high the eye is at the street, 6 + rise, never lower than 3 m (0xF2E064) above the ground under it
 0x7C6140 shift.climb ; 10/120 a step, to the top 240 steps, back 300; 0x7C5D20 the angle of view with it
 0x7C0500 shift.offWalls ; the middle 3 m from walls
+0x7DD430 roads.keepInside ; the place so many metres inside of the outline of the roads
+0x91F770 roads.nearestEdge
+0x916C30 roads.fourCells ; the cells of the outline around a place, 350 m
+0x91F6D0 roads.edgesNear ; of the road and those related to it
+0x7DDA70 roads.sight ; the first edge between two places
+0x7B6E90 shift.hidingCorner ; the corner that hides the eye, and 3.5 m into the road
+0x7B7330 shift.roundCorner ; the eye round it, at most 3 m a step
+0x7B7960 shift.noCorner ; when it does not turn round it
+0x7D15A0 cityLock.walls ; the walls of the districts that are not open yet
+0x7B56C0 shift.rays ; lowers the eye under decks and ceilings (ours does not)
 0x5B9340 shift.eyeOffWalls
 0x5B0A90 camera.chaseStep ; +0x4F0 +0x514 shock, +0x588 direction, +0x5DC sway, +0x5F4 look, +0x610 stick out, +0x614 slack
 0x5B5C60 camera.eyeBlow ; function 12 of the class: a blow, half of it for the head
@@ -825,7 +839,7 @@ skill game+0x6ec
 0x909BD0 trafficSignal.recordAt ; GPT; 64 bytes each
 0x56A250 pedestrian.allocateConnectorRecord ; GPT
 0x56A2D0 pedestrian.allocateRoadRecord ; GPT
-0x578D20 pedestrian.querySegment ; the piece of way somebody walks on
+0x578D20 pedestrian.querySegment ; the piece of way somebody walks on; `this` is the person: number of the piece +0x92, own number +0x94; direction +0x20 and place +0x30 are filled only for people near by. The place of everybody: the table at the manager +0x5C, 0x14 bytes a person (x, z, direction x, z), also passed as the 2nd argument (seen in the running game, 2026-12-30)
 0x576970 pedestrian.vetoAtConnector ; GPT
 0x53BD30 ambience.setOverride ; by the hash of a name, 0: that of the place again
 0x48E6F0 soundData.environmentBlock ; GPT; AMBV +0x1000
@@ -926,3 +940,26 @@ skill game+0x6ec
 0x866500 random.make ; sows with 0x1e22b
 0x799890 start.film ; ubisoft.bik; +0x98: 0 not opened, 1 loading, 2 plays, 3 no file
 0x799B70 start.legal ; +0xa4: 4 waits 5 s from the time in +0xb8
+
+# The ground under the wheels, read by GPT and seen in the running game on 2026-12-30 (compare/plate.py)
+0xBCC990 physics.castRays ; (question, answers), many rays in one go: a ray 0x30 bytes (from, direction, length +0x20), an answer 0x2C (distance, second distance, two bodies, normal +0x14, kind of ground +0x24, status +0x28). A miss: distance = length
+0x8BA000 wheel.makeRay ; from the wheel's place raised along the car, straight down the car
+0x8C2080 wheel.takeAnswer ; distance and normal become the contact of the wheel
+0x59EB60 grid.holds ; is this x, z inside the grid of the city: outside of it the car is put back (0x8B1E20), as below y = -50
+0x77C050 traffic.checkLane ; two copies of a lane (first index +0x7F4, count +0x7F8, ring of cars +0x4C4) and a check of it: int3 when the number of cars past the seam (+0x784) is not what it counts, seen at 0x77CB5A
+0x77EBF0 traffic.carrierByIndex ; the car of a lane by its number in the ring; int3 (0x77ECDC) when no car has that number
+0x866510 random.makeWith ; a new state sown with a given number; the lanes of a road with the number of the road
+#proof contact.solve@0xc05f90 tested 2026-12-30 "check calls wall.calls" engine/src/vehicle.rs:law 209d44bb6695c2faef4aabd61671639e03d6e1ee0083d9e8048f8028176f5c23
+
+# Dirt, and people on the pavement, read by GPT and held against the running game on 2026-12-30
+0x8ABD00 ground.bump ; (kind of ground, place) -> metres: noise at half of x and z, times the height of the kind (0xE37564, 0x20 a kind) and 0.8, between -0.15 and 0.4
+0x56B4C0 pedestrian.place ; a new one at the end of a piece of way, up to 1.875 m to its side; asks nobody whether the place is free
+0x55E960 pedestrian.target ; how many: 0.063 a square metre of pavement of 3.75 m, times the density of the place
+0xF07B30 pedestrian.density ; 32 x 32 bytes, ninths, squares of 512 m
+0x55E2B0 pedestrian.middle ; 110 * 0.75 m ahead of the camera
+0x56C2D0 pedestrian.nearPieces ; pieces of pavement within 110 m, at most 48 records
+0x56CB80 pedestrian.fillPiece ; a piece that comes near is filled at once
+0x56DCA0 pedestrian.roadPieces ; one for a curve, 1 m outside of the edge
+0x56E1A0 pedestrian.linkPieces ; round a crossing, a Bezier in 8 parts
+0x56D680 math.bezier
+0x56ED20 pedestrian.border ; which end of a piece of way lies at the edge of what is active: there new ones come in

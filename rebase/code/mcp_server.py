@@ -36,6 +36,10 @@ def disasm(address, length="0x100"): a = number(address); return gamecode.label(
 def live(place, seconds=0, changes=False, size=None):
     g = running.running(); n = int(str(size), 0) if size else None; return g.watch(place, seconds, n) if seconds else g.since(place, n) if changes else g.show(place, n)
 
+@server.tool("Which instructions write a field of the running game, live: each with its function, how often, some values. The value has to change meanwhile, so let the car drive.", _read=False,
+             place=PLACE, seconds={**NUMBER, "description": "up to 50"}, size={**NUMBER, "description": "bytes: 1, 2 or 4"}, reads={**BOOLEAN, "description": "those that read it too"})
+def writers(place, seconds=4, size=4, reads=False): return running.writers(place, seconds, size, reads)
+
 @server.tool("Finds the code behind an event in the running game: functions that have run for the first time since the last question. First question: starts it. Second, after some usual driving: the usual ones are put aside. Then the user does the thing and the third answer is its code. Puts one byte into each function until its first call.",
              _read=False, again={**BOOLEAN, "description": "the functions of the last answer wait again: do they run only when it happens?"}, end={**BOOLEAN, "description": "give the game its own code back"})
 def first_calls(again=False, end=False): return running.first_calls(again, end)

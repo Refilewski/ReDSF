@@ -12,7 +12,9 @@ const FILMS: [u32; 13] = [214693, 214712, 214714, 214692, 231197, 231200, 214716
 impl Prize {
     /// None: all challenges were open before, or there is no token yet
     pub fn after(tokens: u32) -> Option<Prize> { match (tokens / SET, tokens % SET) { (_, 0) if tokens > 0 => Some(Prize { n: SET, says: [*FILMS.get(tokens as usize / SET as usize - 1)?, 245785] }), (_, 0) => None, (_, n) => Some(Prize { n, says: [246418, 245966] }) } }
-    pub fn texts() -> impl Iterator<Item = u32> { FILMS.into_iter().chain([245785, 246418, 245966]) }
+    pub fn texts() -> impl Iterator<Item = u32> { FILMS.into_iter().chain([245785, 246418, 245966, 221886, 236302]) }
+    /// Beyond the original (naymapl, pull request 6): in some languages 246418 has the same words as 236302, as if the challenge were open already; there "Unlock a movie challenge" (221886) stands instead
+    pub fn clearer(id: u32, say: impl Fn(u32) -> Option<String>) -> u32 { if id == 246418 && say(id).is_some() && say(id) == say(236302) && say(221886).is_some() { 221886 } else { id } }
 }
 /// The game's hint while the police are after the player: "HINT", "Lose the cops quickly ..." (updateFreedriveHintText in its scripts)
 pub const CHASED: [u32; 2] = [235713, 245238];
@@ -61,7 +63,7 @@ pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
     /// Every tenth token names its own challenge, in every language of the game. Needs the game for the texts
     #[test] fn the_tenth_token_opens_a_film() {
         assert_eq!(Prize::after(0), None); assert_eq!(Prize::after(7), Some(Prize { n: 7, says: [246418, 245966] })); assert_eq!(Prize::after(13).unwrap().n, 3); assert_eq!(Prize::after(10), Some(Prize { n: 10, says: [FILMS[0], 245785] })); assert_eq!(Prize::after(130).unwrap().says[0], FILMS[12]); assert_eq!(Prize::after(140), None);
-        let Ok(g) = crate::data::need_game() else { return }; for l in 0..crate::lang::ALL.len() { let all = crate::media::strings(&g, l).unwrap(); for t in Prize::texts() { assert!(all.get(&t).is_some_and(|w| !w.trim().is_empty()), "{}: {t}", crate::lang::ALL[l].0); } } println!("{:?}", { let all = crate::media::strings(&g, 0).unwrap(); FILMS.map(|t| all[&t].clone()) });
+        let Ok(g) = crate::data::need_game() else { return }; for l in 0..crate::lang::ALL.len() { let all = crate::media::strings(&g, l).unwrap(); for t in Prize::texts() { assert!(all.get(&t).is_some_and(|w| !w.trim().is_empty()), "{}: {t}", crate::lang::ALL[l].0); } let say = |i: u32| all.get(&i).cloned(); let now = Prize::clearer(246418, say); assert_ne!(say(now), say(236302), "{}: open before the tenth token", crate::lang::ALL[l].0); println!("{}: {}", crate::lang::ALL[l].0, if now == 246418 { "as in the original" } else { "clearer" }); } println!("{:?}", { let all = crate::media::strings(&g, 0).unwrap(); FILMS.map(|t| all[&t].clone()) });
     }
     #[test] fn a_token_counts_once_and_also_between_two_pictures() {
         let all = [token(1, 0.), token(2, 50.), token(3, 104.)]; let mut p = Progress::default(); assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 2); assert_eq!((p.money, p.tokens.len()), (4000, 2));

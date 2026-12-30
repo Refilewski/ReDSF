@@ -4,7 +4,7 @@
 //!
 //! Vertex, 32 bytes:  +0 f32 x3 place in the world   +12 f16 x4 uv, uv2   +20 f16 x2 uv3   +24 i8 x4 normal; w: height of the leaf in the crown
 //!                    +28 u8 x4 depends on the material: sky light, sun, atlas tile x, y or blend weight
-use crate::{collision::CellData, pack::*};
+use crate::{collision::CellData, math::{V3, add, len}, pack::*};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 pub const CELL: f64 = 512.;
@@ -348,16 +348,19 @@ impl Map {
 
     /// Ground (GRTD) and solid boxes (GEPM) of the cells
     pub fn collision(&self, want: impl Fn(&Cell) -> bool) -> Res<Vec<CellData>> {
+        let top = root(&self.pack)?; let shapes = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(&self.pack, &["NONR", "GEPM"])?.read(&self.pack)?;
         self.cells.iter().filter(|c| !c.lone && want(c)).map(|c| guarded(&c.name, || {
             let n = c.entry.down(&self.pack, &["NONR"])?; let mut terrain = n.down(&self.pack, &["GRTD"])?.read(&self.pack)?.into_owned(); terrain.resize(terrain.len().next_multiple_of(4), 0); let mut boxes = vec![];
             if let Some(b) = n.kid(&self.pack, "GEPM")? {
-                let b = b.read(&self.pack)?; let mut at = 0x10 + u32_(&b, 0x1C) as usize;
-                for _ in 0..u32_(&b, 0x14) { // boxes relative to the middle of the cell: a matrix and half sizes
-                    let (size, body) = (u32_(&b, at) as usize, u32_(&b, at + 4) as usize); if size != body + 0x10 || body % 0x60 != 0 { return Err("boxes of an unknown size".into()); }
-                    for o in (at + 0x10..at + size).step_by(0x60) { let f = |k: usize| f32_(&b, o + k * 4); let (x, z) = ((c.min[0] + 256.) as f32, (c.min[1] + 256.) as f32); boxes.push([u32_(&b, o + 0x44) as f32, f(12) + x, f(13), f(14) + z, f(0), f(1), f(2), f(4), f(5), f(6), f(8), f(9), f(10), f(20), f(21), f(22)].map(|x| x as f64)); }
+                let b = b.read(&self.pack)?; let mut at = 0x10 + u32_(&b, 0x1C) as usize; let middle = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [c.min[0] + 256., 0., c.min[1] + 256.]]; // relative to the middle of the cell
+                for _ in 0..u32_(&b, 0x14) {
+                    let size = solids(&b, at, &middle, &mut boxes)?;
                     at += size;
                 }
             }
+            // The things that stand here and cannot be knocked over: metal ramps, steps, containers. Their shapes lie in the common GEPM
+            let shapes = &shapes; let own = instances(&n.down(&self.pack, &["GEBI"])?.read(&self.pack)?); let list = match n.kid(&self.pack, "JNR!")? { Some(j) => shaped(&j.read(&self.pack)?)?, None => vec![] };
+            for (at, i) in list { let q = own.get(i).ok_or("a shape of a thing that is not there")?; if self.falls.contains_key(&q.model) { continue; } solids(shapes, at + 0x20, &q.m, &mut boxes)?; }
             Ok(CellData { min: c.min, terrain, boxes })
         })).collect()
     }
@@ -425,7 +428,7 @@ pub fn emblems(game: &Path) -> Res<[Emblem; 2]> {
                 for s in l.parts[uid].subs.iter().filter_map(|u| l.subs.get(u)) {
                     let v = l.vbs.get(&s.vb).ok_or("no corners")?; let [at, tint, uv] = [POSITION, COLOUR, UV0].map(|k| v.attr(k)); let (Some(at), Some(tint), Some(uv)) = (at, tint, uv) else { return Err("other corners than expected".into()) };
                     let threes: Vec<[crate::canvas::Corner; 3]> = l.ibs.get(&s.ib).ok_or("no triangles")?[s.first..s.first + s.count].chunks_exact(3).map(|t| [0, 1, 2].map(|k| { let n = s.base + t[k] as usize; let (a, c, u) = (at.get(n), tint.get(n), uv.get(n)); ([a[0] as f64, a[1] as f64], c.map(|x| x / 255.), [u[0] as f64, u[1] as f64]) })).collect();
-                    let deep = l.ibs[&s.ib][s.first..s.first + s.count].iter().map(|t| at.get(s.base + *t as usize)[2]).sum::<f32>() / s.count.max(1) as f32; for c in threes.iter().flatten() { reach = reach.max(c.0[0].abs()).max(c.0[1].abs()); }
+                    let deep = l.ibs[&s.ib][s.first..s.first + s.count].iter().map(|t| at.get(s.base + *t as usize)[2]).sum::<f32>() / s.count.max(1) as f32; if deep < -0.01 { continue; } /* a dark cloth with soft edges, 8 cm behind the big sign: in the running original nothing dark is seen around it (2026-12-30) */ for c in threes.iter().flatten() { reach = reach.max(c.0[0].abs()).max(c.0[1].abs()); }
                     let pic = match laid.get(&s.material).and_then(|t| pictures.get(t)) { Some(t) => Some(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?), None => None }; all.push((deep, (threes, pic)));
                 }
                 all.sort_by(|a, b| a.0.total_cmp(&b.0)); let all: Vec<_> = all.into_iter().map(|a| a.1).collect(); Ok(Emblem { image: crate::canvas::models(256, reach, &all), reach })
@@ -479,6 +482,21 @@ fn packed_way(w: u32) -> [f64; 3] {
     #[test] fn materials() { let Ok(g) = crate::data::need_game() else { return }; let pack = Pack::open(&g.join("Install/san_francisco.dngc")).unwrap(); let k = prop_kinds(&pack).unwrap(); println!("{} models", k.len()); assert!(k.len() >= 140 && k[&HYDRANTS[0]] == 36 && k[&0x2626de59996a1200] == 41 && k[&0x257ec550ce0f1200] == 13); }
 }
 
+/// Which shape belongs to which thing of a cell (block JNR!: a tree of fields, then pairs of a place in GEPM and the number of the thing in GEBI, then FFFE). Bit 24: a shape of the cell itself, those are read whole.
+/// Confirmed on all files: every pair names a thing that is there, and the running game answers the wheels with these shapes (docs/FORMATS.md)
+fn shaped(j: &[u8]) -> Res<Vec<(usize, usize)>> {
+    if j.len() < 16 { return Err("JNR! too short".into()); } let (end, many) = (u32_(j, 4) as usize, u32_(j, 12) as usize); if end > j.len() || end < 8 + many * 8 { return Err("JNR! of an unknown size".into()); }
+    Ok((end - 8 - many * 8..end - 8).step_by(8).filter(|&o| u32_(j, o) >> 24 == 0).map(|o| (u32_(j, o) as usize, u32_(j, o + 4) as usize)).collect())
+}
+/// The solids of the shape at `at`, put where the thing with the matrix m stands; numbers as in `CellData::boxes`. Says how long the shape is.
+/// Confirmed on all 33 746 shapes: when there are several solids, the first one only encloses the others. Type 1 is a cylinder along its y: half its height, then its radius; here a box of the same area
+fn solids(g: &[u8], at: usize, m: &[V3; 4], out: &mut Vec<[f64; 16]>) -> Res<usize> {
+    if at + 16 > g.len() { return Err("a shape past the end".into()); } let (size, body) = (u32_(g, at) as usize, u32_(g, at + 4) as usize); if size != body + 16 || body == 0 || body % 0x60 != 0 || at + size > g.len() { return Err("a shape of an unknown size".into()); }
+    for o in (at + 16..at + size).step_by(0x60).skip((body > 0x60) as usize) {
+        let f = |k: usize| f32_(g, o + k * 4) as f64; let turned = |k: usize| (0..3).fold([0.; 3], |a, i| add(a, m[i], f(k + i))); let c = add(turned(12), m[3], 1.); let ax = [0, 4, 8].map(turned); let long = ax.map(len); let kind = u32_(g, o + 0x44); let round = f(21) * 0.886; let h = if kind & 255 == 1 { [round, f(20), round] } else { [f(20), f(21), f(22)] };
+        let mut b = [kind as f64, c[0], c[1], c[2], 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.]; for i in 0..3 { let l = long[i].max(1e-9); for k in 0..3 { b[4 + i * 3 + k] = ax[i][k] / l; } b[13 + i] = h[i] * long[i]; } out.push(b);
+    } Ok(size)
+}
 /// The game's material of a shape in GEPM: the upper byte of its type
 fn material_of(g: &[u8], at: usize) -> Option<u8> { let at = at + 0x20; if at + 16 > g.len() { return None; } let (size, body) = (u32_(g, at) as usize, u32_(g, at + 4) as usize); if size != body + 16 || at + size > g.len() { return None; } (at + 16..at + size).step_by(0x60).map(|o| u32_(g, o + 0x44) >> 8).find(|k| (1..64).contains(k)).map(|k| k as u8) }
 fn prop_kinds(pack: &Pack) -> Res<HashMap<Uid, u8>> {

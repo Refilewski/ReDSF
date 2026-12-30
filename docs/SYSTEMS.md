@@ -37,13 +37,62 @@ Measured on an M1 on 2026-12-28, graphics card only:
 | frame between by MetalFX, 1920x1080 / 3360x1850 | 16.5 / 48: too slow on an M1 |
 | Modern with rays, 1280x720 from 50 % (`DSF_RAYS=1`) | 99, of it 63 for the light from around |
 
+Measured on an M6 (12 cores, macOS 27.3.1) on 2026-12-29: Modern with rays, clear afternoon, 60 cars and people, the car pulling away, `--shot` with 60 frames, one run each; a whole frame in ms, and with the frame between ("gen") it is every second one that is shown:
+
+| Modern | ms |
+|---|---|
+| 2560x1440 Ultra, 100 %, without / with gen | 33.7 / 40.4 |
+| 2560x1440 Ultra with gen, 77 % / 67 % | 29.9 / 26.4 (67 % at night 28.5, in rain 27.3) |
+| 2560x1440 without gen, 50 %, Ultra / High | 15.3 / 14.6 |
+| 3840x2160 Ultra, 50 %, without / with gen | 27.3 / 39.6 |
+| 3840x2160 Ultra, 50 %, with gen, no clouds / no motion blur / neither | 35.3 / 35.5 / 31.7 |
+| 3840x2160 with gen, High 50 % / High 67 % / Medium 50 % | 37.7 / 48.9 / 37.4 |
+
+The frame between costs 5.5 to 6.5 ms at 2560x1440 and 12 at 3840x2160. On a screen of 60 Hz it needs a frame below 33 ms: 2560x1440 does that, 3840x2160 only just without clouds and blur. The levels hardly differ here; the size does. Not measured: the pace in the window over a longer drive.
+
+- **Frames in between by MetalFX, repaired 2026-12-29** (naymapl, pull request 7: torn wheels and a trail behind the car). Compared with the true frame of the same moment (2560x1440, 30 frames a second doubled, no motion blur):
+  - A dark band and a second number plate on the road behind the car: MetalFX takes the camera's matrices since macOS 27 (`worldToViewMatrix`, `viewToClipMatrix`) and got none. Given now (`metal.m`). Behind the car at 112 km/h: 34.4 dB before, 37.7 with them, 38.0 with the mending below.
+  - Torn wheels, also with "Motion and depth": a wheel turns by a large part of a circle between two pictures. While frames in between are made, a wheel moves as its hub does (`hubbed` in `carmodel.rs`). Price: its own turning is then not in the motion blur.
+  - Smoke stuck to the wheel: smoke has no movement of its own; both pictures are mixed there, as "Motion and depth" always did (`between.comp` with `MEND`). The wheel in a bend: 20.5 dB before, 22.8 after.
+  - The car's shadow (naymapl's pictures and two films, 2026-12-29): it goes with the car, the road under it does not, and MetalFX tears its edge in every second picture. `MEND` finds the stone that is at a pixel halfway (in the city, not on the screen: half of the way on the screen is some pixels off). In the car's shadow and close to the car (`ofCar`, the boxes of the car seen from the sun, see below) both pictures are mixed at the same place beside the car, elsewhere at the same stone. Within 25 m the still city takes the stone and not MetalFX's guess; where the two disagree above the road (reflections in windows) MetalFX stays.
+  - **What did not work, do not try again: a yes or no for every pixel.** Rays to the sun and a comparison of brightness chose between the two ways; on a straight road that was fine, but in the spotted shadow of trees and in a slide it tore the road into scraps (naymapl's film: "still a massacre"). Also dropped: moving with the car only where the light of the two pictures differs (the scraps come back), five rays instead of nine (thin lines beside the shadow).
+  - Measured (2560x1440, 77 %, High): the picture in between against the real one after it, with blur, at 103 km/h, pixels more than 30 off: left of the car 1.16 % at first, 0.60 with rays, 0.41 now; below it 5.98, 0.88, 0.52. The frame in between 6.6 ms (8.1 with rays), a frame 28.1 (29.7).
+  - Price: against the true frame without blur the road close to the car is softer than with rays: 28.6 to 27.7 dB at 103 km/h, 26.0 to 25.4 at 125, 33.5 to 31.0 in the sun at 80 km/h. Left: people beside the car in a tight bend.
+  - Test it with blur, above 100 km/h **and** in a slide under trees: `--place 19 --gas 1 --steps 1400` (also 1500, 1700, 1850) `--slide --every 8 --frames 12 --between m.png`. The films: 6 % of the pictures stayed on the screen for a wrong time, before and after.
+  - A car that is seen in both pictures is moved by its own way and not by MetalFX, which also takes the grey shapes off the tyres. The wheel in a bend: 23.5 dB.
+  - **Leaves, white lines and other cars** (the same day, after that). A leaf bears the mark of a car in the picture of numbers (`0x8000`), so its place was filled from one picture only: black where the car's shadow had just come. Its number is 63 (`LITTER`), `goes` in `between.comp` leaves it out. A white line was seen twice because the box that stands for the shadow was too large: now bumpers, bonnet with boot, and cabin, with half of the car's way as margin and 0.25 m to fade. Wider upper boxes were tried: the line is double again.
+  - `CarPainter::near` gives the shader the player's car and up to eight more within 30 m of the camera as boxes with their way since the last picture (`boxed`). Their shadows go with them, and a car that crosses the screen fast is looked for in the new picture, then in the last one (`goneOn`), which also takes away the cut at the edge of the screen.
+  - Measured against the true frame, before and after: a red car close by in a slide 1.99 to 0.97 % of the pixels more than 30 off (29.7 to 31.3 dB); the whole picture 3.68 to 3.36 % at 103 km/h, 7.52 to 7.02 at 125; the sun at 80 km/h 1.62 to 1.05. The flicker left of the car went up a little, 0.41 to 0.54 %. The time is the same: 28.4 ms, 6.7 of it the frame in between.
+  - The scale of the movement and the jitter were right: other values were worse or the same.
+  - `MEND` and the wheels also count for FSR on Windows: tried on Windows on 2026-12-30 (RX 9070, FSR, 2560x1440, High, no blur; picture in between against the true one, pixels more than 30 off, before and after): straight on at 117 km/h 3.97 to 1.92 %, in a slide 5.72 to 4.23 % (close to the car a little worse, 9.3 to 10.7), in a bend 0.50 to 0.22 %, in rain 5.11 to 5.60 %, a little worse. Left: thin steps along the edge of the roof in a fast bend.
 - **Lists of fixed numbers in shaders:** spirv-cross copies them for every pixel; the light took 51 ms at 1920x1080. `once` in `build.rs` reads them from one place, and `light.comp.day` leaves out night and weather: 1.4 ms.
+- **Tiny stutters while driving** (2026-12-29, Mac mini M6, 2560x1440, High, scale 77 %, frames in between, screen of 60 Hz, a window beside the screen, 28 s in three places): 36 pictures stood twice as long, in groups every two seconds; after spreading the clouds over the sky (`PICTURE.md`, "Clouds") none. In the later runs of 19 to 20 s 0 to 3; one had 14 and a pause of 1.3 s, not explained and not seen again. The jump to another place still takes 10 to 20 beats.
+  - **0.1.5 before and after these repairs** (2026-12-29, the same Mac and settings, both built the same evening, the same drive; two runs each where two numbers stand):
+
+    | | 0.1.5 | with the repairs |
+    |---|---|---|
+    | pictures that stood twice as long, in 28 s of driving | 18, 14 | 1, 0 |
+    | steps of the game within 2 ms of the beat of 33.3 | 83, 86 % | 96, 97 % |
+    | a frame on average / the longest, place 1 (`--frames 60`) | 27.7 / 38.6 ms | 26.2 / 28.6 ms |
+    | the same, place 19 | 25.8 / 37.7 ms | 24.2 / 25.8 ms |
+    | clouds, place 1 (with and without them) | 3.8 ms | 1.4 ms |
+    | the picture in between | 5.7 ms | 6.7 ms |
+    | picture in between against the true one, more than 30 off: car's shadow in the sun, 80 km/h | 4.5 % (23.8 dB) | 1.5 % (31.2 dB) |
+    | the same, whole picture | 2.5 % (27.9 dB) | 1.1 % (32.3 dB) |
+    | the same, wheel in a bend | 20.7 % (20.4 dB) | 9.4 % (23.5 dB) |
+    | the same, whole picture in a bend | 5.2 % (26.1 dB) | 5.6 % (25.9 dB), a little worse |
+    | the same, whole picture at 112 km/h | 0.75 % (32.1 dB) | 0.75 % (34.0 dB) |
+
+  - `pace.rs`: where the screen waits for its beat, the game moves by whole beats and not by the time measured by the processor. Steps within 2 ms of 33.3: 88 to 96 %. macOS only.
+  - The card is still at its limit there: 33 ms on average of the 33.3 there are. What each thing costs of 29.4 ms at place 1: scale 77 to 67 % 3.4, to 59 % 5.6, motion blur 1.9, sun shafts 0.8, relief 0.8, flare, sharpening and frame together 0.3, the picture in between 6.7.
+  - A trap: a self-driving `Pilot` in the loop takes 60 ms every sixth frame, which looked like a stutter of the game.
 - **Pictures that no shader writes into** (`Image::drawn`) are packed by the card, all others are not: 5 to 10 % of a frame.
 - Driving with 60 cars and 60 people at 2048x1280 and 67 %: about 11 ms, 2 of 840 frames took longer than 16.7 ms.
 - Rays are on by themselves only where the card has parts for them (M3 and newer); `DSF_RAYS=1` turns them on for an older one. Without rays Modern has the light of Original.
 - Without `graphics.txt` a Mac without such parts starts with Original at 67 %.
 - **ReDSF.app:** `./app.sh` builds it and puts it into /Applications, with SDL3 inside, signed only for this Mac; its own files are in `~/Library/Application Support/ReDSF` (`data::own`), not beside the program. `icon.swift` makes the icon from `docs/icon.png`. Not to be passed on (`../rebase/LICENSE.md`).
-- To do: an M6 with rays, MetalFX and the frame between; MetalFX's denoiser; HDR.
+- **Fullscreen in another resolution** (repaired 2026-12-29): on an M6 with an LG 5K the program ended with "failed to set video mode" (winit). macOS lists some modes twice, with the same size and pace, and refuses one of the two (error 1001); the last one was taken, which was the refused one for 2560x1440, 1920x1080, 1600x900, 1280x720 and 1024x768. `modes` in `win.rs` leaves out what `CGDisplayModeIsUsableForDesktopGUI` says no to. Tried from `window.txt` at 2560x1440 and 1920x1080: the screen switches and comes back. If a screen refuses a mode that macOS calls good, winit still ends the program.
+- To do: an M6 in the window over a longer drive; MetalFX's denoiser; HDR.
 
 ## Libraries of others
 

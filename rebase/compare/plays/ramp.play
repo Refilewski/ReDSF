@@ -1,0 +1,10 @@
+# Up the ramp of metal sheets on the dirt road at the harbour (model 2d74e0b21fac12e0), at about 60 km/h
+size 320x180
+style look=original
+people 0
+traffic 0
+long 5
+at -2470,-285.81,270
+car 62
+0.5 gas 1
+3.9 want y > 4.5

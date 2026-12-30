@@ -1,0 +1,12 @@
+# The Challenger into a wall of the street at a slant and on along it: what the blows and the turning along a wall are measured with. The original's own runs differ here by many degrees
+size 320x180
+style look=original
+people 0
+traffic 0
+long 7
+at -432.7,2009.1,150
+car 62
+0.5 gas 1
+3.1 steer 0.3
+2.9 want speed > 30
+6.5 want damage > 0

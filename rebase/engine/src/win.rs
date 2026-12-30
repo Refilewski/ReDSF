@@ -3,6 +3,7 @@
 //! The screen in another resolution: on Windows by system/windows.rs, elsewhere by winit. Wayland does not let a program do that, so only the desktop's own is offered there.
 use crate::{controls::MOUSE, gpu, system};
 use std::{cell::RefCell, time::Duration};
+#[cfg(not(windows))] use winit::monitor::{MonitorHandle, VideoModeHandle};
 use winit::{application::ApplicationHandler, dpi::{PhysicalPosition, PhysicalSize}, event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder}, keyboard::{KeyCode, NativeKeyCode, PhysicalKey}, platform::pump_events::EventLoopExtPumpEvents,
     raw_window_handle::{HasDisplayHandle, HasWindowHandle}, window::{CursorGrabMode, Fullscreen, Window as Own, WindowAttributes, WindowId, WindowLevel}};
 
@@ -122,11 +123,13 @@ impl Window {
         let now = if !on { let _ = w.set_cursor_grab(CursorGrabMode::None); Held::No } else if cfg!(not(windows)) && w.set_cursor_grab(CursorGrabMode::Locked).is_ok() { Held::Locked } else { if cfg!(not(windows)) { let _ = w.set_cursor_grab(CursorGrabMode::Confined); } lead_back(w); Held::Led };
         w.set_cursor_visible(!on); e.held = now; e.rest = [0.; 3];
     }
+    /// How long the screen shows one picture, in seconds; 0: it does not say
+    pub fn beat(&self) -> f64 { self.own(|w| w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map_or(0., |f| 1e3 / f as f64)) }
     pub fn front(&self) -> bool { self.own(|w| w.has_focus()) }
     #[cfg(windows)] fn handle(&self) -> isize { use winit::raw_window_handle::RawWindowHandle; self.own(|w| match w.window_handle().map(|h| h.as_raw()) { Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(), _ => 0 }) }
     pub fn desk(&self) -> Desk {
         #[cfg(windows)] let (size, mut m) = system::Screen::modes(self.handle());
-        #[cfg(not(windows))] let (size, mut m) = self.own(|w| w.current_monitor().or_else(|| w.primary_monitor()).or_else(|| w.available_monitors().next()).map_or(((1920, 1080), vec![]), |m| { let two = |s: PhysicalSize<u32>| (s.width as i32, s.height as i32); (two(m.size()), if self.may_switch() { m.video_modes().map(|v| two(v.size())).collect() } else { vec![] }) }));
+        #[cfg(not(windows))] let (size, mut m) = self.own(|w| w.current_monitor().or_else(|| w.primary_monitor()).or_else(|| w.available_monitors().next()).map_or(((1920, 1080), vec![]), |m| { let two = |s: PhysicalSize<u32>| (s.width as i32, s.height as i32); (two(m.size()), if self.may_switch() { modes(&m).iter().map(|v| two(v.size())).collect() } else { vec![] }) }));
         m.retain(|m| m.0 >= 960 && m.1 >= 540); m.sort_by_key(|m| (-m.0, -m.1)); m.dedup(); Desk { size, modes: m }
     }
     #[cfg(not(windows))] fn may_switch(&self) -> bool { use winit::raw_window_handle::RawDisplayHandle; self.own(|w| !matches!(w.display_handle().map(|h| h.as_raw()), Ok(RawDisplayHandle::Wayland(_)))) }
@@ -147,7 +150,7 @@ impl Window {
     #[cfg(windows)] fn switch(&mut self, size: (i32, i32)) -> bool { let h = self.handle(); self.screen.get_mut().take(h, size) }
     /// At the pace the desktop has, else the fastest
     #[cfg(not(windows))] fn switch(&mut self, size: (i32, i32)) -> bool {
-        if !self.may_switch() { return false; } self.own(|w| { let Some(m) = w.current_monitor() else { return false }; let pace = m.refresh_rate_millihertz().unwrap_or(0); let Some(v) = m.video_modes().filter(|v| (v.size().width as i32, v.size().height as i32) == size).max_by_key(|v| (v.bit_depth(), v.refresh_rate_millihertz() == pace, v.refresh_rate_millihertz())) else { return false }; w.set_fullscreen(Some(Fullscreen::Exclusive(v))); true })
+        if !self.may_switch() { return false; } self.own(|w| { let Some(m) = w.current_monitor() else { return false }; let pace = m.refresh_rate_millihertz().unwrap_or(0); let Some(v) = modes(&m).into_iter().filter(|v| (v.size().width as i32, v.size().height as i32) == size).max_by_key(|v| (v.bit_depth(), v.refresh_rate_millihertz() == pace, v.refresh_rate_millihertz())) else { return false }; w.set_fullscreen(Some(Fullscreen::Exclusive(v))); true })
     }
     fn centre(&self, w: &Own, size: (i32, i32)) {
         let (all, part) = (w.outer_size(), w.inner_size()); let (a, b) = (size.0 + all.width.saturating_sub(part.width) as i32, size.1 + all.height.saturating_sub(part.height) as i32);
@@ -157,6 +160,11 @@ impl Window {
 }
 /// The graphics card has to let go of the window before the window goes
 impl Drop for Window { fn drop(&mut self) { gpu::gpu().shut(); } }
+/// What the screen can really show. macOS also lists modes that it refuses to set, with the same size and pace as good ones (an LG 5K has 2560x1440 at 60 Hz twice), and winit ends the program when one of them is refused
+#[cfg(not(windows))] fn modes(m: &MonitorHandle) -> Vec<VideoModeHandle> {
+    #[cfg(target_os = "macos")] { use winit::platform::macos::MonitorHandleExtMacOS; let good = system::modes(m.native_id()); m.video_modes().zip(good).filter(|(v, (size, good))| *good && *size == v.size().into()).map(|(v, _)| v).collect() }
+    #[cfg(not(target_os = "macos"))] m.video_modes().collect()
+}
 fn aside() -> bool { std::env::var_os("DSF_ASIDE").is_some() }
 #[cfg(test)] mod tests {
     use super::*;

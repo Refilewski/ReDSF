@@ -38,7 +38,7 @@ impl Game {
     pub fn hub_at(&mut self, at: Option<V3>) { self.traffic.hub = at; if let Some(w) = &mut self.walkers { w.hub = at; } }
     /// Once a frame, dt in real seconds. go, side: ahead and to the right, -1 to 1. Returns how fast the city's time runs
     pub fn hover(&mut self, dt: f64, go: f64, side: f64) -> Res<f64> {
-        let Some(mut a) = self.above.take() else { return Ok(1.) }; a.shift.after(self.origin()); a.shift.step(dt, go, side, &*self.world); if a.shift.over() { self.screen.roll = 0.; return Ok(1.); } self.screen.roll = a.shift.bank();
+        let Some(mut a) = self.above.take() else { return Ok(1.) }; a.shift.after(self.origin()); a.shift.step(dt, go, side, &*self.world, self.roads.as_ref()); if a.shift.over() { self.screen.roll = 0.; return Ok(1.); } self.screen.roll = a.shift.bank();
         if a.shift.stage != Stage::Down {
             let mut cars: Vec<(u64, V3)> = self.traffic.cars.iter().filter(|c| !c.dead && self.hurt.get(&c.id).is_none_or(|d| d.total < 1.)).map(|c| (c.id, add(add(c.pos, c.z, (c.size.lo[2] + c.size.hi[2]) / 2.), [0., 0.7, 0.], 1.))).collect(); cars.push((OWN, add(self.me().at, [0., 0.2, 0.], 1.)));
             let eye = a.shift.eye; a.shift.choose(&cars, &|p| { let d = sub(p, eye); let l = len(d); l < 4. || self.free(eye, mulk(d, 1. / l), l - 2.5) >= l - 3.3 }); if a.shift.level < 2 { let spot = a.shift.spot; self.hub_at(Some(spot)); }
@@ -79,7 +79,7 @@ impl Game {
     }
     /// The car that was left joins the traffic, when it is near enough to be seen there at all
     #[allow(clippy::type_complexity)] fn leave(&mut self, (model, car, damage, drive, id, body, seat): (Model, Vehicle, Damage, Drive, u32, usize, Option<Seat>), wail: Option<f64>) {
-        let Some(r) = &self.roads else { return }; if len(sub(car.pos, self.car.pos)) > 260. || self.traffic.cars.len() + 1 >= dsf::city::CROWD / 2 { return; }
+        let Some(r) = &self.roads else { return }; if len(sub(car.pos, self.car.pos)) > 260. || self.traffic.cars.len() + 1 >= dsf::city::CROWD / 4 { return; }
         let size = traffic::size(&drive); let at = add(car.world(mulk(car.com, -1.)), car.y, model.hub_y - size.wheel); let hurt = damage.parts.iter().any(|p| !p.whole()); let paint = model.paint;
         let known = (0..traffic::FIXED.min(self.kinds.len())).find(|&i| self.kinds[i].0 == id && self.makes[i].1 == body); let kind = known.unwrap_or_else(|| (traffic::FIXED..self.kinds.len()).find(|i| !self.traffic.cars.iter().any(|c| c.model == *i)).unwrap_or(self.kinds.len()));
         let new = self.traffic.adopt(r, &*self.world, (kind, paint, size), at, car.z, car.vel, if hurt { damage.parts.clone() } else { vec![] }, damage.total >= 1.);

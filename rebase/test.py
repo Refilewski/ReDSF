@@ -97,6 +97,8 @@ class Test:
     measured: dict = field(default_factory=dict)
 
 
+RAMP = HERE / "code/out/calls/ramp.calls"  # made with the game: record.py play ramp car.step --runs 3 --out ramp
+CALLS = HERE / "code/out/calls/wall.calls"  # made with the game: record.py play wall contact.solve contact.change contact.corner car.step --runs 2
 def tests():
     logs = [HERE / f"physics/logs/{n}.dsflog" for n in re.findall(r"\d{8}-\d{6}", (HERE / "engine/src/bin/check.rs").read_text("utf-8"))]
     maps, scripts = [GAME / "Install/san_francisco.dngc", ARCHIVE], [GAME / "media/ScriptsLuaScripts.fchunk", ARCHIVE]
@@ -107,7 +109,7 @@ def tests():
         Test("rust", "build", "engine", [shutil.which("pwsh") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"], r"^\s*Finished"),
         rust("game", data=maps + logs, good=r"^Agrees with the recordings of the game", numbers=recordings), rust("track", "62", numbers=track), rust("city", "62", "1", numbers=city), rust("turn", "62", "171", numbers=turns),
         rust("kerb", "62", good=r"^made up .*rocking: 0$", numbers=kerbs), rust("cars", good=r"^cars: 150 of 150 drive"), rust("looks", good=r"^looks: written and read back the same"),
-        rust("roads", good=r"^roads: cars and people get along"), rust("police", good=r"^police: they catch up"), rust("shift", good=r"^shift: the eye stays outside, cars change hands"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
+        rust("roads", good=r"^roads: cars and people get along"), rust("pressure", good=r"^pressure: pressing is free"), rust("crowd", good=r"^50 sites 60s: \d+ people 0 pairs"), rust("ramp", good=r"^ramp: over it"), rust("sand", good=r"^0 failed"), rust("police", good=r"^police: they catch up"), rust("shift", good=r"^shift: the eye stays outside, cars change hands"), rust("sounds", good=r"^sounds: every situation is heard"), rust("legs", good=r"^legs: \d+ drivers, 0 with something outside"),
         Test("rust", "parts", "engine", ["cargo", "test", "--release", "--lib"], r"^test result: ok\. [1-9]"),
         Test("rust", "played without a card", "engine", [py, "../try.py", "--built"], r"^tried: [1-9]\d* scripts, 0 not as wanted[\s\S]*^lamps: .* 0 not as in the game", data=maps),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
@@ -125,6 +127,11 @@ def tests():
         Test("lua", "the save", "missions", [py, "save.py", "--check"], r"^made-up save: OK\s*\Z"),
         Test("lua", "readable scripts", "missions", [py, "luaread.py", "--check"], r"the same bytecode \d+ \(99\.9 %\), not decompiled [01]\s*\Z", data=scripts),
         Test("code", "database, live, MCP", "code", [py, "check.py"], r"^OK\s*\Z"),
+        Test("code", "recorder", "code", [py, "check_record.py"], r"^OK\s*\Z", data=[EXE]),
+        Test("code", "names with proof", "code", [py, "proof.py", "check"], r"^read \d+, seen \d+, tested [1-9]\d*\s*\Z"), Test("code", "tape", "code", [py, "check_tape.py"], r"^OK"), Test("code", "proof", "code", [py, "check_proof.py"], r"^proof tests passed"), Test("code", "who writes", "code", [py, "check_fieldwatch.py"], r"Wrong writer rejected"),
+        Test("rust", "distances", "compare", [py, "distances.py"], r"^[1-9]\d*/\d+ plays measured, 0 worse, 0 changed, 0 errors$", data=maps + [HERE / "compare/out/both", HERE / "compare/distances.json"]),
+        rust("leap", str(RAMP), "-2498.5", "38", "62", good=r"^[1-9]\d* starts, on the average", data=[RAMP, *maps]),
+        rust("calls", str(CALLS), good=r"^contact\.solve: [1-9]\d* calls .* 0 further apart than 0\.1 %", data=[CALLS]),
         Test("compare", "bridge and MCP", "compare", [py, "build.py"], r"^OK\s*\Z", data=[EXE, *maps]),
         Test("logger", "build", "physics", [py, "build.py"], r"^Built and tested\.", cost, [EXE]), Test("logger", "MCP", "physics", [py, "check_mcp.py"], r"^OK\s*\Z", data=[EXE]), Test("logger", "record", "physics", [py, "check_record.py"], r"^OK\s*\Z", data=[EXE]),
     ]

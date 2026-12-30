@@ -73,6 +73,6 @@ pub fn say(t: &str) -> String {
     #[test] fn the_lists_are_translated() {
         use crate::{controls, film, media, render, sky, win}; let mut all: Vec<&str> = vec![]; all.extend(render::LOOKS.iter().map(|x| x.1)); all.extend(render::QUALITY); all.extend(render::DETAILS); all.extend(render::FILMS); all.extend(render::GRADES); all.extend(render::FOGS.iter().map(|x| x.0)); all.extend(render::SYNCS.iter().map(|x| x.0)); all.extend(sky::HOURS.iter().map(|x| x.1)); all.extend(media::MOODS.iter().map(|x| x.1));
         all.extend(film::CAMS.iter().map(|x| x.1)); all.extend(film::SPLITS.iter().map(|x| x.1)); all.extend(film::HOWS.iter().map(|x| x.1)); all.extend(win::WAYS.iter().map(|x| x.2)); all.extend(render::SWITCHES.iter().map(|x| x.1).filter(|n| !n.contains("Radeon") && !n.starts_with("DLSS") && *n != "Frame generation")); let c = controls::Controls::default(); let list = c.list(); let what: Vec<String> = list.iter().map(|x| x.1.to_string()).collect(); all.extend(what.iter().map(|s| s.as_str()));
-        let missing: Vec<_> = all.into_iter().filter(|t| find(t, 5).is_none()).collect(); assert!(missing.is_empty(), "not in words.txt: {missing:?}");
+        all.extend(crate::beyond::ALL.iter().flat_map(|b| [b.1, b.2])); let missing: Vec<_> = all.into_iter().filter(|t| find(t, 5).is_none()).collect(); assert!(missing.is_empty(), "not in words.txt: {missing:?}");
     }
 }

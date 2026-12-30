@@ -3,7 +3,11 @@
 #include "common.glsl"
 // Frame generation: the picture halfway between the last one and the new one. Made before the grain, the dark frame and the instruments, so those stay sharp
 layout(local_size_x=8,local_size_y=8) in;
+#ifdef MEND
+layout(push_constant,scalar) uniform Push { Frame f; uint now, was, to, made, mean, carsN; Words cars; };
+#else
 layout(push_constant,scalar) uniform Push { Frame f; uint now, was, to, half_; };
+#endif
 bool inside(vec2 u){ return all(greaterThan(u,vec2(0.))) && all(lessThan(u,vec2(1.))); }
 ivec2 cell(vec2 u, vec2 j){ return clamp(ivec2((u+vec2(j.x,-j.y)*.5)*f.size),ivec2(0),ivec2(f.size)-1); }
 // How far the thing seen here in the new picture has come since the last one, in parts of the screen
@@ -14,13 +18,84 @@ vec2 wayOn(vec2 u, out float depth){
   vec4 w=f.vp*(z>0.?vec4(placeOld(f,p,z),1.):vec4(a.x*f.rxOld+a.y*f.ryOld+f.rzOld,0.)); depth=z>0.&&w.w>0.?f.near/w.w:0.; vec2 m=w.w>0.?(w.xy/w.w-a)*.5:vec2(0.); return vec2(m.x,-m.y);
 }
 vec3 see(uint t, vec2 u){ return fold(textureLod(TEX(t,SMOOTH),u,0.).rgb); }
-bool car(vec2 u){ return (texelFetch(texu[f.id],cell(u,f.jitter),0).r&0x8000u)!=0; }
-bool carOld(vec2 u){ return (texelFetch(texu[f.idOld],cell(u,f.jitterOld),0).r&0x8000u)!=0; }
+// Cars and people. A leaf and a page bear the same mark but lie on the road: taken for a car, their place was filled from one picture only, a black leaf where the car's shadow has just come
+const uint LITTER=0x803fu; // carmodel.rs
+bool goes(uint i){ return (i&0x8000u)!=0 && i!=LITTER; }
+bool car(vec2 u){ return goes(texelFetch(texu[f.id],cell(u,f.jitter),0).r); }
+bool carOld(vec2 u){ return goes(texelFetch(texu[f.idOld],cell(u,f.jitterOld),0).r); }
 float sunAt(vec3 P){ vec2 u=spot(f.vp,P); return inside(u)?texelFetch(tex2[f.shadow],cell(u,f.jitter),0).r:1.; }
 // Is this place right beside something nearer: its colour is then already mixed with it, because edges are smoothed
 bool rim(uint t, vec2 u, float z){ float n=0.; for(int i=0;i<4;i++){ vec4 g=textureGather(TEX(t,POINT),u+(vec2(i&1,i>>1)*2.-1.)/f.size); n=max(n,max(max(g.x,g.y),max(g.z,g.w))); } return n>z*1.15+2e-5; }
 // The same place, or beside something nearer a little away from it
 vec2 clear_(uint t, vec2 u, float z){ vec2 d=vec2(0.); for(int i=0;i<8;i++){ float a=float(i)*.7854; vec2 e=vec2(cos(a),sin(a)); if(textureLod(TEX(t,POINT),u+e*1.5/f.size,0.).r>z*1.15+2e-5) d-=e; } return dot(d,d)>.01?u+normalize(d)*1.6/f.size:u; }
+#ifdef MEND
+// Where a place that stands still is on the screen halfway between the two pictures
+// z: how far away it is then
+vec3 middle(vec3 P){ vec4 w=f.vp*vec4(P,1.)+f.old*vec4(P+f.eye-f.eyeOld,1.); return w.w>0.?vec3(vec2(w.x,-w.y)/w.w*.5+.5,w.w*.5):vec3(-9.,-9.,1.); }
+// The cars close by, the player's first (carmodel.rs, boxed): the middle halfway, from the new camera, its way since the last picture, half its size, the ways to the side, up and ahead
+struct Car { vec3 at, go, half_, x, y, z; float turn; };
+#define V(k) vec3(word(cars,o+k),word(cars,o+k+1u),word(cars,o+k+2u))
+Car carNo(uint i){ uint o=i*16u; Car c; vec3 a=V(0u); c.go=a+f.eye-V(3u)-f.eyeOld; if(dot(c.go,c.go)>16.) c.go=vec3(0.); c.at=a-c.go*.5; c.half_=V(6u); c.z=V(9u); c.y=V(12u); c.x=cross(c.y,c.z); c.turn=word(cars,o+15u); return c; }
+bool passes(vec3 q, vec3 d, vec3 h){ vec3 a=(-h-q)/d, b=(h-q)/d, lo=min(a,b), hi=max(a,b); return max(max(lo.x,lo.y),max(lo.z,0.))<=min(hi.x,min(hi.y,hi.z)); }
+// Does the way from here to the sun pass the car, or is it right beside it: bumpers, bonnet and boot, cabin; a van is one box. more: how far beside it still counts. The boxes are as tight as they can be: where the road is taken for the shadow its lines are seen twice
+bool by_(Car c, vec3 q, vec3 d, vec3 s, float more){ vec3 m=vec3(more,more*.15,more)+s, h=c.half_; if(h.y>.95) return passes(q,d,h+m); return passes(q+vec3(0.,h.y*.5,0.),d,vec3(h.x,h.y*.5,h.z)+m) || passes(q+vec3(0.,h.y*.28,0.),d,vec3(h.x*.94,h.y*.72,h.z*.88)+m) || passes(q,d,vec3(h.x*.8,h.y,h.z*.5)+m); }
+void seen_(Car c, vec3 P, out vec3 q, out vec3 d, out vec3 s){ vec3 L=P-c.at; q=vec3(dot(L,c.x),dot(L,c.y),dot(L,c.z)); d=vec3(dot(SUNDIR,c.x),dot(SUNDIR,c.y),dot(SUNDIR,c.z)); d+=vec3(lessThan(abs(d),vec3(1e-4)))*1e-3; s=vec3(abs(dot(c.go,c.x)),0.,abs(dot(c.go,c.z)))*.5; } // the edge sweeps over the road by the car's way, half of it before and half of it after
+// How much a place belongs to a car's shadow and not to the road, and the way of that shadow. Smooth on purpose: a yes or no for every pixel tears the spotted shadow of a tree
+float ofCar(vec3 P, out vec3 go){
+  float best=0.; go=vec3(0.); for(uint i=0u;i<carsN && best<1.;i++){ Car c=carNo(i); vec3 q,d,s,L=P-c.at; if(dot(L,L)>196.) continue; seen_(c,P,q,d,s); if(!by_(c,q,d,s,.25)) continue;
+    float a=0., b=.25; if(by_(c,q,d,s,0.)) b=0.; else for(int k=0;k<5;k++){ float m=(a+b)*.5; if(by_(c,q,d,s,m)) b=m; else a=m; } float w=1.-smoothstep(0.,.25,b); if(w>best){ best=w; go=c.go+c.turn*vec3(L.z,0.,-L.x); } }
+  return best;
+}
+// Is this place on the screen so near a car that its shadow or its outline can be here: 2 the player's, 1 another one, 0 none
+int beside(vec2 u){ ivec2 k=cell(u,f.jitter); float z=texelFetch(tex2[f.depth],k,0).r; if(z<=0.) return 0; vec3 P=place(f,k,z); if(dot(P,P)>1600.) return 0; int best=0; for(uint i=0u;i<carsN;i++){ Car c=carNo(i); vec3 q,d,s,L=P-c.at; float l=dot(L,L); bool b=l<30.; if(!b && l<196.){ seen_(c,P,q,d,s); b=by_(c,q,d,s,1.2); } if(b){ if(i==0u) return 2; best=1; } } return best; }
+// How far the car seen here in the last picture has come on the screen since: by the way of its box, which is known where the new picture no longer shows it too
+bool goneOn(vec2 u, out vec2 v){
+  v=vec2(0.); if(!inside(u) || !carOld(u)) return false; ivec2 e=cell(u,f.jitterOld); float z=texelFetch(tex2[f.depthOld],e,0).r; if(z<=0.) return false; vec3 P=placeOld(f,e,z);
+  for(uint i=1u;i<carsN;i++){ Car c=carNo(i); vec3 L=P-c.at+c.go*.5, h=c.half_+.3; if(any(greaterThan(abs(vec3(dot(L,c.x),dot(L,c.y),dot(L,c.z))),h))) continue; vec4 w=f.vp*vec4(P+c.go+c.turn*vec3(L.z,0.,-L.x),1.); if(w.w<=0.) return false; v=vec2(w.x,-w.y)/w.w*.5+.5-spot(f.old,P+f.eye-f.eyeOld); return true; }
+  return false;
+}
+// The middle of a drawn pixel on the screen, and how far beside it in the city the place u is, at the same depth
+vec2 P0(ivec2 k, vec2 j){ return (vec2(k)+.5)/f.size-vec2(j.x,-j.y)*.5; }
+vec3 slip(Frame f, vec2 a, vec2 u, float z, vec3 x, vec3 y){ vec2 d=(u-a)*2.; return (d.x*x-d.y*y)*(f.near/z); }
+// The frame in between that FSR or MetalFX made (made), brought back from the screen's numbers to light as in tone.comp, and mended where they cannot know better
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full; vec3 c=max(texelFetch(tex2[made],p,0).rgb,0.); float k=.18/clamp(texelFetch(tex2[mean],ivec2(0),0).r,.02,2.);
+  c=pow(min(c,1.),vec3(2.2)); c=fold(c/(max(1.-max(c.r,max(c.g,c.b)),2e-3)*k));
+  vec2 m=way(q), at=q+m*.5; m=way(at); at=q+m*.5; vec2 o=at-m; bool A=inside(at), B=inside(o);
+  vec2 off=max(-at,at-1.); float out_=smoothstep(-.03,-.005,max(off.x,off.y)); int whose=PLAIN?0:beside(q); bool by=whose>0, near=by || (!PLAIN && texelFetch(tex2[f.depth],cell(q,f.jitter),0).r*25.>f.near), cq=car(q), cw=carOld(q); vec2 v=m; bool there=cq; if(cq) v=way(q); else if(by && cw) for(int i=0;i<16 && !there;i++){ float t=float(i&7)*.7854; vec2 e=q+vec2(cos(t),sin(t))*(i<8?5.:14.)/f.full; if(car(e)){ v=way(e); there=true; } } // where the car was in the last picture only, its way is that of the car beside this place
+  // Another car crosses the screen fast: the place on it that is here halfway is looked for, first in the new picture, then in the last one
+  bool fast=!PLAIN && (cq||cw) && !(whose==2 && there && length(v*f.full)<8.), last_=false; if(fast && !there) there=goneOn(q,v); if(fast && there) for(int i=0;i<4 && inside(q+v*.5) && car(q+v*.5);i++) v=way(q+v*.5);
+  there=there && inside(q+v*.5) && car(q+v*.5) && length((way(q+v*.5)-v)*f.full)<(fast?3.:8.); /* a leaf in front of a car goes its own way */
+  if(fast && !there){ vec2 g; if(goneOn(q,g)){ v=g; for(int i=0;i<4 && goneOn(q-v*.5,g);i++) v=g; if(goneOn(q-v*.5,g) && length((g-v)*f.full)<3.){ there=true; last_=true; } } }
+  if(there){ at=q+v*.5; o=at-v; }
+  if(last_) c=see(was,o); // it has left the screen, or something is in front of it now
+  else if(there && (by || cq&&cw)) c=inside(o)&&carOld(o)?(see(now,at)+see(was,o))*.5:see(now,at); // a car hardly moves on the screen when the camera follows it: its own way is better than a guess, above all at the wheels
+  else if(near){ // the road around the car. Its shadow goes with the car and not with the road: MetalFX tears its edge, and that flickers with every second picture
+    // The stone that is here halfway. Half of the way on the screen is not half of the way on the road, so its place is looked for in the city: first in the new picture, then in the last one
+    vec3 G=vec3(0.); bool found=false, any_=false; vec2 u=at, rest=vec2(0.);
+    // The road is wider on the screen the nearer it is, so a step is as much longer or shorter
+    for(int i=0;i<4 && inside(u);i++){ ivec2 k=cell(u,f.jitter); float z=texelFetch(tex2[f.depth],k,0).r; if(z<=0. || car(u)){ found=false; break; } vec3 P=place(f,k,z)+slip(f,P0(k,f.jitter),u,z,f.rx,f.ry), h=middle(P); G=P; any_=true; rest=q-h.xy; found=length(rest*f.full)<1.; if(length(rest*f.full)<.35) break; u+=rest*clamp(h.z*z/f.near,.3,3.); }
+    if(!found){ float z; vec2 k=wayOn(q,z); u=q-k*.5; for(int i=0;i<7 && inside(u);i++){ ivec2 e=cell(u,f.jitterOld); z=texelFetch(tex2[f.depthOld],e,0).r; if(z<=0. || carOld(u)){ found=false; break; } vec3 P=placeOld(f,e,z)+slip(f,P0(e,f.jitterOld),u,z,f.rxOld,f.ryOld), h=middle(P); G=P; any_=true; rest=q-h.xy; found=length(rest*f.full)<1.; if(length(rest*f.full)<.35) break; float g=clamp(h.z*z/f.near,.2,2.); u+=rest*g*sqrt(g); } }
+    if(found){ at=spot(f.vp,G)+rest; o=spot(f.old,G+f.eye-f.eyeOld)+rest; A=inside(at); B=inside(o); }
+    vec3 stay=cq&&!cw?see(was,q):cw&&!cq?see(now,q):(see(now,q)+see(was,q))*.5; A=A&&!car(at); B=B&&!carOld(o);
+    if(by) for(int i=0;i<4;i++){ vec2 d=(vec2(i&1,i>>1)*2.-1.)*1.5/f.full; A=A&&!car(at+d); B=B&&!carOld(o+d); } // the smooth edge of the car reaches a little beyond it
+    // Is it this stone that is seen there, and does it stand still: a leaf or a lamp post may be in front of it in one of the pictures
+    bool fits=found; if(found&&A){ ivec2 e=cell(at,f.jitter); float z=texelFetch(tex2[f.depth],e,0).r, w=(f.vp*vec4(G,1.)).w; fits=abs(z*w/f.near-1.)<.04 && length((way(at)-(at-o))*f.full)<2.; }
+    if(found&&B){ float z=texelFetch(tex2[f.depthOld],cell(o,f.jitterOld),0).r, w=(f.old*vec4(G+f.eye-f.eyeOld,1.)).w; fits=fits && abs(z*w/f.near-1.)<.04; }
+    vec3 a=A?fold(max(crisp(now,at,vec2(textureSize(tex2[now],0))),0.)):vec3(0.), b=B?fold(max(crisp(was,o,f.full),0.)):vec3(0.), both=!fits||!(A||B)?stay:A&&B?mix((a+b)*.5,b,out_):A?mix(a,stay,out_):b; // what leaves the screen is whole only in the last picture
+    // Where the two pictures do not show the same although it is the same stone, there is a reflection, which has a way of its own: MetalFX looks for it. Not on the road, where it is the car's shadow or a leaf, and MetalFX leaves scraps
+    bool low=!any_ || G.y+f.eye.y<f.carAt.y+1.; float same=A&&B&&!low?1.-smoothstep(.12,.35,length(a-b)/max(length(a+b)*.5,.02)):1.;
+    if(by && found){ // The shadow, and the dark under the car: the same place beside the car in both pictures
+      vec3 g; float much=ofCar(G,g); g*=.5; if(much>0.){ vec2 n=spot(f.vp,G+g)+rest, w=spot(f.old,G-g+f.eye-f.eyeOld)+rest; bool N=inside(n)&&!car(n), W=inside(w)&&!carOld(w); if(N||W) stay=N&&W?(see(now,n)+see(was,w))*.5:N?see(now,n):see(was,w);
+      } c=mix(both,stay,much);
+    } else
+    if(by && (whose==2 || !cq&&!cw) && (cq!=cw || low)) c=stay; // the road beside the car: never what MetalFX makes of it
+    else if(fits && (A||B) && !cq && !cw) c=mix(c,both,max(same,out_)); // further away: wherever the city stands still
+  }
+  float smoke=1.-textureLod(TEX(f.colour,SMOOTH),q,0.).a; if(smoke>.05) c=mix(c,(see(now,q)+see(was,q))*.5,smoothstep(.10,.55,smoke)); // smoke has no depth and no way of its own
+  imageStore(img2[to],p,vec4(unfold(max(c,0.)),1.));
+}
+#else
 float most(vec3 c){ return max(c.r,max(c.g,c.b)); }
 void main(){
   ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full;
@@ -54,3 +129,4 @@ void main(){
   float smoke=1.-textureLod(TEX(f.colour,SMOOTH),q,0.).a; if(smoke>.05) c=mix(c,(see(now,q)+see(was,q))*.5,smoothstep(.10,.55,smoke)); // smoke has no depth and no way of its own
   imageStore(img2[to],p,vec4(unfold(max(c,0.)),1.));
 }
+#endif

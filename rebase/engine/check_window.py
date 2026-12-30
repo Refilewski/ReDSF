@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
             match = re.search(rf"\[{name}\]\n((?:[^\[].*\n)*)", read(saved))
             return match[1] if match else ""
 
-        look = lambda: re.match(r"look=(\w+)", saved.read_text()).group(1)
+        look = lambda: next((m.group(1) for _ in range(20) if (m := re.match(r"look=(\w+)", saved.read_text())) or time.sleep(0.05)), "")  # empty for a moment while the program writes it
         done = lambda: re.findall(r"the menu or a key: (.+)", log(p))
         window_file = Path(tmp) / "window.txt"
         stands = lambda: read(window_file).split()
@@ -135,6 +135,8 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         menu(h, "Cars"); until(lambda: any("Choosing a car" in json.dumps(m[1]) for m in told), 15); press(h, ESC, ESC)  # Discord takes a change only every 5 s
         lines = [m[1]["args"]["activity"] for m in told if m[0] == 1]; check("the status for Discord", told and told[0] == (0, {"v": 1, "client_id": "123"}) and len(lines) > 1 and lines[0]["details"] == "Looking at the city" and lines[-1]["details"] != lines[0]["details"] and "Choosing a car" in [l["details"] for l in lines] and "film tokens" in lines[0]["assets"]["large_text"] and len(lines[0]["buttons"]) == 2, told)
         # the page of the music is longer than the screen: a slider goes where it is clicked, the mouse chooses a row without a click, the wheel scrolls and the row under the mouse is the one that is clicked
+        n = len(done()); extra = Path(tmp) / "beyond.txt"; none = not extra.exists(); menu(h, "Mods"); press(h, ENTER, ENTER, DOWN, DOWN, ENTER); until(lambda: extra.exists() and "sunny" in read(extra), 5); on = read(extra).split(); press(h, ENTER, UP, UP, ENTER, ESC, ESC, ESC)
+        until(lambda: done()[-1:] == ["Close"], 5); check("beyond the original: all off at first, on and off again, kept", none and on == ["free-mouse", "sunny-start"] and read(extra) == "" and done()[n:] == ["Go(Mods)", "Go(Beyond)", "Beyond(0)", "Beyond(2)", "Beyond(2)", "Beyond(0)", "Close"], (none, on, done()[n:]))
         menu(h, "Sound and music"); click(h, 358, 172); point(h, 200, 200); point(h, 200, 172); press(h, RIGHT)
         user.PostMessageW(h, 0x20A, (-240 & 0xFFFF) << 16, 0)  # The click is queued after the wheel for the same window.
         click(h, 200, 594); press(h, ESC, ESC)

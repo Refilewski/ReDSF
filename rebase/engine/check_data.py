@@ -160,7 +160,11 @@ def cells(files):
                 nrm = max(np.abs(octets.copy().view("i1").astype(int) - edge)[leaf].max(initial=0), np.abs(directions(octets)[real] - aim[real] / size[real, None]).max(initial=0) * 1000); lit = np.abs(ours[:, 28:].astype(int) - theirs[:, 28:]).max()
                 if pos > 2e-3 or half > 1 or nrm > 1 or lit > 1: wrong.append(f"{what} {x.materials[int(d['material'], 16)].path}: place {pos:.2g}, uv {half}, normal {nrm:.3g}, light {lit}")
         t = pieces(path.parent / f"collision-{c.min_x:g}-{c.min_z:g}"); raw = a.nonr(r, "GRTD"); solid = a.nonr(r, "GEPM"); solid = np.zeros((0, 16)) if solid is None else e.boxes(solid, c.min_x + 256, c.min_z + 256)
-        if t[1] != raw + b"\0" * (-len(raw) % 4) or not np.array_equal(np.frombuffer(t[2], "<f8"), solid.ravel()): wrong.append("collisions")
+        common, mine, tree = a.nonr(a.global_region(), "GEPM"), np.frombuffer(t[2], "<f8").reshape(-1, 16), a.nonr(r, "JNR!"); at, taken, left = len(solid), set(), set()  # after the cell's own solids those of the things that cannot be knocked over, in the order of JNR!
+        same = lambda u, v: u.shape == v.shape and np.allclose(u, v, rtol=0, atol=2e-3)
+        for o, k in e.shaped(tree) if tree else ():
+            some = []; e.solids(common, o + 0x20, own[k].matrix[:, :3], some); some = np.array(some); hit = same(mine[at:at + len(some)], some); at += len(some) * hit; (taken if hit else left).add(own[k].model_uid)
+        if t[1] != raw + b"\0" * (-len(raw) % 4) or not same(mine[:len(solid)], solid) or at != len(mine) or taken & left: wrong.append("collisions")
         result.append((name, wrong, tri))
     return result, {u for u, m in x.materials.items() if m.leaf}  # leaves are known by their shapes, so it depends on the cells that were read
 

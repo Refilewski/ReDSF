@@ -1,0 +1,14 @@
+size 320x180
+style look=original
+people 0
+traffic 0
+long 3.2
+at -3494,-3004,0
+car 62
+0 want car = 62
+0.5 gas 1
+1.96 tell speed x y z heading
+2 gas 0
+2 steer 0.5
+2 hand 1
+3 tell speed x y z heading

@@ -361,11 +361,22 @@ void __cdecl hookOnline() {
   if (piece_ > 0) { LARGE_INTEGER hz, now; QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&now); double t = (double)now.QuadPart / hz.QuadPart; if (t - talked_ < 1. / 120 && t >= talked_) return; talked_ = t; }
   online_();
 }
-// The game keeps many states of chance (17 words each), sown from the clock of Windows. With a seed every sowing gets a number that depends only on the seed, on who sows and how many times; a state from before the seed is sown anew when somebody draws from it, so only living ones are touched.
+// The game keeps many states of chance (17 words each). Only those sown from a clock get a number of ours, one that depends on the seed, on who sows and how many times. A number that the game chose itself stays: the lanes of a road are
+// sown with the road's number (0x77BD90) and must come out the same every time. Until 2026-12-30 they got new numbers too, and the traffic stopped the game at its own checks (int3 at 0x77CB5A, 0x77ECDD).
+// A state from before the seed is sown anew when somebody draws from it, so only living ones are touched.
 constexpr uint32_t kSow = 0x00866370, kDraws[4] = {0x00866260, 0x008662A0, 0x008662E0, 0x00866320}; typedef void(__thiscall* SowFn)(uint32_t, uint32_t); SowFn sow_; typedef uint32_t(__thiscall* DrawNumber)(uint32_t); typedef double(__thiscall* DrawUnit)(uint32_t); DrawNumber number_[3]; DrawUnit unit_;
 volatile uint32_t seed_; CRITICAL_SECTION chance_; std::unordered_map<uint32_t, uint32_t> sown_, times_;
 void sowOne(uint32_t self, uint32_t from) { uint32_t n = seed_ * 0x9E3779B1u ^ from * 0x85EBCA6Bu ^ times_[from]++ * 0xC2B2AE35u; sown_[self] = 1; sow_(self, n ^ n >> 15); }
-void __fastcall hookSow(uint32_t self, void*, uint32_t n) { if (!seed_) return sow_(self, n); EnterCriticalSection(&chance_); sowOne(self, (uint32_t)_ReturnAddress()); LeaveCriticalSection(&chance_); }
+// The five places that make their number out of the time since something (returns of their calls)
+bool timed(uint32_t from) { for (uint32_t a : {0x008664F3u, 0x0045C51Cu, 0x005433A2u, 0x00545976u, 0x0054E19Bu}) if (a == from) return true; return false; }
+// From a clock: what QueryPerformanceCounter says now (up to 20 ms ago), also with its lowest bit set, or the steps since the start of the program
+bool clocked(uint32_t n) {
+  LARGE_INTEGER hz, now; QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&now); uint32_t ago = now.LowPart - n + 1; return ago <= (uint32_t)(hz.QuadPart / 50) || n == ticks();
+}
+void __fastcall hookSow(uint32_t self, void*, uint32_t n) {
+  uint32_t from = (uint32_t)_ReturnAddress(); if (!seed_) return sow_(self, n);
+  EnterCriticalSection(&chance_); if (timed(from) || clocked(n)) sowOne(self, from); else { sown_[self] = 1; sow_(self, n); } LeaveCriticalSection(&chance_);
+}
 void drawn(uint32_t self, uint32_t from) { if (!seed_) return; EnterCriticalSection(&chance_); if (seed_ && !sown_.count(self)) sowOne(self, from); LeaveCriticalSection(&chance_); }
 uint32_t __fastcall hookDraw0(uint32_t self) { drawn(self, (uint32_t)_ReturnAddress()); return number_[0](self); }
 uint32_t __fastcall hookDraw1(uint32_t self) { drawn(self, (uint32_t)_ReturnAddress()); return number_[1](self); }

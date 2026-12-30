@@ -128,6 +128,17 @@ local function pursuits(on)
 	try(felony_patrollingVehicleManager.enablePatrollingVehicles, on)
 	try(felony_suspiciousVehicleManager.enableSuspiciousVehicles, on)
 end
+-- That second was long enough for a siren and a police car (seen by the user, 2026-12-30), so a pursuit of the free drive does not even begin: patrols and suspicious cars start it with startFelony
+-- (which also switches the damage of the car off, so it has to be stopped before that), anybody else with Start. Those of missions begin as always, and D.chase goes past it
+local begin = rawget(_G, "DSF_begin") or not rawget(_G, "Getaway") and {} or { Getaway = Getaway.Start, Chase = Chase.Start, patrol = felony_patrollingVehicleManager.startFelony, suspicious = felony_suspiciousVehicleManager.startFelony }
+rawset(_G, "DSF_begin", begin)
+local function refused(free) if free and not DSF.with_pursuits then DSF.refused = (DSF.refused or 0) + 1 return true end end
+for name, start in pairs({ Getaway = begin.Getaway, Chase = begin.Chase }) do
+	rawset(_G[name], "Start", function(a, b, kind, ...) if not refused(kind == "Freedrive") then return start(a, b, kind, ...) end end)
+end
+for name, start in pairs({ felony_patrollingVehicleManager = begin.patrol, felony_suspiciousVehicleManager = begin.suspicious }) do
+	rawset(_G[name], "startFelony", function(...) if not refused(not try(localPlayer.getTaskObject, localPlayer)) then return start(...) end end)
+end
 local function under_way() return try(Getaway.IsAGetawayActive) == true or try(Chase.IsAChaseActive) == true end
 function D.pursuits(on)
 	if on ~= nil then
@@ -199,7 +210,7 @@ function D.chase(n)
 	removeUserUpdateFunction("dsf_pursuits")
 	for i = 1, n do all[i] = { modelID = 271 } end
 	local made = Spawn.Spawn({ type = "BehindVehicle", vehicle = mine, direction = "with", position = "randomLane", vehicles = all })
-	Getaway.Start(mine, nil, "Freedrive", nil)
+	begin.Getaway(mine, nil, "Freedrive", nil)
 	local k = 0
 	for _, one in ipairs(made or {}) do
 		vehicleManager.registerVehicle({ gameVehicle = one })

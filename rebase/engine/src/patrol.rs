@@ -35,7 +35,7 @@ impl Game {
     /// Once a picture: new cars, sirens, the map
     pub fn patrol(&mut self) {
         let on = self.loud[5] > 0. && self.kinds.len() >= traffic::FIXED; self.traffic.cops = if on { traffic::COPS.len() } else { 0 }; if !on && self.police.chase { self.stand_down(); }
-        if self.police.chase && self.above.is_none() { let (eye, dir) = self.sight; let seen = |p: V3| { let d = sub(p, eye); dot(d, dir) > len(d) * 0.5 }; if let (Some(r), true) = (&self.roads, self.traffic.cars.len() < dsf::city::CROWD / 2) { if let Some((at, z)) = self.police.wants(r, self.car.pos, self.damage.total, &seen) {
+        if self.police.chase && self.above.is_none() { let (eye, dir) = self.sight; let seen = |p: V3| { let d = sub(p, eye); dot(d, dir) > len(d) * 0.5 }; if let (Some(r), true) = (&self.roads, self.traffic.cars.len() < dsf::city::CROWD / 4) { if let Some((at, z)) = self.police.wants(r, self.car.pos, self.damage.total, &seen) {
             // the faster the player's car, the faster theirs: Crown Victoria, Charger, Corvette
             let top = self.car.p(42); let k = traffic::MODELS.len() + if top > 280. { 2 } else if top > 210. { 1 } else { 0 }; let size = traffic::size(&self.makes[k].0); let id = self.traffic.adopt(r, &*self.world, (k, 0, size), at, z, mulk(z, police::FRESH), vec![], false); self.join(id);
         } } }

@@ -76,11 +76,11 @@ impl Damage {
         for _ in 0..steps { for (p, q) in self.parts.iter_mut().zip(&self.panels) { if let Some(f) = &mut p.free { f.step(q.half, land); } else if p.state >= LOOSE { p.swing(q, pull, air); if p.torn > 0.2 { p.state = OFF; p.torn = 0.; p.free = Some(Free::new(q, p.angle, car, [0., 0., -1.])); } } } }
     }
 
-    /// at: where, seen from the car; n: which way the car is pushed; speed: m/s along n; other: it was a car
+    /// at: where, seen from the car; n: which way the car is pushed; speed: impulse magnitude per mass in m/s (0x89EA90, 0x89E9B0); other: it was a car
     pub fn blow(&mut self, at: V3, n: V3, speed: f64, other: bool, car: Option<&Body>) {
         let x = speed * FAST; let from = if n[1] > 0.707 { (1. - n[1]) * 3.4129696 * 0.3 } else if n[1] < -0.707 { 0.3 } else { 1. }; 
         let end = if at[2] > 0. { if n[0].abs() <= 0.866 { 0 } else { 2 } } else if n[0].abs() <= 0.707 { 1 } else { 2 }; // 0 the front was hit, 1 the rear, 2 a side (0x8816A0)
-        let much = if speed < 0.5 { 0. } else { SCALE * from * if other { if from < 1. { 1. } else { CAR[end] } } else { WALL } * if x > KNEE { x * x / KNEE } else { x } }; if much <= 0.001 { return; }
+        let much = if speed < 0.5 { 0. } else { SCALE * from * if other { if from < 1. { 1. } else { CAR[end] } } else { WALL } * if x > KNEE { x * x / KNEE } else { x } }; if much <= 0.001 { return; } // 0x886370
         self.total = if self.total < 0.97 { (self.total + much).min(1.) } else if much > 0.03 { 1. } else { self.total }; // nearly a wreck: small knocks do not finish it off
         if much <= 0.01 && self.total <= self.seen + 0.01 { return; } self.seen = self.total;
         let side = |x: f64| { let u = x / self.half[0] + 1.; clamp((1. - (1. - u).powi(3)) * u / 2., 0., 1.) }; let d = n.map(f64::abs); let far = dot(n, self.half).abs() * (self.total + 0.01) * self.reach * 1.5;

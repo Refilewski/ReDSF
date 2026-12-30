@@ -1,0 +1,477 @@
+{
+  "blow": {
+    "script": "11eec15496943dfc09e395581abdf70060b4518e34c4ffed077ac49908513fcb",
+    "recordings": [
+      "40936d6beecb8ba0df59968652119a96adf97fb065051a685df86012b99bcdc5",
+      "aa893153af85542613cbc9aee3c59352545c5c832a7826796f7637657779fba3"
+    ],
+    "maximum": {
+      "x": 2.026900000000012,
+      "z": 4.3409999999998945,
+      "y": 0.13119999999999976,
+      "speed": 48.12097308722446,
+      "heading": 7.285803883651511,
+      "damage": 0.02031,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "boost": {
+    "script": "a33fa19920a2223058bba5c6a9f1a63ad11363f20d1e273b9ad374918091c331",
+    "recordings": [
+      "6572d0fd1af4772ccd8ab9d791174cb5ca960af29a1a00950a5a307f11e0331c",
+      "3ce76911c11e02dbdb1054b49bd06d6ce6575d08aa9b55914f867d3fa6a4681d"
+    ],
+    "maximum": {
+      "x": 1.0338000000001557,
+      "z": 2.925700000000006,
+      "y": 0.09809999999998809,
+      "speed": 55.205671806580625,
+      "heading": 4.315211277202565,
+      "damage": 0.0031,
+      "boost": 4.66608110352,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 1.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "chase": {
+    "script": "695af543eba02013e9a12a41bf330ad9aeb5088c387e8649f031e2666b52823b",
+    "recordings": [
+      "124997191f4f635c2a4299855798b6220256b4e7a1f20bc43d5f2822f64706a4",
+      "dc5f28e0b6684f4402a970f5161d221d6a12dd9fa298c7ba150172bf7b9627e4"
+    ],
+    "maximum": {
+      "x": 4.816400000000158,
+      "z": 3.550399999999854,
+      "y": 0.08570000000000277,
+      "speed": 5.812937809455789,
+      "heading": 3.3184960180466305,
+      "damage": 0.0112,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 1.0,
+      "cops": 2.0,
+      "car": 0.0
+    }
+  },
+  "dirt_bend": {
+    "script": "6f1584873347e919bebdc8892fefa594cbd18856e934e08cfa6a2fa4aae7dfd9",
+    "recordings": [
+      "95bb50bb3e45d7c8fb89ee1ef2d33efd7cf23996dc0ad90d36c958946d60c85a",
+      "9996745257a7f059d568f01368b85d6d76071fec385a95782a06f53ad177447b"
+    ],
+    "maximum": {
+      "x": 0.568199999999706,
+      "z": 0.17910000000028958,
+      "y": 0.006599999999991724,
+      "speed": 0.7935093750508632,
+      "heading": 4.875148573168445,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "dirt_brake": {
+    "script": "6174abf0127359fbc304d304bb69fc630032ad3a657c0fce43aa4275c16e6797",
+    "recordings": [
+      "c0798261504b102531ce58fdc8a2182455cfe7c94e524171c46aa2f24b92be35",
+      "97f8235803c80add949e90ef585b5594fa50d5b9d2f7754bf59966dc251ade58"
+    ],
+    "maximum": {
+      "x": 0.1378999999997177,
+      "z": 0.4338999999999942,
+      "y": 0.010900000000006571,
+      "speed": 1.2202622325732029,
+      "heading": 2.055425841121007,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "dirt_hand": {
+    "script": "05ad1c5b020ec70c5d129e1e2898a2421e7a784e2f5471be4bca5398125015be",
+    "recordings": [
+      "e4810525489336b18f3726f7ded4128a1e1defee933c7178f5eb2122148846a6",
+      "f08fe03d68ebc4e081469de46b2adcf403dc04d44e332e8c078038306f33798f"
+    ],
+    "maximum": {
+      "x": 0.08179999999993015,
+      "z": 0.3132999999997992,
+      "y": 0.017399999999994975,
+      "speed": 0.7062188175938726,
+      "heading": 1.147806171919001,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "dirt_launch": {
+    "script": "f16efb39b78e1bee25775fd84f6ac288995444a72a40a0ef369d25ffb3e92864",
+    "recordings": [
+      "3befe6058949e9b5412f6f42061a2d92fa8375b9bfe6ac10984e61b22d0f9806",
+      "eca38d7e616c52f42c58a07afe8287754c331eb25b35e70f4f84dc665b360631"
+    ],
+    "maximum": {
+      "x": 0.4507000000003245,
+      "z": 0.3789999999999054,
+      "y": 0.009699999999995157,
+      "speed": 0.7011002559598836,
+      "heading": 2.7625307027614667,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "drive": {
+    "script": "8d71fb4029915142770a9fac3ee3474121b357be8617b51fca0e187852cb6d54",
+    "recordings": [
+      "cb4d46381f24c7a757e5a732108fc952d2fb9206c20a0cab54d341b5455115aa",
+      "b9950b34b1859490b7ebb24dedf66f08b98da992f68d96eea9c5e3247735a10a"
+    ],
+    "maximum": {
+      "x": 0.717200000000048,
+      "z": 0.7333000000000993,
+      "y": 0.027000000000001023,
+      "speed": 1.4174124837473934,
+      "heading": 1.2358244875107687,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "horn": {
+    "script": "50e7fc7c0e4176392a0257a0dd0d81180c62bf008f98287e48de6efa8ba46cdd",
+    "recordings": [
+      "bf6b5ff00be6cce1e399d927fc093c3872eb7cc7932c31aef7271194ed7484ac",
+      "03dbba1e79242a86eff54a286a371006f0d229eb942001fb8be6433d67657a62"
+    ],
+    "maximum": {
+      "x": 0.028299999999944703,
+      "z": 0.03120000000001255,
+      "y": 0.0033000000000100727,
+      "speed": 0.4531488882383554,
+      "heading": 0.03047415663078823,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "plate": {
+    "script": "e778582d0e903c273e98e4e3daebc571c1cba258fa0630cf4a5dad849f0bf7da",
+    "recordings": [
+      "0da78749545a99b8fb382cdf0e06bf5ed45c2443fd620aa78727c797c72fca31",
+      "c0b97e6a024f4093f3aff52c9afd1584b4865b66e57fe5efe7e47320c6bc1bdb"
+    ],
+    "maximum": {
+      "x": 0.5787000000000262,
+      "z": 1.0713000000000648,
+      "y": 0.004299999999943793,
+      "speed": 1.3166170517037172,
+      "heading": 1.1965410894181616,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "plate_straight": {
+    "script": "321f7574ff12480743e631f473c6aa87f60213c7e86e551ad3d598b6ba5543fa",
+    "recordings": [
+      "0103126ca375030b6fa9e23acecf43181471b7ff7138715e2e952c395bf3153c",
+      "d8fcd6ee58070014f8b2f92e446194945979faf3e257da1ed3300cc790ba3cc1"
+    ],
+    "maximum": {
+      "x": 15.255300000000261,
+      "z": 2.136700000000019,
+      "y": 0.0039000000000442014,
+      "speed": 8.386621984190027,
+      "heading": 1.2201146113737593,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "pressure": {
+    "script": "ae5decc9d97a9a708a75ddb459c163827952b1223f85bc52b308718cf83fd8ec",
+    "recordings": [
+      "9120df291bd3d263f207b573d8b02e2aa2784440e85423fe03b1459a184566db",
+      "683628ce62bdd86e076a65e511d220829eadece0cfecc07c88d5b9a4181eee33"
+    ],
+    "maximum": {
+      "x": 0.03370000000001028,
+      "z": 0.017200000000002547,
+      "y": 0.005000000000002558,
+      "speed": 0.35029187628895864,
+      "heading": 0.2447958752284194,
+      "damage": 0.0011,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "ramp": {
+    "script": "8051eddd76e64d0619f3be25c660fa36035c136fb8bda17c2c0dda1e362e13c8",
+    "recordings": [
+      "93edb35a9e5977e3e1fd790181749d8e5579607ebf6ea6289b4a25e9ef5846e8",
+      "b0bb57ff8406c16898fa5ca8e75c9a1db9afff0bd9059fba2556cf5d2fc85417"
+    ],
+    "maximum": {
+      "x": 0.40619999999989886,
+      "z": 4.047199999999975,
+      "y": 0.3134999999999999,
+      "speed": 3.6778001544660697,
+      "heading": 15.597141837240997,
+      "damage": 0.00204,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "shift_up": {
+    "script": "e4d92213ae3eb3ecdbf6d3546203c8426ca168e9c24e1f9b7e3590bdc2acb5d5",
+    "recordings": [
+      "2281de67a859ec63386c7c0253b9676ddf312d6de2d8caef5c4e4143a59b4f50",
+      "bb7bead2b9791622ffa190ba5a6d8ebebff87d8c99efe1c88763bfdc61f7344e"
+    ],
+    "maximum": {
+      "x": 0.053400000000237924,
+      "z": 0.2801000000000613,
+      "y": 0.0020000000000095497,
+      "speed": 1.3610725116535747,
+      "heading": 0.8886560787079532,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "siren_ambulance": {
+    "script": "48ec46a647c1f81e5a0c3f18eb6a9b9d57020b9d3564ffe7de65a32c7a634ec0",
+    "recordings": [
+      "3423cecf658d1edbbc2d5bb17a99322cfd5b828ac4dac0a59261e7138fae4aeb",
+      "226e8b767ff042a77fc3bf5037a32e424d61f78af39243f98ed1cfeb22d2ac60"
+    ],
+    "maximum": {
+      "x": 0.009800000000268483,
+      "z": 0.03300000000001546,
+      "y": 0.0010999999999938836,
+      "speed": 0.25230993823539494,
+      "heading": 0.026559660798369578,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 1.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "siren_fire": {
+    "script": "dbe87b1e620839142224524a4eaa5989c9a2a4bfc630ca18918da8014bfd368a",
+    "recordings": [
+      "eb0e7036f65ef9652a0c8a8305ec7db07153be4b47d206e34f9459a4df4baf4c",
+      "768eb902028d13a854281cc316407f76fdf240f19d7ebff6d025402bce377641"
+    ],
+    "maximum": {
+      "x": 0.040099999999711144,
+      "z": 0.011800000000107502,
+      "y": 0.0009000000000014552,
+      "speed": 0.18105864598757004,
+      "heading": 0.03103673165068699,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 1.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "siren_police": {
+    "script": "e1ebb98cd636ed6cf28fb5d366486cad8083e5462cae4f764bb2f7b90441c282",
+    "recordings": [
+      "8c07244571a22aa5a005b94060e1ebed16b998cd9e832f637a6a0e0e3cf7ddc7",
+      "0eb41a32087c1a232488394e3d51d63bccc593fe81d30491e26d197e1ed38297"
+    ],
+    "maximum": {
+      "x": 0.03390000000035798,
+      "z": 0.030000000000086402,
+      "y": 0.002899999999996794,
+      "speed": 0.442024783038337,
+      "heading": 0.09193384822259532,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 1.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "siren_tow": {
+    "script": "73c0f8c1d8c2a247af9095cfc08e2d8f3febdf7e00e0d1c775b60876b7bc6b15",
+    "recordings": [
+      "b7e2ebac0f4a6599aecc2c1b77d66b045d236c8b44638e5a14d9a68a3fec043b",
+      "2a83c31dd22f79263da7feb5170152ab45eb842b7a4f588fdfc201194c85b51e"
+    ],
+    "maximum": {
+      "x": 0.025799999999890133,
+      "z": 0.028899999999907777,
+      "y": 0.0069000000000016826,
+      "speed": 0.2516217852502725,
+      "heading": 0.057375975602809604,
+      "damage": 0.0,
+      "boost": 0.0,
+      "siren": 1.0,
+      "lamps": 1.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  },
+  "wall": {
+    "script": "b74bcccf22f2040bc1293a85ae48d44ff1eeaf2e4ad9dcb5c25df879be12962d",
+    "recordings": [
+      "13483ffa49a53d59a2c19d34323c7a7b1e277a59f5f66c9e60ebd49b8732ade4",
+      "4fe750cce3d6df2f562f812cc1339e6078612e5fd5bbb5cf7c1d94e60f2b3a6e"
+    ],
+    "maximum": {
+      "x": 4.117999999999995,
+      "z": 2.1482999999998356,
+      "y": 0.03020000000000067,
+      "speed": 46.148749575162796,
+      "heading": 6.104224688714339,
+      "damage": 0.0297,
+      "boost": 0.0,
+      "siren": 0.0,
+      "lamps": 0.0,
+      "shift": 0.0,
+      "level": 0.0,
+      "boosting": 0.0,
+      "ram": 0.0,
+      "chase": 0.0,
+      "cops": 0.0,
+      "car": 0.0
+    }
+  }
+}

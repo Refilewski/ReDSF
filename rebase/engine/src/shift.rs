@@ -19,8 +19,10 @@ pub const LEVELS: [Level; 4] = [
 const TABLE: [(f64, f64, f64); 6] = [(0., 90., 64.8208), (6., 90., 64.8208), (75., 75., 71.5264), (380., 65., 116.2304), (2000., 75., 357.632), (3500., 70., 1341.12)];
 /// So slowly time runs while the player is above
 pub const PACE: f64 = 0.2;
-/// So far the eye stays from the houses beside it, in metres
-const CLEAR: f64 = 1.8;
+/// So far the place in the middle stays inside of the outline of the roads at the street, in metres (0xF2E844)
+pub const ROOM: f64 = 3.;
+/// The eye behind an edge of the roads stands so far inside of it (0x5B9340, +0x4DC of the camera is 5, half of it), also when it is nearer than EDGE to one (0xF2E1F8); at a corner it goes round the place in the middle by at most ROUND metres a step (0xF2E1FC). NEAR: so much of its distance decides how high it stands when it is close
+const IN: f64 = 2.5; const EDGE: f64 = 1.5; const ROUND: f64 = 3.; const NEAR: f64 = 0.4;
 /// The camera of the game (0x7B6970, 0x7B6D20, 0x7BF900, 0x5B9BF0; its step is 1/120 s, here as rates per second): a flight to the side turns it, at full speed by TURN [rad/s] (`RotationSpeed` 0.12, used twice in each step), and at the street it leans by up to LEAN [rad] (`RollMultiplier`)
 pub const TURN: f64 = 0.12 * 0.12 * 120.; const LEAN: f64 = 0.2;
 /// The camera goes in steps of 1/120 s. In each it gathers GAIN (`MomentumMultiplier` 3) of the speed, or keeps 0.95 of it once nobody steers; the eye goes 0.05 of the way to where it belongs, and looks at the place in the middle itself. All of it confirmed on recordings of the running game (2026-12-28, `compare/`, tests `shift` and so on)
@@ -56,7 +58,7 @@ fn ahead(yaw: f64, pitch: f64) -> V3 { let c = pitch.cos(); [yaw.sin() * c, pitc
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Stage { Up, Above, Down }
 pub struct Shift {
     pub stage: Stage, pub level: usize, pub eye: V3, yaw: f64, /* what the mouse and the place in the middle add to the look down */ nod: f64, /* metres above the ground now, the ground under it, how much the street ahead climbs [rad] */ up: f64, floor: f64, lean: f64, /* m/s along x and z */ go: [f64; 2], /* to the right and ahead, as the player steers now */ pub steer: [f64; 2], /* how fast the mouse pushes, to the right and ahead, 1: as fast as it goes */ push: [f64; 2],
-    /* the place in the middle of the picture; it stays there while the height changes */ hold: Option<V3>, /* the last place outside of the houses */ out: Option<V3>, /* until the player flies off, the car he left stays in the middle */ follow: bool, /* how far it leans to the right [rad] */ bank: f64, /* the eye as it is shown: it comes after the real one */ late: Option<V3>, /* how far a flight ahead lifts it: now, and what it goes up to */ lift: f64, soar: f64, /* metres behind the place in the middle */ back: f64, /* between the two greatest heights: where it began, how many steps ago */ ride: Option<(f64, f64, f64)>, /* it has come to its height (the game: within 0.1 of it); from then on a flight ahead that lifts the eye does not change the angle of view */ there: bool, /* time that is not a whole step yet; what was seen one step ago */ rest: f64, last: Option<(View, f64)>, /* how fast the arrows turn it [rad], in this picture */ hand: f64, /* the direction it turns to by itself */ aim: Option<f64>, /* the flight up or down: 0-1, how many seconds it takes, where it began */ part: f64, long: f64, from: View,
+    /* the place in the middle of the picture; it stays there while the height changes */ hold: Option<V3>, /* the road it is over */ road: Option<u32>, /* the edge of the roads that hides the eye: the place on it and the way in */ edge: Option<([f64; 2], [f64; 2])>, /* until the player flies off, the car he left stays in the middle */ follow: bool, /* how far it leans to the right [rad] */ bank: f64, /* the eye as it is shown: it comes after the real one */ late: Option<V3>, /* how far a flight ahead lifts it: now, and what it goes up to */ lift: f64, soar: f64, /* metres behind the place in the middle */ back: f64, /* between the two greatest heights: where it began, how many steps ago */ ride: Option<(f64, f64, f64)>, /* it has come to its height (the game: within 0.1 of it); from then on a flight ahead that lifts the eye does not change the angle of view */ there: bool, /* time that is not a whole step yet; what was seen one step ago */ rest: f64, last: Option<(View, f64)>, /* how fast the arrows turn it [rad], in this picture */ hand: f64, /* the direction it turns to by itself */ aim: Option<f64>, /* the flight up or down: 0-1, how many seconds it takes, where it began */ part: f64, long: f64, from: View,
     /// The place on the ground in the middle of the picture; the car that is meant
     pub spot: V3, pub pick: Option<u64>,
 }
@@ -64,12 +66,12 @@ impl Shift {
     /// from: what is seen from the car now
     pub fn new(from: View, car: V3, land: &dyn Land) -> Shift {
         let d = norm(sub(from.1, from.0)); let floor = land.ground(car[0], car[2], car[1] + 1.).map_or(car[1], |g| g.h); let at = [car[0], floor, car[2]];
-        let mut s = Shift { stage: Stage::Up, level: 0, eye: from.0, yaw: d[0].atan2(d[2]), nod: 0., up: LEVELS[0].up, floor, lean: 0., go: [0.; 2], steer: [0.; 2], push: [0.; 2], hold: Some(at), out: None, follow: true, bank: 0., late: Some(from.0), lift: 0., soar: 0., back: len([from.0[0] - car[0], 0., from.0[2] - car[2]]), ride: None, there: false, rest: 0., last: None, hand: 0., aim: None, part: 0., long: RISE * TICK, from, spot: at, pick: None }; if let Some(g) = s.place(land) { s.floor = g; } s.settle(); s
+        let mut s = Shift { stage: Stage::Up, level: 0, eye: from.0, yaw: d[0].atan2(d[2]), nod: 0., up: LEVELS[0].up, floor, lean: 0., go: [0.; 2], steer: [0.; 2], push: [0.; 2], hold: Some(at), road: None, edge: None, follow: true, bank: 0., late: Some(from.0), lift: 0., soar: 0., back: len([from.0[0] - car[0], 0., from.0[2] - car[2]]), ride: None, there: false, rest: 0., last: None, hand: 0., aim: None, part: 0., long: RISE * TICK, from, spot: at, pick: None }; if let Some(g) = s.place(land) { s.floor = g; } s.settle(); s
     }
     /// 1 at the street, 0 from 46 m on: there are houses down here
     fn low(&self) -> f64 { clamp(1. - (self.up - 6.) / 40., 0., 1.) }
     fn tilt(&self) -> f64 { let low = self.low(); clamp(self.slope() - self.lean * low + self.nod, mix(0.75, -0.12, low), 1.52) }
-    pub fn dir(&self) -> V3 { ahead(self.yaw, -self.tilt()) }
+    pub fn dir(&self) -> V3 { if self.edge.is_some() { if let Some(h) = self.hold { return norm(sub(h, self.eye)); } } ahead(self.yaw, -self.tilt()) }
     /// Metres above the ground
     pub fn high(&self) -> f64 { self.up }
     /// For the sound: the game's height 0-4 (ours have no second one) as a number that goes through all between, and how fast it flies [m/s]
@@ -81,7 +83,7 @@ impl Shift {
     pub fn still(&self) -> bool { self.stage == Stage::Above && self.there }
     fn count(&self) -> f64 { rank(if self.there || self.ride.is_some() { self.up } else { self.shown() }) }
     /// The place it looks at
-    fn middle(&self) -> V3 { let far = self.reach(); let z = ahead(self.yaw, 0.); let e = self.eye; [e[0] + z[0] * far, e[1] - self.tilt().tan() * far, e[2] + z[2] * far] }
+    fn middle(&self) -> V3 { if let (Some(h), Stage::Above, 0) = (self.hold, self.stage, self.level) { return h; } let far = self.reach(); let z = ahead(self.yaw, 0.); let e = self.eye; [e[0] + z[0] * far, e[1] - self.tilt().tan() * far, e[2] + z[2] * far] }
     /// Without the time that is not a whole step yet, so exactly what the game would have after this step
     pub fn now(&self) -> View { (self.late.unwrap_or(self.eye), self.middle(), shape(self.count()).0) }
     pub fn view(&self) -> View { let v = self.now(); let Some((w, _)) = self.last.filter(|w| len(sub(w.0.0, v.0)) < 60.) else { return v }; let k = clamp(self.rest / TICK, 0., 1.); let at = |a: V3, b: V3| add(mulk(a, 1. - k), b, k); (at(w.0, v.0), at(w.1, v.1), mix(w.2, v.2, k)) }
@@ -93,10 +95,16 @@ impl Shift {
     pub fn bank(&self) -> f64 { let b = self.last.map_or(self.bank, |w| mix(w.1, self.bank, clamp(self.rest / TICK, 0., 1.))); if self.stage == Stage::Down { b * (1. - soft(self.part * 2.)) } else { b } }
     /// Where the car is that was left: it stays in the middle until the player flies off, as in the game (0x7CA480, 0x7BFE00)
     pub fn after(&mut self, car: V3) { if self.follow && self.stage != Stage::Down { self.hold = Some(car); } }
+    /// Street lift must clear the ground by 3 m even in reverse (0x7B61B0).
+    fn minimum(&self, land: &dyn Land, p: V3) -> f64 {
+        land.ground(p[0], p[2], self.spot[1] + 1.).map_or(self.spot[1], |g| g.h) + 3.
+    }
     /// The eye as it is shown comes after the real one, so that it swings into a turn
     fn trail(&mut self, land: &dyn Land) {
-        let e = add(self.eye, [0., 1., 0.], self.lift); let Some(mut l) = self.late else { self.late = Some(e); return }; let slow = !self.there && self.level > 0 && self.ride.is_none() && rank(self.shown()) < 1.5 && self.stage == Stage::Above; let d = sub(e, l); l = add(l, [d[0], d[1] * if slow { LEAVE } else { 1. }, d[2]], EYE);
-        if self.low() > 0.5 { let floor = self.eye[1] - self.up; for _ in 0..6 { if !blocked(land, [l[0], self.eye[1], l[2]], floor) { break; } for i in [0, 2] { l[i] = mix(l[i], e[i], 0.4); } } } self.late = Some(l);
+        let mut e = add(self.eye, [0., 1., 0.], self.lift);
+        if self.low() > 0.5 && self.lift < 0. { e[1] = e[1].max(self.minimum(land, e)); }
+        let Some(mut l) = self.late else { self.late = Some(e); return }; let slow = !self.there && self.level > 0 && self.ride.is_none() && rank(self.shown()) < 1.5 && self.stage == Stage::Above; let d = sub(e, l); l = add(l, [d[0], d[1] * if slow { LEAVE } else { 1. }, d[2]], EYE);
+        if self.low() > 0.5 && self.stage == Stage::Above { l[1] = l[1].max(self.minimum(land, l)); } self.late = Some(l);
     }
     /// What is seen now. car: what would be seen from the car
     pub fn seen(&self, car: View) -> View { match self.stage { Stage::Above => self.view(), Stage::Up => self.view(), Stage::Down => flight(self.from, car, self.part) } }
@@ -131,11 +139,22 @@ impl Shift {
         let free = |yaw: f64| (1..=36).all(|k| { let d = k as f64 * 0.8; !blocked(land, add([p[0], p[1] + 2. + 4. * d / 28.8, p[2]], ahead(yaw, 0.), -d), p[1]) }); if free(self.yaw) { return; }
         let a = t[0].atan2(t[2]); let mut ways = [a, a + PI]; if wrap(ways[0] - self.yaw).abs() > wrap(ways[1] - self.yaw).abs() { ways.swap(0, 1); } self.aim = ways.into_iter().find(|y| free(*y)).or(Some(ways[0]));
     }
-    /// The eye from the place that is held in the middle. At the street it comes closer when a house is in the way. Returns the ground under it, followed from that place on, so that it does not jump onto a bridge above
+    /// The eye from the place that is held in the middle. Like the game's it goes through houses, only the place in the middle keeps to the road. Returns the ground under it, followed from that place on, so that it does not jump onto a bridge above
     fn place(&mut self, land: &dyn Land) -> Option<f64> {
         let h = self.hold?; let back = mulk(ahead(self.yaw, 0.), -1.); let far = self.back; if self.low() < 0.5 { let e = add(h, back, far); (self.eye[0], self.eye[2]) = (e[0], e[2]); return None; }
-        let (mut d, mut g) = (0., h[1]); while d < far { let next = (d + 0.7).min(far); let p = add(h, back, next); if let Some(q) = land.ground(p[0], p[2], g + 1.5) { g = q.h; } if d > 3. && blocked(land, [p[0], g + 2. + (self.up - 2.) * next / far, p[2]], g) { d = (d - 1.2).max(3.); break; } d = next; }
+        let (mut d, mut g) = (0., h[1]); while d < far { let next = (d + 0.7).min(far); let p = add(h, back, next); if let Some(q) = land.ground(p[0], p[2], g + 1.5) { g = q.h; } d = next; }
         let e = add(h, back, d); (self.eye[0], self.eye[2]) = (e[0], e[2]); Some(g)
+    }
+    /// Where the eye belongs without the edges of the roads
+    fn free_eye(&self, h: V3) -> V3 { add(h, ahead(self.yaw, 0.), -self.back) }
+    /// Would a corner of the roads hide the eye now? While an edge does so already, it may turn (0x7B7960)
+    fn hidden(&self, roads: Option<&Roads>) -> bool { let (Some(r), Some(h), Some(road), None, 0) = (roads, self.hold, self.road, self.edge, self.level) else { return false }; let e = self.free_eye(h); r.corner((road, h), (r.under(e).unwrap_or(road), e)).is_some() }
+    /// The eye at the street (0x5B9340, 0x7B7330, 0x7B61B0): behind the place in the middle; what an edge of the roads hides stands before it, higher the closer it is, and a corner is passed by turning
+    fn behind(&mut self, h: V3, r: &Roads, land: &dyn Land) {
+        let e = self.free_eye(h); let road = self.road.or_else(|| r.under(h)).unwrap_or(0); let other = r.under(e).unwrap_or(road); let tall = (self.up + self.lift).max(self.minimum(land, e) - h[1]);
+        let mut at = e; if let Some((q, n)) = self.edge { at = [q[0] + n[0] * IN, 0., q[1] + n[1] * IN]; } let off = (at[0] - h[0]).hypot(at[2] - h[2]); let k = (self.back * self.back + tall * tall) * NEAR - off * off; let y = (h[1] + if k > 0. { k.sqrt() } else { tall }).max(self.minimum(land, at)); self.eye = [at[0], y - self.lift, at[2]]; self.floor = self.eye[1] - self.up;
+        self.edge = if let Some(c) = r.corner((road, h), (other, e)) { let (d, was) = ([c[0] - h[0], c[1] - h[2]], [e[0] - h[0], e[2] - h[2]]); let l = d[0].hypot(d[1]).max(1e-9); let mut to = [d[0] / l * self.back, d[1] / l * self.back]; let go = [to[0] - was[0], to[1] - was[1]]; let g = go[0].hypot(go[1]); if g >= ROUND { to = [was[0] + go[0] / g * ROUND, was[1] + go[1] / g * ROUND]; }
+            self.back = clamp(to[0].hypot(to[1]), self.back * 0.9, self.back * 1.1); self.yaw = (-to[0]).atan2(-to[1]); r.beyond(other, e, EDGE) } else { r.sight((road, h), (other, e)).or_else(|| r.beyond(other, e, EDGE)) };
     }
     /// Its height, and where it looks as long as a place is held in the middle
     fn settle(&mut self) { self.eye[1] = self.floor + self.up; if let Some(h) = self.hold { let far = (self.eye[0] - h[0]).hypot(self.eye[2] - h[2]); self.nod = (self.eye[1] - h[1]).atan2(far.max(0.5)) - (self.slope() - self.lean * self.low()); } }
@@ -143,15 +162,15 @@ impl Shift {
     fn climbing(&mut self) {
         let l = &LEVELS[self.level]; if self.stage == Stage::Up { let left = (RISE - self.part * RISE).max(0.) + 1.; self.up = l.up; self.back += (l.back - self.back) / left.max(1.); return; }
         if let Some((up, back, n)) = &mut self.ride { *n += 1.; let k = if self.level == 3 { let q = 1. - (*n / TO_TOP).min(1.); 1. - q * q } else { (*n / FROM_TOP).min(1.).powi(2) }; (self.up, self.back) = (mix(*up, l.up, k), mix(*back, l.back, k)); if k >= 1. { self.ride = None; } return; }
-        let go = |a: f64, b: f64, near: f64| if (a - b).abs() <= near { b } else { a + (b - a) * CLIMB }; self.up = go(self.up, l.up, 1.); self.back = go(self.back, l.back, 0.01);
+        let go = |a: f64, b: f64, near: f64| if (a - b).abs() <= near { b } else { a + (b - a) * CLIMB }; self.up = go(self.up, l.up, 1.); if !self.there { self.back = go(self.back, l.back, 0.01); }
     }
     /// dt: real seconds, time in the city does not matter here. go, side: ahead and to the right, -1 to 1
-    pub fn step(&mut self, dt: f64, go: f64, side: f64, land: &dyn Land) {
+    pub fn step(&mut self, dt: f64, go: f64, side: f64, land: &dyn Land, roads: Option<&Roads>) {
         if self.stage == Stage::Down { self.part = (self.part + dt / self.long).min(1.); return; }
-        let hand = std::mem::take(&mut self.hand) / (dt / TICK).max(1e-3); self.rest += dt; while self.rest > TICK - 1e-9 { self.rest = (self.rest - TICK).max(0.); self.last = Some((self.now(), self.bank)); self.tick(go, side, hand, land); }
+        let hand = std::mem::take(&mut self.hand) / (dt / TICK).max(1e-3); self.rest += dt; while self.rest > TICK - 1e-9 { self.rest = (self.rest - TICK).max(0.); self.last = Some((self.now(), self.bank)); self.tick(go, side, hand, land, roads); }
     }
     /// One step of the game's camera. hand: how far the arrows turn it in this step [rad], already done
-    fn tick(&mut self, go: f64, side: f64, hand: f64, land: &dyn Land) {
+    fn tick(&mut self, go: f64, side: f64, hand: f64, land: &dyn Land, roads: Option<&Roads>) {
         let dt = TICK; if self.stage == Stage::Up { self.climbing(); self.part = (self.part + dt / self.long).min(1.); if self.part >= 1. - 1e-9 { self.part = 1.; self.stage = Stage::Above; self.back = LEVELS[0].back; } } else { self.climbing(); } let goal = LEVELS[self.level].up;
         if let Some(a) = self.aim { let d = wrap(a - self.yaw); self.yaw = wrap(self.yaw + d * (1. - (-dt * 6.).exp())); if d.abs() < 0.01 { self.aim = None; } }
         // it gathers speed slowly and loses it fast: a short press moves it a little. The mouse is followed at once
@@ -159,29 +178,19 @@ impl Shift {
         let low = self.low(); let (z, look) = { let v = self.now(); let d = sub(v.1, v.0); let l = d[0].hypot(d[2]); if l < 1e-3 { (ahead(self.yaw, 0.), 0.) } else { ([d[0] / l, 0., d[2] / l], l / len(d)) } }; let x = right(z); // the way of the picture that is shown, which comes a little after the real one; the more it looks down, the less a flight turns it
          let most = shape(rank(self.up)).1; let want = add(mulk(z, go * most), x, side * most); let soon = if quick { 8. * dt } else { GAIN }; for (v, w) in self.go.iter_mut().zip([want[0], want[2]]) { *v = if go == 0. && side == 0. { *v * (1. - LOSE) } else { (*v + w * soon) * (1. - soon) }; } let v = self.go[0].hypot(self.go[1]); if v > most { for q in &mut self.go { *q *= most / v; } } // both ways at once gather speed faster, but it does not fly faster
         if go != 0. || side != 0. { self.follow = false; } else if self.go[0].hypot(self.go[1]) < 0.36 { self.go = [0.; 2]; }
+        let way = [self.go[0] * dt, 0., self.go[1] * dt]; if let (Some(h), 0, Stage::Above, Some(r)) = (self.hold, self.level, self.stage, roads) { // at the street the place in the middle keeps 3 m inside of the roads (0x7C0500), also with the car that was left; what the edge takes is gone, and all of it when it takes much (0x7C0180)
+            let want = if self.follow { h } else { add(h, way, 1.) }; self.road = r.under(want).or(self.road); let mut to = self.road.map_or(want, |q| r.within(q, want, ROOM)); let off = [to[0] - want[0], to[2] - want[2]]; if off != [0.; 2] && !self.follow { self.go = [(to[0] - h[0]) / TICK, (to[2] - h[2]) / TICK]; let v = self.go[0].hypot(self.go[1]); if v > most { for q in &mut self.go { *q *= most / v; } } if off[0] * off[0] + off[1] * off[1] > 0.15 { self.go = [0.; 2]; } }
+            if let Some(g) = land.ground(to[0], to[2], h[1] + 2.) { to[1] = g.h; } self.hold = Some(to);
+        } else if let Some(h) = &mut self.hold { *h = add(*h, way, 1.); if !self.follow { if low > 0.5 { if let Some(g) = land.ground(h[0], h[2], h[1] + 2.) { h[1] = g.h; } } else if let Some(g) = land.ground(h[0], h[2], h[1] + 25.) { h[1] += (g.h - h[1]) * CALM; } } }
         let (aside, on) = ((self.go[0] * x[0] + self.go[1] * x[2]) / most, self.go[0] * z[0] + self.go[1] * z[2]);
-        if self.aim.is_none() { let by = aside * look * TURN * self.free() * dt; if by.abs() > hand.abs() { self.round(by - hand); } } let fast = self.go[0].hypot(self.go[1]) >= 1.; self.bank += (if fast { LEAN * aside * low } else { 0. } - self.bank) * EYE;
-        let rise = LIFT * on * look * low; self.soar += (2. * rise - self.soar) * SOON; self.lift = rise.min(self.soar);
-        let way = [self.go[0] * dt, 0., self.go[1] * dt]; if let (Some(h), true, false) = (self.hold, low > 0.5, self.follow) { let to = self.glide(h, way, land); self.hold = Some(to); let v = [(to[0] - h[0]) / TICK, (to[2] - h[2]) / TICK]; if v[0].hypot(v[1]) < self.go[0].hypot(self.go[1]) - 0.01 { self.go = v; } /* what a wall takes is gone, and it turns and leans less (0x7C0180) */ } else if let Some(h) = &mut self.hold { *h = add(*h, way, 1.); if !self.follow { if low > 0.5 { if let Some(g) = land.ground(h[0], h[2], h[1] + 2.) { h[1] = g.h; } } else if let Some(g) = land.ground(h[0], h[2], h[1] + 25.) { h[1] += (g.h - h[1]) * CALM; } } }
+        let yaw = wrap(self.yaw + hand); if self.aim.is_none() { let by = aside * look * TURN * self.free() * dt; if by.abs() > hand.abs() { self.round(by - hand); } if self.yaw != yaw && self.hidden(roads) { self.yaw = yaw; } } let fast = self.go[0].hypot(self.go[1]) >= 1.; self.bank += (if fast { LEAN * aside * low } else { 0. } - self.bank) * EYE;
+        let rise = LIFT * (on * look).abs() * low; /* it rises on the way back too: 0x416220 takes the sign away, measured with pair.py shift shift-back */ self.soar += (2. * rise - self.soar) * SOON; self.lift = rise.min(self.soar);
+        if self.stage == Stage::Above && self.level == 0 && rank(self.up) < 1.2 { if let (Some(r), Some(h)) = (roads, self.hold) { self.behind(h, r, land); self.spot = h; self.settle(); self.trail(land); if self.up == goal && (rank(self.shown()) - rank(goal)).abs() < 0.1 { self.there = true; } return; } } self.edge = None;
         for k in [0, 2] { self.eye[k] = clamp(self.eye[k], -8000., 8000.); } let e = self.eye; let under = self.place(land).or_else(|| if low > 0.5 { land.ground(e[0], e[2], self.floor + self.up - 0.4).or_else(|| land.ground(e[0], e[2], 1e4)).map(|g| g.h) } else { Some(self.hold.unwrap_or(self.spot)[1]) /* so high over the place in the middle, not over what lies under the eye */ }).unwrap_or(if low > 0.5 { self.floor } else { 0. }).max(0.);
         let soon = if low > 0.5 { land.ground(e[0] + self.go[0] * 0.09, e[2] + self.go[1] * 0.09, self.floor + self.up).map_or(under, |g| g.h.max(under)) } else { under }; self.floor += (soon - self.floor) * (1. - (-dt * mix(1.5, if soon > self.floor { 14. } else { 7. }, low)).exp()); let on = add([e[0], self.floor, e[2]], z, 22.); let rise = land.ground(on[0], on[2], self.floor + 9.).map_or(0., |g| clamp(((g.h - self.floor) / 22.).atan(), -0.4, 0.4)); self.lean += (rise - self.lean) * (1. - (-dt * 3.).exp());
-        self.settle(); self.spot = self.hold.unwrap_or(self.spot); self.trail(land); if self.up == goal && self.stage == Stage::Above && (rank(self.shown()) - rank(goal)).abs() < 0.1 { self.there = true; }
-    }
-    /// The place in the middle on its way at the street: like the eye it goes along houses and walls, and the eye comes behind it (0x7C0500)
-    fn glide(&mut self, h: V3, way: V3, land: &dyn Land) -> V3 { let eye = std::mem::replace(&mut self.eye, [h[0], h[1] + self.up, h[2]]); self.slide(way, land); self.apart(TICK, land); let h = std::mem::replace(&mut self.eye, eye); [h[0], h[1] - self.up, h[2]] }
-    /// Past houses and walls: when the way is shut it goes along them
-    fn slide(&mut self, way: V3, land: &dyn Land) {
-        if self.low() < 0.5 { self.eye = add(self.eye, way, 1.); self.out = None; return; } let n = (len(way) / 0.25).ceil().max(1.); let one = mulk(way, 1. / n); let l = len(one); if l < 1e-9 { return; }
-        for _ in 0..n as usize {
-            let floor = self.eye[1] - self.up; let inside = blocked(land, self.eye, floor); if !inside { self.out = Some(self.eye); } else if let Some(q) = self.out.take() { (self.eye[0], self.eye[2]) = (q[0], q[2]); self.go = [0.; 2]; return; } let turned = |a: f64| { let (s, c) = a.sin_cos(); mulk([one[0] * c + one[2] * s, 0., one[2] * c - one[0] * s], c) }; let to = [0., 0.35, -0.35, 0.8, -0.8, 1.25, -1.25].into_iter().map(turned).find(|d| inside || ![0.3, 0.8, 1.3].iter().any(|k| blocked(land, add(add(self.eye, *d, 1.), norm(*d), *k), floor)));
-            let Some(d) = to else { self.go = [0.; 2]; return }; self.eye = add(self.eye, d, 1.); if inside { continue; }
-            let beside = right(norm(d)); for q in [1., -1.] { if blocked(land, add(self.eye, beside, q * CLEAR), floor) { let to = add(self.eye, beside, -q * 0.14); if !blocked(land, to, floor) { self.eye = to; } } } if let Some(g) = land.ground(self.eye[0], self.eye[2], self.eye[1] - 0.4) { self.eye[1] = g.h.max(floor - 0.5) + self.up; }
-        }
-    }
-    /// Away from the houses beside it: right at a wall the picture would show what is behind it
-    fn apart(&mut self, dt: f64, land: &dyn Land) {
-        if self.low() < 0.5 { return; } let floor = self.eye[1] - self.up; let mut off = [0.; 3]; for i in 0..8 { let d = ahead(i as f64 * PI / 4., 0.); if blocked(land, add(self.eye, d, CLEAR), floor) { off = add(off, d, -1.); } }
-        let l = len(off); if l < 0.5 { return; } let to = add(self.eye, off, (dt * 5.).min(0.3) / l); if !blocked(land, to, floor) { self.eye = to; }
+        self.spot = self.hold.unwrap_or(self.spot);
+        if low > 0.5 { self.floor = self.floor.max(self.minimum(land, self.eye) - self.up); }
+        self.settle(); self.trail(land); if self.up == goal && self.stage == Stage::Above && (rank(self.shown()) - rank(goal)).abs() < 0.1 { self.there = true; }
     }
     /// Which car is meant, as in the game (0x7C3670): the one in the very middle of the picture, else the one nearest to the place in the middle, else the last one until it is too far off. sees: is nothing between the eye and a place
     pub fn choose(&mut self, cars: &[(u64, V3)], sees: &dyn Fn(V3) -> bool) {
@@ -228,28 +237,26 @@ impl Hands {
         fn ground(&self, _: f64, z: f64, top: f64) -> Option<Surface> { let h = z * 0.1 + 100.; (h <= top).then_some(Surface { h, n: norm([0., 1., -0.1]), kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] }
         fn wall(&self, x: f64, _: f64, _: f64) -> Option<Wall> { let depth = x - 20.; (depth > 0.).then_some(Wall { depth, n: [-1., 0., 0.], solid: depth > 1. }) }
     }
-    fn begun() -> Shift { let car = [0., 100.4, 0.]; let mut s = Shift::new(([0., 102., -6.], [0., 101., 0.], 40.), car, &Place); assert_eq!(s.pace(), PACE); for _ in 0..120 { s.step(1. / 60., 0., 0., &Place); } assert_eq!(s.stage, Stage::Above); s }
+    fn begun() -> Shift { let car = [0., 100.4, 0.]; let mut s = Shift::new(([0., 102., -6.], [0., 101., 0.], 40.), car, &Place); assert_eq!(s.pace(), PACE); for _ in 0..120 { s.step(1. / 60., 0., 0., &Place, None); } assert_eq!(s.stage, Stage::Above); s }
     /// The mouse pushes the player to the right and ahead, once it is still he stops, and a flight to the side turns and leans the camera that way and back
     #[test] fn the_mouse_moves_over_the_city() {
-        let mut s = begun(); let (yaw, from) = (s.yaw, s.eye); for _ in 0..30 { s.push(0., -10., 1. / 60.); s.step(1. / 60., 0., 0., &Place); } let on = sub(s.eye, from); let (z, x) = (ahead(yaw, 0.), right(ahead(yaw, 0.))); assert!(dot(on, z) > 5. && dot(on, x).abs() < 0.5, "{on:.1?}");
-        for _ in 0..60 { s.push(0., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place); } let rest = s.eye; for _ in 0..30 { s.push(0., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place); } assert!(len(sub(s.eye, rest)) < 0.1);
-        for _ in 0..12 { s.push(10., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place); } assert!(wrap(s.yaw - yaw) < -0.05 && s.bank() > 0.02 && dot([s.go[0], 0., s.go[1]], x) > 1.); for _ in 0..90 { s.push(0., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place); } assert!(s.bank().abs() < 0.002 && s.go == [0.; 2]);
-        let yaw = s.yaw; for _ in 0..12 { s.push(-10., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place); } assert!(wrap(s.yaw - yaw) > 0.05 && s.bank() < -0.02);
+        let mut s = begun(); let (yaw, from) = (s.yaw, s.eye); for _ in 0..30 { s.push(0., -10., 1. / 60.); s.step(1. / 60., 0., 0., &Place, None); } let on = sub(s.eye, from); let (z, x) = (ahead(yaw, 0.), right(ahead(yaw, 0.))); assert!(dot(on, z) > 5. && dot(on, x).abs() < 0.5, "{on:.1?}");
+        for _ in 0..60 { s.push(0., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place, None); } let rest = s.eye; for _ in 0..30 { s.push(0., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place, None); } assert!(len(sub(s.eye, rest)) < 0.1);
+        for _ in 0..12 { s.push(10., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place, None); } assert!(wrap(s.yaw - yaw) < -0.05 && s.bank() > 0.02 && dot([s.go[0], 0., s.go[1]], x) > 1.); for _ in 0..90 { s.push(0., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place, None); } assert!(s.bank().abs() < 0.002 && s.go == [0.; 2]);
+        let yaw = s.yaw; for _ in 0..12 { s.push(-10., 0., 1. / 60.); s.step(1. / 60., 0., 0., &Place, None); } assert!(wrap(s.yaw - yaw) > 0.05 && s.bank() < -0.02);
     }
     /// The car it left stays in the middle on the way up, and the same place at every height
     #[test] fn keeps_the_place_in_the_middle() {
         let mut s = begun(); let was = s.spot; assert!(len(sub(was, [0., 100., 0.])) < 2., "{was:.1?}"); assert!((s.eye[1] - (100. + s.eye[2] * 0.1) - 6.).abs() < 0.3, "{:.1?}", s.eye);
-        for (by, up) in [(1, 380.), (1, 2000.), (1, 3500.), (-1, 2000.), (-1, 380.), (-1, 6.)] { assert!(s.climb(by, None, &Place)); for _ in 0..240 { s.step(1. / 60., 0., 0., &Place); } assert_eq!(s.high(), up); let off = len(sub(s.spot, was)); assert!(off < 3. + up * 0.02, "{off:.1} m off at {up} m"); } assert!(!s.climb(-1, None, &Place));
+        for (by, up) in [(1, 380.), (1, 2000.), (1, 3500.), (-1, 2000.), (-1, 380.), (-1, 6.)] { assert!(s.climb(by, None, &Place)); for _ in 0..240 { s.step(1. / 60., 0., 0., &Place, None); } assert_eq!(s.high(), up); let off = len(sub(s.spot, was)); assert!(off < 3. + up * 0.02, "{off:.1} m off at {up} m"); } assert!(!s.climb(-1, None, &Place));
     }
-    /// Flown against the wall it stays on its side and goes on along it
-    #[test] fn does_not_fly_through_walls() { let mut s = begun(); s.turn(-0.9, 0.); let from = s.eye; for _ in 0..240 { s.step(1. / 60., 1., 0., &Place); assert!(s.eye[0] < 20., "{:.1?}", s.eye); } assert!(s.spot[0] > 14. && s.eye[2] - from[2] > 40., "{:.1?} from {from:.1?}", s.eye); }
     /// The car that was left stays in the middle while it drives on, also during a turn; the first push lets it go
     #[test] fn follows_the_car_until_the_player_flies() {
-        let mut s = begun(); let mut car = [0., 100., 0.]; for i in 0..120 { car[2] += 0.05; car[1] = 100. + car[2] * 0.1; s.after(car); if i > 60 { s.turn(0.01, 0.); } s.step(1. / 60., 0., 0., &Place); } let off = len(sub(s.spot, car)); assert!(off < 1.5, "{off:.1}");
-        for _ in 0..30 { s.after(car); s.step(1. / 60., -1., 0., &Place); } assert!(len(sub(s.spot, car)) > 5.); let from = s.spot; for _ in 0..60 { s.after([500., 100., 0.]); s.step(1. / 60., 0., 0., &Place); } assert!(len(sub(s.spot, from)) < 15.);
+        let mut s = begun(); let mut car = [0., 100., 0.]; for i in 0..120 { car[2] += 0.05; car[1] = 100. + car[2] * 0.1; s.after(car); if i > 60 { s.turn(0.01, 0.); } s.step(1. / 60., 0., 0., &Place, None); } let off = len(sub(s.spot, car)); assert!(off < 1.5, "{off:.1}");
+        for _ in 0..30 { s.after(car); s.step(1. / 60., -1., 0., &Place, None); } assert!(len(sub(s.spot, car)) > 5.); let from = s.spot; for _ in 0..60 { s.after([500., 100., 0.]); s.step(1. / 60., 0., 0., &Place, None); } assert!(len(sub(s.spot, from)) < 15.);
     }
     /// A turn goes round the place in the middle
-    #[test] fn turns_round_the_middle() { let mut s = begun(); s.step(1. / 60., -1., 0., &Place); for _ in 0..90 { s.step(1. / 60., 0., 0., &Place); } let was = s.spot; for _ in 0..30 { s.turn(0.02, 0.); s.step(1. / 60., 0., 0., &Place); } let off = len(sub(s.spot, was)); assert!(off < 4., "{off:.1}"); }
+    #[test] fn turns_round_the_middle() { let mut s = begun(); s.step(1. / 60., -1., 0., &Place, None); for _ in 0..90 { s.step(1. / 60., 0., 0., &Place, None); } let was = s.spot; for _ in 0..30 { s.turn(0.02, 0.); s.step(1. / 60., 0., 0., &Place, None); } let off = len(sub(s.spot, was)); assert!(off < 4., "{off:.1}"); }
     #[test] fn stays_with_the_car_that_is_meant() {
         let mut s = begun(); let mid = add(s.spot, [0., 1., 0.], 0.5); let car = |x: f64| add(mid, [1., 0., 0.], x); let yes = |_: V3| true;
         s.choose(&[(101, car(5.)), (102, car(-14.))], &yes); assert_eq!(s.pick, Some(101)); s.choose(&[(101, car(5.)), (102, car(-4.))], &yes); assert_eq!(s.pick, Some(102), "the nearest"); s.choose(&[(101, car(5.)), (102, car(-1.))], &yes); assert_eq!(s.pick, Some(102));
@@ -258,6 +265,6 @@ impl Hands {
     /// It begins with what was seen and ends with what the car sees
     #[test] fn flies_from_view_to_view() {
         let (a, b) = (([0., 350., 0.], [0., 349., 0.3], 32.), ([200., 3., 90.], [200., 2.9, 96.], 45.)); for (k, v) in [(0., a), (1., b)] { let f = flight(a, b, k); assert!(len(sub(f.0, v.0)) < 1e-6 && len(sub(norm(sub(f.1, f.0)), norm(sub(v.1, v.0)))) < 1e-6 && (f.2 - v.2).abs() < 1e-9); }
-        let mut s = begun(); s.down(s.view(), b.0); assert!(s.pace() == PACE && !s.over()); for _ in 0..120 { s.step(1. / 60., 0., 0., &Place); } assert!(s.over() && s.pace() == 1. && s.much() == 0. && len(sub(s.seen(b).0, b.0)) < 1e-6);
+        let mut s = begun(); s.down(s.view(), b.0); assert!(s.pace() == PACE && !s.over()); for _ in 0..120 { s.step(1. / 60., 0., 0., &Place, None); } assert!(s.over() && s.pace() == 1. && s.much() == 0. && len(sub(s.seen(b).0, b.0)) < 1e-6);
     }
 }

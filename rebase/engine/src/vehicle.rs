@@ -21,6 +21,16 @@ fn grip(kind: i32) -> f64 {
 }
 fn soft(kind: i32) -> bool { kind >= 0 && matches!(kind & 127, 2 | 3 | 4 | 7) }
 
+/// The bumps of dirt, sand and grass (0x8ABD00): one octave of the noise where the ray hits, how high by the kind of ground (0xE37564).
+/// Held against the running game at 558 contacts of a wheel: at most 6 mm apart, the bumps are up to 71 mm
+pub fn surface_offset(kind: i32, hit: V3) -> f64 {
+    if kind < 0 { return 0.; }
+    let amplitude = match kind & 127 {
+        2 => 0.25, 3 | 8 | 11 => 0.2, 4 => 0.15, 21 | 30 | 56 => 0.1, _ => return 0.,
+    };
+    clamp(crate::camera::noise(hit[0] * 0.5, hit[2] * 0.5) * amplitude * 0.8, -0.15, 0.4)
+}
+
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Input { pub gas: f64, pub brake: f64, pub steer: f64, pub hand: bool, pub boost: bool, pub ram: bool }
 
@@ -64,7 +74,7 @@ pub struct Vehicle {
     /// Gas and brake after `pedals` in the last beat
     pub pedal: [f64; 2],
     pub safe: Safe, pub older: Option<Safe>, pub safe_at: f64, pub rescues: u32,
-    /// What the car hit in the last step: place and direction of the push, both as seen from the car, and speed. For the damage, the physics does not need it
+    /// What the car hit in the last step: place and direction of the push, both as seen from the car, and impulse per mass for damage.
     pub blows: Vec<(V3, V3, f64, /* against a car */ bool)>,
     /// How much blows of 0.5 m/s and more have changed its speed since the cameras last looked (0x5B5C60); whoever steps the cameras empties it
     pub knock: V3,
@@ -82,7 +92,18 @@ pub struct Vehicle {
 const HIT_SPIN: f64 = 0.35; const SLOW: f64 = 0.003121;
 // what a blow is made of: friction, bounce, and how much of the way across is taken away (`strike`). Products of the game's table of materials (0xE37550, 32 bytes each): the car's
 // boxes are of material 9 (0.35, 0.01, 0.5), roads and walls 0.84, 0.55, 1. Against a wall (0x894600) and a car (0x8920F0) less at low speed: times speed^2 * SLOW
+/// In a blow a car is heavier than its mass in the handling data; its turning inertia is not (0x8AE650 gives it to the body)
+const BODY: f64 = 1.7329255;
 const AT_GROUND: [f64; 3] = [0.294, 0.0055, 0.75]; const AT_CAR: [f64; 3] = [0.5, 0.001, 1.]; const AT_DECK: [f64; 3] = [0.15, 0.001, 0.5];
+
+/// The law of a blow (0xC05F90; Chatterjee and Ruina, 1998), in any frame. whole: the push that would stop the point altogether; n: the normal; first: the push that would only stop the way
+/// inwards. Between the two as far as `hold` says; when that asks for more than the friction `rub` can give, only as far as the friction goes. `bounce` of the way in comes back.
+/// Tried on the original's own calls: `check calls FILE`, recorded with code/record.py
+pub fn law(whole: V3, n: V3, first: f64, [rub, bounce, hold]: [f64; 3]) -> V3 {
+    let up = dot(whole, n); let along = add(whole, n, -up); let (side, back) = (len(along), 1. + bounce); let push = up - first;
+    let part = if side * hold > (rub * (push * hold + back * first)).abs() { let d = side - rub * push; if d.abs() <= 1e-5 { return [0.; 3]; } back * first * rub / d } else { hold };
+    add(mulk(along, part), n, push * part + back * first)
+}
 
 impl Vehicle {
     pub fn new(d: &Drive, land: &dyn Land) -> Vehicle {
@@ -452,7 +473,7 @@ impl Vehicle {
     fn cast(&mut self, i: usize, land: &dyn Land) {
         let up = self.y; let z = self.z; let base = self.world(self.wheels[i].refp); let top = add(base, up, HIGH);
         let w = &mut self.wheels[i]; let old = if w.touch { w.contact.map(|c| add(c, w.under, TICK)) } else { None };
-        let mut found: Option<(V3, Surface)> = None;
+        let mut found: Option<(V3, Surface, bool)> = None;
         if up[1] > 0.15 {
             let mut at = top; // where the look begins: on a steep ramp the slope under the wheel's own point may already be higher than that
             for _ in 0..2 {
@@ -468,14 +489,16 @@ impl Vehicle {
                 // no road at the corrected point: the first one counts
                 let Some(g) = g else { break };
                 let t = dot(g.n, add(top, [at[0], g.h, at[2]], -1.)) / dot(g.n, up).max(0.15); let hit = add(top, up, -t);
-                found = Some((hit, g));
+                found = Some((hit, g, odd));
                 if (hit[0] - at[0]).hypot(hit[2] - at[2]) < 0.02 { break; }
                 at = hit;
             }
         }
-        let Some((mut hit, g)) = found.filter(|(hit, _)| dot(up, add(*hit, base, -1.)) > -GONE) else {
+        let Some((mut hit, g, continued)) = found.filter(|(hit, _, _)| dot(up, add(*hit, base, -1.)) > -GONE) else {
             w.touch = false; w.c = -GONE; w.brush = [0.; 3]; w.load = 0.; w.contact = None; return;
         };
+        // 0x8C2080. A plane continued from the previous contact already includes its offset.
+        if !continued { hit = add(hit, up, surface_offset(g.kind, hit)); }
         if let Some(old) = old {
             let go = (hit[0] - old[0]).hypot(hit[2] - old[2]); let rise = hit[1] - old[1];
             if go > 0. && go < 0.2 && rise.abs() > go { hit[1] = old[1] + sign(rise) * go; }
@@ -642,19 +665,16 @@ impl Vehicle {
         out
     }
 
-    /// The game's own blow (0xC05F90; the law of Chatterjee and Ruina, 1998): the push that would only stop the way inwards, and `hold` of what is missing to the push that would
-    /// stop the point altogether; when that asks for more than the friction `rub` can give, only as far as the friction goes. `bounce` of the way in comes back
-    fn strike(&mut self, at: V3, n: V3, [rub, bounce, hold]: [f64; 3]) -> f64 {
+    /// A blow at a point by the game's own `law`; made: friction, bounce, hold
+    fn strike(&mut self, at: V3, n: V3, made: [f64; 3], other: Option<f64>) -> f64 {
         let r = add(at, self.pos, -1.); let v = self.vel_at(r); let vn = dot(v, n); if vn >= 0. { return 0.; }
-        let give = |d: V3| add(mulk(d, 1. / self.mass), cross(self.inv_inertia(cross(r, d)), r), 1.);
+        let give = |d: V3| add(mulk(d, 1. / (self.mass * BODY)), cross(self.inv_inertia(cross(r, d)), r), 1.);
         let k = [give([1., 0., 0.]), give([0., 1., 0.]), give([0., 0., 1.])]; let det = dot(k[0], cross(k[1], k[2])); if det.abs() < 1e-30 { return 0.; }
         let whole = [dot(mulk(v, -1.), cross(k[1], k[2])) / det, dot(k[0], cross(mulk(v, -1.), k[2])) / det, dot(k[0], cross(k[1], mulk(v, -1.))) / det];
-        let first = -vn / dot(give(n), n); let up = dot(whole, n); let along = add(whole, n, -up); let (side, back) = (len(along), 1. + bounce);
-        let push = up - first; let part = if side * hold > rub * (push * hold + back * first) { let d = side - rub * push; if d.abs() <= 1e-5 { 0. } else { back * first * rub / d } } else { hold };
-        self.push(r, n, vn, add(mulk(along, part), n, push * part + back * first))
+        let first = -vn / dot(give(n), n); self.push(r, n, vn, law(whole, n, first, made), other)
     }
     /// The push of a blow into the car's speed and turning
-    fn push(&mut self, r: V3, n: V3, vn: f64, total: V3) -> f64 {
+    fn push(&mut self, r: V3, n: V3, vn: f64, total: V3, other: Option<f64>) -> f64 {
         let mut turn = self.inv_inertia(cross(r, total));
         // after a hit the turning stays between 0.35 rad/s the other way and 0.35 more than before (0x87FE00); the rest of the push goes into its path
         if self.time - self.spun.0 >= 1. / 120. { self.spun = (self.time, dot(self.ang, self.y)); }
@@ -662,21 +682,27 @@ impl Vehicle {
         if now + yaw > high && yaw > 0. || now + yaw < low && yaw < 0. {
             turn = add(turn, self.y, clamp(now + yaw, low, high) - now - yaw);
         }
-        self.vel = add(self.vel, total, 1. / self.mass); if len(total) >= 0.5 * self.mass { self.knock = add(self.knock, total, 1. / self.mass); }
+        let mass = self.mass * BODY; self.vel = add(self.vel, total, 1. / mass); if len(total) >= 0.5 * mass { self.knock = add(self.knock, total, 1. / mass); }
         self.ang = add(self.ang, turn, 1.);
-        if vn < -0.5 { let own = |v: V3| [dot(v, self.x), dot(v, self.y), dot(v, self.z)]; self.blows.push((add(own(r), self.com, 1.), own(n), -vn, false)); }
+        // 0x89EA90: the full impulse, including friction. Against a car only our share acts.
+        let impulse = len(total);
+        let speed = other.map_or(impulse / mass, |m| {
+            let m = m * BODY; let divisor = mass.min(mass.min(m) + 6931.7);
+            impulse * (m / (m + mass)) / divisor
+        });
+        if speed >= 0.5 { let own = |v: V3| [dot(v, self.x), dot(v, self.y), dot(v, self.z)]; self.blows.push((add(own(r), self.com, 1.), own(n), speed, other.is_some())); }
         -vn
     }
     /// Pushes the car out of an obstacle; returns how hard it hit
-    pub fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); let v = self.vel_at(add(at, self.pos, -1.)); let s = (dot(v, v) * SLOW).min(1.); self.strike(at, n, [AT_GROUND[0] * s, AT_GROUND[1] * s + 0.0001, AT_GROUND[2]]) }
+    pub fn solve(&mut self, at: V3, n: V3, depth: f64) -> f64 { self.pos = add(self.pos, n, depth.min(0.3)); let v = self.vel_at(add(at, self.pos, -1.)); let s = (dot(v, v) * SLOW).min(1.); self.strike(at, n, [AT_GROUND[0] * s, AT_GROUND[1] * s + 0.0001, AT_GROUND[2]], None) }
 
     /// Points of its underside
     pub fn under(&self) -> Vec<V3> { let (l, h) = self.shell; let y = self.lo[1]; let mut all = vec![]; for i in 0..=2 { for j in 0..=4 { all.push(self.world([mix(l[0], h[0], i as f64 / 2.), y, mix(l[2], h[2], j as f64 / 4.)])); } } all }
     /// A blow against something that can be moved: its outline from above, lowest and highest point, speed, mass. Both get their share. Returns the place, the push on the other (N·s) and how fast they met
     pub fn bump(&mut self, other: &[crate::collision::P2], lo: f64, hi: f64, vel: V3, mass: f64) -> Option<(V3, V3, f64)> {
         let y = self.pos[1]; if y + self.lo[1] > hi || y + self.hi[1] < lo { return None; } let (l, h) = self.shell; let own = hull([[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| { let p = self.world([a, 0., b]); [p[0], p[2]] }).to_vec());
-        let o = overlap(&own, other)?; let n = [o.n[0], 0., o.n[1]]; let at = [o.at[0], y, o.at[1]]; let k = mass / (mass + self.mass); self.pos = add(self.pos, n, (o.depth * k).min(0.3)); let (v, w, many) = (self.vel, self.ang, self.blows.len()); let s = (dot(v, v).max(dot(vel, vel)) * SLOW).min(1.); self.vel = sub(self.vel, vel); let (from, felt) = (self.vel, self.knock);
-        let fast = self.strike(at, n, [AT_CAR[0] * s, AT_CAR[1], AT_CAR[2]]); let gain = sub(self.vel, from); self.vel = add(v, gain, k); self.ang = add(w, sub(self.ang, w), k); self.knock = add(felt, sub(self.knock, felt), k); for b in &mut self.blows[many..] { b.2 *= k; b.3 = true; } if fast > 0.3 { self.bump = self.time; self.hit = self.hit.max(fast * k); } Some((at, mulk(gain, -k * self.mass), fast))
+        let o = overlap(&own, other)?; let n = [o.n[0], 0., o.n[1]]; let at = [o.at[0], y, o.at[1]]; let k = mass / (mass + self.mass); self.pos = add(self.pos, n, (o.depth * k).min(0.3)); let (v, w) = (self.vel, self.ang); let s = (dot(v, v).max(dot(vel, vel)) * SLOW).min(1.); self.vel = sub(self.vel, vel); let (from, felt) = (self.vel, self.knock);
+        let fast = self.strike(at, n, [AT_CAR[0] * s, AT_CAR[1], AT_CAR[2]], Some(mass)); let gain = sub(self.vel, from); self.vel = add(v, gain, k); self.ang = add(w, sub(self.ang, w), k); self.knock = add(felt, sub(self.knock, felt), k); if fast > 0.3 { self.bump = self.time; self.hit = self.hit.max(fast * k); } Some((at, mulk(gain, -k * self.mass), fast))
     }
     fn collide(&mut self, land: &dyn Land) {
         let (lo, hi, pos) = (self.lo, self.hi, self.pos); let y = pos[1]; let (floor, roof) = (y + lo[1] + 0.35, y + hi[1]);
@@ -704,8 +730,9 @@ impl Vehicle {
         for c in if own.is_empty() { &plain[..] } else { &own[..] }.iter().chain(&inner) {
             let q = self.world(*c);
             // deeper under the top of a box it stands beside it: a barrier must not lift the car onto itself
-            if let Some(g) = land.ground(q[0], q[2], y + 1.) {
-                if g.h > q[1] && g.h - q[1] < if g.kind == -1 || g.kind == crate::traffic::ROUGH { 0.25 } else { 1. } { self.pos[1] += ((g.h - q[1]) * 0.2).min(0.02); let u = land.moves(q[0], q[2], g.h); self.vel = add(self.vel, u, -1.); let w = self.vel_at(add(q, self.pos, -1.)); let how = if g.kind == crate::traffic::ROUGH { [AT_DECK[0] * (dot(w, w) * SLOW).min(1.), AT_DECK[1], AT_DECK[2]] } else { AT_GROUND }; self.strike(q, g.n, how); self.vel = add(self.vel, u, 1.); }
+            if let Some(mut g) = land.ground(q[0], q[2], y + 1.) {
+                if g.n[1] < 0.5 { g.n = [0., 1., 0.]; } // a point just inside the face of a kerb or of a ramp's sheet is nearer to its top: the body is lifted over the edge, not stopped by it (192 touches on the ramp in the game, none of them steep)
+                if g.h > q[1] && g.h - q[1] < if g.kind == -1 || g.kind == crate::traffic::ROUGH { 0.25 } else { 1. } { self.pos[1] += ((g.h - q[1]) * 0.2).min(0.02); let u = land.moves(q[0], q[2], g.h); self.vel = add(self.vel, u, -1.); let w = self.vel_at(add(q, self.pos, -1.)); let how = if g.kind == crate::traffic::ROUGH { [AT_DECK[0] * (dot(w, w) * SLOW).min(1.), AT_DECK[1], AT_DECK[2]] } else { AT_GROUND }; self.strike(q, g.n, how, None); self.vel = add(self.vel, u, 1.); }
             }
         }
         if hard > 0.3 { self.bump = self.time; }
@@ -741,4 +768,16 @@ fn warm(w: &mut Wheel) {
     let sweep = if w.touch { (across - 0.25534 * w.rim).max(0.) * 0.5 + spin } else { 0. };
     let cap = if w.touch { clamp(2. * grip(w.ground.map_or(-1, |g| g.kind)) - 1., 0., 1.) } else { 0. };
     w.heat = if w.touch && sweep > 5. && w.heat < cap { w.heat + (cap - w.heat) * ((sweep - 5.) * 10.).min(1.) * cap.max(0.25) * TICK } else { w.heat * (1. - 0.01 * ((1. - cap) * 1.5 + 1.)) };
+}
+
+#[cfg(test)]
+mod law_of_a_blow {
+    use super::*;
+    #[test] fn sticks_slides_and_pulls() {
+        let up = [0., 0., 1.]; let near = |a: V3, b: V3| assert!(len(sub(a, b)) < 1e-9, "{a:?} {b:?}");
+        near(law([1., 0., 10.], up, 10., [0.5, 0., 1.]), [1., 0., 10.]); // little sideways: the friction holds all of it
+        near(law([1., 0., 10.], up, 10., [0.5, 0.1, 0.5]), [0.5, 0., 11.]); // half of it, and a tenth of the way in comes back
+        near(law([20., 0., 10.], up, 10., [0.5, 0., 1.]), [5., 0., 10.]); // much sideways: friction times the push
+        near(law([5., 0., -30.], up, 10., [0.5, 0., 1.]), [5., 0., -30.]); // the original compares squares: a push that pulls has as much friction as one that presses
+    }
 }

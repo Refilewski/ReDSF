@@ -20,7 +20,7 @@ fn table() -> &'static Noise {
         (two, one, t)
     })
 }
-fn noise(x: f64, y: f64) -> f64 {
+pub(crate) fn noise(x: f64, y: f64) -> f64 {
     let (g, _, t) = table(); let (i, j) = (x.floor(), y.floor()); let (a, b) = (x - i, y - j); let e = |q: f64| q * q * (3. - 2. * q); let (i, j) = (i as i64, j as i64);
     let at = |m: i64, n: i64| { let c = g[t[t[((i + m) & 255) as usize] + ((j + n) & 255) as usize]]; c[0] * (a - m as f64) + c[1] * (b - n as f64) };
     mix(mix(at(0, 0), at(1, 0), e(a)), mix(at(0, 1), at(1, 1), e(a)), e(b))
@@ -184,24 +184,38 @@ impl Chase {
 }
 
 /// Looking around, as the game does it (0x5B01E0 and 0x5B0A90 behind the car, 0x5CD7F0 and 0x5B4AF0 on it, 0x5B5D60 and 0x5B7D00 for the driver's eyes).
-/// The stick points where to look: up ahead, to the side aside, down back. It never looks up or down. The mouse turns only the camera behind the car, and only around it.
+/// The stick points where to look: up ahead, to the side aside, down back. It never looks up or down. The mouse turns only the camera behind the car, and only around it; `free` is not the game's (`beyond.rs`).
 #[derive(Clone, Default)]
-pub struct Look { /* radians, left above 0, now and one step ago; how far the stick is up, which narrows the angle */ yaw: [f64; 2], near: [f64; 2], pub back: bool, /* down above 0; only for pictures from the command line, the game has none */ pub tilt: f64, mouse: f64, idle: f64, slack: f64, owed: f64, kind: Option<Way>, /* how far the stick was out; what the camera behind the car has to do when it is let go: `Chase::let_go` */ much: f64, pub loose: Option<Loose>, /* on the car the stick is read in every 7th step */ pub beat: u8, read: ([f64; 2], bool) }
+pub struct Look { /* radians, left above 0, now and one step ago; how far the stick is up, which narrows the angle */ yaw: [f64; 2], near: [f64; 2], pub back: bool, /* down above 0; only for pictures from the command line, the game has none */ pub tilt: f64, mouse: f64, /* beyond the original: the camera follows the hand at once, also up and down. Round the car (left above 0) and over it: where the hand is, where the camera is, how long the hand rests */ pub free: bool, hand: [f64; 2], hover: [f64; 2], rest: f64, idle: f64, slack: f64, owed: f64, kind: Option<Way>, /* how far the stick was out; what the camera behind the car has to do when it is let go: `Chase::let_go` */ much: f64, pub loose: Option<Loose>, /* on the car the stick is read in every 7th step */ pub beat: u8, read: ([f64; 2], bool) }
+/// How far the free mouse takes the camera down and up, in radians
+const LOWEST: f64 = -0.2; const HIGHEST: f64 = 0.8;
+fn smooth(k: f64) -> f64 { k * k * (3. - 2. * k) }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Loose { /* its rope hangs straight behind the car again */ Straight, /* turned by so much */ By(f64) }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Way { Behind, OnCar, Eyes }
 impl Look {
     /// The mouse, in counts. One count is sensitivity x 0.0025 in every step; two steps to a picture at 60 a second (inferred). fast: the sensitivity, 0-1 (the game keeps it at +0x4D98 of the profile)
-    pub fn moved(&mut self, x: f64, fast: f64) { self.mouse = wrap(self.mouse + x * fast * 0.0025 * 2.); self.idle = 0.; }
-    pub fn yaw(&self) -> f64 { let k = clamp(self.owed / CAM_STEP, 0., 1.); self.yaw[0] + wrap(self.yaw[1] - self.yaw[0]) * k }
+    pub fn moved(&mut self, x: f64, y: f64, fast: f64) {
+        if self.free { let count = fast * 0.0025 * 2.; self.hand = [self.hand[0] - x * count, clamp(self.hand[1] + y * count, LOWEST, HIGHEST)]; self.rest = 0.; return; } // y: down above 0; the game does nothing with it
+        self.mouse = wrap(self.mouse + x * fast * 0.0025 * 2.); self.idle = 0.;
+    }
+    pub fn yaw(&self) -> f64 { let k = clamp(self.owed / CAM_STEP, 0., 1.); self.yaw[0] + wrap(self.yaw[1] - self.yaw[0]) * k + self.hover[0] }
+    /// How far the camera behind the car stands higher than it does by itself
+    pub fn over(&self) -> f64 { self.tilt + self.hover[1] }
+    /// The free mouse (naymapl, pull request 7): the camera follows the hand within two pictures, stays for a second after it, as the game's does, and goes home in the next as softly as it started. A stick takes it over
+    fn follow(&mut self, stick: bool, dt: f64) {
+        let was = self.rest; self.rest += dt; if stick { self.hand = [0.; 2]; } else if self.rest > 1. { let left = |t: f64| 1. - smooth(clamp(t - 1., 0., 1.)); let k = if left(was) > 1e-6 { left(self.rest) / left(was) } else { 0. }; self.hand = if self.rest >= 2. { [0.; 2] } else { [wrap(self.hand[0]) * k, self.hand[1] * k] }; }
+        let k = 1. - (-dt / 0.035).exp(); self.hover = [wrap(self.hover[0] + wrap(self.hand[0] - self.hover[0]) * k), self.hover[1] + (self.hand[1] - self.hover[1]) * k];
+    }
     /// What the angle of the bonnet, the bumper and the driver is multiplied with: the stick up looks closer
     pub fn narrow(&self) -> f64 { 1. - 0.4 * mix(self.near[0], self.near[1], clamp(self.owed / CAM_STEP, 0., 1.)) }
     /// The end of the last step, not a moment between two of them; for tests
     pub fn arrive(&mut self) { (self.yaw[0], self.near[0]) = (self.yaw[1], self.near[1]); }
-    pub fn set(&mut self, yaw: f64) { *self = Look { yaw: [yaw; 2], back: yaw.abs() > 3., ..Default::default() }; }
+    pub fn set(&mut self, yaw: f64) { *self = Look { free: self.free, yaw: [yaw; 2], back: yaw.abs() > 3., ..Default::default() }; }
     /// Stick: right and up above 0. aside: how far the camera already looks beside the front of the car. True: the picture jumps
     pub fn step(&mut self, way: Way, stick: [f64; 2], button: bool, aside: f64, c: &Vehicle, dt: f64) -> bool {
-        if self.kind != Some(way) { *self = Look { kind: Some(way), idle: 9., beat: self.beat, ..Default::default() }; }
+        if self.kind != Some(way) { *self = Look { kind: Some(way), idle: 9., beat: self.beat, free: self.free, ..Default::default() }; }
         let mut cut = false; self.owed += dt.min(0.1); if way != Way::Behind { self.mouse = 0.; }
+        if self.free && way == Way::Behind { self.mouse = 0.; self.follow(stick != [0.; 2] || button, dt.min(0.1)); } else { (self.hand, self.hover) = ([0.; 2], [0.; 2]); }
         while self.owed >= CAM_STEP { self.owed -= CAM_STEP; self.idle += CAM_STEP; self.yaw[0] = self.yaw[1]; self.near[0] = self.near[1]; let ([mut x, mut y], mut held) = (stick, button);
             if way == Way::OnCar { if self.beat == 0 { self.read = (stick, button); self.beat = 7; } self.beat -= 1; ([x, y], held) = self.read; }
             if way == Way::Behind { // a mouse is a stick at its end, for 2 s: one second it stays, in the next it comes home. A stick that was let go is a mouse that points ahead (0x5B0020)
@@ -300,9 +314,31 @@ fn fov(c: &Vehicle, x: f64) -> f64 {
             go(&mut l, way, [0.; 2], false, 400); assert!(deg(&l).abs() < 0.1 && !l.back); go(&mut l, way, [0.; 2], true, 60); assert!(l.back); go(&mut l, way, [0.; 2], false, 400);
             go(&mut l, way, [1., 0.], false, 400); assert!((deg(&l) + 90.).abs() < 0.5, "{way:?} right {}", deg(&l)); go(&mut l, way, [0., 1.], false, 400); assert!(deg(&l).abs() < 0.5 && (l.narrow() < 0.61) == (way != Way::Behind), "{way:?} up");
         }
-        let mut l = Look::default(); go(&mut l, Way::Behind, [0.; 2], false, 1); for _ in 0..40 { l.moved(4., 0.5); go(&mut l, Way::Behind, [0.; 2], false, 1); } let want = -40. * 4. * 0.0025 / RAD;
+        let mut l = Look::default(); go(&mut l, Way::Behind, [0.; 2], false, 1); for _ in 0..40 { l.moved(4., 0., 0.5); go(&mut l, Way::Behind, [0.; 2], false, 1); } let want = -40. * 4. * 0.0025 / RAD;
         go(&mut l, Way::Behind, [0.; 2], false, 100); assert!((deg(&l) - want).abs() < 0.5, "{} {want}", deg(&l)); go(&mut l, Way::Behind, [0.; 2], false, 160); assert!(deg(&l).abs() < 0.5, "{}", deg(&l));
         println!("eyes: p439 {} p460 {}", v.p(439), v.p(460));
+    }
+    /// The mouse against the running original (compare/mouse.py, 2026-12-30): the same counts in every step of the camera, then the hand rests. The game turned by so many radians after so many steps. Up and down did nothing there. 0.04 rad: a step and a half on the way home. Needs the game
+    #[test] fn mouse() {
+        let Ok(dir) = crate::data::need_game() else { return }; let c = crate::data::garage(&dir).unwrap().load(62, 0).unwrap(); let v = Vehicle::new(&c.drive, &NoLand);
+        for (counts, steps, seen) in [(5., 96, &[(12, -0.035), (48, -0.245), (96, -0.548), (300, -0.605), (324, -0.482)][..]), (40., 36, &[(12, -0.279), (24, -0.772), (36, -1.313), (60, -1.747), (204, -1.801), (240, -1.183), (276, -0.215), (324, 0.)]), (150., 36, &[(12, -1.44), (24, -2.735), (36, -2.874), (96, -1.346), (156, -0.531), (252, -0.471), (276, -0.182)])] {
+            let mut l = Look::default(); for _ in 0..400 { l.step(Way::Behind, [0.; 2], false, 0., &v, CAM_STEP * 1.0001); } let mut far = 0f64;
+            for i in 1..=324 { if i <= steps { l.moved(counts / 2., 40., 0.5); } l.step(Way::Behind, [0.; 2], false, 0., &v, CAM_STEP * 1.0001); if let Some((_, want)) = seen.iter().find(|s| s.0 == i) { let d = wrap(l.yaw[1] - want).abs(); println!("{counts} step {i}: game {want}, ours {:.3}", l.yaw[1]); far = far.max(d); } }
+            println!("{counts}: at most {far:.3} rad apart"); assert!(far < 0.04, "{counts} counts a step: {far} rad from the game");
+        }
+    }
+    /// The free mouse: a quick move neither jumps nor stands still, up and down work, a second of rest and then home; switched off, nothing of it is left. Needs the game
+    #[test] fn free_mouse() {
+        let Ok(dir) = crate::data::need_game() else { return }; let c = crate::data::garage(&dir).unwrap().load(62, 0).unwrap(); let v = Vehicle::new(&c.drive, &NoLand); const DT: f64 = 1. / 30.;
+        for (much, aside) in [(40., 0.), (100., 0.15), (250., 0.15)] {
+            let mut l = Look { free: true, ..Default::default() }; let mut was = [0.; 2]; let mut next = |l: &mut Look| { assert!(!l.step(Way::Behind, [0.; 2], false, aside, &v, DT), "the picture jumps"); let now = [l.yaw(), l.over()]; let d = wrap(now[0] - was[0]).abs(); was = now; d };
+            for _ in 0..100 { next(&mut l); } let start = l.yaw(); for i in 0..8 { l.moved(much, 20., 0.5); let d = next(&mut l); assert!(d < much * 0.0025 * 1.001 && d > much * 0.0025 * if i == 0 { 0.5 } else { 0.8 }, "{much}: picture {i} turns by {d}"); }
+            for _ in 0..15 { next(&mut l); } let want = start - 8. * much * 0.0025; assert!(wrap(l.yaw() - want).abs() < 1e-3 && (l.over() - 0.4).abs() < 1e-3, "{much}: {} {want}, {}", l.yaw(), l.over());
+            let mut far = 0f64; for _ in 0..50 { far = far.max(next(&mut l)); } assert!((l.yaw() - start).abs() < 1e-3 && l.over().abs() < 1e-3 && far < PI * 1.6 * DT, "{much}: home {} {far}", l.yaw());
+        }
+        let mut l = Look { free: true, ..Default::default() }; let go = |l: &mut Look, stick, n| for _ in 0..n { l.step(Way::Behind, stick, false, 0., &v, DT); }; go(&mut l, [0.; 2], 1); assert!(l.free); l.moved(0., 9e3, 0.5); assert_eq!(l.hand[1], HIGHEST); l.moved(0., -9e3, 0.5); assert_eq!(l.hand[1], LOWEST);
+        l.moved(300., 0., 0.5); go(&mut l, [0.; 2], 9); assert!(l.over() < -0.19); go(&mut l, [1., 0.], 90); assert!((l.yaw() + PI / 2.).abs() < 0.01 && l.over().abs() < 1e-3, "a stick takes the camera from the mouse: {} {}", l.yaw(), l.over());
+        l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert!(l.over() > 0.1); l.free = false; go(&mut l, [0.; 2], 1); assert_eq!(l.over(), 0.); l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert_eq!(l.over(), 0.);
     }
     struct NoLand; use crate::collision::*; impl Land for NoLand { fn ground(&self, _: f64, _: f64, _: f64) -> Option<Surface> { Some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
 }

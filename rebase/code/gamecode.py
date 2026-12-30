@@ -480,13 +480,17 @@ class Code:
 
     def show(self, what, raw=False, all=False, lines=170):
         """One page about a function, an object, a table for Lua or data"""
+        import proof
         w = what.strip(); i = self.thing(w); a = None if i else self.address(w)
         if a is None and not i: raise ValueError(f"nothing is called {what!r}; try: find {what}")
-        if i or self.one("SELECT 1 FROM slot WHERE object = ?", f"{a:x}"): return self.show_object(self.id(i or f"{a:x}"))
+        if i or self.one("SELECT 1 FROM slot WHERE object = ?", f"{a:x}"):
+            obj = self.id(i or f"{a:x}")
+            return proof.annotated(self.show_object(obj), NAMES, self.object(obj))
         f = self.at(a)
-        if f is None: return self.show_data(a)
+        if f is None: return proof.annotated(self.show_data(a), NAMES, self.n.address.get(a), a)
         p = pseudo.Page(self.one("SELECT code FROM function WHERE a = ?", f) or "", View(self, f)); size = self.one("SELECT size FROM function WHERE a = ?", f); name = self.function(f); note = self.n.note.get(f)
         out = [f"{f:#x} {name} {p.head()}, {size} bytes" + (f", object {self.object(o)}" if (o := self.owner(f)) else "") + (f" - {note}" if note else "") + (f"  [asked for +{a - f:#x}]" if a != f else "")]
+        out[0] = proof.annotated(out[0], NAMES, self.n.address.get(f), f)
         if (g := self.n.guess.get(f)) and f not in self.n.address: out.append(f"a guess, not checked: {g[0]} - {g[1]}")
         if got := self.callers(f): out.append("called by: " + ", ".join(got))
         if got := [f"{self.object(o)}.v{s}" for o, s in self.ask("SELECT object, i FROM slot WHERE f = ?", f)]: out.append("in tables: " + ", ".join(many(got, 6)))

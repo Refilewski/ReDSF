@@ -60,7 +60,9 @@ impl Cell {
     fn u16(&self, o: usize) -> u16 { u16::from_le_bytes([self.data[o], self.data[o + 1]]) }
     fn i16(&self, o: usize) -> i16 { self.u16(o) as i16 }
 }
-pub struct World { cells: HashMap<(i32, i32), Cell>, pub boxes: Vec<Solid>, grid: HashMap<(i32, i32), Vec<u32>>, pub sea: Option<std::sync::Arc<crate::water::Sea>> }
+pub struct World { cells: HashMap<(i32, i32), Cell>, pub boxes: Vec<Solid>, grid: HashMap<(i32, i32), Vec<u32>>, pub sea: Option<std::sync::Arc<crate::water::Sea>>,
+    /// For measurements only (`plate 1000` in a script): flat dry asphalt without an end at this height, the same as compare/plate.py puts into the original
+    pub plate: std::sync::OnceLock<f64> }
 
 /// Column and row of the 512 m cell; its corner is at 512 * key - 256
 pub fn cell_key(x: f64, z: f64) -> (i32, i32) { (((x + 256.) / CELL).floor() as i32, ((z + 256.) / CELL).floor() as i32) }
@@ -68,7 +70,7 @@ fn slope(a: u16) -> f64 { let s = a as f64 / 65535.; if a & 1 == 1 { -s * s } el
 
 impl World {
     pub fn new(cells: Vec<CellData>) -> World {
-        let mut w = World { cells: HashMap::new(), boxes: vec![], grid: HashMap::new(), sea: None };
+        let mut w = World { cells: HashMap::new(), boxes: vec![], grid: HashMap::new(), sea: None, plate: Default::default() };
         for c in cells {
             let nodes = u32::from_le_bytes(c.terrain[8..12].try_into().unwrap()) as usize; let [x, z] = c.min;
             w.cells.insert(cell_key(x, z), Cell { data: c.terrain, x, z, leaves: 0x2c + nodes * 2 }); for f in &c.boxes { w.add_box(f); }
@@ -130,6 +132,7 @@ impl Land for World {
     fn shore(&self, x: f64, z: f64) -> V3 { self.sea.as_ref().map_or([0.; 3], |s| s.out(x, z)) }
     /// The highest drivable surface not above `top`
     fn ground(&self, x: f64, z: f64, top: f64) -> Option<Surface> {
+        if let Some(&h) = self.plate.get() { if top >= h { return Some(Surface { h, n: [0., 1., 0.], kind: 5 }); } }
         let mut best: Option<Surface> = None;
         self.surfaces(x, z, |s| if (s.kind != WALL || s.n[1] > STEEP) && s.h <= top && best.is_none_or(|b| s.h > b.h) { best = Some(s); });
         for &i in self.at(x, z) { // top of a box: landings, ramps
@@ -143,6 +146,7 @@ impl Land for World {
     fn known(&self, x: f64, z: f64) -> bool { let mut any = false; self.surfaces(x, z, |_| any = true); any }
     /// GRTD walls are almost vertical (n.y = 0.1), so their upper part overlaps what is behind them
     fn wall(&self, x: f64, y: f64, z: f64) -> Option<Wall> {
+        if self.plate.get().is_some_and(|h| y > h - 2.) { return None; }
         // the edge of the map: a cell with nothing beside it. A point outside looks from the closest cell
         const GAP: f64 = 3.; let (i, j) = cell_key(x, z);
         if let Some((i, j)) = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)].map(|(a, b)| (i + a, j + b)).into_iter().find(|c| self.has(*c)) {

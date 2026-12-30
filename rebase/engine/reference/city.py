@@ -220,18 +220,34 @@ class Exporter:
         }
 
 
+def solids(data: bytes, at: int, place: np.ndarray, out: list) -> int:
+    """One shape of a GEPM: several solids, then the first one only encloses the others; type 1 is a cylinder (half its height along y, its radius)."""
+    size, body = struct.unpack_from("<2I", data, at)
+    assert size == body + 0x10 and body and body % 0x60 == 0
+    for o in list(range(at + 0x10, at + size, 0x60))[body > 0x60:]:
+        m = np.frombuffer(data, "<f4", 16, o).reshape(4, 4).astype(float)
+        kind = struct.unpack_from("<I", data, o + 0x44)[0]
+        half = np.frombuffer(data, "<f4", 3, o + 0x50).astype(float)
+        if kind & 255 == 1:
+            half = np.array([half[1] * 0.886, half[0], half[1] * 0.886])
+        axes = m[:3, :3] @ place[:3]
+        long = np.linalg.norm(axes, axis=1)
+        out.append([kind, *(m[3, :3] @ place[:3] + place[3]), *(axes / long[:, None]).ravel(), *(half * long)])
+    return size
+
+
 def boxes(data: bytes, cx: float, cz: float) -> np.ndarray:
-    """GEPM: solids relative to the middle of the cell, each with a 4x4 matrix and half sizes."""
+    """GEPM of a cell: solids relative to its middle."""
     _, count, _, first = struct.unpack_from("<4I", data, 0x10)
-    at, out = 0x10 + first, []
+    at, out, place = 0x10 + first, [], np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [cx, 0, cz]], float)
     for _ in range(count):
-        size, body = struct.unpack_from("<2I", data, at)
-        assert size == body + 0x10 and body % 0x60 == 0
-        for o in range(at + 0x10, at + size, 0x60):
-            m = np.frombuffer(data, "<f4", 16, o).reshape(4, 4)
-            kind = struct.unpack_from("<I", data, o + 0x44)[0]
-            half = np.frombuffer(data, "<f4", 3, o + 0x50)
-            out.append([kind, m[3, 0] + cx, m[3, 1], m[3, 2] + cz, *m[:3, :3].ravel(), *half])
-        at += size
+        at += solids(data, at, place, out)
     assert at == len(data), "GEPM: the end of the models does not match the end of the block"
-    return np.array(out, "<f4").reshape(-1, BOX)
+    return np.array(out).reshape(-1, BOX)
+
+
+def shaped(data: bytes) -> list[tuple[int, int]]:
+    """JNR!: (place in the common GEPM, number of the thing in GEBI); the shapes of the cell itself (bit 24) are left out."""
+    end, _, many = struct.unpack_from("<3I", data, 4)
+    pairs = [struct.unpack_from("<2I", data, o) for o in range(end - 8 - many * 8, end - 8, 8)]
+    return [q for q in pairs if not q[0] >> 24]

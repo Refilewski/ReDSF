@@ -1,0 +1,13 @@
+# Full throttle from a standstill for 20 s and then the brake, on the plate: getting away, changing gears, top speed, braking
+size 320x180
+style look=original
+people 0
+traffic 0
+long 24
+at -3045,-978.7,172.5
+plate 1000
+car 62
+0.5 gas 1
+20 gas 0
+20 brake 1
+19.9 want speed > 120

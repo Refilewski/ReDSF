@@ -9,7 +9,7 @@
   --fast N    N times as fast (default 5; 0 = the game's own clock, 1000 = as fast as it can). --seed N    chance from this number (default 1; 0 = the game's own). --events    every event of the original, with its time
 
 What the original understands: car, paint, at, traffic, people, long, and gas, brake, steer, hand, boost, ram, horn, speed, shift, climb, fly, police, chase, want, tell. A script with anything else is refused, not half played."""
-import bisect, json, math, os, re, struct, subprocess, sys, tempfile, time
+import contextlib, bisect, json, math, os, re, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE.parent / "code")]
@@ -19,7 +19,7 @@ from paths import REBASE
 
 PLAYS, OUT = HERE / "plays", HERE / "out/both"; KEPT = HERE / "out/situations"; EXE = REBASE / "engine/target/release/ReDSF.exe"
 PLACE = (-3045., -978.7, 172.5)  # a script without `at`: the long bridge, straight and empty
-HEAD = {"car", "paint", "at", "traffic", "people", "police", "long"}; ONLY_OURS = {"size", "fps", "blend", "samples", "shutter", "style", "steps", "keep"}  # a picture is not compared here
+HEAD = {"car", "paint", "at", "traffic", "people", "police", "long", "plate"}; ONLY_OURS = {"size", "fps", "blend", "samples", "shutter", "style", "steps", "keep"}  # a picture is not compared here
 HOLD = ("gas", "brake", "steer", "hand", "horn"); ONCE = {"boost", "ram", "speed", "shift", "climb", "police", "chase"}; TESTS = {"want", "tell"}
 CLIMB = [1, 3, 4, 5]  # the game's heights of Shift in the order of ours; its second one stays shut
 # what is compared, and how far apart counts as the same. The limits are a choice of ours: what one drive of the game differs from the next is measured each time and written beside the result
@@ -27,7 +27,7 @@ VALUES = {"x": .5, "z": .5, "y": .3, "speed": 2., "heading": 3., "damage": .02, 
 
 
 def read(file):
-    s = {"car": 62, "paint": 0, "at": PLACE, "traffic": 36., "people": 36., "police": 0., "long": 10., "all": []}
+    s = {"car": 62, "paint": 0, "at": PLACE, "traffic": 36., "people": 36., "police": 0., "long": 10., "plate": 0., "all": []}
     for i, l in enumerate(Path(file).read_text("utf-8").splitlines(), 1):
         l = l.split("#")[0].strip()
         if not l: continue
@@ -42,20 +42,24 @@ def read(file):
         elif what == "at": s["at"] = tuple(float(x) for x in rest.split(","))
         elif what in HEAD: s[what] = float(rest) if what not in ("car", "paint") else int(rest)
         elif what not in ONLY_OURS: raise Problem(f"{Path(file).name}, line {i}: `{what}` is not known")
+    if s["plate"] and (s["traffic"] or s["people"]): raise Problem(f"{Path(file).name}: a plate carries only the player's car, so it needs `traffic 0` and `people 0`")
     s["all"].sort(key=lambda e: e[0]); return s
 
 
 def num(r, d=1.): return float(r.split()[0]) if r.split() else d
 
 
+def starts(s): return min((e[0] for e in s["all"] if e[1] in ("gas", "brake", "speed") and num(e[2]) > 0), default=1e9)
+
+
 def plans(s):
     """The held controls as a plan for each 0.04 s, the stick of Shift for each 1/120 s, and Lua for its moment.
     A car that only stands falls asleep in the game and then feels no key, so until something moves it, it stands on throttle and both brakes"""
-    now = dict.fromkeys(HOLD, 0.); stick = 0.; moved = False; out, i = [], 0; held = [e for e in s["all"] if e[1] in HOLD]; starts = min((e[0] for e in s["all"] if e[1] in ("gas", "brake", "speed") and num(e[2]) > 0), default=1e9)
+    now = dict.fromkeys(HOLD, 0.); stick = 0.; moved = False; out, i = [], 0; held = [e for e in s["all"] if e[1] in HOLD]; first = starts(s)
     for n in range(math.ceil(s["long"] / .04) + 25):
         while i < len(held) and held[i][0] <= n * .04 + 1e-6: now[held[i][1]] = num(held[i][2]); i += 1
         want = -now["steer"]; k = .18 if stick * (want - stick) < 0 else .09; stick += max(-k, min(k, want - stick)); hand = int(now["hand"] > 0) | 8 * int(now["horn"] > 0)
-        out.append(struct.pack("<3fI", 1, 1, 0, hand | 1) if n * .04 < starts - 1e-6 else struct.pack("<3fI", now["gas"], now["brake"], stick, hand))
+        out.append(struct.pack("<3fI", 1, 1, 0, hand | 1) if n * .04 < first - 1e-6 else struct.pack("<3fI", now["gas"], now["brake"], stick, hand))
     fly = [(e[0], [float(x) for x in e[2].split()][:2]) for e in s["all"] if e[1] == "fly"]; air = []
     for n in range(math.ceil(s["long"] * 120)) if fly else (): a = next((v for t, v in reversed(fly) if t <= n / 120 + 1e-6), [0., 0.]); air.append(struct.pack("<3f", a[0], (a + [0.])[1], 0))
     cues, level = [], 0
@@ -111,19 +115,26 @@ class Both(pair.Pair):
         if seed: self.lua(f"math.randomseed({seed}) return ''")
 
     def begin(self, s, keep=False):
-        """The situation at the start of a script, in the running game, without a new start of it"""
-        self.lua("DSF.time(1) DSF.fresh() DSF.pursuits(false) return ''"); self.lua("DSF.quiet(true) return ''"); self.car_in_game(s["car"], s["paint"]); x, z, h = s["at"][:3]
+        """The situation at the start of a script, in the running game, without a new start of it. Onto a plate and down from it the car goes by the game's own teleport, which takes the camera along;
+        and another car is only made in the city: one made on the plate was thrown up and fell through it (2026-12-30)"""
+        self.lua("DSF.time(1) DSF.fresh() DSF.pursuits(false) return ''"); self.lua("DSF.quiet(true) return ''"); x, z, h = s["at"][:3]; high = s.get("plate", 0.)
         y = s.get("y")
+        if y is None and s["car"] != getattr(self, "measured", 62): self.ours(f"car {s['car']} 0 0"); self.measured = s["car"]  # how high the centre of mass stands is another matter for each car: an ambulance put down like a Challenger stood 0.7 m in the road and was thrown out
         if y is None: y = self.ours(f"place {x} 10000 {z} {h}")["pose"][10]
-        here = self.body()["pose"]; self.place_in_game(x, y, z, h, near=math.dist((here[9], here[11]), (x, z)) < 150)
+        if (now := self.state()).get("shift") != "true" and "car" in now and self.body()["pose"][10] > 250: self.place_in_game(x, y, z, h)  # it stands on a plate. In the Shift view nobody drives: the game has just begun, or the car was wrecked
+        self.car_in_game(s["car"], s["paint"]); here = self.body()["pose"]
+        near = math.dist((here[9], here[11]), (x, z)) < 150
+        try: self.place_in_game(x, y, z, h, near)
+        except bridge.Problem: self.place_in_game(x, y, z, h, near)  # a car made beside a long one (fire engine) begins inside it and is thrown out: 18 m once; the second time it stands alone
+        if high: self.place_in_game(x, high + .6, z, h)  # the centre of mass of a car, roughly: it settles by itself
 
-    def play(self, s, fast=5, seed=1, say=lambda t: None):
-        """The script in the original. Returns the text of its record"""
+    def play(self, s, fast=5, seed=1, say=lambda t: None, before=lambda: None):
+        """The script in the original. Returns the text of its record. before: called when the car stands ready, right before the first order"""
         drive, air, cues = plans(s); self.lua("return ''")  # this also brings in a newer bridge and game.lua
         try:
             self.clock(READY, 0); self.begin(s); self.clock(fast, seed); cars, people = s["traffic"] > 0, s["people"] > 0
             self.lua(f"DSF.traffic({pair.lua_bool(cars)}, {pair.lua_bool(people)}) return ''")
-            look = "return DSF.look()"; bridge.ask(bridge.SCENE, struct.pack("<I", 2) + b"".join(struct.pack("<2I", t, len(b)) + b for t, b in [(t, c.encode()) for t, c in cues] + [(0xFFFFFFFF, look.encode())]))
+            before(); look = "return DSF.look()"; bridge.ask(bridge.SCENE, struct.pack("<I", 2) + b"".join(struct.pack("<2I", t, len(b)) + b for t, b in [(t, c.encode()) for t, c in cues] + [(0xFFFFFFFF, look.encode())]))
             if air: bridge.ask(bridge.FLY, air)
             bridge.ask(bridge.PLAN, drive); end = time.time() + s["long"] * 3 + 20; text = b""; last = 0.
             while last < s["long"]:
@@ -132,6 +143,20 @@ class Both(pair.Pair):
                 if time.time() > end: raise Problem(f"The original stopped at {last:.2f} s of the script (a cutscene, the menu, or its window has lost the focus?).")
         finally: bridge.ask(bridge.SCENE); bridge.ask(bridge.PLAN); bridge.ask(bridge.FLY); self.clock(0, 0); self.lua("DSF.time(1) DSF.ability('nitro', false) DSF.ability('ram', false) DSF.pursuits(false) DSF.quiet(false) return ''")
         return text.decode("utf-8", "replace")
+
+    @contextlib.contextmanager
+    def ground(self, s):
+        """The plate of a script (`plate 1000`) as long as it is needed; afterwards the car stands in the city again"""
+        if not s["plate"]: yield; return
+        import plate
+        with plate.Plate(s["plate"]) as flat:
+            try: yield
+            finally:
+                self.clock(READY, 0)
+                try: x, z, h = s["at"][:3]; self.place_in_game(x, self.ours(f"place {x} 10000 {z} {h}")["pose"][10], z, h)
+                finally: self.clock(0, 0); self.lua("DSF.quiet(false) return ''")
+            hits, strange = flat.told()
+            if not hits or strange: raise Problem(f"The plate: {hits} wheels stood on it, {strange} answers were not understood.")
 
     # ---- situations ----
     def remember(self, name):
@@ -158,6 +183,9 @@ def ours(file, s, step=.1, full=100):
     text = Path(file).read_text("utf-8"); known = [k for k in VALUES if k != "y"]
     if not re.search(r"(?m)^at ", text): text = "at {},{},{}\n".format(*s["at"]) + text
     if not re.search(r"(?m)^[\d.]+ want ", text): text += "\n0 want car > 0\n"  # --try refuses a script that cannot fail
+    if 0 < (first := starts(s)) < 1e9:  # the car of the original waits on throttle and both brakes (plans), so ours does too: it sets off with its wheels spinning
+        now = {k: max((e for e in s["all"] if e[1] == k and e[0] <= first + 1e-6), key=lambda e: e[0], default=(0, k, "0"))[2] for k in ("gas", "brake", "hand")}
+        text += "\n0 gas 1\n0 brake 1\n0 hand 1\n" + "\n".join(f"{first - .001:g} {k} {v}" for k, v in now.items())
     text += f"\n0 bar {BARS.get(round(full), 0)}\n" + "\n".join(f"{i * step:.2f} tell y {' '.join(known)}" for i in range(int(s["long"] / step) + 1)) + "\n"
     with tempfile.TemporaryDirectory(prefix="dsf-both-") as tmp:
         f = Path(tmp) / Path(file).name; f.write_text(text, "utf-8"); r = subprocess.run([EXE, "--mods", "", "--try", f], cwd=EXE.parents[2], capture_output=True, text=True, encoding="utf-8")
@@ -166,7 +194,7 @@ def ours(file, s, step=.1, full=100):
         if m := re.match(r"([\d.]+) s: (y .*)", l): seen.append({"t": float(m[1]), **{k: float(v) for k, v in (w.split(" ", 1) for w in m[2].split(", ")) if re.fullmatch(r"-?[\d.]+", v)}})
         elif l.strip(): said.append(l.replace(str(f), Path(file).name))
     if not seen: raise Problem("ReDSF told nothing: " + " | ".join(said)[:600])
-    for r in seen: r["lamps"] = float(r.get("lamps", 0) >= 32)  # ours counts the lamps of a siren from 32 on, the game only says that they are lit
+    for r in seen: r["speed"] = abs(r.get("speed", 0)); r["lamps"] = float(r.get("lamps", 0) >= 32)  # ours counts the lamps of a siren from 32 on, the game only says that they are lit
     spent(seen); return seen, said
 
 
@@ -254,11 +282,13 @@ def one(p, file, fast=5, seed=1, again=False, only=False, every=False, say=print
         if not kept[0].exists(): raise Problem(f"The original has not played {Path(file).stem} yet.")
         texts = [k.read_text("utf-8") for k in kept if k.exists()]
     else:
-        started(say); texts = [p.play(s, fast, seed) for _ in kept]
+        started(say)
+        with p.ground(s): texts = [p.play(s, fast, seed) for _ in kept]
         for k, text in zip(kept, texts): k.write_text(text, "utf-8", newline="\n")
         out[0] += f", the original twice in {time.time() - t0:.1f} s"
     (there, found), *more = map(rows, texts)
     if not there: raise Problem("The original told nothing.")
+    if s["plate"] and (low := min((r["y"] for r in there if "y" in r), default=0)) < s["plate"] - 2: raise Problem(f"The car of the original fell off the plate (down to {low:.0f} m): only wheels stand on it, so it must not turn over.")
     out += events(found, there, every); w = wishes(s, there)
     if w: out += ["wishes of the script, asked of the original:", *w]
     if not only: here, said = ours(file, s, full=there[0]["full"]); out += [table(compared(there, here, more[0][0] if more else None)), "ours: " + " | ".join(said)]

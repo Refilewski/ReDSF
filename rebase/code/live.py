@@ -186,6 +186,12 @@ def running():
     return _game
 
 
+def writers(place, seconds, size=4, reads=False):
+    """Which instructions write a field of the running game (fieldwatch.py, by GPT 2026-12-30): traps of the processor on every thread. The object must stay where it is, and nothing else may use such traps"""
+    import fieldwatch
+    g = running(); return fieldwatch.watch(g.pid, lambda: g.place(place)[0], seconds, size, reads, g.c, g.read)
+
+
 # --- which functions run
 
 LIBRARY = 0xC28000  # from here on the C library: nothing of the game's own, and exceptions run through it

@@ -1,6 +1,8 @@
 //! Tests without the window. test.py reads the numbers from the output.
+//!   check surfaces | sand     city grid survey | four drives per surface and at the trial site
 //!   check game                beat by beat against driving recorded in the game (physics/logs), and the road under its wheels
 //!   check beat FILE 62        every beat of one recording, the game next to ours (compare writes such files)
+//!   check pressure            full gas against a wall and a car for 10 s costs no health, one blow at 50 km/h costs what the game takes
 //!   check hits 62 FILES       blows against walls in such recordings, the game next to ours
 //!   check jump FILE and 12 numbers  onto the ramp truck and off it, the game next to ours: place and axes of the truck in the game
 //!   check track 62            measurements on a flat plane
@@ -9,6 +11,7 @@
 //!   check turn 62 171         turns on a flat plane
 //!   check kerb 62             rocking on kerbs
 //!   check cars                every car of the game: does it drive
+//!   check crowd   pedestrian spacing at fill and after a minute
 //!   check roads [picture.png]  the game's roads, and two minutes of traffic in five places without a picture
 //!   check shift               Shift in the whole city without a picture: the eye among the houses, the car that is left, cars that change hands
 //!   check sounds [car.wav]    the sounds of all cars and what car 62 sounds like: loudness in each situation, optionally a recording
@@ -274,6 +277,31 @@ fn jump(d: &Drive, up: f64, m: &Map, r: &[Beat], truck: &[f64]) -> Res {
     }
     println!("highest: game {:.2}, ours {:.2} m; farthest apart {far:.2} m", top[0], top[1]); Ok(true)
 }
+/// Off a ramp in the game and in ours: a recording of car.step by code/record.py, ours begins with the game's whole state in each of some beats before the car reaches the place x, and drives on with the game's pedals. How far apart after so many beats
+fn leap(d: &Drive, m: &Map, file: &[u8], x: f64, beats: usize) -> Res {
+    let end = file.iter().position(|b| *b == b'\n').ok_or("not a recording of code/record.py")?; let head = dsf::json::Json::parse(std::str::from_utf8(&file[..end]).map_err(|e| e.to_string())?)?; let word = |p: usize| u32::from_le_bytes(file[p..p + 4].try_into().unwrap());
+    let kinds: Vec<(bool, Vec<(String, usize)>)> = head["functions"].arr().iter().map(|f| (f["name"].str() == "car.step", f["fields"].arr().iter().map(|x| (format!("{} {}", x["name"].str(), x["when"].str()), x["size"].f() as usize)).collect())).collect();
+    let mut runs: BTreeMap<u32, Vec<Beat>> = BTreeMap::new(); let mut p = end + 1;
+    while p + 24 <= file.len() {
+        let (step, fields) = kinds.get(word(p) as usize).ok_or("the recording is broken")?; let run = word(p + 12); p += 24; let start = p; p += fields.iter().map(|f| f.1).sum::<usize>(); if p > file.len() { return Err("the recording is cut off".into()); } if !step { continue; }
+        let find = |what: &str| { let mut q = start; for (n, size) in fields { if n == what { return Ok(&file[q..q + size]); } q += size; } Err(format!("the recording has no {what}")) }; let l = runs.entry(run).or_default(); l.push(Beat { a: find("this before")?, b: find("this after")?, t: l.len() as f64 * TICK });
+    }
+    let near: std::collections::HashSet<_> = runs.values().flatten().flat_map(|q| { let p = v3(q.a, 0x30); let (x, z) = cell_key(p[0], p[2]); (-1..2).flat_map(move |i| (-1..2).map(move |j| (x + i, z + j))) }).collect(); let world = World::new(m.collision(|c| near.contains(&cell_key(c.min[0] + 1., c.min[1] + 1.)))?);
+    println!("run, beats before | km/h slowest, at the end | highest | turned, degrees | apart at the end, m, each time game, ours"); let (mut n, mut sum, mut worst) = (0., [0f64; 4], 0f64);
+    for (run, r) in &runs { let Some(edge) = r.iter().position(|b| v3(b.a, 0x30)[0] < x && len(v3(b.a, 0x40)) > 5.) else { continue }; if edge == 0 || edge + beats >= r.len() || r[edge - 1..=edge + beats].windows(2).any(|q| len(sub(v3(q[1].a, 0x30), v3(q[0].a, 0x30))) > 3.) { continue; }
+        for early in 1..=6usize { if early > edge { continue; } let l = &r[edge - early..=edge + beats]; let mut c = Vehicle::new(d, &world); let mine = pairs(&c, l[0].a); recall(&mut c, l[0].a, l[0].b, &mine); c.q = quat(c.x, c.y, c.z); c.direct = true; let nose = |z: V3| z[0].atan2(z[2]) * D; let round = |a: f64| (a + 540.).rem_euclid(360.) - 180.;
+            let (mut slow, mut top) = ([f64::MAX; 2], [f64::MIN; 2]); let turn = [nose(v3(l[0].a, 0x20)), c.heading()];
+            for (i, b) in l[..l.len() - 1].iter().enumerate() {
+                let input = Input { gas: fl(b.a, 0xC8).max(0.), brake: fl(b.a, 0xCC).max(0.), steer: -fl(b.a, 0xDC), hand: b.b[0xD0] != 0, boost: false, ram: false }; if i > 0 { c.beat(&world, input); } else { c.forces(input); } for _ in 0..10 { c.go(&world, TICK / 10.); }
+                let g = l[i + 1].a; let (p, v) = (v3(g, 0x30), len(v3(g, 0x40)) * 3.6); slow = [slow[0].min(v), slow[1].min(len(c.vel) * 3.6)]; top = [top[0].max(p[1]), top[1].max(c.pos[1])];
+                if std::env::var("LEAP").is_ok() && early == 1 { println!("   {i:3} x {:8.2} {:8.2} y {:5.2} {:5.2} km/h {:5.1} {:5.1} nose {:5.1} {:5.1} lean {:5.1} {:5.1} turning {:?} {:?}", p[0], c.pos[0], p[1], c.pos[1], v, len(c.vel) * 3.6, v3(g, 0x20)[1].asin() * D, c.z[1].asin() * D, v3(g, 0)[1].asin() * D, c.x[1].asin() * D, v3(g, 0x50).map(|x| (x * 100.).round() / 100.), c.ang.map(|x| (x * 100.).round() / 100.)); }
+            }
+            let g = l[l.len() - 1].a; let turned = [round(nose(v3(g, 0x20)) - turn[0]), round(c.heading() - turn[1])]; let far = len(sub(v3(g, 0x30), c.pos)); let v = [len(v3(g, 0x40)) * 3.6, len(c.vel) * 3.6];
+            println!("{run} {early} | {:5.1} {:5.1}  {:5.1} {:5.1} | {:.2} {:.2} | {:5.1} {:5.1} | {far:.2}", slow[0], slow[1], v[0], v[1], top[0], top[1], turned[0], turned[1]); n += 1.; worst = worst.max(far); for (s, x) in sum.iter_mut().zip([v[1] - v[0], top[1] - top[0], round(turned[1] - turned[0]).abs(), far]) { *s += x; }
+        } }
+    if n == 0. { return Err("no drive in the recording passes that place".into()); } let s = sum.map(|x| x / n); println!("{n} starts, on the average: speed at the end {:+.1} km/h, highest point {:+.2} m, turned differently by {:.1} degrees, {:.2} m apart", s[0], s[1], s[2], s[3]);
+    Ok(s[0].abs() < 4.2 && s[1].abs() < 0.2 && s[2] < 8.5 && s[3] < 1. && worst < 2.) // two drives of the game itself end up to 8.3 degrees apart
+}
 fn beat_by_beat(name: &str, d: &Drive, r: &[Beat], bad: &mut Vec<String>, show: bool) {
     let mut c = Vehicle::new(d, &Flat); let mine = pairs(&c, r[0].a); let mut e: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
     for i in 1..r.len() - 1 {
@@ -500,7 +528,7 @@ fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) 
     let mut shut: Vec<(String, V3)> = vec![]; for i in 0..n { let mut s = 1.; while s < r.roads[i as usize].long { for l in r.lanes(i, s).iter().filter(|l| matches!(l.way, 1 | 2)) { let (p, t) = r.beside(i, s, l.mid); let Some(g) = world.ground(p[0], p[2], p[1] + 1.).filter(|g| (g.h - p[1]).abs() < 1.) else { continue }; let bad = world.wall(p[0], g.h + 0.5, p[2]).is_some_and(|w| w.solid || w.depth < 1.) || world.solids(p[0], p[2], 1.).iter().any(|b| dsf::collision::inside(&b.hull, p[0], p[2]) && b.blocks(p[0], p[2], g.h + 0.35 + 2. * t[1].abs(), g.h + 1.4)); if bad && !shut.last().is_some_and(|q| len(sub(q.1, p)) < 25.) { shut.push((r.roads[i as usize].name.clone(), p)); } } s += 1.; } }
     println!("lanes with something across them: {} {:.0?}", shut.len(), shut.iter().take(6).collect::<Vec<_>>()); good &= shut.is_empty();
     // people: a car goes along their pavement at 54 km/h for a minute. Nobody may be under it, and nobody may sink or float
-    let folk = dsf::people::figures(game, 99)?; let mut crowd = dsf::people::Crowd::new(&r, &folk.iter().collect::<Vec<_>>(), 60); let (mut under, mut ran, mut high, mut many, mut walled, mut seen, mut shouts) = (0, 0, 0f64, 0, 0usize, 0usize, 0); let in_wall = |p: V3| world.wall(p[0], p[1] + 0.8, p[2]).is_some_and(|w| w.solid || w.depth < 1.2) || world.solids(p[0], p[2], 0.1).iter().any(|b| dsf::collision::inside(&b.hull, p[0], p[2]) && b.blocks(p[0], p[2], p[1] + 0.4, p[1] + 1.7)); let ends: Vec<u32> = (0..n).filter(|i| r.roads[*i as usize].long > 120. && r.lane(*i, 60., 3, 9.).is_some() && { let p = r.at(*i, 60.).0; (p[0] + 400.).hypot(p[2] - 2000.) < 700. }).take(6).chain((0..n).filter(|i| r.roads[*i as usize].long > 120. && r.lane(*i, 60., 3, 9.).is_some()).step_by(40)).take(24).collect(); let began = std::time::Instant::now();
+    let folk = dsf::people::figures(game, 99)?; let mut crowd = dsf::people::Crowd::new(&r, &folk.iter().collect::<Vec<_>>(), 60, Some(dsf::people::Density::read(game)?)); let (mut under, mut ran, mut high, mut many, mut walled, mut seen, mut shouts) = (0, 0, 0f64, 0, 0usize, 0usize, 0); let in_wall = |p: V3| world.wall(p[0], p[1] + 0.8, p[2]).is_some_and(|w| w.solid || w.depth < 1.2) || world.solids(p[0], p[2], 0.1).iter().any(|b| dsf::collision::inside(&b.hull, p[0], p[2]) && b.blocks(p[0], p[2], p[1] + 0.4, p[1] + 1.7)); let ends: Vec<u32> = (0..n).filter(|i| r.roads[*i as usize].long > 120. && r.lane(*i, 60., 3, 9.).is_some() && { let p = r.at(*i, 60.).0; (p[0] + 400.).hypot(p[2] - 2000.) < 700. }).take(6).chain((0..n).filter(|i| r.roads[*i as usize].long > 120. && r.lane(*i, 60., 3, 9.).is_some()).step_by(40)).take(24).collect(); let began = std::time::Instant::now();
     for i in &ends { let x = r.lane(*i, 60., 3, 9.).unwrap().mid; let at = |s: f64| { let (p, t) = r.beside(*i, s, x); Thing { at: add(p, [0., 0.5, 0.], 1.), long: 2.4, wide: 1., z: t, vel: mulk(t, 15.) } }; crowd.fill(&r, &world, at(0.)); let mut s = 0.; while s < r.roads[*i as usize].long { s += 0.25; let me = at(s); crowd.step(&r, &world, me, &[], &|_| true, 1. / 60.); many = many.max(crowd.all.len()); for w in &crowd.all { let q = sub(w.pos, me.at); let (a, b) = (dot(q, me.z), dot(q, right(me.z))); under += (a.abs() < 2.3 && b.abs() < 0.8 && q[1].abs() < 2.) as usize; ran += (w.fast > 3.) as usize; if let Some(g) = world.ground(w.pos[0], w.pos[2], w.pos[1] + 0.8) { high = high.max((w.pos[1] - g.h).abs()); } walled += in_wall(w.pos) as usize; seen += 1; } shouts += crowd.cries.drain(..).count(); } }
     let low = folk.iter().map(|f| { let m = dsf::people::pose(f, [0.; 3], [0., 0., 1.], 1., 1.3, 0.); f.verts.iter().map(|v| { let p = v.0.map(|x| x as f64); let at = |k: usize| { let m = &m[v.3[k] as usize]; m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13] }; let s = v.4 as f64 / 255.; at(0) * s + at(1) * (1. - s) }).fold(9., f64::min) }).fold((9f64, -9f64), |a, y| (a.0.min(y), a.1.max(y)));
     // the foot that carries stays where it is on the ground: how far it slides in one round of the walk, in metres, and how high the lower foot gets
@@ -532,15 +560,39 @@ fn chase(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map) -> Res {
 fn shift(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map) -> Res {
     use dsf::{roads::*, shift::*, traffic::*}; let r = Roads::read(game)?; let world = World::new(map.collision(|_| true)?); let n = r.roads.len() as u32; let streets: Vec<u32> = (0..n).filter(|i| r.drives(*i) && r.roads[*i as usize].long > 60.).collect(); let mut good = true;
     // the eye: from the middle of a street in six directions, three seconds as fast as it goes, straight on and in a bend to either side; seen: pictures from inside of a house, the shown eye comes after the real one. Looked at every 0.1 m of its way, finer than it looks itself
-    let clock = Instant::now(); let (mut flights, mut moments, mut void, mut house, mut low, mut stuck, mut far, mut high, mut frames, mut tight, mut seen) = (0, 0, 0, 0, 0, 0, 0., 0f64, 0, 0, 0); let mut bad: Vec<(V3, f64, V3, &str)> = vec![];
+    let clock = Instant::now(); let (mut asked, mut outside) = (0, 0); let (mut flights, mut moments, mut void, mut house, mut low, mut stuck, mut far, mut high, mut frames, mut tight, mut seen) = (0, 0, 0, 0, 0, 0, 0., 0f64, 0, 0, 0); let mut bad: Vec<(V3, f64, V3, &str)> = vec![];
     for i in (0..streets.len()).step_by((streets.len() / 120).max(1)) { let (p, _) = r.at(streets[i], r.roads[streets[i] as usize].long / 2.); for k in 0..6 {
-        let yaw = 0.3 + k as f64 * PI / 3.; let d = [yaw.sin(), 0., yaw.cos()]; let up = |h: f64| add(p, [0., 1., 0.], h); let mut s = Shift::new((add(up(2.), d, -6.), up(1.), 45.), up(0.4), &world); for _ in 0..60 { s.step(1. / 60., 0., 0., &world); }
-        let mut was = s.eye; let (begun, mut path, mut wrong) = (was, 0., 0); let (mut a, mut b) = (0, 0); let side = [0., 0.6, -0.6][(i + k) % 3]; for _ in 0..180 { s.step(1. / 60., 1., side, &world); frames += 1; let v = s.view().0; seen += world.ground(v[0], v[2], v[1]).is_some_and(|g| world.wall(v[0], g.h + 1., v[2]).is_some_and(|w| w.solid)) as usize; if let Some(g) = world.ground(s.eye[0], s.eye[2], s.eye[1]) { tight += (0..12).any(|i| { let a = i as f64 * PI / 6.; blocked(&world, [s.eye[0] + 0.9 * a.sin(), s.eye[1], s.eye[2] + 0.9 * a.cos()], g.h) }) as usize; } let way = sub(s.eye, was); let l = way[0].hypot(way[2]); path += l; let m = (l / 0.1).ceil().max(1.) as usize;
-            for j in 1..=m { let e = add(was, way, j as f64 / m as f64); moments += 1; match world.ground(e[0], e[2], e[1]) { None => { b = 0; a = if world.wet(e[0], e[2]) || [(0.7, 0.), (-0.7, 0.), (0., 0.7), (0., -0.7)].iter().any(|d| world.ground(e[0] + d.0, e[2] + d.1, e[1]).is_some()) { 0 } else { a + 1 }; if a > 4 { void += 1; wrong += 1; if wrong == 1 { bad.push((begun, yaw, e, "no ground")); } } } Some(g) => { a = 0; low += (e[1] - g.h < 1.5) as usize; high = high.max(e[1] - g.h); b = if world.wall(e[0], g.h + 1., e[2]).is_some_and(|w| w.solid) { b + 1 } else { 0 }; if b > 4 { house += 1; wrong += 1; if wrong == 1 { bad.push((begun, yaw, e, "in a wall")); } } } } } was = s.eye; }
+        let yaw = 0.3 + k as f64 * PI / 3.; let d = [yaw.sin(), 0., yaw.cos()]; let up = |h: f64| add(p, [0., 1., 0.], h); let mut s = Shift::new((add(up(2.), d, -6.), up(1.), 45.), up(0.4), &world); for _ in 0..60 { s.step(1. / 60., 0., 0., &world, Some(&r)); }
+        let mut was = s.view().0; let (begun, mut path, mut wrong) = (was, 0., 0); let (mut a, mut b) = (0, 0); let side = [0., 0.6, -0.6][(i + k) % 3]; for _ in 0..180 { s.step(1. / 60., 1., side, &world, Some(&r)); frames += 1; let v = s.view().0; seen += world.ground(v[0], v[2], v[1]).is_some_and(|g| world.wall(v[0], g.h + 1., v[2]).is_some_and(|w| w.solid)) as usize; if let Some(m) = r.under(s.spot).and_then(|q| r.room(q, s.spot)) { asked += 1; outside += (m < ROOM - 0.1) as usize; } if let Some(g) = world.ground(v[0], v[2], v[1]) { tight += (0..12).any(|i| { let a = i as f64 * PI / 6.; blocked(&world, [v[0] + 0.9 * a.sin(), v[1], v[2] + 0.9 * a.cos()], g.h) }) as usize; } let way = sub(v, was); let l = way[0].hypot(way[2]); path += l; let m = (l / 0.1).ceil().max(1.) as usize;
+            for j in 1..=m { let e = add(was, way, j as f64 / m as f64); moments += 1; match world.ground(e[0], e[2], e[1]) { None => { b = 0; a = if world.wet(e[0], e[2]) || [(0.7, 0.), (-0.7, 0.), (0., 0.7), (0., -0.7)].iter().any(|d| world.ground(e[0] + d.0, e[2] + d.1, e[1]).is_some()) { 0 } else { a + 1 }; if a > 4 { void += 1; wrong += 1; if wrong == 1 { bad.push((begun, yaw, e, "no ground")); } } } Some(g) => { a = 0; low += (e[1] - g.h < 1.5 && g.h < s.spot[1] + 1.) as usize; /* a deck above the road does not count: the game lowers the eye under it (0x7B56C0), ours does not yet */ high = high.max(e[1] - g.h); b = if world.wall(e[0], g.h + 1., e[2]).is_some_and(|w| w.solid) { b + 1 } else { 0 }; if b > 4 { house += 1; wrong += 1; if wrong == 1 { bad.push((begun, yaw, e, "in a wall")); } } } } } was = v; }
         flights += 1; far += path; stuck += (path < 10.) as usize;
     } }
-    println!("the eye: {flights} flights of 3 s, {:.0} m each; moments {moments}: without ground {void}, in a house {house}, lower than 1.5 m {low}; at most {high:.0} m above the ground; {stuck} came less than 10 m; closer than 0.9 m to a house in {:.1} % of the pictures; shown from inside of one {seen} of {frames}; {:.3} ms a frame", far / flights as f64, tight as f64 * 100. / frames as f64, clock.elapsed().as_secs_f64() * 1e3 / frames as f64);
-    if !bad.is_empty() { println!("  wrong in {} flights", bad.len()); for (from, yaw, at, what) in bad.iter().take(8) { let q = [-1.2, -0.8, -0.4, 0., 0.4, 0.8].map(|d| { let (x, z) = (at[0] + yaw.sin() * d, at[2] + yaw.cos() * d); let g = world.ground(x, z, at[1]); format!("{}{}", g.map_or("-".into(), |g| format!("{:.1}", at[1] - g.h)), if world.wall(x, at[1] - 4.4, z).is_some() { "w" } else { "" }) }); println!("    from {from:.0?} towards {yaw:.1}: {what} at {at:.1?}; depth of the ground on the way {q:?}, highest ground {:.1?}, known {}", world.ground(at[0], at[2], 1e4).map(|g| g.h), world.known(at[0], at[2])); } } good &= flights > 500 && void + house == 0 && seen * 1000 < frames && tight * 5 < frames && low * 10_000 < moments && stuck * 20 < flights && far / flights as f64 > 60.;
+    println!("the eye: {flights} flights of 3 s, {:.0} m each; moments {moments}: without ground {void}, in a house {house}, lower than 1.5 m {low}; at most {high:.0} m above the ground; {stuck} came less than 10 m; closer than 0.9 m to a house in {:.1} % of the pictures; shown from inside of one {seen} of {frames}; the middle nearer than 3 m to the edge of the roads in {outside} of {asked}; {:.3} ms a frame", far / flights as f64, tight as f64 * 100. / frames as f64, clock.elapsed().as_secs_f64() * 1e3 / frames as f64);
+    if !bad.is_empty() { println!("  wrong in {} flights", bad.len()); for (from, yaw, at, what) in bad.iter().take(8) { let q = [-1.2, -0.8, -0.4, 0., 0.4, 0.8].map(|d| { let (x, z) = (at[0] + yaw.sin() * d, at[2] + yaw.cos() * d); let g = world.ground(x, z, at[1]); format!("{}{}", g.map_or("-".into(), |g| format!("{:.1}", at[1] - g.h)), if world.wall(x, at[1] - 4.4, z).is_some() { "w" } else { "" }) }); println!("    from {from:.0?} towards {yaw:.1}: {what} at {at:.1?}; depth of the ground on the way {q:?}, highest ground {:.1?}, known {}", world.ground(at[0], at[2], 1e4).map(|g| g.h), world.known(at[0], at[2])); } } good &= flights > 500 && (void + house) * 1000 < moments && asked * 10 > frames * 9 && outside * 200 < asked && seen * 1000 < frames && tight * 5 < frames && low * 10_000 < moments && stuck * 20 < flights && far / flights as f64 > 60.;
+    for (go, side) in [(-1., 0.), (0., -1.), (0., 1.)] {
+        let (mut count, mut uphill, mut under) = (0, 0, 0);
+        for i in (0..streets.len()).step_by((streets.len() / 120).max(1)) {
+            let (p, t) = r.at(streets[i], r.roads[streets[i] as usize].long / 2.);
+            let along = mulk(t, if t[1] < 0. { -1. } else { 1. });
+            let d = if go < 0. { mulk(along, -1.) } else { mulk(right(along), -side) };
+            let up = |h| add(p, [0., 1., 0.], h);
+            let mut s = Shift::new((add(up(2.), d, -6.), up(1.), 45.), up(0.4), &world);
+            for _ in 0..60 { s.step(1. / 60., 0., 0., &world, Some(&r)); }
+            let start = s.eye;
+            for _ in 0..180 {
+                s.step(1. / 60., go, side, &world, Some(&r));
+                for [x, y, z] in [s.view().0] {
+                    if world.ground(x, z, y).is_none() && world.ground(x, z, s.spot[1] + 1.).is_some_and(|g| g.h > y) {
+                        if under < 2 { println!("  below from {start:.2?} at {x:.2} {y:.2} {z:.2}, top {:?}", world.ground(x,z,s.spot[1]+1.).unwrap().h); }
+                        under += 1;
+                    }
+                }
+            }
+            count += 1; uphill += (s.eye[1] > start[1]) as usize;
+        }
+        println!("go {go} side {side}: {count} flights, {uphill} uphill, {under} eye samples below ground");
+        good &= count > 0 && uphill > 0 && under == 0;
+    }
     // the car that was left: 25 s from the middle of a lane
     let drive = g.load(62, 0)?.drive; let (mut tried, mut off, mut hits, mut stood, mut run, mut wide, mut all) = (0, 0, 0, 0, 0., vec![], 0); let mut why: Vec<(String, V3)> = vec![]; let mut idle = 0;
     for i in (0..streets.len()).step_by((streets.len() / 60).max(1)) { let q = streets[i]; let s = r.roads[q as usize].long / 2.; let Some(l) = r.lanes(q, s).iter().find(|l| matches!(l.way, 1 | 2) && l.wide > 2.4).copied() else { continue }; let (p, t) = r.beside(q, s, l.mid); let z = mulk(t, if l.way == 1 { 1. } else { -1. });
@@ -593,27 +645,204 @@ fn in_walls(garage: &dsf::cars::Garage, w: &World, folder: &str, names: &[String
     Ok(true)
 }
 
+/// Calls of the original's functions recorded by code/record.py, asked of ours: the same input, how far the answers are apart. So far contact.solve (0xC05F90) against vehicle::law
+fn calls(file: &[u8]) -> Res {
+    let end = file.iter().position(|b| *b == b'\n').ok_or("not a recording of code/record.py")?; let head = dsf::json::Json::parse(std::str::from_utf8(&file[..end]).map_err(|e| e.to_string())?)?;
+    let word = |p: usize| u32::from_le_bytes(file[p..p + 4].try_into().unwrap()); let real = |p: usize| f32::from_bits(word(p)) as f64;
+    let functions: Vec<(String, Vec<(String, usize)>)> = head["functions"].arr().iter().map(|f| (f["name"].str().to_string(), f["fields"].arr().iter().map(|x| (format!("{} {}", x["name"].str(), x["when"].str()), x["size"].f() as usize)).collect())).collect();
+    let (mut p, mut many, mut worst, mut off) = (end + 1, 0, 0f64, 0); let (mut slid, mut none) = (0, 0);
+    while p + 24 <= file.len() {
+        let (name, fields) = functions.get(word(p) as usize).ok_or("the recording is broken")?; p += 24; let start = p; p += fields.iter().map(|f| f.1).sum::<usize>(); if p > file.len() { return Err("the recording is cut off".into()); }
+        if name != "contact.solve" { continue; }
+        let at = |what: &str| { let mut q = start; for (n, size) in fields { if n == what { return Ok(q); } q += size; } Err(format!("the recording has no {what}")) };
+        let three = |q: usize| [real(q), real(q + 4), real(q + 8)]; let (speed, mass) = (three(at("speed before")?), at("mass before")?);
+        let whole = mulk(add(add(mulk(three(mass), speed[0]), three(mass + 16), speed[1]), three(mass + 32), speed[2]), -1.); let first = -speed[2] / real(at("inverse before")? + 0x28);
+        let made = [real(at("friction before")?), real(at("bounce before")?), real(at("hold before")?)]; let (game, ours) = (three(at("out after")?), dsf::vehicle::law(whole, [0., 0., 1.], first, made));
+        let apart = len(sub(game, ours)) / len(game).max(1.); many += 1; if len(game) == 0. { none += 1; } if len([game[0], game[1], 0.]) < made[2] * len([whole[0], whole[1], 0.]) * 0.999 { slid += 1; }
+        if apart > 1e-3 { off += 1; if off <= 5 { println!("  call {many}: speed {speed:.4?}, friction, bounce, hold {made:.4?}: the original {game:.3?}, ours {ours:.3?}"); } } worst = worst.max(apart);
+    }
+    if many == 0 { return Err("no call of contact.solve in the recording".into()); }
+    println!("contact.solve: {many} calls ({slid} at the limit of the friction, {none} without a push), {off} further apart than 0.1 %, the most {:.4} %", worst * 100.); Ok(off == 0)
+}
+
+fn pressure(d: &Drive) -> Res {
+    let mut ok = true;
+    // Same wall and start as pressure.play. The nose rocks between contacts.
+    let w = World::new(data::map(&data::need_game()?)?.collision(|_| true)?);
+    let mut c = Vehicle::new(d, &w);
+    c.place(&w, [-417.39, 100., 1980.2], 209.1);
+    let mut damage = dsf::damage::Damage::new(&[], d);
+    let mut hits = 0;
+    for i in 1..=2520 {
+        c.step(&w, if i <= 120 { NONE } else { Input { gas: 1., ..NONE } });
+        let before = damage.total;
+        damage.step(&c, &w);
+        if damage.total > before { hits += 1; }
+        if i > 120 && (i-120)%240 == 0 {
+            println!("street {}s blows {hits} damage {:.8}", (i-120)/240, damage.total);
+        }
+    }
+    ok &= hits == 0 && c.bump > 9.;
+    for name in ["wall", "car", "50 km/h", "corner"] {
+        let mut c = Vehicle::new(d, &Flat);
+        run(&mut c, &Flat, 2., |_| NONE, |_, _| {});
+        let mut damage = dsf::damage::Damage::new(&[], d);
+        let (l, h) = c.shell;
+        let z = c.world([0., 0., h[2]])[2];
+        let parked = [[l[0], z], [h[0], z], [h[0], z+h[2]-l[2]], [l[0], z+h[2]-l[2]]];
+        let mut hits = 0;
+        let mut contacts = 0;
+        let press = name == "wall" || name == "car";
+        for i in 1..=if press { 2400 } else { 1 } {
+            if press { c.step(&Flat, Input { gas: 1., ..NONE }); }
+            else { c.vel = [0., 0., if name == "corner" { 0.51 } else { 50./3.6 }]; c.ang = [0.; 3]; c.blows.clear(); }
+            let v = c.vel;
+            if name == "car" {
+                if c.bump(&parked, 0., 2., [0.; 3], c.mass).is_some() { contacts += 1; }
+            } else {
+                let at = [c.pos[0] + if name == "corner" { h[0] } else { 0. }, c.pos[1], z];
+                let depth = c.world([0., 0., h[2]])[2] - z;
+                if depth >= 0. { c.solve(at, [0., 0., -1.], depth); contacts += 1; }
+            }
+            let before = damage.total;
+            damage.step(&c, &Flat);
+            if damage.total > before { hits += 1; }
+            if !press || i % 240 == 0 {
+                let dv = len(sub(c.vel, v));
+                println!("{name} {:.3}s contacts {contacts} blows {hits} damage {:.8} dv {dv:.6}", i as f64 * STEP, damage.total);
+                ok &= contacts > 0 && if name == "50 km/h" { hits == 1 && (damage.total - 0.025*1.15*0.074568*dv).abs() < 1e-8 } else { hits == 0 };
+            }
+        }
+    }
+    println!("pressure: {}", if ok { "pressing is free, a blow is not" } else { "something is wrong" }); Ok(ok)
+}
+
+/// Up the metal ramp on the dirt road at the harbour, which the original drives up as well (rebase/compare/plays/ramp.play)
+fn ramp(d: &Drive, map: &Map) -> Res {
+    let w = World::new(map.collision(|_| true)?); let mut c = Vehicle::new(d, &w); c.place(&w, [-2494., 2.58, -285.81], -90.); c.vel = mulk(c.z, 20.); let mut high = f64::MIN;
+    for _ in 0..480 { c.step(&w, NONE); if (-2516.0..-2506.).contains(&c.pos[0]) { high = high.max(c.pos[1]); } }
+    println!("ramp: over it at x {:.1}, highest {high:.2} m, its top 4.48 m", c.pos[0]); Ok(c.pos[0] < -2516. && high > 4.48)
+}
+
+/// The bumps of soft ground: what the running original added under its wheels on the dirt at (-3494, -3004) on 2026-12-30 (0x8ABD00), then that every kind of ground has them that should
+fn sand(d: &Drive, city: &World) -> Res {
+    let mut failures = 0;
+    for [x, z, game] in [[-3494.725, -3005.467, -0.0269], [-3494.726, -3005.469, -0.0268], [-3494.728, -3005.216, -0.0302], [-3494.72, -3003.418, 0.0312], [-3494.694, -2999.843, -0.059], [-3494.332, -2994.544, 0.0511], [-3492.278, -2987.927, 0.0148], [-3487.076, -2981.731, -0.0026]] { let ours = dsf::vehicle::surface_offset(3, [x, 0., z]); println!("bump at {x} {z}: game {game}, ours {ours:.4}"); if (ours - game).abs() > 0.007 { failures += 1; } }
+    println!("kind action final_m/s peak_abs_ratio peak_abs_vy max_contact_offset_m contacts foreign");
+    for kind in [-1,0,1,2,3,4,5,6,7,8,11,21,29,30,56,57,64,130,131,132,135,999] {
+        let plane = Plane { x:0., z:0., h:0., n:[0.,1.,0.], kind };
+        let site = kind == 999;
+        let land: &dyn Land = if site { city } else { &plane };
+        for action in ["launch","brake","bend","hand"] {
+            let mut c = Vehicle::new(d,land);
+            c.place(land,[-3494.,if site {125.} else {0.},-3004.],0.);
+            run(&mut c,land,1.5, |_| NONE, |_,_| {});
+            let (mut slip,mut vy,mut dy) = (0f64,0f64,0f64);
+            let (mut n,mut foreign) = (0,0);
+            run(&mut c,land,2.5, |t| {
+                if t < 1.5 { return Input {gas:1.,..NONE}; }
+                match action {
+                    "brake" => Input {brake:1.,..NONE},
+                    "bend" => Input {gas:1.,steer:0.5,..NONE},
+                    "hand" => Input {hand:true,steer:0.5,..NONE},
+                    _ => Input {gas:1.,..NONE},
+                }
+            }, |_,v| {
+                vy = vy.max(v.vel[1].abs());
+                for w in &v.wheels {
+                    if let (Some(p),Some(g)) = (w.contact,w.ground) {
+                        n += 1;
+                        // A kerb side with no preceding road falls back to type 0 in Vehicle::cast.
+                        if g.kind != if site {3} else if kind == 29 {0} else {kind} { foreign += 1; }
+                        slip = slip.max(w.ratio.abs());
+                        dy = dy.max((p[1]-g.h).abs());
+                    }
+                }
+            });
+            println!("{kind} {action} {:.4} {slip:.4} {vy:.4} {dy:.6} {n} {foreign}",c.speed());
+            let rough = matches!(kind,2|3|4|8|11|21|30|56|130|131|132);
+            if n == 0 || foreign > 0 || !c.speed().is_finite() || (!site && (dy > 1e-8) != rough) { failures += 1; }
+        }
+    }
+    println!("{failures} failed");
+    Ok(failures == 0)
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let arg = |i: usize| a.get(i).map(|s| s.as_str()).unwrap_or(""); let id = |i: usize| arg(i).parse().unwrap_or(62);
     let go = || -> Res {
         let game = data::need_game()?; let garage = data::garage(&game)?; let drive = |id| -> Result<Drive, String> { Ok(garage.load(id, 0)?.drive) }; let world = || -> Result<World, String> { Ok(World::new(nine(&data::map(&game)?)?)) };
         match arg(0) {
+            "ramp" => ramp(&drive(62)?, &data::map(&game)?),
+            "sand" => sand(&drive(62)?, &World::new(data::map(&game)?.collision(|_| true)?)),
             "track" => track(&drive(id(1))?),
             "specs" => specs(&a[1]),
             "city" => city(&drive(id(1))?, &world()?, arg(2).parse().unwrap_or(1)),
+            "pressure" => pressure(&drive(62)?),
             "turn" => { for i in 1..a.len().max(2) { turns(id(i), garage.list.iter().find(|c| c.id == id(i)).map_or("", |c| c.class.as_str()), &drive(id(i))?); } Ok(true) }
             "kerb" => { let c = nine(&data::map(&game)?)?; let mins: Vec<P2> = c.iter().map(|c| c.min).collect(); kerb(&drive(id(1))?, &World::new(c), &mins) }
             "cars" => cars(&garage),
-            "looks" => Ok(looks()), "legs" => legs(&game, &garage), "seats" => { for id in [62].into_iter().chain(dsf::traffic::MODELS) { let c = garage.load(id, 0)?; { let r = c.rim(); let n: Vec<_> = c.materials.iter().filter_map(|m| { let g = m.groups.first()?; let v = &m.verts[..g.2 as usize * 9]; let o = r.as_ref()?.own(v); let far = v.chunks_exact(27).zip(&o).filter(|t| *t.1).map(|t| len(sub([t.0[0], t.0[1], t.0[2]].map(|x| x as f64), c.seats[2].unwrap_or([0.; 3])))).fold([9f64, 0.], |a, x| [a[0].min(x), a[1].max(x)]); let n = o.iter().filter(|x| **x).count(); (n > 0).then_some((n, (far[0] * 100.) as i32, (far[1] * 100.) as i32)) }).collect(); println!("{id} rim {:.3?} turns {n:?}", r.map(|r| (r.r, r.thick, r.axis[1].asin().to_degrees()))); } println!("{id} {:.2?} roof {:.2} hub {:.2} floor {:.2}", c.seats, c.drive.max[1], c.drive.hub_y, c.drive.min[1]); } Ok(true) } "roads" => roads_(&game, &garage, &data::map(&game)?, if arg(1).starts_with("--") { "" } else { arg(1) }), "sounds" => sounds(&game, &garage, arg(1), id(2), arg(3) == "city"),
+            "looks" => Ok(looks()), "legs" => legs(&game, &garage), "seats" => { for id in [62].into_iter().chain(dsf::traffic::MODELS) { let c = garage.load(id, 0)?; { let r = c.rim(); let n: Vec<_> = c.materials.iter().filter_map(|m| { let g = m.groups.first()?; let v = &m.verts[..g.2 as usize * 9]; let o = r.as_ref()?.own(v); let far = v.chunks_exact(27).zip(&o).filter(|t| *t.1).map(|t| len(sub([t.0[0], t.0[1], t.0[2]].map(|x| x as f64), c.seats[2].unwrap_or([0.; 3])))).fold([9f64, 0.], |a, x| [a[0].min(x), a[1].max(x)]); let n = o.iter().filter(|x| **x).count(); (n > 0).then_some((n, (far[0] * 100.) as i32, (far[1] * 100.) as i32)) }).collect(); println!("{id} rim {:.3?} turns {n:?}", r.map(|r| (r.r, r.thick, r.axis[1].asin().to_degrees()))); } println!("{id} {:.2?} roof {:.2} hub {:.2} floor {:.2}", c.seats, c.drive.max[1], c.drive.hub_y, c.drive.min[1]); } Ok(true) } "crowd" => crowd(&game), "roads" => roads_(&game, &garage, &data::map(&game)?, if arg(1).starts_with("--") { "" } else { arg(1) }), "sounds" => sounds(&game, &garage, arg(1), id(2), arg(3) == "city"),
             "textures" => sheets(&garage, &data::map(&game)?, arg(1), arg(2)),
             "dump" => { dump(&garage, &data::map(&game)?, arg(1), arg(2).parse().unwrap_or(1))?; for q in &dsf::media::Media::load(&game)?.skies { let b = q.turn.to_le_bytes().iter().chain(dsf::gpu::bytes(&q.px)).copied().collect::<Vec<u8>>(); std::fs::write(std::path::Path::new(arg(1)).join(format!("sky-{}", q.name)), b).map_err(|e| e.to_string())?; } Ok(true) }
             "jump" => { let file = std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?; let t = drive(dsf::traffic::RAMP)?; println!("the truck stands {:.3} m above the road", dsf::traffic::size(&t).wheel - t.hub_y); jump(&drive(62)?, dsf::traffic::size(&t).wheel - t.hub_y, &data::map(&game)?, &beats(&file)?, &a[2..].iter().filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()) }
+            "calls" => calls(&std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?),
+            "leap" => leap(&drive(id(4))?, &data::map(&game)?, &std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?, arg(2).parse().map_err(|_| "where the ramp begins: x")?, arg(3).parse().map_err(|_| "how many beats")?),
             "beat" => { let file = std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?; beat_by_beat("beat", &drive(id(2))?, &beats(&file)?, &mut vec![], true); Ok(true) }
             "hits" => blows(&drive(id(1))?, &data::map(&game)?, &a[2..]),
             "walls" => in_walls(&garage, &World::new(data::map(&game)?.collision(|_| true)?), arg(1), &a[2.min(a.len())..]),
             "game" => recorded(&drive, &data::map(&game)?), "police" => chase(&game, &garage, &data::map(&game)?), "shift" => shift(&game, &garage, &data::map(&game)?),
-            _ => Err("check game | beat FILE [car] | hits CAR FILES | walls FOLDER [drives] | track [car] | city [car] [seed] | turn [cars] | kerb [car] | cars | looks | roads [PNG] | sounds [WAV] [car] [city] | textures FOLDER [PART] | dump FOLDER [n]".into()),
+            _ => Err("check game | beat FILE [car] | leap FILE X BEATS [car] | hits CAR FILES | walls FOLDER [drives] | track [car] | city [car] [seed] | turn [cars] | kerb [car] | cars | looks | roads [PNG] | sounds [WAV] [car] [city] | textures FOLDER [PART] | dump FOLDER [n]".into()),
         }
     };
     match go() { Ok(true) => dsf::system::leave(0), Ok(false) => dsf::system::leave(1), Err(e) => { eprintln!("Error: {e}"); dsf::system::leave(2) } }
+}
+
+fn crowd(game: &std::path::Path) -> Res {
+    use dsf::{roads::*, traffic::*};
+    let r = Roads::read(game)?;
+    let world = World::new(data::map(game)?.collision(|_| true)?);
+    let folk = dsf::people::figures(game, 99)?;
+    let mut c = dsf::people::Crowd::new(&r, &folk.iter().collect::<Vec<_>>(), dsf::people::FULL, Some(dsf::people::Density::read(game)?));
+    let mut sites = std::collections::BTreeMap::new();
+    for (i, road) in r.roads.iter().enumerate() {
+        let s = road.long / 2.;
+        if r.lane(i as u32, s, 3, 0.).is_none() { continue; }
+        let (p, z) = r.at(i as u32, s);
+        sites.entry(((p[0]/1000.).floor() as i32, (p[2]/1000.).floor() as i32))
+            .or_insert(Thing { at: p, z, long: 2.4, wide: 1., vel: [0.; 3] });
+    }
+    // The middle of the original's crowd at these places on 2026-12-30 (game 1.04, by day): where, how full (0x55E960), square metres of pavement, people after 6 s
+    let known = [(-4264.6, 1325.3, 0.2222, 2376., 33), (-1706.5, -4013.6, 0.2222, 0., 4), (-432.7, 2086.0, 0.7778, 3044., 149), (839.3, 2228.5, 0.6526, 2787., 113), (1500.0, 1876.9, 0.7778, 2708., 132), (2000.0, 2576.9, 0.2222, 0., 4), (1200.0, 1276.9, 0.7778, 3847., 188), (-1000.0, 976.9, 1.0, 3238., 204), (-1400.0, 1276.9, 0.592, 3613., 134), (-700.2, 1578.0, 0.9717, 3357., 205), (-1200.0, 576.9, 0.809, 2829., 144)];
+    let dense = dsf::people::Density::read(game)?; let mut alike = true;
+    for (x, z, full, area, people) in known {
+        let y = world.ground(x, z, 1e4).map_or(0., |g| g.h); let me = Thing { at: [x, y, z], z: [0., 0., 1.], long: 2.4, wide: 1., vel: [0.; 3] };
+        c.hub = Some(me.at); c.fill(&r, &world, me); let first = c.all.len(); for _ in 0..100 { c.step(&r, &world, me, &[], &|_| false, 0.1); } let n = c.all.len();
+        let ok = (dense.at(x, z) - full).abs() < 0.002 && (n as f64 - people as f64).abs() <= 5. && (c.pavement() - area).abs() <= 5.; alike &= ok;
+        println!("place {x} {z}: density {:.4} (game {full}), pavement {:.0} m2 (game {area}), people {first}, after 10 s {n} (game {people}){}", dense.at(x, z), c.pavement(), if ok { "" } else { "  NOT ALIKE" });
+    } c.hub = None;
+    println!("Original target at density factor 1: 2.3625 per 10 m of active pavement before rounding (0x55E960)");
+    let mut totals = [(0usize, 0usize, 0usize, 0usize, 0usize); 2];
+    for me in sites.values() {
+        c.fill(&r, &world, *me);
+        for (k, (people, pairs, bins, peak, moving)) in totals.iter_mut().enumerate() {
+            let start: Vec<_> = c.all.iter().map(|w| (w.id, w.pos)).collect();
+            if k == 1 { for _ in 0..600 { c.step(&r, &world, *me, &[], &|_| false, 0.1); } }
+            let mut counts = std::collections::HashMap::new();
+            *people += c.all.len();
+            for (i, w) in c.all.iter().enumerate() {
+                *pairs += c.all[..i].iter().filter(|v| len(sub(v.pos, w.pos)) < 0.6).count();
+                if let Some(key) = w.pavement_bin() { *counts.entry(key).or_insert(0usize) += 1; }
+                *moving += start.iter().any(|&(id,p)| id == w.id && len(sub(p,w.pos)) > 10.) as usize;
+            }
+            *bins += counts.values().sum::<usize>();
+            *peak = (*peak).max(counts.values().copied().max().unwrap_or(0));
+            if counts.len() == 0 { return Ok(false); }
+            if k == 1 { println!("site {:?} t={} people={} occupied={} peak={}", me.at, k*60, c.all.len(), counts.len(), counts.values().max().unwrap_or(&0)); }
+        }
+    }
+    for (k, (n, pairs, on, peak, moved)) in totals.iter().enumerate() {
+        println!("{} sites {}s: {n} people {pairs} pairs <0.6m, {on} on pavement, max {peak}/10m, {moved} displaced >10m", sites.len(), k*60);
+    }
+    Ok(alike && sites.len() > 1 && totals.iter().all(|t| t.2 > 0 && t.1 == 0) && totals[1].4 > 0)
 }

@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::{mpsc::{channel, sync_channel, Receiver, S
 
 pub const REACH: f64 = 900.; const KEEP: f64 = 300.; // full detail: read closer than this (City::reach), thrown away when so much farther
 pub const PIECES: usize = 32; /// How many cars and people there can be besides the player's car
-pub const CROWD: usize = 192;
+pub const CROWD: usize = 384;
 const CARS: usize = (CROWD + 1) * PIECES / 3 + 1; // room for the cars and their parts in the list of pieces, three times
 const LARGE: usize = 8 << 20; const PER_FRAME: usize = 3 << 20; // bytes sent to the graphics card in one frame, so that reading does not stop the picture
 pub const SLOTS: [&str; 5] = ["g_texDiffuseMap", "g_texDiffuseMap2", "g_texLines", "g_texRoadMarkings", "g_texClosedupDetailedMap"];

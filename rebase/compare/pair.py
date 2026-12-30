@@ -47,6 +47,7 @@ DRIVES = {
 # Shift: parts of (seconds, ahead, to the right, turn, height of the game or None). Every flight begins with the way up out of a standing car
 FLIGHTS = {
     "shift-street": [(1.5, 0, 0, 0, 1), (.8, 1, 0, 0, None), (1, 0, 0, 0, None), (.6, 0, 1, 0, None), (1, 0, 0, 0, None), (.6, 0, 0, 1, None), (1, 0, 0, 0, None)],
+    "shift-back": [(1.5, 0, 0, 0, 1), (2.5, -1, 0, 0, None), (1, 0, 0, 0, None)],
     "shift-high": [(1, 0, 0, 0, 1), (1.7, 0, 0, 0, 3), (1, 1, 0, 0, None), (.8, 0, 0, 0, None), (1, 0, 1, 0, None), (.8, 0, 0, 0, None), (1.7, 0, 0, 0, 4), (1, 1, 1, 0, None), (1, 0, 0, 0, None)],
     "shift-down": [(1, 0, 0, 0, 1), (2, 0, 0, 0, 3), (3, 0, 0, 0, 1)],
     "shift-top": [(1, 0, 0, 0, 1), (1.5, 0, 0, 0, 3), (1.5, 0, 0, 0, 4), (2.6, 0, 0, 0, 5), (.5, 0, 0, 0, None), (3.2, 0, 0, 0, 4), (1.7, 0, 0, 0, 3)],

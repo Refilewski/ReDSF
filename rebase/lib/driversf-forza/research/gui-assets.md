@@ -1,31 +1,26 @@
 # Garage pictures, HUD badge and model name
 
-Updated: 2026-11-05 (fitted-rule audit)
+Updated: 2026-12-22
 
-How DSF shows a car's picture, maker badge and model name, and how ported
-cars get their own. Code: `src/dsfforza/game/gui_assets.py`. Evidence tags as elsewhere;
-Ghidra output in `out/ghidra/hudnames*`.
+How DSF shows a car's picture, maker badge and model name, and how ported cars get their
+own. Code: `src/dsfforza/game/gui_assets.py`, `src/dsfforza/game/car_render.py`,
+`src/dsfforza/build/car_gui.py`, `tools/asi/src/mod_hud.cpp`. Evidence tags as elsewhere.
 
 ## What reads vehicleStats (confirmed-static)
 
-`Driver.exe` calls the Lua global `getVehicleStats(id)` and reads fields with
-the Lua C API:
+`Driver.exe` calls the Lua global `getVehicleStats(id)` and reads fields via the Lua C API:
 
 | Function | Reads | Use |
 | --- | --- | --- |
-| FUN_006c57d0 | `Selectable`, `Manufacturer` (int), `ManufacturerName` | garage maker list: **loops model IDs 0 to 0x12F (303) only**, groups cars by the first 15 characters of `ManufacturerName` upper-cased, and keeps `Manufacturer` as a one-character string (`"%c"`) for the badge |
-| FUN_006c4f80 | `Selectable`, `Picture1` | garage picture: hashes the name (FUN_00baa250) and looks it up in gui.sp |
-| FUN_006f07d0, FUN_006f3bc0 | all fields incl. `Picture2/3`, `Speed`... | online lobby and vehicle packs |
-| FUN_007daef0 | `Picture1` | an online URL parameter |
+| `FUN_006c57d0` | `Selectable`, `Manufacturer` (int), `ManufacturerName` | garage maker list: **loops model IDs 0 to `0x12F` (303) only**, groups cars by the first 15 characters of `ManufacturerName` upper-cased, keeps `Manufacturer` as `"%c"` for the badge |
+| `FUN_006c4f80` | `Selectable`, `Picture1` | garage picture: hashes the name (`FUN_00baa250`) and looks it up in `gui.sp` |
+| `FUN_006f07d0`, `FUN_006f3bc0` | all fields incl. `Picture2/3`, `Speed`... | online lobby and vehicle packs |
+| `FUN_007daef0` | `Picture1` | online URL parameter |
 
-`Picture2`/`Picture3` (`*_icon_large`, `*_icon_small`) are only read by the
-online lobby (`onlineGetVehicleLargeImage/SmallImage`); their images are not
-in gui.sp. **A car whose ID is 304 or higher never appears in the vanilla
-garage list**, whatever `vehicleStats` says (the loop bound is in the code;
-dsfcars.asi `[garage]` lists IDs up to 999, `asi.md`). Free IDs below 304:
-0 to 61 (vanilla base IDs run 62 to 303) and the 92 IDs in 62..303 the vanilla
-archive doesn't use (123, 131, 277 and 289 are in the archive but have no
-`vehicleStats` entry; `port_batch.py`, `ASI_LOW_IDS`).
+`Picture2`/`Picture3` (`*_icon_large`, `*_icon_small`) are online-lobby only and not in
+`gui.sp`. Without `dsfcars.asi [garage]` (which lifts the loop to IDs 0..999, `asi.md`),
+IDs 304+ never appear in the garage. Free IDs below 304: 0..61 plus 92 unused vanilla gaps
+in 62..303 (123, 131, 277 and 289 are in the archive without `vehicleStats`; `ASI_LOW_IDS`).
 
 ## Garage pictures: Install/gui.sp (confirmed-static)
 
@@ -39,245 +34,412 @@ SSIC/NONR
         count x {u16 spool id, u16 root index, u16 kind 0}
 ```
 
-The name hash is the script-package CRC variant (`lua_scripts.CRC_TABLE`,
-init 0xFFFFFFFF, no final xor) of the lower-cased name, without a prefix:
-`nissan_370z` = 0x320E7FF2 = UIDL entry 694 = SPOI 495. 142 of the 144
-`Picture1` names are in gui.sp (`chevrolet_camaro_Z28` and
-`dodge_monaco_cop` are not). Car pictures are 512 x 256 DXT5, no mips (DDS
-mip count 0, flags 0x81007): an opaque backdrop panel (x 0..470, y 0..197:
-a darkened Golden Gate photo fading to grey fog) with the maker's logo and
-the model name on the left, the car in a front three-quarter view on the
-right (front to the right, its right side to the camera), overhanging the
-panel at the bottom right with a soft shadow; transparent elsewhere.
+Name hash is the script-package CRC variant (`lua_scripts.CRC_TABLE`, init `0xFFFFFFFF`, no
+final xor) of the lower-cased name (`nissan_370z` = `0x320E7FF2` = UIDL 694 = SPOI 495).
+142 of 144 `Picture1` names are in `gui.sp` (`chevrolet_camaro_Z28` and `dodge_monaco_cop`
+are absent). Pictures are 512 x 256 DXT5, no mips (DDS flags `0x81007`): an opaque backdrop
+panel (`x 1..469`, `y 1..199`, monochrome Bay Bridge & San Francisco skyline photo with a
+1-px transparent border at `x = 0`, `y = 0`) with maker logo and model name on the left,
+front three-quarter car on the right (facing right, overhanging bottom-right with a soft
+shadow), transparent elsewhere.
 
-### Adding pictures (offline-checked)
+`gui_assets.add_pictures` patches a copy of `gui.sp` without moving vanilla payloads
+(appending new SPOIs with vanilla-shaped UIDs `byte 1 = 0x12`, `byte 7 = 0x2D` and a rebuilt
+SSIC; `append_patch` shifts root payloads down by a multiple of `0x1000` once the 100 free
+root rows fill). Every picture is rendered from the vanilla camera (`render_car`,
+`car_render.py`; `--fh1-thumbnails` still supports legacy 768 x 288 `k_8_8_8_8` FH1
+thumbnails, which are eye-level and mirrored). Backdrop is recovered per pixel as the
+pixelwise median of unmasked vanilla pictures after masking each car's fitted 3D silhouette
+plus measured drop shadow and its `vehicles_font` badge/plate glyphs ("Backdrop recovery"
+below); logo and name are the car's 1:1 HUD badge and plate glyphs ("Picture layout" below).
 
-`gui_assets.add_pictures` writes a copy of gui.sp without moving a vanilla
-byte: new SPOIs (texture UID shaped like vanilla ones, byte 1 = 0x12,
-byte 7 = 0x2D) and a rebuilt SSIC (UIDL, SPOL, SSLP with the new names and
-the count) are appended at the end, and the root entry table (room for 100
-more rows before the first payload at 0x4000) points at them; the old SSIC
-bytes stay unused. A full `chnk.py rebuild` of gui.sp is not byte-identical
-(`dngvehicles.md`), so the file is patched instead. Reading the copy back
-finds both the vanilla and the new pictures by name.
+### Camera and render
 
-The picture: a software render of the converted car from the vanilla
-pictures' camera (`render_car`, `car_render.py`; "Camera and render" below).
-Until 2026-10-24 FH1 cars used Forza Horizon's own thumbnail instead
-(`media/ui/Textures.zip` `Thumbnails/Thumbnail_<Data_Car.Id>.xds`, 768 x 288,
-32-bit `k_8_8_8_8` tiled, 153 FH1 cars; the right third is a top view),
-cropped and mirrored to face right; `build --fh1-thumbnails` still does. The
-backdrop is recovered from the vanilla pictures (per pixel the most common
-colour across all 142; the right part, which cars cover in most pictures, is
-the photo's fog gradient), the logo is FH1's
-`UI4/Logos/Manufacturer_Logos_LG/L_MAN_<Make>_Logo.xds` (format 50, the
-32-bit `_AS_16_16_16_16` alias), the name a generated chrome nameplate.
-Since the fitted-rule audit the logo and name are the car's HUD badge and
-plate glyphs at 1:1, placed as vanilla's are ("Picture layout" below).
+#### Camera
 
-### Camera and render (offline-checked)
-
-User report on `out/testdrive11`: "some are not quite the right angle, some
-have glass rendered as opaque".
-
-**Camera (measured).** `uv run dsff gui_assets camera` renders the silhouette
-of the vanilla car behind each vanilla picture (`car_render.coverage`, exterior
-entry of the vanilla archive) over a grid of yaw, pitch and camera distance,
-places it like the picture's car (scaled to its height, right and bottom edges
-aligned) and keeps the camera with the best overlap right of the logo column
-(`car_render.fit_camera`, `vanilla_car_mask`: opaque and unlike the recovered
-backdrop). `--thumbnails <manifest>` does the same for the FH1 thumbnails of
-a build's cars against renders of the converted cars (shape of the whole car,
-both boxes scaled to one size).
+Measured via `uv run dsff gui_assets camera` (silhouette IoU fit against 24 vanilla pictures
+and 31 FH1 thumbnails):
 
 | Source | Cars | Yaw (median, range) | Pitch | Distance (car lengths) | Overlap |
 | --- | ---: | --- | --- | --- | --- |
 | vanilla garage pictures | 24 | 36.5 (33..40) | 13 (9..21) | 1.30 (1.07..2.0) | IoU 0.75..0.94 |
-| FH1 thumbnails (out/testdrive11) | 31 | 35 (30..40) | 1 (0..4) | 1.43 (1.10..2.0) | 0.81..0.93 |
+| FH1 thumbnails | 31 | 35 (30..40) | 1 (0..4) | 1.43 (1.10..2.0) | 0.81..0.93 |
 | old `render_car` | | 38 | 12 | 2.4 | |
 
-Yaw is the angle from straight ahead towards the car's right side, pitch the
-camera's height above the horizon, distance from the eye to the car's centre.
-The vanilla pictures share one camera within a few degrees (the Miura's 21 is
-the outlier; the lowest IoUs are cars whose dark lower body matches the dark
-backdrop). The FH1 thumbnails are taken from eye level, 12 degrees lower than
-DSF's: that is the "not quite the right angle", visible on every FH1 car next
-to vanilla cars. They are also mirrored to face right, so their plates,
-badges and steering wheel side are mirrored. So every picture is now a render
-from `VANILLA_CAMERA` = yaw 36.5, pitch 13, distance 1.3
-(`img/garage-pictures-angle.jpg`: vanilla, before, after);
-`build --fh1-thumbnails` keeps the old thumbnails.
+FH1 thumbnails sit at eye level (12° lower) and are mirrored to face right (mirroring badges,
+plates and steering side). Every car is therefore rendered from `VANILLA_CAMERA` = yaw 36.5°,
+pitch 13°, distance 1.3 car lengths.
 
-**Render (`src/dsfforza/game/car_render.py`).** numpy, about 1 s a car
-(old: about 4 s plus 0.8 s composing, for the cars without a thumbnail):
+**Renderer (`src/dsfforza/game/car_render.py`, ~1 s/car in numpy):**
 
-- Geometry: the clean exterior (kind 2), its wheel part (the MODL part with
-  the tyre or a stride-20 submodel; rim and tyre) placed on every UPVH hub by
-  the hub's quaternion (the old renderer copied only the stride-20 tyre and
-  left the rim at the origin), and the interior entry (kind 1) without its
-  glass and gauge needles. Exterior parts that list the same submodel ranges
-  (parts 0 and 1) are drawn once. A wheel-part submodel whose vertices all
-  carry semantic 9 byte 3 = 2 is left out (`_fades_in`): the speed-blur disc
-  (`GLOBAL_Wheel_Blur_SpokeDisc` and copies of it, #211), which the game fades
-  in with the wheel's speed and doesn't show at rest. Drawn opaque it was a flat
-  blue cover over every wheel (#221; `img/garage-render-blur-disc.jpg`, PAG_Huayra_12
-  of the #211 branch's build, before and after).
-- Raster: triangles cut into tiles of 1 to 16 pixels, every pixel centre
-  tested at once; per pixel the nearest fragment. Surfaces are drawn from both
-  sides, but back faces lose depth ties (panel undersides on the panel). The
-  interior entry holds the cockpit's own copy of the body shell, which pokes
-  through the exterior in places (dark bonnet patches on the S2000, RX-7,
-  Cuda): interior fragments win only when nearer by 0.2% of the depth behind
-  glass, 3% elsewhere (about 1 and 20 cm).
-- Glass: the exterior glass in front of the opaque surface, two layers (near
-  and far side windows), each letting through about 58% of what is behind
-  and adding the environment by Schlick's Fresnel term and a highlight; where
-  nothing is behind, the picture's alpha keeps the glass partly transparent.
-- Materials: shared ones by UID (paint, glass, trim, tyre, chrome) and local
-  ones by MATX name (`_Lights`, the wheel part, the interior). The shared SSIC
-  textures are channel-packed (red is the grey level, blue the paint mask:
-  plates, trim block, tyre sidewalls), so they are read as the paint shader
-  does (`tex.r * lerp(1, paint, tex.b)`, "What the paint shader does" in
-  `lights.md`); the local textures as colour. Paint is palette entry 0
-  (Sequence 1, "Paint colour" below), metallic when the
-  palette entry is. Chrome reflects the
-  environment, lamps are their texture with a glossy cover.
-- Light: a studio environment (bright sky, dark horizon and floor, a soft box
-  above and beyond the car for the bonnet streak), a key light from the
-  camera's upper left, ambient by the normal's height times the baked AO
-  (vertex sky term divided by the converter's `0.25 + 0.55 (1 + n_y) / 2`),
-  and a soft floor shadow under the car's footprint.
-- Framing: rendered at 1000 x 560, cropped; the car's box without its shadow
-  is fitted into `CAR_BOX` by its right and bottom edges, as vanilla (median
-  right edge 496, bottom 242 in the 142 vanilla pictures; the left and top
-  edges are chosen, `TODO(fit, #551)`, "Fitted-rule audit" below).
+- **Geometry:** clean exterior (kind 2) and wheel part placed on every UPVH hub quaternion
+  (`render_car` calls `load_scene(..., interior=False)`). Kind 2 already contains every car's
+  own cabin (the converted cockpit cabin / chase ring for converted-cockpit ports, Forza's
+  LOD-1 cabin for non-cockpit ports, and the vanilla chase cabin for stock vehicles); loading
+  kind 1 on top drew the host car's vanilla interior (hood, roof, sunroof, mirrors) through
+  ports that keep their host's kind-1 interior. Wheel-part submodels whose vertices all have
+  semantic 9 byte 3 = 2 are skipped (`_fades_in`, speed-blur discs `#211`/`#221`).
+- **Raster & depth bias:** 1–16 px tiles, two-sided with back faces losing depth ties
+  (when `load_scene(..., interior=True)` is used by `render_compare`, interior fragments win
+  only when nearer by 0.2% behind glass, 3% elsewhere).
+- **Glass & materials:** two transparent layers (~58% transmission + Schlick Fresnel +
+  highlight); SSIC shared textures read channel-packed (`tex.r * lerp(1, paint, tex.b)`,
+  `lights.md`), local textures as colour; paint uses palette entry 0 ("Paint colour").
+- **Light & framing:** studio environment + upper-left key + normal-height ambient with
+  un-baked AO (`vertex sky / ((1+n_y)/2)` for a nonzero hemisphere, #694) + floor
+  shadow, rendered at 1000x1000.
+  The projected aspect predicts height and right/bottom alignment, subject to glyph clearance
+  (see "Framing" below).
 
-**Tone (calibrated, 2026-10-25).** User report on out/final-gui2: "garage
-vehicle previews look right, but are too glossy". Measured on the car of
-each picture (`vanilla_car_mask`; `uv run dsff gui_assets tone
-chevrolet_volt=dsfforza_che_volt_11 ... --gui <built gui.sp>`: HSV value and
-saturation percentiles, share of white highlight pixels), the ported
-pictures were lighter, washed out and shiny next to vanilla: for the red pairs
-(Volt, TT RS, GT-R / R33) median saturation 0.18 to 0.42 against 0.81 to
-0.90, white highlights 3 to 7 % of the car against 0.1 %. Two causes:
+#### Tone
 
-- Paint colour. The renderer painted the palette entry's `apparent` colour,
-  which for the usual entry (dark colour 2, lighter colour 3 at a high
-  fresnel power: the Volt's red 0.076 / 0.205) is colour 3, a light pink.
-  `car_render.Paint` now mixes colour 2 toward colour 3 by the view angle as
-  the shader does (lights.md), so panels facing the camera show colour 2.
-  Taken literally, a low-power or high-bias entry would be near black (colour
-  3 almost everywhere), which the vanilla pictures of such colours don't show
-  (370Z blue, power 0.25; Cobra red, 0.1: colour 2, darker at the edges):
-  `picture_paint` raises the power to 2 and lowers the bias to 0.05 for those.
-- Light. Environment reflections and the soft box were about as bright as the
-  paint itself and veiled it in grey. Calibrated on 10 vanilla cars with
-  saturated paint (`out/vanilla` archive, the palette entry of the picture's
-  hue, the same geometry and camera as their pictures; 159 Ti, 8C, Giulia
-  TZ2, Spider, Q7, TT RS, XLR-V, C10, Camaro SS, Corvette) by a coordinate
-  search over ambient, key light, environment, soft box and reflection and
-  highlight strengths, scored on the value and saturation percentiles and
-  white share: the environment is a quarter of before, paint reflection 0.15
-  (was 1.0), its highlight 0.3 of before, other materials' reflections 0.3,
-  sky ambient 0.62 (0.45), key light 0.96 (0.8). Score 1.37 before, 0.27
-  after (0.21 at the search's optimum, which had no sheen left at all; the
-  chosen set keeps a soft highlight).
+The coordinate search in `b6d76e82` used ten saturated vanilla cars, each
+rendered with a palette entry matching the picture's hue. The original list
+survives in this note before #659 (159 Ti, 8C, Giulia TZ2, Spider Duetto, Q7,
+TT RS, XLR-V, C10, Camaro SS and Corvette). Its score on value and saturation
+percentiles and white share fell from 1.37 to 0.27 on those same cars.
 
-Result on the ported red pairs: median saturation 0.67 to 0.84 (vanilla 0.81
-to 0.90), white 0.2 to 0.3 % (vanilla 0.1 %); still a little brighter than
-vanilla (Volt median value 0.34 against 0.21, before 0.48; 90th percentile
-0.42 against 0.34, before 0.76). `img/garage-pictures-tone.jpg`: vanilla,
-before, after. In game the new pictures show on the garage cards (runs
-`vm-20261025-083412`, the CHEVROLET card browser, and `-092759`).
+- **Paint Fresnel:** `car_render.Paint` mixes colour 2 -> colour 3 by view angle as the
+  shader does (`lights.md`), avoiding the washed-out pink of `paint.apparent` (colour 3);
+  low-power/high-bias entries have power raised to 2 and bias lowered to 0.05 (`picture_paint`).
+- **Lighting:** environment scaled to 0.25x, paint reflection 0.15 (was 1.0), paint highlight
+  0.3x, other reflections 0.3, sky ambient 0.62 (was 0.45), key light 0.96 (was 0.8). Red
+  ported pairs improved from median saturation 0.18–0.42 (3–7% white) to 0.67–0.84 (0.2–0.3%
+  white; vanilla 0.81–0.90, 0.1% white).
 
-Checked on the vanilla cars against their own pictures (370Z, R8, Charger,
-159: same framing, the vanilla pictures' paint a little darker and glossier)
-and on the 40 cars of out/testdrive11 (`img/garage-pictures-render.jpg`:
-old and new renders of the FM4 cars). In game (confirmed-runtime, headless
-VM, out/testdrive11 with the new gui.sp, Fonts.fchunk and hud.lua,
-dsfcars.asi): runs `vm-20261024-161110` (the maker list scrolled through
-every maker, the TOYOTA browser) and `vm-20261024-162337` (the NISSAN
-browser, ported and vanilla cards side by side) show the new pictures on the
-cards, no crash (`img/garage-pictures-ingame.jpg`).
+#### Tone validation (#550)
 
-Speed (one process, out/testdrive11): `render_car` 0.78 to 1.27 s a car
-(median 0.99), composing 0.05 s; the old renderer took 2.8 to 4.6 s (median
-3.9) plus 0.8 s composing. The GUI step of the 40 cars with `--jobs 2`: 85 s
-before (24 thumbnails, 16 renders), 44 s after (40 renders). `Image.resize`,
-`paste`, `flip_h`, `bbox` and `crop` are numpy now
-(`tests/test_garage_pictures.py` compares them with the old loops).
+After `game_data prepare`, run `uv run python -m tools.re.garage_tone_heldout`.
+The survey writes the projections per picture, `errors.csv` and `shadow.csv`
+under `out/tone`. The frozen comparisons below use the original archives
+and the renderer after #694. The refits below keep these controls.
 
-### Paint colour: which palette entry a picture shows (issue #402)
+Use the same lowest spool IDs, five prefix folds and training-only DXT5
+anchors as "Framing". Refit the three framing lines in each training set.
+Hold the camera, palette entry zero and geometry fixed. Never choose a paint
+or camera using a test picture. Fit the studio image to the predicted box
+with glyph clearance, then use the same crop, scale and placement for all
+three images. The alternatives are `physical=True` with `DAY_LIT` (including
+running lights, palette parameters, tone map and grade) and the opaque
+garage base colour converted directly to sRGB with unit exposure. The latter
+has no lighting, shadow or window layer. The physical path still shares
+parts of the studio light, including the environment, key and occlusion.
 
-The picture shows **entry 0**, the car's first Forza colour, Sequence 1
-(`car_render.paint_colour`; `paint.install` keeps Forza's `Combo_Colors.Sequence`
-order), whatever its colour, black, grey and white included.
+Only scoring uses the recovered v3 backdrop. Intersect `vanilla_car_mask`
+with alpha at least 250 in **all** three projections. Compute mean absolute
+sRGB channel error on this overlap and the absolute differences in
+`picture_tone`'s four V percentiles, three S percentiles and white fraction.
+Tone error averages the eight differences with equal weight. Both scores
+use 0 to 1 units and weight every picture equally. The figures include wrong
+paint choices, framing and mesh mismatches. They measure the complete look,
+so they cannot identify a material parameter or the effect of one light.
 
-Forza has no per-car default colour: `Combo_Colors` holds `Ordinal`, `Sequence`,
-`Metallic`, `RGB`, `BaseTexture`, `DamageTexture` and `ColorClassId`, `Data_Car` nothing
-on colour, and `NewProfile_Career_Garage.DefaultManufacturerColorIndex` (an index into
-the car's colour list) has no rows in either game. Sequence 1 is the maker's lead colour
-(Ferraris: `#c00000`, `#930017` or `#ff0001`). Entry 0 is Sequence 1 on all 573 roster
-cars: every car's lowest Sequence is 1, `pick_colours` keeps the first colour, NONR
-truncation (2 palettes) drops from the end, and the v0.1.5 build's entry 0 is
-`shade(Sequence 1)` on every car.
+The ten original targets cannot be held out from that frozen studio.
+Report all 142 for coverage, 132 outside the search, and separately the
+108 whose prefix the search never saw. Only the latter exclude related
+models too. They exclude all `alfa`, `audi`, `cadillac` and `chevrolet`
+pictures, even when the model itself was never used. Each split below
+gives mean absolute **RGB / tone** error.
 
-Why (2026-10-31; method and numbers in the PR for #402):
+| Pictures | Count | Studio | DAY_LIT | Unlit |
+| --- | ---: | ---: | ---: | ---: |
+| All, including tuning | 142 | .20559 / .22031 | .23179 / .19671 | .23900 / .23547 |
+| Outside tuning | 132 | .20927 / .21680 | .23128 / .19101 | .24272 / .23020 |
+| Unseen prefixes | 108 | .20490 / .22025 | .22743 / .19151 | .23784 / .23230 |
+| Unseen, fold 0 | 23 | .21813 / .25505 | .23566 / .21580 | .24707 / .26168 |
+| Unseen, fold 1 | 18 | .23241 / .25263 | .23523 / .19833 | .26376 / .26556 |
+| Unseen, fold 2 | 11 | .19220 / .17711 | .22662 / .17520 | .23343 / .18522 |
+| Unseen, fold 3 | 36 | .18516 / .18705 | .21079 / .16600 | .22418 / .21014 |
+| Unseen, fold 4 | 20 | .20744 / .23459 | .24135 / .21233 | .23089 / .23437 |
 
-- **The old picker broke with #382.** It took the "most colourful" entry by the sRGB
-  encoding of the albedo (`paint.apparent`). Up to v0.1.4 the albedo was 0.3 x the
-  swatch in linear light (`recolour`), so that ranked the swatches. Since #382 the
-  albedo is `albedo_for(swatch)` capped at the knee: every saturated colour ends at
-  about 0.30 in its strongest channel, the scores tie (149 for Rosso Corsa `#ff0001`
-  and Giallo Modena `#fed732` alike) and the mid-grey tie-break took the brighter
-  yellow.
-- **The game spawns a random entry.** Every garage spawn in the VM runs' Driver.log
-  reads `spawnVehicle( FISHERMANS WHARF, <model>, nil)` (`garagesystem.lua` sets
-  `shader = { [0] = chosenShader }` only when one is passed), and a spawn without
-  `ShaderParams` picks one at random (in-game-tests.md, "Paint"). The picture can't
-  match a spawn, so it shows the car in the maker's lead colour.
-- **Forza's own pictures favour the first colour.** For the 126 built FH1 cars with an
-  FH1 UI thumbnail, the thumbnail's body colour (CIELAB median) was matched to the
-  car's colours; of the 74 with a clear match (next colour at least 5 dE further),
-  32 show entry 0, against 1/9 by chance. Scored on those 74 (right when the pick's
-  on-screen colour is within 10 dE of the matched entry's): entry 0 33, entry 0 unless
-  neutral 28, the most colourful entry 12 to 17 (by albedo, screen sRGB or Lab chroma).
+On the 132 pictures outside tuning, the studio beats DAY_LIT on RGB for
+85 cars and on tone for 43. Against unlit the counts are 125 and 77.
+Here are the component errors on those pictures.
 
-Roster (573 cars, palettes rebuilt offline with each version's `paint.py` and checked
-against the v0.1.5 build's archive; garage-picture colour group):
+| Look | V10 | V50 | V90 | V99 | S25 | S50 | S75 | White |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio | .06812 | .18604 | .18892 | .16977 | .27121 | .38066 | .43837 | .03131 |
+| DAY_LIT | .14599 | .16509 | .19425 | .13963 | .19715 | .30701 | .33150 | .04748 |
+| Unlit | .07573 | .20288 | .22590 | .15706 | .28489 | .38451 | .44665 | .06395 |
 
-| | red | yellow | blue | orange | grey | white | black | green |
+All 142 have overlap (15,497 to 54,362 pixels). The largest tone miss on
+unseen prefixes is the Yellowbird (.4630). Its palette entry zero has two
+grey tints. Matching the picture's hue by inspecting the target would leak
+its colour. Across all five unseen-prefix folds the studio has lower RGB
+error but higher tone error than DAY_LIT. This leaves the authored light
+and tone unvalidated. Keep the existing settings and fit markers. A useful
+next check would isolate paint-independent surfaces by material ID.
+
+**Floor shadow.** In each column use only alpha at y >= 200, below
+`PANEL`. Find the last solid pixel (alpha >= 250) there. Measure downwards
+from that edge, keeping transparent zeros and excluding missing columns
+and samples past the card. All 142 pictures contribute at the offsets
+below. Means give equal weight to each picture.
+
+| Pixels below edge | 1 | 2 | 4 | 8 | 12 | 16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vanilla mean alpha | .740 | .396 | .338 | .202 | .065 | .026 |
+| Studio mean alpha | .862 | .728 | .702 | .633 | .518 | .401 |
+
+The first pixel can mix car and shadow. The median picture peak is
+249/255 on both sides, the highest value the solid cut allows. At offsets
+2 and 4, the median across pictures of the within-picture median is
+94/255 and 92/255 in vanilla versus 191/255 at both in the studio. The
+visible falloff is measurable in pixels. It mixes the footprint, distance
+from body to floor, projection, resampling and opacity. It does not
+uniquely recover an unoccluded peak or a softness in metres.
+
+Compare at the same x and offset from each image's own edge wherever
+both are observed. Average absolute errors per picture, then across
+pictures. A control takes the median vanilla alpha at each offset across
+all columns of the other four folds (zero without samples). Across 142
+pictures, MAE is .35018 for the old floor, .13523 for zero alpha
+and .03813 for the training median. On the 132 outside tuning the errors
+are .34831, .13468 and .03825. The studio loses to both controls on every
+picture. This tests the visible profile only. A screen-space curve lacks
+the shadow beside the car and under columns without a visible lower edge.
+This motivated fitting a drop shadow to the silhouette.
+
+#### Garage drop shadow (#550)
+
+The vanilla shadow follows the tyre, sill and bumper contours. The old
+floor projects a rectangle from the bounding box, leaving a dark wedge
+in front of the car and filling the space under high bumpers.
+
+Fit a translated Gaussian blur on each training set. For each training
+picture take the solid mask below the panel, extending the first visible
+row upwards. Compare the translated blur to the measured alpha at every
+observable offset from 2 onwards. Exclude only the first, mixed edge
+sample from fitting. Search integer radii 1..5 px, horizontal offsets
+−12..4 px, vertical offsets 3..11 px and even peak bytes 70..120.
+Average absolute errors within each picture, then over training pictures.
+The per-picture loss tables contain no other pictures' data. The search
+and median reference height (DXT5 training anchors as in "Framing") use
+only the other four folds.
+
+All five folds chose 6 px left, 9 px down, radius 2 and peak 92/255.
+Reference heights were 233, 232, 232, 228 and 232 px. Refitting on all
+142 gives the same shadow at 232 px. At render time scale the distances
+by projected solid height divided by reference height. Blur the car
+alpha, translate and composite black behind the straight-alpha render,
+then run the usual crop, glyph clearance, area filter and overflow fit.
+No reference contour is used for prediction. This includes side falloff
+and columns without a visible edge. The metric only tests the strip below
+the panel. The old world-space floor remains available through `shade()`
+and serves as the frozen survey control (`render_compare` disables shadows).
+
+The different shadow changes the tight crop and hence resampling. First
+reproduce the original .35018 / .13523 / .03813 controls. Then require
+an observed offset in all three images (vanilla, old and new). Use this
+same set for each column below, including the first pixel.
+
+| Test fold | Cards | Old | Zero | Training median | Rendered drop shadow |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 35 | .36538 | .13184 | .03512 | .03940 |
+| 1 | 33 | .33921 | .13812 | .03754 | .03901 |
+| 2 | 11 | .38003 | .12725 | .03337 | .03809 |
+| 3 | 43 | .34026 | .13802 | .04153 | .05098 |
+| 4 | 20 | .35444 | .13741 | .03978 | .04826 |
+| All | 142 | .35129 | .13560 | .03815 | .04396 |
+
+Mean alpha at 8 px falls from .633 to .219 (vanilla .202). The fit
+beats the old floor on 142 cards, zero on 139 and the one-dimensional
+median on 49. Zero wins on `unlicensed_buggy_boxy` (.265 fitted MAE),
+`unlicensed_stake_truck` (.082) and `volkswagen_baja_beach_buggy` (.224).
+The raised bodies leave a second visible contour above the wheels.
+No car-specific corrections. The median remains a useful lower-error
+control but only describes columns beneath an observed solid edge.
+
+#### Studio search (#550)
+
+The initial coarse neutral-multiplier search (`#699`) scaled the frozen studio's
+environment, ambient, key and exposure with neutral grey light, linear clipping
+and point-sampled 256 square pixels; it improved RGB MAE (.20559 to .18759) but
+lost tone MAE to both controls (.23872 vs .22031 old studio and .19671 DAY_LIT)
+in every fold because vanilla garage pictures carry warm golden studio lighting
+(neutral white/grey cars and tyres measure linear `R/G ≈ 1.15–1.20`, `B/G ≈
+0.65–0.75`), deep unlifted shadows (`V10` mean `0.046` vs old studio `0.107`),
+higher contrast (`V90/V99` `0.547/0.775` vs `0.460/0.650`), and richer saturation
+(`S50` `0.504` vs `0.116`).
+
+Replace the coarse neutral search with a deterministic 7-parameter studio model
+(`GARAGE_STUDIO`: `[w_sky, w_key, w_spec, w_env, tint_r, tint_b, gamma]`, zero
+ground ambient, zero glass haze, linear white balance `(tint_r, 1, tint_b)`, and
+linear contrast exponent `gamma`) trained on **area-filtered** 512 x 256 card
+pixels (four linear basis channels via `car_render.shade` at 512 x 512,
+area-averaged onto the card with each fold's training-only framing fit, 1,024
+pixels per training card inside that fold's training-only DXT5 anchor mask),
+together with three decodable fixes:
+
+1. **GPCH 26 occlusion (`ao_direct=True`, `DIRECTIONAL_OCCLUSION = 0.66`):**
+   `ambAmount = ao`, `dirAmount = 1 + 0.66 * (ao - 1)` from SSIC
+   `GLOBAL_Chassis(_LOD1)` `g_vDirectionalOcclusionAmount.x` (`paint-re.md`),
+   replacing the fitted 0.15 floor and `x 1.6` gain for garage renders.
+2. **Real SSIC chrome texture (`00122b73d1fa1227`):** studio mode no longer
+   discards chrome's shared atlas; `_shade_studio` reads `tex.r` for diffuse and
+   `tex.g` as the specular/reflection mask (GPCH 20/66), eliminating all
+   textureless non-paint/non-glass materials (`0 / 142` vanilla scenes).
+3. **GPCH 26 paint Fresnel passthrough:** `picture_paint` passes through stored
+   `g_fresnelpower` and `g_fresnelbias` unchanged (`PixelShader.hlsl:337`).
+
+Within each training fold use only that fold's training DXT5 anchors for framing
+and foreground masks (`interior=False`, matching production `gui_assets.render_car`).
+Evaluate every fold's selected parameters at full `1000 x 1000` with glass on
+the exact common opaque overlap (`vanilla_car_mask` and `alpha >= 250` across
+all five modes). Repeat from the anchors onwards on the stricter 103-card split
+excluding all six historical tuning/paint prefixes (`alfa`, `audi`, `cadillac`,
+`chevrolet`, `nissan`, `shelby`) from both training and scoring.
+
+| Test fold | Cards | Old studio RGB / tone | DAY_LIT | Unlit | **GARAGE_STUDIO (held-out)** |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 35 | .22416 / .24621 | .24226 / .21530 | .21929 / .24427 | **.20339 / .16369** |
+| 1 | 33 | .21550 / .23338 | .24210 / .20819 | .20178 / .22667 | **.18008 / .16173** |
+| 2 | 11 | .19117 / .17612 | .22551 / .17346 | .18861 / .17745 | **.17408 / .10788** |
+| 3 | 43 | .18103 / .18430 | .21014 / .16601 | .18567 / .19483 | **.16376 / .12475** |
+| 4 | 20 | .20650 / .22864 | .24057 / .20929 | .20925 / .22718 | **.18873 / .16794** |
+| **All** | **142** | **.20405 / .21658** | **.23096 / .19463** | **.20125 / .21763** | **.18163 / .14772** |
+| Outside tuning | 132 | .20766 / .21337 | .23044 / .18908 | .20466 / .21375 | **.18527 / .14715** |
+| Unseen prefixes | 108 | .20328 / .21611 | .22675 / .18933 | .20170 / .21671 | **.18190 / .14464** |
+| Strict 0 | 23 | .21615 / .24946 | .23507 / .21122 | .21554 / .24950 | **.20191 / .16346** |
+| Strict 1 | 14 | .19241 / .21949 | .20694 / .15541 | .20212 / .21650 | **.19097 / .15383** |
+| Strict 2 | 10 | .19723 / .18271 | .22920 / .16495 | .19479 / .17732 | **.18359 / .10759** |
+| Strict 3 | 36 | .18345 / .18406 | .21062 / .16586 | .18792 / .19479 | **.16461 / .11121** |
+| Strict 4 | 20 | .20685 / .22869 | .24101 / .20905 | .20947 / .22649 | **.18965 / .15771** |
+| **Strict all** | **103** | **.19785 / .21202** | **.22329 / .18287** | **.20087 / .21442** | **.18323 / .13735** |
+
+`GARAGE_STUDIO` beats old studio, `DAY_LIT`, and `Unlit` on **both** RGB MAE and
+tone MAE in **every single fold** on both splits (`5/5` all, `5/5` strict).
+Per-card win counts on all 142: beats old studio on 90 RGB / 112 tone, `DAY_LIT`
+on 96 / 100, and `Unlit` on 109 / 116 (strict 103: 61 / 83 vs old studio, 66 /
+76 vs `DAY_LIT`, 80 / 85 vs `Unlit`). Component errors on strict 103:
+
+| Look (strict 103) | V10 | V50 | V90 | V99 | S25 | S50 | S75 | White |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Old studio | .06511 | .16166 | .18584 | .17106 | .25957 | .38200 | .44637 | .02452 |
+| DAY_LIT | .14925 | .15081 | .18181 | .13656 | .17614 | .29684 | .32812 | .04341 |
+| **GARAGE_STUDIO** | **.02429** | **.15850** | **.18275** | **.10712** | **.14631** | **.22223** | **.24006** | **.01754** |
+
+Fitted parameters are tightly consistent across all 10 folds (`tint_r` 1.235–1.505,
+strict 1.250–1.340; `tint_b` 0.680–0.725, strict 0.680–0.7025; `gamma` 1.17–1.35,
+strict 1.27–1.35). Refitting on all 142 cards yields `GARAGE_STUDIO`: `w_sky =
+0.4000` (`ambient = 0.645161`), `w_key = 1.1500` (`key = 1.197917`), `w_spec =
+1.6562`, `w_env = 2.0000`, `tint = (1.3175, 1.0, 0.6800)`, `gamma = 1.2500`.
+`DAY`, `DAY_LIT`, and `DARK` (used by `render_compare`, `forza_render`,
+`decal_audit`, `lamp_audit`) keep their default fields (`ao_direct=False`,
+`tint=(1, 1, 1)`, `gamma=1.0`, `ground=1.0`, `haze=1.0`) bit-for-bit unchanged.
+The garage drop shadow (`GARAGE_SHADOW = (-6, 9, 2, 92, 232)`) reproduces the
+validated held-out alpha MAE `.04395` vs `.35107` old floor, `.13556` zero and
+`.03807` training median (winning 142/142 vs old floor and 139/142 vs zero).
+
+#### Paint override experiment (#550)
+
+Re-tested at `1000 x 1000` under each fold's held-out `GARAGE_STUDIO` lighting
+(comparing exact GPCH 26 passthrough against restoring the legacy
+`LOW_POWER_FLOOR = 2.0, LOW_POWER_BIAS = 0.05` override):
+
+- On the **46 affected cards**, exact GPCH 26 improves RGB MAE from `.21494` to
+  **`.18550`** (-0.02944, improving all 5/5 folds, 28/46 cards) and tone MAE from
+  `.15210` to **`.14133`** (-0.01077, improving 4/5 folds, 20/46 cards).
+- On the **34 strict affected cards**, exact GPCH 26 improves RGB MAE from
+  `.20491` to **`.18735`** (-0.01756) and tone MAE from `.12427` to **`.12021`**
+  (-0.00406); and in the 5-fold re-fit ablation (refitting studio parameters
+  separately with vs without the override), exact GPCH 26 wins **5/5 strict
+  folds** on both RGB and tone (`.18459 / .13534` vs `.18830 / .13959`; affected
+  34 `.18844 / .11802` vs `.20105 / .12723`).
+
+Both overrides (`LOW_POWER_FLOOR`, `LOW_POWER_BIAS`) are therefore removed. On
+the 721 ported work chunks, 719 have identical tints, powers and biases; only
+`TVR_Sagaris_05` and `TVR_TuscanS_01` change (power 2 to 0.098, bias 0),
+restoring their Forza flip-paint saturation (median saturation 0.241 -> 0.623
+and 0.561 -> 0.620).
+
+#### Material and depth checks (#550)
+
+**Confirmed-static.** Read the SSIC MACO first passes with
+`dsf_materials.material_info` and `tools/re/gpch.py materials`, then the
+corresponding pixel programs with `tools/re/gpch.py dis <index>`, and
+disassembled `Driver.exe` 1.04 vehicle submission paths:
+
+- **Default paint (`DEFAULT_PAINT`) and shared textures:** SSIC paint MACOs
+  `GLOBAL_Chassis` (`001283358afd1027`) and `GLOBAL_Chassis_LOD1`
+  (`10122b9653b14e2a`) both carry `g_vec3TintColour2 = (0.8, 0, 0)`,
+  `g_vec3TintColour3 = (0, 0, 0)`, `g_hSecondSpecularIntensity = 1.0`,
+  `g_hSecondSpecularPower = 3.0`, and `g_vDirectionalOcclusionAmount.x = 0.66`.
+  `DEFAULT_PAINT` now uses those exact MACO parameters (replacing the arbitrary
+  `DEFAULT_PAINT_SRGB = (150, 20, 20)`). Trim (GPCH 33/41) and chrome (20/66)
+  bind SSIC diffuse map `00122b73d1fa1227` (`tex.r` diffuse, `tex.g`
+  specular/reflection); tyres (96/104) bind `00122b7bf7fa1227`. Keeping chrome's
+  texture in studio mode eliminates all textureless non-paint/non-glass classes
+  across all 142 vanilla scenes (`Counter()`, vs 142/142 before); the synthetic
+  missing-texture fallback uses D3D9 unbound-sampler white `(1, 1, 1)` (paint
+  uses `paint_lin`, glass uses `(0, 0, 0)`), removing the fitted swatch table
+  (`0.02`, `0.018`, `0.85`, `0.3`).
+- **GPCH 26 Fresnel (`PixelShader.hlsl` lines 337, 340):** takes power directly
+  from `c44` (`pow_pp`), multiplies by `c43` and adds `c42` (`mad_pp`), with
+  `max(..., 0.0001)` protecting only the base. No floor of 2 or bias cap of 0.05
+  exists (`paint-re.md`, "Fresnel"). Both overrides are removed.
+- **Confirmed-static, vehicle submission & cull state in `Driver.exe` 1.04
+  (resolving why kind-1 and kind-2 never fight in game):**
+  - Every vehicle body/wheel submission and entry-lookup path in `Driver.exe`
+    1.04 — `0x8a8a50` (`0x8a8b46..0x8a8b94` -> `0x697f10`, body), `0x8a8bb0`
+    (`0x8a8c27..0x8a8c4f`, wheels), `0x8a4ef0` (`0x8a4f30..0x8a4f5f`),
+    `0x8a50f8..0x8a5124`, `0x8e6250..0x8e6288`, and `0x8f15a6..0x8f15ef` —
+    switches a **single scalar draw mask** (`sub eax, 2; je kind_2; sub eax,
+    0x3e; je kind_1; else kind_0`): mask `2` submits only kind 2 (clean
+    exterior, which already contains its own chase cabin), mask `0x40` (64)
+    submits only kind 1 (interior + dials/needles at `0x8a5613` / `0x8a5e6f`),
+    and masks `4/8/16/1` submit only kind 0 (full entry). **DSF never submits
+    kind 1 (interior) and kind 2 (exterior) in the same view**, so no
+    inter-entry depth bias exists in the engine. `gui_assets.render_car` already
+    passes `interior=False` (so `LOT_Carlton_89` renders cleanly without kind-1
+    bleed and `INTERIOR_BIAS` / `INTERIOR_LENS_BIAS` never execute for garage
+    pictures).
+  - Default render-state restore (`0x00BBC491` in `0x00BBC380`) binds
+    `rs_cullmode = 2` (`0x00E98600[2] = 2 = D3DCULL_CW`, single-sided back-face
+    culling for CCW front-facing meshes). Surveying all shared solid SSIC MACOs
+    (`GLOBAL_Chassis*`, `GLOBAL_Tyre*`, `GLOBAL_Chrome*`) and all vanilla kind-2
+    local MACOs (`94/94` `_Lights`, `60/60` `_Chassis`) shows zero `rs_cullmode`
+    overrides (100% inherit `D3DCULL_CW`); only `GLOBAL_Glass*` sets
+    `rs_cullmode = 0` (`D3DCULL_NONE`).
+  - `BACK_FACE_BIAS`, `INTERIOR_BIAS` and `INTERIOR_LENS_BIAS` remain marked
+    `TODO(fit, #550)` solely because `render_compare.build_pair` still passes
+    `interior=True` and `dsff_accel` opaque parity tests (`test_accel.py`,
+    `test_speed.py`, `test_garage_pictures.py`) assert against them.
+
+**Visual checks (`out/tone/pr_vanilla_compare.jpg`, `out/tone/pr_ported_compare.jpg`):**
+reviewed at full `1000 x 1000` render -> `512 x 256` card across 6 vanilla
+ground-truth cards (white Quattro S1, white/carbon Zonda Cinque, red Volt, yellow
+School Bus, teal Mustang GT390, black/white Charger Cop) and 6 diverse ported
+cars (`LOT_Carlton_89`, `TVR_Sagaris_05`, `BMW_M3E30_91`, `FER_F40_87`,
+`SUB_WRXSTi_05`, `AST_DB5Vantage_64`). Warm golden balance, rich black tyres/
+shadows, real SSIC chrome texturing, and `TVR_Sagaris_05`'s exact `0.098` flip
+paint match the vanilla card aesthetic with zero clipping or bleed artifacts.
+
+### Paint colour
+
+Issue `#402`: the garage picture always shows **palette entry 0** (`Combo_Colors.Sequence = 1`,
+the maker's lead colour, preserved by `paint.install` across all 573 roster cars), including
+black, grey and white.
+
+- Forza has no per-car default colour (`NewProfile_Career_Garage.DefaultManufacturerColorIndex`
+  is empty in both games). DSF garage spawns pass `nil` for `ShaderParams`, so the game
+  picks a random palette entry on spawn.
+- The old "most colourful" picker broke with `#382` (knee-capped albedos tied saturated red
+  and yellow, turning 22/33 Ferraris yellow via the mid-grey tie-break).
+- Against 74 FH1 UI thumbnails with clear colour matches, entry 0 matched 33 vs 12–17 for
+  most-colourful pickers. Across 573 roster cars, Sequence 1 shifts 308 pictures vs v0.1.5
+  (29/33 Ferraris red; neutral dark-navy Durango `#0f0c26` -> `#22262e`, `#414`):
+
+| Picker (573 cars) | red | yellow | blue | orange | grey | white | black | green |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | v0.1.4 | 246 | 101 | 72 | 46 | 42 | 36 | 21 | 9 |
 | v0.1.5 | 199 | 153 | 78 | 29 | 42 | 36 | 22 | 14 |
-| Sequence 1 | 145 | 42 | 94 | 19 | 115 | 89 | 56 | 13 |
-
-Ferraris (33): v0.1.4 21 red, 7 yellow; v0.1.5 22 yellow, 6 red; Sequence 1 29 red, 2
-white and 1 green race liveries, the 612 Scaglietti dark blue. Sequence 1 changes 308
-pictures against v0.1.5 (292 to another group: 45 yellow to red, 38 red to grey, 28 red
-to white, 25 red to black, 23 red to blue, 22 yellow to grey, 22 yellow to blue).
-v0.1.5 had moved 87 against v0.1.4. The palettes themselves (count, order) are the same
-in all three; entry 0's on-screen hue moved on 23 cars with #382, 22 of them toward
-their swatch (the Durango's near-black navy `#0f0c26` now shows a neutral `#22262e`;
-#414).
-
-In game (confirmed-runtime, VM 1, garage 1 opened by `garagetest_on.lua`, `-MenuKeys`
-down the maker list; a 5-car build: 250 California, 250 GTO, F40, 458 Spider, M3 E30,
-the same archive with master's gui.sp and one from an earlier version of this change,
-which showed Sequence 1 unless it was neutral): `vm1-20261031-043658` (before: the
-FERRARI card stack yellow) and `vm1-20261031-044737` (after: red, as with Sequence 1,
-whose Ferrari colours aren't neutral; the M3 card red in both, where Sequence 1 gives
-its white). Spawns (`vm2-20261031-043650`, the game's pick): red 250 California, light
-blue 250 GTO, black F40, dark red 458, red M3.
+| Sequence 1 (current) | 145 | 42 | 94 | 19 | 115 | 89 | 56 | 13 |
 
 ## Badge and model name: media/Fonts.fchunk "vehicles_font" (confirmed-static)
 
-The HUD and the garage print `Manufacturer` and `Model` as single characters
-in the font `vehicles_font` (Fonts.fchunk PCKG 2: `FNTD` plus a 1024 x 500
-DXT5 atlas of 186 glyphs, each a maker badge or a model nameplate in chrome
-lettering). So the numbers in `vehicleStats` are character codes, not string
-IDs, which is why `ManufacturerName`/`ModelName` strings never reached the
-HUD (`in-game-tests.md`, fix6).
+The HUD and garage print `Manufacturer` and `Model` as single characters in `vehicles_font`
+(`Fonts.fchunk` PCKG 2: `FNTD` + 1024 x 500 DXT5 atlas of 186 glyphs):
 
 ```text
 FNTD  +0x00 u32 1, u32 glyph count (186), u32 0, u32 ?,
@@ -286,972 +448,897 @@ FNTD  +0x00 u32 1, u32 glyph count (186), u32 0, u32 ?,
       +0x30 count x {u16 code, x, y, w, h, x offset, y offset, 99, 99, 0}, sorted by code
 ```
 
-Glyphs sit in a 99 x 99 cell, bottom-aligned (y offset + h = 99) and
-centred. Codes 33 to 255 exist except 60, 127 to 159, 212, 213 and 245.
-`Manufacturer` uses 33 to 66 and 253 to 255; `Model` 67 to 251. Glyphs 74 to
-78, 88, 160, 244 and 252 exist but no vehicle uses them. The strings behind
-`ManufacturerName`/`ModelName` ("ID:242768" = "NISSAN") are in
-`Locale/<language>/global.fchunk` (SLRR: SLRH, SLRC {u32 byte offset, u32 id}
-ascending, SLRS UTF-16); the garage uses them for grouping and labels, the
-HUD does not.
-
-### Adding glyphs (offline-checked)
-
-`gui_assets.add_glyphs` writes a copy of Fonts.fchunk with the new glyphs in
-rows under the vanilla atlas (texture 1024 x 500 → 1024 x 564 for three
-glyphs; the vanilla DXT blocks are kept, only the new rows are encoded; FNTD
-count and height updated, records inserted in code order) and the vehicles
-font package appended at the end of the file with its root row retargeted
-(Fonts.fchunk does not round-trip through `chnk.py` either). New codes come
-from 212, 213, 245 (free, same in Latin-1 and cp1252), then the unused
-glyphs (252, 244, 88, 78 to 74), then 128 to 159 (they draw: the RX-7's
-156 in out/testdrive3; the text path draws bytes, no code page). Not 160:
-in out/testdrive3 both M5s had plate 160 ("M5", glyph present, 58 x 34) and
-the HUD drew no plate (user screenshot), 0xA0 being the no-break space;
-vanilla never uses it either (confirmed-runtime, removed from the pool).
-
-### Accented letters on the nameplates (2026-10-26)
-
-User report on out/final4: the Reventón's card title (Locale text font) read
-"REVENTÓN", but the chrome model name on the card's lower left, in the side
-panel and on the HUD read "REVENT N". All three are pictures this repo draws,
-not a game font: the card's from the garage picture (`compose_picture`), the
-side panel's and the HUD's from the car's `vehicles_font` plate glyph
-(`ModelGlyph`). Both come from `text_plate`, a stroke font in
-`gui_assets.py`. It had A to Z, 0 to 9 and `- . / &`, and it skipped any
-other character without a word.
-
-What the vanilla game does: `vehicles_font` has one glyph per badge or
-nameplate, not per letter, so there is no letter to borrow in this or another
-locale (only English is installed here; `Fonts.fchunk` sits in `media/`, not
-in `Locale/`). Its plates are artwork, and four vanilla plates have an É drawn
-into the picture: 92 S5 COUPÉ and 94 TT RS COUPÉ (the badge only), 207
-MURCIÉLAGO LP670-4 SV and 209 MURCIÉLAGO LP640 (the accent over the É).
-
-Roster (out/final4, 573 cars, 494 new plates) names with characters the
-stroke font skipped:
-
-| Character | Names | How many |
-| --- | --- | --- |
-| É | 135I COUPÉ, JOHN COOPER WORKS COUPÉ, MURCIÉLAGO, MURCIÉLAGO LP 670-4 SV, TT COUPÉ 3.2 QUATTRO, TT COUPÉ S-LINE | 6 |
-| Ó | REVENTÓN, REVENTÓN ROADSTER | 2 |
-| `#` | the race cars' numbers (#1 PETRONAS TOM'S SC430, #46 DREAM CUBE'S ADVAN Z, ...) | 79 |
-| `'` | CEE'D, SILVIA K'S, SILVIA CLUB K'S, MINE'S R32/R34 SKYLINE GT-R, and three race cars | 8 |
-| `( ) ’` | V12 ZAGATO (VILLA D’ESTE) | 1 |
-
-No maker name drawn as a text badge has one (BUS and KENWORTH; CITROËN has
-a Forza logo).
-
-The fix draws a precomposed letter as its NFD base letter plus strokes for
-the mark (`glyph_strokes`): above (grave, acute, circumflex, tilde,
-macron, breve, dot, diaeresis, ring, double acute, caron) and below (cedilla,
-ogonek, comma, dot). Ø Æ Œ Ł Đ Ð Þ Ħ Ŧ Ŋ have their own strokes, ligatures
-(Ĳ, Ǆ, ...) are drawn as their letters, and typographic quotes and dashes as
-`'`, `"` and `-`. Every letter of Latin-1 and Latin Extended-A draws
-(`tests/test_nameplates.py`). New punctuation: `# ' " ( ) , : ! +`; the narrow
-ones advance 0.63 of a letter. The strokes are almost 2 grid units wide, so a
-mark sits 2.4 to 3.4 units above the letters' top (half a unit of outline
-between them) and a plate whose text has a mark is that much taller (below
-for cedilla and ogonek); a text without one renders byte for byte as before
-(`tests/test_speed.py`). A one-line name the width fits keeps its letter
-size; a two-line plate the height fits (REVENTÓN / ROADSTER, TT COUPÉ /
-S-LINE) comes out about 16 % smaller. `gui_assets build` warns about any
-character still without strokes and lists the names in gui-assets.json
-`_undrawn_characters`.
-
-In game (VM, confirmed-runtime; out/final4's archive with its own GUI step
-before, the rebuilt one after; the rebuilt hud.lua and global.fchunk are
-byte-identical, only the plate pixels differ):
-
-- HUD, chase view of IDs 481 (Reventón), 479 (Murciélago), 98 (TT Coupé 3.2
-  quattro), 489 (#1 Petronas TOM'S SC430), 107 (135i Coupé): before
-  `vm1-20261026-214328`, after `vm1-20261026-223557`
-  (`img/nameplate-accents-hud.jpg`).
-- Garage (garagetest_on, `-MenuKeys`: Enter, Down x 19 to LAMBORGHINI, Right
-  x 22, Esc, Up x 15 to AUDI, Right x 36, at 2.5 to 3 s a key; at 1 s a busy
-  VM dropped Downs): before `vm1-20261027-052405`, after
-  `vm2-20261027-052235`. The card picture and the side panel read REVENTÓN,
-  MURCIÉLAGO, TT COUPÉ / S-LINE and #02 AUDI A4 / TOURING CAR
-  (`img/nameplate-accents-garage.jpg`). No crash in any of the four runs.
-
-## The build
-
-```sh
-uv run dsff gui_assets build out/ported.json --out out/gui \
-    --name "NIS_SkylineGTR_93=SKYLINE GT-R"
-```
-
-For each car of a `port_car.py` manifest: a picture named
-`dsfforza_<media>`, the vanilla badge when DSF has the maker (matched on the
-upper-cased maker string), else a new badge glyph from the Forza logo; the
-vanilla nameplate when DSF has the same model (370Z → 219), else a new
-nameplate glyph. Writes `out/gui/gui.sp`, `out/gui/Fonts.fchunk`,
-`out/gui/hud.lua` (per ID: `Picture1`, `Manufacturer`, `Model`,
-`ManufacturerName`, `ModelName`), previews and `gui-assets.json`.
-`register.lua` loads `dsfcars\hud.lua` and applies it over the copied
-entry. Every entry also gets `GarageEmblem = 1` and Fonts.fchunk the
-Forza emblem texture (garage card emblem, below; needs dsfcars.asi). Model
-names are Forza's own (`car_texts`: DisplayName, List_CarMake and
-List_FamilyModel through `forza_strings.py`, "Names from Forza's string
-tables" below), else the media name (`SkylineGTR` → `SKYLINE GTR`);
-`--name` overrides both.
-
-Test set (`out/gui/build2`, from `out/lights/build2/ported-lp.sp`):
-
-| ID | Car | Picture | Manufacturer | Model |
-| ---: | --- | --- | --- | --- |
-| 304 | 370Z | FH1 thumbnail | 54 (vanilla Nissan) | 219 (vanilla 370Z) |
-| 305 | M5 | FH1 thumbnail | 212 (new BMW badge) | 213 (new "M5") |
-| 306 | Skyline GT-R R32 (FM4) | render | 54 | 245 (new "SKYLINE GT-R") |
-
-## Scaling to a few hundred cars
-
-### Pictures: one SPOI each; gui.sp has room for 177 without the plugin
-
-The game's CHNK reader holds 1100 entries (`spool-limits.md`), and gui.sp
-has 923, so 177 more pictures can each get a SPOI. `append_patch` grows the
-root table when its 100 free rows run out, by moving every root payload down
-a multiple of 0x1000 (vanilla bytes and nested chunks unchanged; checked with
-150 pictures: the vanilla and the new pictures read back).
-
-With dsfcars.asi [archive] (another module: the CHNK reader keeps entries
-past 1100 in a side table, `spool-limits.md`) the root holds one SPOI per
-picture for any roster: `gui_assets.py build --root-limit 16384` (default
-1100, the vanilla reader), and the car manager's copy always (below). SSLP
-spool ids and root indices are u16, so 800 more pictures fit. Every vanilla
-SPOI is `MDXN/DRSP {TEXC, MDID}`, one picture (all 921), and so is every
-added one. More pictures than the root has room for are refused
-(`ValueError`).
-
-**Shared SPOIs crash the garage (confirmed-runtime, issue #540).** Until
-#540, past the root's room `add_pictures` packed several pictures into one
-SPOI (a TEXC each in its DRSP, MDID listing all), each with its own SPOL UID
-and SSLP spool ID pointing at the shared root entry. The game loads a gui.sp
-item, with all its TEXCs, into one slot of graphics pool 19, "GUI Image
-large" (gui.sp SSLP slots 10, 16, 2 for kinds 0, 1, 2 match pools 19, 17 and
-18). That pool has 0x80 SYS range nodes over 10 slots (`.data` tables
-0x00FD25D0 and 0x00FD2678), so 12 nodes and 1,632 bytes per slot, and 3
-nodes go to the slot's setup. Each texture takes two render objects from it
-(FUN_00BBA890, the TEXC parser: ResourceObjectPool_Allocate of 0x28 and 0x40
-bytes, align 0x10), one range node each (the trailing split; nothing is
-misaligned, so no leading split). So a slot holds (12 - 3) // 2 = 4
-textures. On the 10th object ResourceIndexPool_Acquire (0x00BB47D0) pops an
-empty free-node list and reads address 0 at 0x00BB47EC.
-
-Every crash dump of #540 shows this: the allocator's arguments on the stack
-are pool 0x13, memtype 0, size 0x40, and the slot's state is captured, with
-12 of 12 nodes used, 496 of 1,632 bytes, and objects of 0x30, 0x40, 0x30,
-0x40, ... (4 1/2 textures):
-
-| Dump | Install | Pictures to a shared SPOI | Slot | When |
-| --- | --- | ---: | ---: | --- |
-| `Driver_20261105_063058.dmp`, `-063529` | 721 packages, DSF Enhanced | 5 | 8 | entering the garage |
-| `Driver_20261105_065554.dmp`, `-065844` | the same, DSF Enhanced removed | 5 | 8 | entering the garage |
-| `Driver_20261105_070706.dmp` | 360 packages (IDs 511 to 873 disabled) | 3 | 1 | after picking a car, back into free roam |
-| `Driver_20261105_072055.dmp` | 721 packages again, `register = { writeProfile = true, interesting = false }` | 5 | 8 | free-roam start (FREEDRIVE, `updateIcon( 7, true )`) |
-
-Two things load the pictures: the garage's card list, and the start of free
-roam after `register.lua` (`writeProfile`) has marked cars unlocked that the
-save didn't have (`ProfileSettings.SetVehicleUnlocked` also marks a car new;
-the 072055 session's `Driver.log` has `id 511 .. 873 profile unlocked/owned:
-false/false -> true/true` before the load). Traffic is not one: the 072055
-session had `interesting = false` and no `SetInterestingVehicleRegions` line,
-so no ported car was in traffic. Which code requests the pictures at free-roam
-start is not decoded (the gui.sp request functions 0x0059B0B0 and 0x0059B0F0
-have about 40 direct callers, most in 0x0083xxxx).
-
-In the 360-car dump slot 7 holds one such item (3 textures, 9 nodes) and slot
-1 4 1/2 textures, though no item holds more than 3: a slot can take more than
-one load of a shared item. How the spooler gets there (one load per spool ID
-that names the item, all landing in one slot?) is not decoded, so no number of
-pictures to a SPOI is known to be safe, and none is written.
-
-In the headless VM (the release build's 721 packages, the plugin with
-`packages=1`, the vanilla archive, the garage opened by `garagetest_on.lua`,
-then `-MenuKeys` into ABARTH and along its cards):
-
-| Run | Overlay | Result |
-| --- | --- | --- |
-| `vm1-20261105-100225` | none | no crash |
-| `vm1-20261105-100844` | v0.2.0's gui.sp (5 to a SPOI) | the ported 595 Esseesse card shows the lock, then the crash at 0x00BB47EC: pool 0x13, slot 9, 12 of 12 nodes, 0x1F0 bytes |
-| `vm1-20261105-101257` | gui.sp regenerated with one SPOI per picture | all menu steps, the card shows its picture, no crash |
-
-The free-roam trigger did not reproduce in the VM: with `writeProfile` on
-(a test copy of register.lua) 148 ported cars went from locked to unlocked in
-`vm1-20261105-102405` (v0.2.0's gui.sp) and `-102728` (the fix), and neither
-crashed, but neither logged `updateIcon( 7, true )`, which the owner's session
-logs right before its crash and no VM run has ever logged (the harness zaps
-into a probe car; the owner was in Shift with no car).
-
-The car manager's gui.sp (`car_gui.generate`) was written with the vanilla
-reader's 1100 root entries: 177 free rows, so 721 pictures went 5 to a SPOI
-(the v0.2.0 install: 1,068 root entries for 1,642 SPOL items) and 360 went 3
-to a SPOI (1,043 root entries). The full roster of 562 had 4 to a SPOI in
-`vm-20261025-000547`, which showed the pictures without a crash; that run
-only browsed a few makers. The generated gui.sp is read only through
-dsfcars.asi's redirect (`[archive] redirect_list`), so `car_gui` passes the
-plugin reader's `max_entries` (16384): 1,644 root entries for the same 721
-cars.
-
-**The SPOL cap (confirmed-runtime).** The game also caps the SSIC SPOL list
-at 1100 items: a longer list isn't loaded at all.
-
-- This applies with one SPOI per picture and with shared SPOIs alike, since
-  each picture has its own SPOL UID.
-- Past 177 added pictures, every garage card, vanilla ones included, shows the
-  lock icon instead of its picture.
-- dsfcars.asi's `[archive] spool_lists` lifts the cap (`asi.md`, "Spool
-  item lists").
-- In game, the full roster's 562 pictures show with it (run
-  `vm-20261025-000547`).
-- Without the plugin, a build must stay at 177 added pictures or fewer.
-
-### Glyph codes without the plugin: one byte, about 70 new glyphs per install
-
-`Manufacturer` and `Model` reach the HUD as one character each, so the code
-space is 0..255 whatever the font texture holds (FNTD codes are u16, but
-the garage and the HUD record (FUN_006C40C0, next section) format
-`(char)Manufacturer` with "%c" into 2-byte buffers). Free: 3 safe codes, 9
-unused vanilla glyphs, 128..159 (32; they draw, "Adding glyphs" above)
-and, behind `--control-codes`, 1..31 without tab, line feed and
-return (28, untested: the text path may act on them). A second font page or
-multi-glyph plates don't help while the value is one character.
-
-`plan_glyphs` shares and prioritises instead:
-
-1. Vanilla badges where DSF has the maker (`dsf_make`: Forza's maker name,
-   upper-cased; SRT and Viper to DODGE, GMC Truck to GMC, Range Rover models
-   to RANGE ROVER, SLR McLaren to MCLAREN). DSF has no Mercedes-Benz,
-   Chrysler, Plymouth or BMW badge: each gets one new badge shared by all its
-   cars.
-2. Vanilla plates where DSF has the model or its family under the same maker.
-3. New plates one per name, so cars with the same name share one.
-4. Over budget: names fall back to Forza's family names (List_FamilyModel:
-   MUSTANG, CORVETTE, 911...) where several cars share one; then badges and
-   plates are chosen by the number of cars they cover, and two codes become
-   a blank badge and a blank plate for the rest (no host name on the HUD).
-
-Simulated on the 453 cars of `out/batch/plan-all.tsv` (first N in list
-order; badges/plates are cars covered):
-
-| Cars | Codes | Vanilla badge | New badge | Blank badge | Vanilla plate | New plate glyphs | Blank plate |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 31 (first batch) | 44 | 12 | 14 makers | 0 | 1 | 30 | 0 |
-| 100 | 44 / 72 | 53 | 10 | 0 | 13 | 32 / 60 | 34 / 6 |
-| 200 | 44 / 72 | 93 | 18 | 0 | 17 | 24 / 52 | 98 / 70 |
-| 453 | 44 / 72 | 178 | 19 / 30 | 49 / 21 | 21 | 23 / 40 | 293 / 252 |
-
-(44 = without, 72 = with `--control-codes`.) Every car keeps its own
-garage picture and `ModelName` text; only the HUD plate is shared or blank.
-Without the plugin this stays the plan; with it, see the next section.
-
-### Unlimited badges and plates: dsfcars.asi [hud] (confirmed-static; in game: below)
-
-**How the HUD gets a badge (confirmed-static).** Every screen that shows
-a car's badge and plate goes through vtable slot 0x134 of the vehicle-data
-manager (vtable 0x00E189F0, slot function FUN_006C63D0, args `(&id,
-record, flag)`): it calls `getVehicleStats(id)`, reads the fields with the
-game's Lua helpers (FUN_005E8210 = int field, FUN_005E85E0 = string
-field) and calls FUN_006C40C0 (only caller: 0x006C6855), which fills a
-0x100-byte record: `+0x90 char[2] = "%c" Manufacturer`, `+0x92 char[2] =
-"%c" Model`, `+0x94 model id`, names, power and torque strings, bars. The
-callers then hand `record+0x90` and `record+0x92` to the narrow SetText
-(vtable +0xBC) of two text elements drawn in vehicles_font:
-
-| Screen | Elements | SetText calls (badge, plate) |
-| --- | --- | --- |
-| driving HUD (FUN at 0x006D4E..., elements `vehicle_brand`/`vehicle_model` bound at 0x006D678C) | `[esi+0x47E0]`, `[esi+0x47E4]` | 0x006D4EA0, 0x006D4EB8 |
-| Shift HUD (`iShift_Stats_*`) | `[esi+edi*4+0x7EC/0x7F4]` | 0x006CFBDD, 0x006CFBF6 |
-| a second HUD panel | `[esi+edi*4+0x48B8/0x48C0]` | 0x006DBADD, 0x006DBAF6 |
-| garage shop (`GarageShop_VehicleName`/`ModelName`) | edi, ebx | 0x0070E361, 0x0070E373 |
-| vehicle panel (`vehicle_brand`/`vehicle_model`, `vehicleStats_Top`...) | ebp, `[esp+0x34]` | 0x00711687, 0x0071169F |
-
-The 2-byte buffers are why a code is one byte. The garage maker list
-(FUN_006C57D0, IDs below 304) and the online lobby read `Manufacturer`
-themselves and are not covered.
-
-**What the font and renderer allow (confirmed-static).** FNTD (loader
-FUN_00729550) starts with a page count: `+0x20` is a table of pages
-`{u64 texture UID, u32 width, u32 height}`, and glyph record `+0x12` is
-the page index (read at 0x0072541A, page texture from FUN_00729530). Every
-page is sized from page 0's entry (the loader reads `FNTD+0x28/+0x2C` for
-all pages), so all pages must match page 0. The glyph lookup FUN_00729440
-is a binary search on the u16 code; `Agency FB 30pt` has 819 glyphs. The
-loaded font object (font manager at engine `[0x00FE7228]+0x724`, up to ten
-font pointers at `+0x08`, count `+0x30`) is `+0x00` id (FNTD `+0x0C`,
-vehicles_font 0x6FFB8415), `+0x04` glyph count, `+0x20` pointer to the
-records in the loaded FNTD.
-
-The HUD text element (vtable 0x00E84B3C) can't carry a 16-bit code
-(confirmed-runtime): its text is a narrow `char[capacity]` (`+0x34` buffer,
-`+0x30` capacity; SetText +0xBC = 0x00ADC1D0 copies bytes, +0xB8 =
-0x00ADC230 copies UTF-16 units into the same buffer, which is then drawn
-as bytes). Passing `L"\x0126"` drew glyph 0x26 (Cadillac) plus the default
-glyph for byte 0x01 (code 95, '_' = "CONTINENTAL SUPERSPORTS"), run
-`20261022-220230`. The renderer does turn a narrow `"ID:n"` into the
-localised UTF-16 string n at draw time (0x007215E0 → FUN_00835250 /
-FUN_008352B0), and that drew a 16-bit badge ("B39", page 1) in run
-`20261022-224711`, but the plate element's buffer is too short for
-`"ID:9xxxxx"`: it kept `"I"` and drew glyph 73 (AMC "Pacer").
-
-**The patch (`tools/asi/src/mod_hud.cpp`).** vehicleStats gets two optional
-fields, `ManufacturerGlyph` and `ModelGlyph` (codes 0x100 up). The text
-stays one byte, as vanilla: each text element that shows a car with a code
-gets a slot code of its own (1..8, 14..17: control characters the narrow
-layout draws as glyphs, "Why the 16-bit glyphs drew nothing" below;
-gui_assets writes empty records for them),
-the plugin copies the 16-bit glyph's record (x, y, w, h, offsets, advance,
-page) over the slot's record in the loaded vehicles_font, and sets the
-element's text to that byte (after an empty text when the slot's glyph
-changed, so the element refreshes). Twelve slots cover the ten call sites;
-when elements are re-created and all are taken, the least recently set
-slot is reused. Cars without the fields (all vanilla cars) take the vanilla
-path unchanged.
-
-| VA | Original bytes | New | Why |
-| --- | --- | --- | --- |
-| 0x006C6855 | `E8 66 D8 FF FF` (call FUN_006C40C0) | `call ctor_stub` | stub: `pushad`, read `ManufacturerGlyph`/`ModelGlyph` with FUN_005E8210(L, key, &v, -2) while the entry is on the Lua stack, store by model id (first stack arg), `popad`, `jmp FUN_006C40C0` |
-| 0x006D4EA0 | `8B 92 BC 00 00 00 8D 84 24 98 00 00 00 50 FF D2` | `8D 84 24 98 00 00 00 50 E8 <hud_badge> 90 90 90` | driving HUD badge |
-| 0x006D4EB8 | `8B 80 BC 00 00 00 8D 94 24 9A 00 00 00 52 FF D0` | `lea eax,[esp+0x9A]; push eax; call hud_plate; nop x3` | driving HUD plate |
-| 0x006CFBDD | `8B 80 BC 00 00 00 8D 94 24 9C 00 00 00 52 FF D0` | `lea eax,[esp+0x9C]; push eax; call hud_badge` | Shift HUD badge |
-| 0x006CFBF6 | `8B 92 BC 00 00 00 8D 84 24 9E 00 00 00 50 FF D2` | `lea eax,[esp+0x9E]; push eax; call hud_plate` | Shift HUD plate |
-| 0x006DBADD | `8B 80 BC 00 00 00 8D 94 24 9C 00 00 00 52 FF D0` | `lea eax,[esp+0x9C]; push eax; call hud_badge` | HUD panel badge |
-| 0x006DBAF6 | `8B 92 BC 00 00 00 8D 84 24 9E 00 00 00 50 FF D2` | `lea eax,[esp+0x9E]; push eax; call hud_plate` | HUD panel plate |
-| 0x0070E361 | `8B 90 BC 00 00 00 8D 8C 24 B0 00 00 00 51 8B CF FF D2` | `lea eax,[esp+0xB0]; push eax; mov ecx,edi; call hud_badge; nop x3` | garage shop badge |
-| 0x0070E373 | `8D 8C 24 B2 00 00 00 51 EB 3C` | `jmp stub; nop x5`; stub: `lea eax,[esp+0xB2]; push eax; mov ecx,ebx; call hud_plate; jmp 0x0070E3C5` | garage shop plate (the original jumps into a tail shared with the clear path) |
-| 0x00711687 | `8B 92 BC 00 00 00 8D 84 24 DC 00 00 00 50 8B CD FF D2` | `lea eax,[esp+0xDC]; push eax; mov ecx,ebp; call hud_badge; nop x3` | vehicle panel badge |
-| 0x0071169F | `8B 80 BC 00 00 00 8D 94 24 DE 00 00 00 52 FF D0` | `lea eax,[esp+0xDE]; push eax; call hud_plate` | vehicle panel plate |
-
-`hud_badge`/`hud_plate` are thiscall-compatible (`__fastcall`, ecx = element,
-one stack argument, callee pops): they read the model id at text + 4 (badge)
-or text + 2 (plate), look up the code, and call the element's own vtable
-+0xBC with either the vanilla text or the slot byte. Each site is checked
-against its original bytes and skipped (logged) if another plugin changed
-it; the ctor hook is applied only if at least one site was.
-
-**Data (`dsff gui_assets build --wide-glyphs`, default off; `dsff install`
-passes it).** The one-byte
-plan above still runs and stays in `Manufacturer`/`Model` as the fallback
-for a game without the plugin. On top, `plan_wide_glyphs` gives one code
-per maker DSF has no badge for (Forza logo) and one per model name DSF has
-no exact plate for (the full name, no family fallback), from 0x100 up, and
-`add_glyphs` puts codes from 256 on extra texture pages (new TEXC in the
-font's DRSP, UID in MDID and in the FNTD page table, pages the size of
-page 0, empty DXT5 blocks precomputed) plus the empty slot records
-(`HUD_SLOT_CODES`; `--wide-glyphs` keeps them out of the one-byte pool,
-which only contains them with `--control-codes`).
-`hud.lua` gets `ManufacturerGlyph`/`ModelGlyph`; `register.lua` already
-copies every hud.lua field onto the entry.
-`port_batch.py build|remerge --gui --wide-glyphs` passes the option on.
-Install needs the Fonts.fchunk copy and the plugin; without the plugin the
-fields are ignored and the one-byte codes show.
-
-**Capacity.** Codes 0x100..0xD7FF (55 000) before the surrogate range.
-Glyph space: shelf-packing 800 plates (98 x 18..34) and 60 badges fits in
-4 pages of 1024 x 652 (5 of 1024 x 500), about 2.5 MB of DXT5. Model ids
-up to 4095 (the plugin's table). Garage-shop and panel screens use the same
-calls, so they show the wide glyphs too (the vehicle panel is checked in
-game, Open 7; the shop is not).
-
-`uv run dsff gui_assets glyphtest --ids 1,2,... --out out/hud/glyphtest`
-writes a stress-test Fonts.fchunk (40 numbered badges "B1".., 400 plates
-"P1".. on pages 1..3) and a hud.lua giving the listed cars
-codes from the far end (car 1: B40 / P400 on page 3).
-
-### Why the 16-bit glyphs drew nothing (full roster, 2026-10-25)
-
-User report on out/final-gui2 (573 cars, `--wide-glyphs`): "most of the cars
-are missing hud badges"; a ported Audi A4 showed the Audi rings but no
-nameplate. The 40-car test drives had no 16-bit glyphs at all (one page,
-one-byte codes only), so the slot path had never drawn in game.
-
-**Which cars lost what.** Every 16-bit glyph was missing, whatever its page:
-533 of the 573 cars have a `ModelGlyph` (no plate on the HUD) and 303 a
-`ManufacturerGlyph` (no badge); only the vanilla badges (263 cars of makers DSF
-has) and the 40 vanilla plates showed, and 7 cars without a Forza logo showed
-their host's badge (below). Runs `vm-20261025-063019`
-and `-063317`: no badge or plate for IDs 1 (page 1 glyphs), 26 (pages 1 and
-2) and 705, even with 705's fields pointed at vanilla page 0 glyphs (Nissan
-badge 54, 370Z plate 219). The plugin logged "slot 1 shows U+0134 (page 1,
-...)" for each: the records were copied.
-
-**Cause (confirmed-static, then in game).** The renderer drops a text whose
-bytes OR together to 0x20 or less (spaces and control characters only), in
-two places:
-
-| VA | Function | Check |
-| --- | --- | --- |
-| 0x007216BE | FUN_007215E0, text setup (vtable 0x00E28BD8) | `or dl,al` over the bytes; `cmp dl,0x20; ja +2; xor ecx,ecx`: length 0 |
-| 0x0072487A | FUN_00724850, text key `{text, wide text, length, hash}` | the same; FUN_00721F80 (draw) returns for a length under 2 |
-
-A slot text is one control character, so both made it empty. The narrow
-layout (FUN_00726320) also tabs at 9 and breaks the line at 10 to 13, so
-slot codes 11 and 12 could never draw either. The fix
-(`tools/asi/src/mod_hud.cpp`, `textlen_init`): both checks jump to a stub
-that keeps the length of a one-byte string whose byte is a slot code (mask
-of `kSlotCodes`) and does as vanilla otherwise; the slots are 1..8 and 14..17
-(`HUD_SLOT_CODES`). The [hud] sites are patched only when both checks are.
-Offline test: `text_len`/`text_key` in `tools/asi/test/offline.cpp` run the
-patched code on "\x01", "\x10", " ", "\x0B"...
-
-In game (confirmed-runtime): with the fixed plugin and the unchanged
-out/final-gui2 data, the driving HUD shows the badge and plate of IDs 705
-(Volvo 242, page 1 badge, page 2 plate), 26 (2000GT), 1 (M3 E30) and 400
-(Focus ZX4: vanilla Ford badge, page 1 plate), run `vm-20261025-080159`
-(`img/hud-wide-glyphs-before-after.jpg`; before: run `-065150`, a first fix that patched only the first check); the same
-with the rebuilt out/final-gui3 (run `-084300`), and the garage card
-browser's side panel shows the ported plates (run `-083412`). Run `-093537`
-(out/final-gui3): the user's Audi A4 (ID 73, "92 AUDI A4 TOURING CAR"
-under the vanilla rings, `img/hud-audi-a4-before-after.jpg`), the text badges
-of the tour bus (222) and the Kenworth (463), and late IDs 725 (Wiesmann)
-and 382 (Fiat 595, page 1 badge) (`img/hud-text-badges-late-ids.jpg`).
-
-### Maker list logos (dsfcars.asi [garage] + [hud])
-
-User report on out/final-gui2: "some make garage badges are missing";
-BERTONE, BUGATTI and BUICK had no logo in the maker list, BMW and BUS did.
-
-**Cause.** The maker list (FUN_006C6940, `ManufacturerLogoReferenceList`)
-shows each group's badge string, `"%c"` of the `Manufacturer` of the car that
-made the group: a one-byte code, which `ManufacturerGlyph` doesn't reach.
-The one-byte plan (`plan_glyphs`) had 44 codes for 57 new makers and about
-500 new plate names; by car count it gave 21 makers a badge code and the other 33 the
-blank badge (159): ASCARI, BERTONE, BUGATTI, BUICK, CHRYSLER, DE TOMASO,
-DEVON, EAGLE, FIAT, GUMPERT, HENNESSEY, INFINITI, JOSS, KIA, MERCURY, MORGAN,
-MOSLER, NOBLE, OPEL, PANOZ, PLYMOUTH, RADICAL, ROSSION, SAAB, SATURN, SCION,
-SPADA VETTURE SPORT, SPYKER, SSC, SUZUKI, TVR, ULTIMA, WIESMANN. Three more
-had no Forza logo in FH1 (BUS, KENWORTH, RENAULT), so their cars got no
-`Manufacturer` and showed the host's badge (the tour bus the Caisson logo,
-the Renaults and the Kenworth their hosts' makers'). So 36 of the 92 maker
-groups had no logo or a wrong one.
-
-**Fix.**
-
-- The renderer draws a narrow `"ID:n"` as localised string n, and localised
-  strings are UTF-16, so they can hold a 16-bit code. `gui_assets build
-  --wide-glyphs` adds one string per 16-bit badge to every
-  `Locale/<lang>/global.fchunk` copy: ID `GLYPH_STRING_BASE` (900000) + code,
-  the one character `chr(code)`.
-- dsfcars.asi [garage]: the badge string set at 0x006C6AE2 (FUN_00ACE110 on
-  the logo list element) goes through `menu_set_badge`. For a group whose
-  first car has a `ManufacturerGlyph` (all cars of a maker share it), the
-  element gets `"ID:<900000 + code>"` instead (mod_hud's
-  `hud_maker_logo_text`, which first checks the string table, FUN_008352B0 on
-  `[0x0124A794]`, for the one-character string: without it the text would
-  draw as the glyphs "I", "D", ":"...). An element that can't hold the text
-  keeps the vanilla string (logged).
-- Makers without a logo: FM4's `Media/UI/Textures.zip` (DVD 1) has the same
-  `UI4/Logos/Manufacturer_Logos*` folders and Renault; `ForzaUI.logo` reads it
-  when FH1 has none. A maker with no logo in either (the tour bus "BUS",
-  KENWORTH) gets a chrome text badge of its name (`maker_badge`, the
-  nameplate style, up to 98 x 30) as its HUD badge, maker list badge and
-  picture logo, instead of the host's badge.
-
-The vanilla list's 40 string elements are external (`{text, external 1, set,
-capacity}`; FUN_00ACE220 keeps the caller's pointer and takes its length as
-capacity), the ones `list_grow` adds have their own 64-byte buffer. The
-plugin's `"ID:n"` texts live for the whole process, so both kinds take them
-(a first build that required a large enough buffer left the vanilla elements,
-the makers at positions 35 to 39, vanilla: run `vm-20261025-083412`).
-
-In game (confirmed-runtime, run `vm-20261025-092759`: out/final-gui3, the
-maker list scrolled through all 92 groups): every maker shows a logo, the 57
-new ones included (ASCARI, BERTONE, BUGATTI, BUICK, the BUS and KENWORTH text
-badges, RENAULT from FM4...); `img/garage-maker-logos-before-after.jpg`
-(before: out/final-gui2, run `vm-20261025-084543`),
-`img/garage-maker-list-all-after.jpg` (every fifth position). A few Forza
-logos are dark on the black list (Hennessey's red, Chrysler's grey).
-Counts: before, 56 of 92 groups with their own logo (35 vanilla, 21 new) and
-36 without or with the host's; after, 92 of 92.
-
-### Another car's nameplate: the Ford Ka showed "SHELBY GT500" (issue #98)
-
-Player report (Discord, build and options unknown): the Ford Ka
-(FOR_Ka_11, host 249 Aston Martin Cygnet) showed the Ford badge and the vanilla
-"SHELBY GT500" plate on the driving HUD (`img/hud-ka-shelby-plate.jpg`). The
-plate is vanilla glyph 186, the plate of vehicleStats[194] (2010 Shelby GT500).
-Ours are the italic chrome of `nameplate`; this one is the vanilla lettering.
-
-**Our builds are right.** out/final4 (573 cars) has the Ka at ID 404 with
-`Manufacturer = 43` (vanilla Ford), `Model = 158` (the one-byte plan's blank
-plate, a 1 x 1 glyph) and `ModelGlyph = 621`, whose glyph in its Fonts.fchunk
-reads "KA"; the Shelbys (FOR_ShelbyGT500_10/_13, SHE_GT500_07) have the
-vanilla 186, SHE_GT500KR_68 (ID 658) its own wide plate 589 over the one-byte
-MUSTANG family plate 135. Every build under out/ with a gui/ has a hud.lua
-entry for each of its cars, made for that car (`install.gui_problem`).
-
-**Cause: register.lua's fallback for a car without a hud.lua entry.** For a
-ported car hud.lua doesn't cover, register.lua copied the host's entry and,
-when DSF has the make, took the Model (plate) of that make's closest-year
-vanilla car. For a 2011 Ford three vanilla Fords are a year off (194 Shelby
-GT500, 196 Taurus SHO, 251 F-150 SuperCrew, all 2010) and the first in
-`pairs()` order wins: in the game the Shelby, in lupa's Lua 5.1 the F-150
-(the game's numbers are single floats, so its hash order differs).
-Reproduced in game (confirmed-runtime): out/final4's archive and ported.lua
-with no hud.lua and master's register.lua, run `vm1-20261027-034058`
-(ID 404): the log says `id 404 (Ford Ka): vanilla match nil, same make 194`
-and the HUD shows the Ford badge over "SHELBY GT500", as in the player's
-screenshot. Over the whole roster without hud.lua, 533 of the 573 cars
-showed another model's plate (only the 40 exact vanilla matches their own). A car
-of a make DSF lacks kept the host's badge and plate (the Ka on the Cygnet
-would have shown ASTON MARTIN CYGNET). So the player's game had the archive
-and ported.lua but no hud.lua entry for the Ka. Ways to get there:
-
-- **The player's setup (reproduced).** The source ZIP from GitHub (no `assets\`),
-  no plugin (its build failed for want of the C++ workload), and
-  `tools\install.ps1 -Iso <...>\FM4.iso -Car <car> -Force -Download`, one car
-  at a time. The GUI step opened `assets/Forza.Horizon.XBOX360.iso` by name
-  (`ForzaUI`, for maker logos and the garage card's Forza logo), whatever
-  `--iso` said, so it failed (`FileNotFoundError`); port_batch finished
-  anyway and install.ps1 installed the archive and ported.lua without gui.sp,
-  Fonts.fchunk and hud.lua: no garage picture, no new badges, and the
-  fallback plate. Reproduced offline on a copy of the game files (master,
-  `-Iso <FM4 disc 1> -Car FOR_Ka_11 -SkipHook`, a checkout without assets/):
-  `gui assets failed: FileNotFoundError: ...ssets\Forza.Horizon.XBOX360.iso`,
-  then "Installing 1 cars (IDs 1)" with only dngvehicles.sp, bootstrap.lua,
-  register.lua and ported.lua.
-- Another build without `--gui` (the old INSTALL.md's `-Build` example
-  didn't name it; out/ has two dozen such dev builds), or whose GUI step
-  failed for another reason.
-- A hud.lua of another build (copied by hand, or a user-edited one that
-  `-Uninstall` keeps): its entry at that ID is another car's, badge, plate
-  and picture.
-
-A second `-Car` install over the first doesn't collide: `-Force` uninstalls
-the first (every file back to vanilla) and the new one-car build takes ID 1
-again, so the first car is gone rather than added to (the installer now
-says so).
-
-The other setups don't do it: a subset roster (a disc missing) shifts IDs
-and glyph codes, but the archive, ported.lua, hud.lua and Fonts.fchunk of one
-build agree; without `--wide-glyphs` or without the plugin the Ka shows the
-one-byte plan's code (its own plate or the blank one); `--id-policy` only
-moves IDs. A hud.lua with the Fonts.fchunk of another build (or the vanilla one)
-draws the default glyph for codes the font lacks: '_' (95), the Bentley
-"CONTINENTAL SUPERSPORTS" plate.
-
-**Fix.**
-
-- register.lua: a car hud.lua doesn't cover gets its make's vanilla badge (or
-  none) and no plate, never another model's: `Manufacturer`/`Model` 32. A
-  one-byte text " " draws nothing in any font (the renderer's blank-text
-  check, "Why the 16-bit glyphs drew nothing"; 32 is not a slot code, so the
-  plugin's patch keeps it blank). `ModelName` is the plain model name, which
-  the garage doesn't render ("Fixes after the first test drive"), and
-  `ManufacturerName` the make's vanilla string or the plain make.
-- register.lua uses a hud.lua entry only if its `Picture1` is
-  `dsfforza_<media>` of the car ported.lua has at that ID (gui_assets names
-  every picture so); another build's entry is logged and skipped.
-- gui_assets `plan_glyphs`: a car whose blank badge or plate got no code
-  (no free code left) gets 32 instead of no field.
-- The GUI step takes port_batch's `--iso` images, found by their title
-  (`forza_roster.game_discs`), any file names; FM4's disc 1 alone gives the
-  maker logos and the Forza card logo (the same `forza_logo3`), no disc
-  gives text badges. The string tables (Forza's names) come from the given
-  images too (`port_batch.string_tables`). The player's command on the fixed
-  branch: KIA_Ceed_11 then FOR_Ka_11, both installed with gui.sp,
-  Fonts.fchunk, global.fchunk and hud.lua; the Ka is ID 1 with `Model = 212`,
-  a "KA" plate; the second install said the Kia was replaced.
-- Installer: `tools/install.ps1` (`Test-BuildGui`) and `dsff install`
-  (`install.gui_problem`) refuse a build without gui/gui.sp, Fonts.fchunk and
-  hud.lua, or whose hud.lua lacks a car or names another car at its ID, and
-  say to rebuild with `dsff install` (or `port_batch build --gui`).
-
-In game (confirmed-runtime, `img/hud-ka-nameplate-before-after.jpg`): with
-out/final4's archive and ported.lua, no hud.lua and this register.lua, run
-`vm1-20261027-051646`: ID 404 shows the Ford badge and no plate (before:
-`-034058`, "SHELBY GT500"). The player's path on this branch (the one-car
-FM4-only build above with its gui.sp, Fonts.fchunk, global.fchunk and
-hud.lua, no plugin), run `vm1-20261027-054022`: ID 1 shows Ford and "KA".
-
-Tests: `tests/test_register_hud.py` (register.lua on the vanilla vehicleStats:
-no hud.lua, another build's hud.lua, the build's own),
-`tests/test_install.py` (`gui_problem`), `tests/test_gui_badges.py`.
+Glyphs live in a 99 x 99 cell. Codes 33..255 exist except 60, 127..159, 212, 213 and 245
+(`Manufacturer` 33..66 & 253..255; `Model` 67..251; unused glyphs 74..78, 88, 160, 244, 252).
+Strings behind `ManufacturerName`/`ModelName` (`"ID:242768"` = `"NISSAN"`) live in
+`Locale/<language>/global.fchunk` (`SLRR`: `SLRH`, `SLRC {u32 byte offset, u32 id}` ascending,
+`SLRS` UTF-16); the garage uses them for grouping and labels, the HUD does not.
+
+`gui_assets.add_glyphs` appends new rows beneath the vanilla 1024 x 500 DXT5 blocks (keeping
+vanilla blocks untouched) and retargets the font root entry. One-byte pool: 212, 213, 245,
+then unused glyphs (252, 244, 88, 78..74), then 128..159 (confirmed-runtime to draw as raw
+bytes). Code `160` (`0xA0`, NBSP) is excluded: confirmed-runtime to draw blank.
+
+### Accented letters on the nameplates
+
+`text_plate` originally drew only `A-Z`, `0-9`, `- . / &`, silently dropping accents and
+punctuation across 96 roster names (6 `É`, 2 `Ó`, 79 `#`, 8 `'`, 1 `( ) ’`, e.g. `REVENTÓN`
+rendered as `REVENT N`). Vanilla `vehicles_font` is pre-rendered artwork (4 vanilla plates
+draw `É` directly).
+
+Fix (`glyph_strokes`): decomposes precomposed letters via NFD and draws diacritic strokes
+above/below, adds dedicated strokes for `Ø Æ Œ Ł Đ Ð Þ Ħ Ŧ Ŋ`, expands ligatures, folds
+typographic quotes/dashes, and adds `# ' " ( ) , : ! +` (narrow advance 0.63). Unaccented
+names remain byte-identical (`tests/test_speed.py`, `tests/test_nameplates.py`); any
+remaining undrawn characters are logged in `_undrawn_characters`. Confirmed-runtime on HUD
+and garage cards (`REVENTÓN`, `MURCIÉLAGO`, `TT COUPÉ / S-LINE`, `#02 AUDI A4`).
+
+### Model-script nameplates from Forza emblems (`#139`)
+
+**Vanilla `vehicles_font` plate measurements (confirmed-static, 128 mapped / 141 total model
+plates, codes `67..251`):**
+
+- **Geometry in the `99 x 99` cell:** width `19..100` px (median `97`, p90 `99`), height
+  `8..47` px (p10 `12`, median `21`, p75 `30`, p90 `37`), aspect `0.45..12.25` (p10 `2.46`,
+  median `4.57`, p90 `8.17`), vertical centre `17.5..33.5` (median `25.0`).
+- **Luminance & colour (opaque pixels, `alpha >= 128`):** `LumP10` median `85.7`, `LumP50`
+  median `186.0` (p25 `157.4`, p75 `211.8`), `LumP90` median `238.0` (p10 `211.2`, p25
+  `229.4`); top/mid/bottom thirds median luminance `197.5 / 192.1 / 171.4`; neutral pixel
+  blue/red ratio `1.00`. `31 / 128` plates carry authentic colour accents (`SatP90 > 0.25`,
+  e.g. red `Ti`, `RS`, `R/T`, `Z06`, `F1`, blue `ZR1`, gold `TRANS AM`).
+
+**Forza emblem source (confirmed-static across 721 unique cached Forza cars: 175 FH1, 546 FM4):**
+
+- Exterior model badges live on stock sections (`forza2dsf.materials.vanilla_sections`,
+  excluding `headlight*`, `taillight*`, `interior*`, `wheel*`, `caliper*`, `rotor*`,
+  `seat*`, `steering*`, `dash*`, `engine*`, `exhaust*`, `undercarriage*`, `mirror*`,
+  `cage*`, `glass*`, `lexan*`) at each section's finest LOD in `<media>.carbin` under
+  techniques `emblem` (`643` cars), `badge` (`704` cars), and `badge_chrome` (`11` cars),
+  plus small rear `trunk`/`bumperRa` `chrome` lettering within `2.2 cm` of visible emblem
+  triangles (per-component bounded `<= 16 x 6 cm` with `+-1.5 cm` vertical Y-baseline
+  overlap, capturing hybrid emblems such as `BMW_M6_13`'s chrome `M6` touching the
+  coloured `///` `emblem` while excluding chrome trunk moldings).
+- **Atlas pairing:** main-carbin (`LOD1+`) UVs always sample `nodamage.xds`
+  (`forza_materials.texture_path(folder, NODAMAGE)`), never `nodamage_LOD0.xds` (which
+  belongs to `_lod0`/`_cockpit` carbins and has different UV layouts on several cars, e.g.
+  `AUD_A4Avant_04` and `DOD_Durango_99`). Forza's alpha-test cutoff is `alpha >= 128`.
+
+**Roster-wide selection and rendering rules (`gui_assets.emblem_nameplate`, zero per-car
+exceptions):**
+
+1. **3D spatial clustering & orthographic projection:** visible triangles (`alpha >= 128`
+   or `badge_chrome`) are grouped by `2.2 cm` 3D bounding-box proximity (merges 3D-extruded
+   multi-letter scripts like `370Z`, `S 2000`, `SLS`, `///AMG`, `M3`, `M5`, `M6`, `RX-7`
+   while separating adjacent trunk keyholes and trim bezels). Each cluster's outward surface
+   normal is its smallest-variance 3D PCA principal axis (oriented outward by area-weighted
+   mean vertex normal, avoiding bevel skew) and rasterized orthographically at 3x
+   supersampling with z-buffering and alpha-weighted bilinear RGB interpolation (preventing
+   alpha-0 filler bleed).
+2. **Physical & geometric filters:** width `5.2..55 cm`, height `0.8..14 cm`, aspect
+   `1.4..10.5`, alpha fill `>= 0.12`, horizontal column coverage `>= 0.55` (drops scattered
+   rivets), non-uniform luminance on solid blocks (`fill <= 0.94` or `std >= 12`), minimum UV
+   span `>= 24` texels unless 3D-modeled (`>= 20` triangles), and mirror-symmetric rear
+   hardware pairs (`x1 * x2 < 0`, `|x1 + x2| <= 8 cm`, size within `18%`, NCC `>= 0.72`)
+   removed.
+3. **Maker logo & wordmark exclusion:** every candidate is compared against the car's
+   `ForzaUI.logo(make)` plus its transparent-gap-separated horizontal/vertical symbol and
+   wordmark bands (alpha/Sobel/grayscale NCC `>= 0.46` rejected) and against clean-stroke
+   silhouettes of `make` tokens (including right-82% sub-crops for `[icon] MAKER` badges;
+   rejected when `mk_sim >= 0.29` and `mk_sim >= mod_sim + 0.12`, with `make` words excluded
+   from `model` matches so `"1999 LOTUS ELISE SPORT"` still rejects standalone `LOTUS`).
+   Unverified single-letter fragments (`w < 6 cm`, `aspect < 2.2`, `mod_sim < 0.45`) are
+   dropped before rear pairing.
+4. **Zone priority & compositing:**
+   - *Tier 1 — rear off-center* (`nz > 0.35`, `z > 0.5`, `|x| >= 0.10`): primary model
+     badge zone; when both `rear_left` and `rear_right` survive at similar height
+     (`|dy| <= 20 cm`) and combined aspect `<= 9.0`, they are composited left-to-right
+     (e.g. `FOCUS ST`, `CIVIC Si`, `C 63 ///AMG`, `SLS ///AMG`, `300 SEL 6.3`).
+   - *Tier 2 — rear center* (`|x| < 0.10`): accepted only when model-verified (`mod_sim >=
+     0.44`; overrides off-center when `>= 0.48` and `+0.15` above off-center, e.g. `MR2`
+     over `GT`, `240SX` over `SE`).
+   - *Tier 3 — side fender / rear* (`|nx| > 0.65`): accepted only when strongly
+     model-verified (`mod_sim >= 0.46`, rejecting coachbuilder `pininfarina`/`Bertone`/`Zagato`
+     and engine badges while keeping `S 2000`, `NSX-R`, `PUNTO`, `CODATRONCA`).
+5. **DSF `vehicles_font` styling & fallback:** Forza's `emblem` shader gets its metallic
+   brightness from environment cubemap reflection (`CubeScale`, `decals.py`), so dark
+   monochrome emblems (`chroma_p90 < 28` and `lum_p90 < 145` or `lum_p50 < 90`, e.g.
+   `DeLorean`, `countach`, `TRANSIT`, `GT3`, `GTO`) are lifted to vanilla's vertical studio
+   chrome profile (`230 -> 174`, preserving internal relief/3D bevels); dim coloured emblems
+   (`max-channel value p90 < 190`) scale toward `220` (`<= 2.4x`) preserving hue without
+   clipping saturated reds/blues. Final glyphs
+   fit aspect-preserving into `EMBLEM_PLATE_BOX = (98, 34)` (`dsfcar.image_limits`). Cars
+   matching a vanilla stock plate keep their vanilla stock plate; cars without a clean
+   emblem script (and offline/Web Builder builds without cached `.carbin`/`nodamage.xds`)
+   use the model label described below when the source UI font is available.
+
+**Original 721-car emblem survey (49 vanilla-matched + 672 non-vanilla cars):**
+
+Production `gui_assets._collect_emblem_plates` extracts **289 / 672 (43.0%)** non-vanilla
+cars as authentic Forza model-script nameplates and falls back cleanly to `_text_plate` on
+**383 / 672 (57.0%)** (49 exact vanilla-matched cars keep their stock plates untouched).
+Diagnostic tier breakdown across the 672 non-vanilla cars (prior to the final adjacent-chrome
+Y-baseline guard that cleanly added 3 hybrid badges):
+
+| Bucket (672 non-vanilla cars) | Cars | Share |
+| --- | ---: | ---: |
+| Extracted — rear off-center single (`rear_one`) | 208 | 31.0% |
+| Extracted — rear left + right combined (`rear_both_combined`) | 42 | 6.3% |
+| Extracted — rear left + right single pick (`rear_both_one`) | 24 | 3.6% |
+| Extracted — model-verified side (`side_verified`) | 7 | 1.0% |
+| Extracted — model-verified rear center (`rear_center` / override) | 5 | 0.7% |
+| **Production extracted Forza model scripts (final)** | **289** | **43.0%** |
+| **Production fallback to `_text_plate` (final)** | **383** | **57.0%** |
+
+On the 49 vanilla/Forza ground-truth pairs (which retain their vanilla plates in production),
+17/49 extracted a Forza script (all 17 authentic: 16 exact model scripts like `370Z`,
+`Cygnet`, `RAPIDE`, `V12 Vantage`, `TT RS`, `DeLorean`, `Challenger R/T`, `HORNET`,
+`F1 McLaren`, plus Cadillac's `V` crest on `CAD_CTSV_09`), with zero maker logos, zero
+coachbuilder badges, and zero hardware false positives. Every one of the 286 non-vanilla
+extracted scripts was visually reviewed on contact sheets (`~268/286` clean authentic scripts;
+~18 residual misses from framed maker wordmarks/keyhole proximity/trim-only badges such as
+`ALF_Montreal_70`, `FIA_Coupe_00`, `GMC_Typhoon_93`, `HUM_H1Alpha_06`, `JOS_JT1_10`,
+`KEN_T440_12`, `NIS_Fairlady432Z_69`, `NIS_Micra_11`, `TOY_CelicaSSI_03`, `SUB_WRXSTi_05`).
+
+### Nameplate transport (#139, confirmed-static)
+
+The [follow-up inventory](https://github.com/xob0t/driversf-forza/issues/139#issuecomment-8099268103)
+counts the 141 distinct `vehicleStats.Model` codes, including artwork lost by grouping
+on 128 maker/model names. For example, Camaro SS codes 108 and 109 measure 98 × 31 and
+98 × 19. Of those 141 FNTD rectangles, 28 exceed 98 px wide and 18 exceed 34 px high.
+The maxima are 100 × 47. Their top thirds are brighter than their bottoms on 83 plates,
+equal on 20 and darker on 38. These measurements give no universal chrome ramp.
+
+In the 721-car build at `1425322e`, every one of the 289 selected scripts had a
+`plate.png` byte-identical to generated text. Even the dimensions differed on 283.
+`dsfcar` re-rendered unique model strings. Then `car_gui` shared one glyph per string.
+Among the 289 selections, 63 cars share 25 model names (22 groups with differing
+dimensions), including GTO and INTEGRA TYPE-R across makers.
+
+Resolve each full model under its DSF maker (including unambiguous normalized matches),
+then use the existing extracted script or text. A name override skips extraction.
+The picture and HUD take the same RGBA image. Before parallel packaging starts,
+`gui/nameplates.zip` records the final PNG, source and SHA-256 per car, including on
+picture cache hits and builds without pack reuse. Old builds without this snapshot
+resolve from available source data. The package fingerprint includes source and PNG
+digest. Format 1 adds optional `source.plate_source` (`vanilla`, `emblem`, `text`).
+Only vanilla copies may use the original 100 × 47 bounds. The installer retains their
+stock codes and offsets. Other plates share a `ModelGlyph` only for identical model
+text and PNG bytes, while `ModelName` can still share a string ID. Family-only stock
+matches (nine Corvettes) no longer displace resolved plates. Legacy archives keep
+their family fallback. The one-byte HUD can still use families under code pressure.
+
+### Source UI model labels (#139, confirmed-static)
+
+For both Xbox games, read the matching `.fbf` objects and `.bgf` elements,
+slides and tracks in `media/UI.zip` with `formats.anark`. The UIContract property
+`0xacd04674` has the low 24 bits of `h24("TEXT_CAR_MODEL")`. It identifies the
+model even when the scene author named the text node `TEXT_2`.
+
+* FM4 `scenes/ui4/245_c_cal_giftcar` binds this field to `TECT_CAR_MODEL`,
+  object 10, element 9 at BGF `0x851`. The FBF specifies
+  `d_helvetica77-condensed bold`, size 40 and tracking 0. BGF TextColor is
+  (47,47,47,255) but Opacity is 0. Both INTRO and IDLE enable the element
+  and override **only EndTime**, to 15676. Neither element 9 nor its parent
+  CAR_INFO (6) has an opacity track. The 520–1000 ms fade to 100 on element
+  **10** belongs to object **11**, WAIT_SPINNER. No visible colour follows
+  from that animation alone.
+* FM4 `104_c_car_details` binds the same field to `TITLE_BAR_LOGO.TEXT_2`
+  (object 138, element 93, BGF `0x346a`, sample “Gallardo Superleggera”).
+  FBF `d bold` and the gift-car face both map to D in `fontmap.xml`.
+  Size 34, tracking 0, TextColor (255,255,255,255), Opacity 100. LOGO ON,
+  LOGO OFF and TIME_TRIAL all enable it, with no colour or opacity override.
+  Independent check in `108_c_buy_carselect`, same binding, object 1749
+  (BGF `0xf98d`), identical face, size, tracking and opaque white.
+* FH1 `104_c_car_details`, object 27 `Text_CAR_MODEL`, element 17 at
+  BGF `0x1acc`, is active on Slide1. Face `horizon_a` maps to A, size 16,
+  tracking 0, TextColor (233,233,233,255), Opacity 100. No opacity track.
+* FH4 `media/UI.zip`, `Resources/Anthem/Shared_CarSelect.xaml`, style
+  `A_Style_FZTextBlock_CarSelectCarousel_MainTitle` converts DisplayName with
+  `A_StringToUpper`. Its base `A_Style_TextBlock_CarSelect_Car` sets Horizon_A,
+  size 34 and `A_Color_CarSelect_ItemTitle`. The inherited Heading and
+  HorizonA styles in `Global_TextStyles.xaml` add no tracking or skew.
+  The carousel supplies the uppercase full model and face. Its dark
+  `#FF3C3C3C` title (Global_Theme_Default.xaml:276) sits on a light
+  `#AAE6E6E6` banner (Shared_CarSelect.xaml:269–283).
+* For the dark DSF plate cell use FH4's light foreground. In
+  `Scenes/Anthem/A_PostRaceCarReward.xaml:24–28,122–124`, CarNameText
+  uses `A_StringToUpper` and `A_Style_FZTextBlock_CarName`, based on
+  HorizonA with `A_Color_SubHeader_Text`. In `Resources/Anthem/Global_Colors.xaml`
+  this resolves to **#FFFFFFFF** (line 112), identical to both HUD text
+  colours (117–118). Only the foreground comes from the reward screen.
+  Its inline `A_Style_FZRun_CarReward_MODEL` can switch to Horizon_B (30–32).
+  The separate NameLine layout in `A_CarSelectCarInfoLabel.xaml` uses a
+  −7° skew and a model-dependent TrackingAdjust.
+
+Check on the recovered DSF backdrop (`backdrop-v3-filled.rgba`): the
+34-row plate band centred at (20 + 99/2, 147 + 25) has median RGB (16,16,16).
+Using WCAG relative sRGB luminance for opaque pixels, the old carousel grey
+gives 1.72:1 contrast there and white gives 19.03:1. On a representative
+RGB (28,28,28) HUD background the corresponding ratios are 1.54:1 and
+17.04:1. These ratios check the source choice. They do not set the colour.
+
+The dashboard cache copies of FM4 `d_vector_aa.dt` and FH1 `a_vector_aa.dt`
+matched their disc `media/UI/Fonts.zip` members byte for byte. Read that cache
+first, then the selected game discs. The 295 / 237 glyphs have respective
+ascender, descender and units per em (879, −250, 1000) / (1115, −372, 991).
+Use em advances and header space widths 0.187 / 0.1826438, as in
+`Font::MeasureChar` (FM4 `0x823555bc..0x82355820`). The Xbox directory maps
+characters to individual glyphs. The FM4 VS `0x82216220` and PS
+`0x82215f00/0x822166c8` encode position with |x| and fill where
+`(u² − v) × sign(x) ≤ 0`. Use the dashboard rasterizer's 4 × 4 coverage.
+
+FH4 reads `Horizon_A.vfont` and `.vfont0` from `ui/Fonts.zip` next to the
+supplied cars directory. The 242 glyphs include a 0.201171875 em space.
+After the 28-byte glyph records at +196, each of the 845 little-endian
+`<IIf` records adds a signed em adjustment before the second character.
+Use the VS `0x5b0fbc0` and PS `0x56c9970` from
+[the gauge study](fh4-digital-gauges.md), including coarse 2 × 2 quad
+derivatives and alpha compositing. The synthetic curved-glyph test checks
+the batched result against `fh4_gauges._vfont_coverage`.
+
+Fit the ink bounds of the full single line, including quadratic extrema
+and excluding external AA fins. One uniform scale cancels the source font
+size, and centring cancels the common baseline and x origin. Keep the
+existing 98 × 34 package limit (`dsfcar.image_limits`). Both atlas writers
+use x offset (99 − width) div 2 and round(25 − height / 2) for y.
+`font_virtual.cpp` rejects sizes above `kCell − 1` (98) on either axis.
+Exact vanilla matches and selected physical emblems keep priority. Missing
+files or a missing character send the whole name to the marked stroke fallback.
+
+Resolve UI text before the picture cache lookup. A text plate's dimensions
+and RGBA digest distinguish it from the former literal `"text"` picture key.
+Both glyph planners distinguish different faces for the same model by image
+bytes. Packages retain `source.plate_source = "text"` and the PNG digest
+in the reuse fingerprint. The FH4 builder marks the image as a plate before
+composing the picture. Without this tag `glyph_y` used the maker badge
+offset (99 − height), placing the 759 FH4 labels 57–72 pixels below their
+HUD positions. The same placement now applies to the offline fallback.
+No font data is distributed.
+
+**Roster check.** Use the 721-car build's `dngvehicles.json` for source game
+and `gui-assets.json` for the earlier plate source. Resolve all names again
+with `car_texts` since 49 vanilla and nine family matches have localization
+IDs in that report. For FH4 use the 759 player specifications from
+`fh4 stock` (English string tables). Request UI lettering even for cars that
+keep existing artwork, and check every result for nonzero coverage, partial
+alpha and package bounds. Distinct characters include space.
+
+| Source | Characters covered | Nonempty UI renders | Stroke → UI | Missing glyphs | Still stroke |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FM4 | 45/45 | 551/551 | 309 | 0 | 0 |
+| FH1 | 44/44 | 170/170 | 74 | 0 | 0 |
+| FH4 | 54/54 | 759/759 | 759 | 0 | 0 |
+
+The 383 Xbox text fallbacks matched the direct UI renders byte for byte
+through `_source_plates`. The 49 stock and 289 emblem choices stay in place.
+In `out/139/verified/coverage.json`, all 1,480 renders have partial alpha
+and at least 240 nontransparent pixels. The single-line fit leaves 11
+labels only four pixels tall (2 FM4, 1 FH1, 8 FH4). Long names such as
+`ACU_66_JHARX02a_09` and `CHE_CORVETTEGSC_10` can be difficult to read
+at native size. Coverage does not establish in-game legibility.
+
+### Model artwork sources still to verify (#139)
+
+No complete raster model-logo set surfaced in the UI inventories.
+Physical badge swatches bind `mfr_model` on 415 FH4 cars
+and `mfr_trimlevel` on 304. These are leads for extraction.
+Review of all 289 Xbox selections identified 181 recognizable models, 86 partial
+or ambiguous and 22 non-identifying, plus at least 65 recognizable scripts among
+the 383 text fallbacks. Transport preserves these existing choices.
 
 ### Names from Forza's string tables (confirmed-static)
 
-`src/dsfforza/formats/forza_strings.py` decodes the games' LSB2 string tables
-(`media/stringtables/EN.zip`; `LOC.zip` holds id placeholders) and resolves
-gamedb's "_&N" references: N = table hash << 16 | string hash, a 16-bit
-rotate-left-7 xor hash of the lower-cased table name and string id. All 176
-FH1 and 400 FM4 `Data_Car.DisplayName` values resolve: "370Z", "M5",
-"Skyline GT-R V-Spec", "Shelby GT500" (family "Mustang"), "LF-A", "WRX STI"
-(family "Impreza"), "Challenger SRT8 392". `car_texts` uses DisplayName,
-List_CarMake and List_FamilyModel, from the car's game, else the other game,
-else the media-name guess; `--name MEDIA=TEXT` still overrides.
+`src/dsfforza/formats/forza_strings.py` decodes `media/stringtables/EN.zip` (`LSB2`) and
+resolves gamedb `"_&N"` references via `N = (table_hash << 16) | string_hash` (16-bit
+rotate-left-7 xor hash of lower-cased names). Resolves all 176 FH1 and 400 FM4
+`Data_Car.DisplayName` entries (`car_texts` reads `DisplayName`, `List_CarMake`,
+`List_FamilyModel`; `--name MEDIA=TEXT` overrides).
 
-## Garage card emblem: Forza logo for added cars (dsfcars.asi [hud] card_emblem)
+## Scaling to a few hundred cars
 
-**What the "SF" disc is (confirmed-runtime).** The garage vehicles screen
-(GUI_FrontEnd.fchunk, MmDk menu engine; screen object vtable 0x00E27394, car
-list FUN_007113A0) has 20 cards. Card N is a set of scene objects whose
-names are in the SDF string pool: `Spr3D.Spr<N>` (picture), `Spr3D.unlocked<N>`
-(the disc), `Spr3D.uPlayIcon<N>`, `Spr3D.lockIconSprite<N>`,
-`Spr3D.itemWPicon<N>`, `Txt3D.vehicle_title<N>`, `Txt3D.vehicle_field_date<N>`,
-`Spr3D.browserPanelBG<N>_*`. The disc is `Spr3D.unlocked<N>`, a
-`MmDk::CObjectSprite3D` (vtable 0x00E8CC54, RTTI) with one resource slot at
-object +0x104 (vfunc +0x94 get, +0xA0 raw set; FUN_00AB3800
-`SetResource(slot, entry, flag)` is the full setter). Its resource is the same
-registry entry for all 20 cards: a sprite resource of Driver's
-`CResSprite` subclass (vtable 0x00E28570, factory 0x006CACE0; base
-`MmDk::CResSprite` 0x00E849AC) whose UVs (4 float pairs at resource +0x30)
-are 0.4727..0.6738 x 0.0078..0.2930, i.e. texels 242..345 x 2..75 of the
-card icon atlas, texture `20125a7f761d9d2c` in GUI_FrontEnd.fchunk (512 x 256
-uncompressed BGRA, TEXC at file offset 0x75EB50; it also holds the uPlay,
-star, lock and WP icons and the challenge-type hexagons). Logged in run
-`host-20261023-081745`: `card resource entry 2A3C8B28 kind 1 ... uv 0.4727,0.0078
-0.6738,0.0078 0.4727,0.2930 0.6738,0.2930` for cards 1 to 6.
+### Pictures: one SPOI each and `#540`
 
-**How it is chosen (confirmed-static).** Not by the car: the car list writes
-only per-card variables and lists the menu script reads. Per car it stores
-`itemState_<N>` (FUN_00ACBE20 variable lookup; 1 locked, 3 unlocked, 4
-unlocked with the take-a-ride bit, write at 0x007118A5), `item_lockedList`,
-`item_priceList`, `item_purchasedList` and `item_newList` (FUN_00ABD5B0 list
-set), the title and status text, and the picture (`Header_Sprite_<NN>`, a
-kind-1 sprite resource whose texture slot it points at the gui.sp picture's
-UID); then it broadcasts `itemStateChanged`. The script shows or hides the
-disc per state. The record's UPlay/UniqueKey bytes are not read here.
-So one sprite resource and one atlas texture serve every card, and neither
-can change for added cars alone; the card's sprite object has to get another
-resource.
+`gui.sp` holds 923 vanilla root entries vs the vanilla reader's 1100 cap (177 free). With
+`dsfcars.asi [archive]` (`max_entries = 16384`, `spool_lists = 1`), `gui_assets --root-limit
+16384` and `car_gui` (`GUI_ROOT_LIMIT = 16384`) give every picture its own SPOI (SSLP IDs
+and root indices are `u16`).
 
-**Engine calls used (confirmed-static, used in game).**
+**Shared SPOIs crash the garage (confirmed-runtime, `#540`):** packing multiple TEXCs into
+one SPOI exhausts graphics pool 19 (`"GUI Image large"`, `.data` `0x00FD25D0` / `0x00FD2678`:
+`0x80` SYS range nodes across 10 slots = 12 nodes and 1,632 bytes per slot; 3 nodes go to
+slot setup, each TEXC takes 2 render objects of `0x28`/`0x40` bytes in `FUN_00BBA890`, so a
+slot holds at most `(12 - 3) // 2 = 4` textures). On the 10th object,
+`ResourceIndexPool_Acquire` (`0x00BB47D0`) pops an empty free-node list and dereferences
+NULL at `0x00BB47EC`. Observed on both 5-per-SPOI (721 packages) and 3-per-SPOI (360
+packages, because a slot can receive multiple loads of a shared item) when entering the
+garage or at free-roam start after `writeProfile` unlocks cars (`0x0059B0B0`/`0x0059B0F0`).
+Fix: strictly one SPOI per picture; excess pictures without `--root-limit` raise `ValueError`.
+
+**SPOL cap (confirmed-runtime):** vanilla caps SSIC `SPOL` at 1100 items (past 177 added
+pictures, every garage card shows a lock icon). `dsfcars.asi [archive] spool_lists` lifts
+the cap (`asi.md`, "Spool item lists").
+
+### One-byte glyph budget (without plugin)
+
+Without `dsfcars.asi [hud]`, `Manufacturer`/`Model` format via `"%c"` into 2-byte buffers
+(`FUN_006C40C0`), capping the code space at 44 usable codes (or 72 with `--control-codes`).
+`plan_glyphs` reuses vanilla maker badges (`dsf_make`) and model plates, shares identical
+art for a name, falls back to `List_FamilyModel`, ranks by car count, and assigns blank
+glyphs (or space 32) to the rest. On 453 cars, 44 codes leave 49 blank badges and 293 blank
+plates — hence `--wide-glyphs` + `[hud]` below.
+
+### Unlimited badges and plates
+
+`dsfcars.asi [hud]` (`tools/asi/src/mod_hud.cpp`; confirmed-static and confirmed-runtime).
+
+**How the HUD reads a badge (confirmed-static):** every screen calls vehicle-data manager
+vtable `+0x134` (`0x00E189F0` -> `FUN_006C63D0(&id, record, flag)`), reading `getVehicleStats`
+via `FUN_005E8210` (int) / `FUN_005E85E0` (string) and filling a `0x100`-byte record in
+`FUN_006C40C0` (sole caller `0x006C6855`: `+0x90 char[2]` Manufacturer, `+0x92 char[2]`
+Model, `+0x94` model ID), then passes `+0x90`/`+0x92` to narrow `SetText` (vtable `+0xBC`)
+across 5 screens:
+
+| Screen | Elements | SetText calls (badge, plate) |
+| --- | --- | --- |
+| driving HUD (`vehicle_brand`/`vehicle_model`, bound `0x006D678C`) | `[esi+0x47E0]`, `[esi+0x47E4]` | `0x006D4EA0`, `0x006D4EB8` |
+| Shift HUD (`iShift_Stats_*`) | `[esi+edi*4+0x7EC/0x7F4]` | `0x006CFBDD`, `0x006CFBF6` |
+| second HUD panel | `[esi+edi*4+0x48B8/0x48C0]` | `0x006DBADD`, `0x006DBAF6` |
+| garage shop (`GarageShop_VehicleName`/`ModelName`) | `edi`, `ebx` | `0x0070E361`, `0x0070E373` |
+| vehicle panel (`vehicle_brand`/`vehicle_model`) | `ebp`, `[esp+0x34]` | `0x00711687`, `0x0071169F` |
+
+**Font & text element internals (confirmed-static):** `FNTD` (`FUN_00729550`) supports
+multiple pages (`+0x20` table `{u64 uid, u32 w, u32 h}`, all sized from page 0; glyph `+0x12`
+is page index at `0x0072541A`, texture via `FUN_00729530`). Glyph lookup (`FUN_00729440`) is
+binary search on `u16` code. Font manager at `[0x00FE7228]+0x724` holds up to 10 font
+pointers (`+0x08`, count `+0x30`; font `+0x00` id `0x6FFB8415`, `+0x04` count, `+0x20`
+records). HUD text element (vtable `0x00E84B3C`) stores narrow `char` bytes (`+0x34` buffer,
+`+0x30` capacity; `+0xBC` `0x00ADC1D0`, `+0xB8` `0x00ADC230`), so it cannot hold raw UTF-16
+codes and plate buffers are too short for `"ID:9xxxxx"`.
+
+**Patch (`mod_hud.cpp`):** `vehicleStats` adds `ManufacturerGlyph`/`ModelGlyph` (`0x100..0xD7FF`,
+stored on extra FNTD pages via `--wide-glyphs`; ~800 plates + 60 badges fit in 4 pages of
+1024 x 652, ~2.5 MB DXT5). Each hooked element receives one of 12 1-byte slot codes
+(`HUD_SLOT_CODES`: 1..8, 14..17; LRU-reused), whose FNTD glyph record is rewritten on the
+fly from the 16-bit glyph's record before calling `SetText` (with an empty-string refresh
+when changed):
+
+| VA | Original bytes | New | Why |
+| --- | --- | --- | --- |
+| `0x006C6855` | `E8 66 D8 FF FF` (`call FUN_006C40C0`) | `call ctor_stub` | read `ManufacturerGlyph`/`ModelGlyph`/`GarageEmblem` via `FUN_005E8210`, store by model ID, `jmp FUN_006C40C0` |
+| `0x006D4EA0` | `8B 92 BC 00 00 00 8D 84 24 98 00 00 00 50 FF D2` | `lea eax,[esp+0x98]; push eax; call hud_badge; nop x3` | driving HUD badge |
+| `0x006D4EB8` | `8B 80 BC 00 00 00 8D 94 24 9A 00 00 00 52 FF D0` | `lea eax,[esp+0x9A]; push eax; call hud_plate; nop x3` | driving HUD plate |
+| `0x006CFBDD` | `8B 80 BC 00 00 00 8D 94 24 9C 00 00 00 52 FF D0` | `lea eax,[esp+0x9C]; push eax; call hud_badge` | Shift HUD badge |
+| `0x006CFBF6` | `8B 92 BC 00 00 00 8D 84 24 9E 00 00 00 50 FF D2` | `lea eax,[esp+0x9E]; push eax; call hud_plate` | Shift HUD plate |
+| `0x006DBADD` | `8B 80 BC 00 00 00 8D 94 24 9C 00 00 00 52 FF D0` | `lea eax,[esp+0x9C]; push eax; call hud_badge` | HUD panel badge |
+| `0x006DBAF6` | `8B 92 BC 00 00 00 8D 84 24 9E 00 00 00 50 FF D2` | `lea eax,[esp+0x9E]; push eax; call hud_plate` | HUD panel plate |
+| `0x0070E361` | `8B 90 BC 00 00 00 8D 8C 24 B0 00 00 00 51 8B CF FF D2` | `lea eax,[esp+0xB0]; push eax; mov ecx,edi; call hud_badge; nop x3` | garage shop badge |
+| `0x0070E373` | `8D 8C 24 B2 00 00 00 51 EB 3C` | `jmp stub; nop x5` -> `hud_plate`, `jmp 0x0070E3C5` | garage shop plate |
+| `0x00711687` | `8B 92 BC 00 00 00 8D 84 24 DC 00 00 00 50 8B CD FF D2` | `lea eax,[esp+0xDC]; push eax; mov ecx,ebp; call hud_badge; nop x3` | vehicle panel badge |
+| `0x0071169F` | `8B 80 BC 00 00 00 8D 94 24 DE 00 00 00 52 FF D0` | `lea eax,[esp+0xDE]; push eax; call hud_plate` | vehicle panel plate |
+
+**Blank-text checks (confirmed-static & runtime):** the renderer drops strings whose bytes OR
+to `<= 0x20` (control/space characters) at two sites, and narrow layout (`FUN_00726320`)
+tabs on 9 and breaks lines on 10..13 (hence slots 1..8, 14..17):
+
+| VA | Function | Check |
+| --- | --- | --- |
+| `0x007216BE` | `FUN_007215E0` (`0x007215E0`, text setup, vtable `0x00E28BD8`; resolves `"ID:n"` via `FUN_00835250` / `FUN_008352B0`) | `or dl,al`; `cmp dl,0x20; ja +2; xor ecx,ecx` |
+| `0x0072487A` | `FUN_00724850`, text key `{text, wide, length, hash}` | same; `FUN_00721F80` skips draw if length `< 2` |
+
+`mod_hud.cpp` (`textlen_init`) patches both to preserve length 1 for `kSlotCodes` (and keeps
+space `32` blank). Confirmed-runtime on driving HUD and garage vehicle panel across pages 1–2.
+
+### Maker list logos
+
+The garage maker list (`FUN_006C6940`, `ManufacturerLogoReferenceList`) displays each
+group's 1-byte `Manufacturer` character, leaving 36 of 92 makers blank or wrong under the
+44-code 1-byte budget.
+
+**Fix (`dsfcars.asi [garage]` + `[hud]` + `gui_assets`):**
+
+- `gui_assets --wide-glyphs` writes one UTF-16 string per 16-bit badge into every
+  `Locale/<lang>/global.fchunk` at ID `GLYPH_STRING_BASE` (`900000`) + code = `chr(code)`.
+- `dsfcars.asi [garage]` intercepts the badge set at `0x006C6AE2` (`FUN_00ACE110`) via
+  `menu_set_badge`: if the group's first car has a `ManufacturerGlyph`, it supplies
+  `"ID:<900000+code>"` (verified in the string table via `FUN_008352B0` on `[0x0124A794]`).
+  Works on both vanilla external list elements (`FUN_00ACE220`) and grown 64-byte elements
+  (and `[garage]` grows the four 40-entry `menusmaster.sp` lists to `max_groups`, fixing the
+  41st-maker NULL crash at `0x00ACE11F`).
+- Missing FH1 logos fall back to FM4 DVD 1 `Media/UI/Textures.zip` (e.g. Renault), then
+  chrome text badges (`maker_badge`, e.g. `BUS`, `KENWORTH`). Confirmed-runtime: 92/92
+  maker groups show their own logo.
+
+### Missing hud.lua fallback (`#98`)
+
+Previously, if a build lacked `hud.lua` (e.g. when `ForzaUI` hard-coded the FH1 ISO path and
+failed on FM4-only builds), `register.lua` picked the closest-year same-make vanilla car's
+plate (`pairs()` order), showing `"SHELBY GT500"` on a Ford Ka. Fixed by: (1) `register.lua`
+never borrows another model's plate (uses blank `32` when `hud.lua` is absent or `Picture1`
+mismatches `dsfforza_<media>`); (2) `gui_assets` discovers discs by title from `--iso`
+(`forza_roster.game_discs`); (3) installer refuses builds with missing/mismatched GUI files.
+
+## Garage card emblem
+
+`dsfcars.asi [hud] card_emblem` replaces the vanilla `"SF"` disc on garage cards (and the
+`"SF"` crest on the car selection confirmation popup, `#920`) with the car's game emblem for
+cars with `GarageEmblem = 1..12` (`#918`).
+
+**What the "SF" disc is (confirmed-static & runtime):** on the garage vehicles screen
+(`GUI_FrontEnd.fchunk` / Story `Install/menusmaster.sp`, screen vtable `0x00E27394`, car list
+`FUN_007113A0`, 20 cards), card `N`'s disc is `Spr3D.unlocked<N>` (`MmDk::CObjectSprite3D`,
+vtable `0x00E8CC54`, resource slot at `+0x104`, full setter `FUN_00AB3800`). All 20 cards
+share one `CResSprite` resource (vtable `0x00E28570`, factory `0x006CACE0`; base
+`MmDk::CResSprite` `0x00E849AC`), UVs (`+0x30`) `0.4727..0.6738 x 0.0078..0.2930` = texels
+`242..345 x 2..75` of atlas `20125a7f761d9d2c` in `GUI_FrontEnd.fchunk` / `menusmaster.sp`
+(512 x 256, TEXC at `0x75EB50` in `GUI_FrontEnd.fchunk`). The car list writes `itemState_<N>`
+(`FUN_00ACBE20`, `0x007118A5`) and lists (`FUN_00ABD5B0`) plus `Header_Sprite_<NN>`; the menu
+script toggles visibility per state. Both the maker-list page and the card-browser page hold
+separate `Spr3D.unlocked<N>` objects, and the challenge browser reuses the same card objects
+and `Header_Sprite_01..20`. Note `Install/menusmaster.sp` only declares `Header_Sprite_01..20`
+(unlike `GUI_FrontEnd.fchunk`'s `01..30`), so multi-emblem support cannot rely on extra sprite
+resources beyond `Header_Sprite_20`.
+
+**Per-game emblem extraction & ISO artwork survey (`#918`, `#928`):**
+
+Both Forza discs were surveyed across `media/ui/textures/Horizon.zip`, `media/ui/Textures.zip`
+(FH1), and `Media/UI/Textures.zip` (FM4 DVD 1; DVD 2 has no UI zip) to pair matched high-res
+official full-title lockups (swoosh + title wordmark):
+
+- **FH1** (read from FH1's disc only — FM4's disc holds FM4 art at the same fallback paths):
+  1. `media/ui/textures/Horizon.zip` -> `E3/E3LargeLogo.xds` (`1000 x 300` DXT5, cropped
+     `878 x 249` — official `[FM] | FORZA / HORIZON` ribbon lockup with no E3 text; 3.8x
+     higher resolution per axis than `Forza_Logo_PhotoMode.xds`, chosen primary).
+  2. `media/ui/textures/Horizon.zip` -> `Logos/BigshotWatermark.xds` (`560 x 200`, cropped
+     `507 x 144`, identical lockup at medium resolution; fallback 1).
+  3. `media/ui/Textures.zip` -> `UI4/Common/Forza_Logo_PhotoMode.xds` (`256 x 71` RGBA,
+     cropped `230 x 67`; fallback 2).
+  4. `media/ui/Textures.zip` -> `UI4/DynamicLoading/Footer_HorizonLogo.xds` (`256 x 64` DXT5,
+     cropped `219 x 62`; fallback 3).
+- **FM4** (and fallback default):
+  1. `Media/UI/Textures.zip` -> `UI4/Logos/Forza/FM4_Logo.xds` (`410 x 193` uncompressed
+     32-bit RGBA `k_8_8_8_8`, complete official `FM` swoosh + `FORZA MOTORSPORT | 4`
+     full-title lockup pairing with FH1's full-title lockup; chosen primary).
+  2. `Media/UI/Textures.zip` -> `UI4/Splash/FM_Splash_Logo.xds` (`503 x 292` RGBA, identical
+     `410 x 193` cropped mark; fallback 1).
+  3. `UI4/Common/Forza_Logo3.xds` (`320 x 153` DXT5, swoosh-only mark present on both FM4
+     and FH1 discs; fallback 2 when FM4 disc is absent).
+
+**Cache-only builds and FH4 (#1321, confirmed-static and checked offline)**
+
+The 2026-12-27 playtest had five distinct `emblem.dds` payloads across 1,201 cars.
+The ocean build had car extractions and databases but no disc images, UI archives
+or extracted title marks. `port_batch` passes an empty ISO list in cache-only
+mode. Both UI readers returned no artwork, so 374 FM4 and 63 FH1 packages stored
+chrome text. The other two FM4 and three FH1 packages matched the original logos.
+
+Run `uv run dsff game_data prepare` with the original discs and include
+`out/db/fm4_emblem.xds` (372,788 bytes) and `out/db/fh1_emblem.xds` (393,268 bytes)
+alongside the databases when copying inputs to a cache-only builder. These are
+the CRC-checked original members listed first above. `ForzaUI` reads each when
+its disc is absent, through the same XDS decoder. A missing mark gets a warning
+during cache-only preparation. DDS generation fails if no artwork source remains.
+Only standalone logo previews retain the text fallback.
+
+FH4's 759 packages held a `512 x 256` legacy canvas with just `103 x 73` texels
+for the logo. The hires `Anthem.zip` supplies `Icons/Anthem-Logo-Vert.swatchbin`
+at `696 x 536`. Encoding the shared tile directly skips that reduction and
+`font_virtual.cpp`'s subsequent bilinear enlargement. `hud.hires_emblem` selects
+the runtime path. Older plugins get a compatibility canvas from `car_gui`, so
+packages can keep their existing requirements.
+
+In `out/1321`, disc and cache-only tile bytes matched for both Xbox titles with
+and without the native accelerator. All three tiles passed `dsfcar.validate`
+in repacked playtest cars. The `car_gui` simulation copied all 73 DXT5 block rows
+of each tile unchanged into mip 0 of a 12-level atlas. Substituting those payloads
+by title across the playtest changes 1,196 cars and leaves three slots.
+
+**Unified style derived from vanilla `CARD_SF_BOX` (`#928`, confirmed-static):** measuring
+the vanilla `"SF"` disc in `GUI_FrontEnd.fchunk` (UID `20125a7f761d9d2c`, `512 x 256`
+uncompressed `A8R8G8B8`, `CARD_SF_BOX = (242, 2, 345, 75)` = `103 x 73` px): bright ink
+(`alpha >= 128`, `lum >= 60`) occupies `(6, 3)..(95, 66)` (`89 x 63` px, margins L=6, R=8,
+T=3, B=7), surrounded by a dark drop-shadow halo (`alpha >= 12`, `lum < 40`) in
+`(4, 1)..(99, 70)` (`lum p50 = 19.6`, `alpha p90 = 214/255 = 0.839`, offset `~(+1, +1)` px,
+Gaussian `sigma ~ 1.5` px at 1x) that separates light silver/white lettering from the yellow
+garage card backdrop. `forza_emblem_tile()` applies one shared pipeline at 4x (`412 x 292`
+tile) to FM4, FH1 and FH4: fit the RGBA mark with premultiplied-alpha area/bilinear resampling
+into `EMBLEM_PAD_X = 24`, `EMBLEM_PAD_Y = 20` (matching vanilla's ~6 px horizontal / ~5 px
+vertical margins at 4x, keeping all 4 tile edges at `alpha == 0`), and composite a black
+separable Gaussian drop shadow (`EMBLEM_SHADOW_OFFSET = (4, 4)`, `EMBLEM_SHADOW_SIGMA = 6.0`,
+`EMBLEM_SHADOW_OPACITY = 214 / 255`) behind the mark.
+
+**High-resolution `2048 x 1024` 12-slot mipmapped atlas (`#918`, `#928`, confirmed-static &
+runtime):** `CObjectSprite3D::Draw` (`0x00B41A20`) stores `this` (`Spr3D.unlocked<N>`) at
+`res + 4` (`0x00B41ADE` via `0x00ABC910`) and calls `res->vtable[0xB8]`
+(`MmDk::CResSprite::vfunc_B8` `0x00ADAD90`) at `0x00B41BC4` (`8B 90 B8 00 00 00 FF D2`).
+`vfunc_B8` has no quad cache: every frame it reads `res + 0x30` (four normalized `[0..1]` UV
+pairs) into a local stack quad and submits immediately via `renderer->vtable[0x78]`.
+
+Confirmed-static `Driver.exe` 1.04 findings enabling `2048 x 1024` with full mipmaps:
+
+- **Texture-quality mip cap bypass (`0x00BC3EB0`, called by `0x00BB06E0` with `max_dim =
+  0x1000`):** at `0x00BC3FB3`, `cmp width, 0x800; jae 0xbc3fe5` skips the graphics quality
+  mip-stripping loop (`[0x00FD2580+8]`) whenever `width >= 2048` (`2048 x 1024` always uploads
+  full mip 0 regardless of Low/Medium/High texture quality, whereas `1024 x 512` gets top
+  mips stripped on lower settings).
+- **Full mipmap upload & trilinear UI sampling (`0x00BC00E0`, `0x00BC3D20`, `0x00BAF8F0`):**
+  `TEXC` DDS with `dwFlags = 0xA1007` (`DDSD_MIPMAPCOUNT`), `dwMipMapCount = 12`,
+  `dwCaps = 0x401008` uploads all 12 mip levels (`2,796,240` B payload + `128` B header =
+  `2,796,368` B). `media/SfxSprite.fchunk` MACO 11 (`00122c4d4ae89025`, bound by
+  `0x007159C0` for both `CObjectSprite3D` and `CResSprite::vfunc_B4`) sets
+  `ss_mipmaplodbias = 0.0`, and `0x00BAF8F0` sets `D3DSAMP_MAG/MIN/MIPFILTER = LINEAR (2)`
+  (trilinear), so `2048 x 1024` renders crisp on the `441 x 309` confirmation popup and clean
+  without shimmer on small garage cards.
+- **No 2.5 MiB `Fonts.fchunk` `DRSP[0]` cap (`0x008FC910`/`0x008FC980`):** sizes above
+  `0x280000` dynamically call `_aligned_malloc` (`0x00C2E9D7`) at `0x016DA7D4`.
+- **Logical sprite size preservation (`0x006CC640` -> `0x00AC6370` -> `0x00B42100`):**
+  `SetTexture` overwrites `slot + 0x0C` / `+0x10` with the bound D3D9 texture's pixel size
+  (`2048 x 1024`), which `CObjectSprite3D::SetResource` (`0x00B42100`) reads as the card
+  quad's 3D sprite size. `mod_hud.cpp`'s `spare_entry()` therefore restores `slot + 0x0C` /
+  `+0x10` back to the vanilla SF slot's logical size (`512 x 256`) immediately after
+  `SetTexture`, keeping every card badge's on-screen size identical to vanilla while sampling
+  4x texels per axis.
+
+Up to 12 emblems are packed into one `FORZA_LOGO_UID` (`f012ef7ef05a2e2d`) `2048 x 1024`
+12-mip DXT5 atlas on the same normalized 12-slot grid (`EMBLEM_SLOTS`, scaled 4x: slot tile
+`412 x 292` = `103 x 73` DXT5 blocks at `4 * (242 + dx, 2 + dy)` = block origin
+`(242 + dx, 2 + dy)` with `36 x 28` px transparent gutters so mips 0..4 never bleed across
+slots). New packages store only the single `412 x 292` 1-mip DXT5 tile (`120,432` B raw,
+deflated to 13,699 / 16,519 / 21,954 bytes for FH1 / FM4 / FH4 inside `.dsfcar`).
+`font_virtual.cpp` (`hud.hires_emblem`) copies
+`412 x 292` DXT5 blocks directly into mip 0 without recompression (and bilinearly 4x-upscales
+legacy `512 x 256` packages for 100% backward compatibility) and builds premultiplied-alpha
+mips 1..11 at load time. Slot 1 (`GarageEmblem = 1`) stays at `CARD_SF_BOX` UVs;
+`sprite3d_draw` wraps `0x00B41BC4`, swaps `res + 0x30` to `g_slot_uv[emblem - 1]` for cards
+with `emblem >= 2`, and restores slot 1 UVs immediately after draw so `owns_spare()` stays
+invariant.
+
+**Confirmation screen emblem (`#920`, confirmed-static & runtime):** clicking a car in the
+Garage opens `afterBuyPopUp` (`"DRIVE THIS VEHICLE?"`, `0x0070F310` after buying, `0x0070F660`
+for an owned car; `0x00710630` opens the same page for garages). Its large `"SF"` crest is not
+a sprite but a 2D vector mesh object `"garage_logo"` (`MmDk::CObjectMesh2D`, vtable
+`0x00E8C35C`, resource `garage_logo.gck.rimodel`, `Install/menusmaster.sp` `MODL[21]` /
+`DRSP[25]`, local vertices `x in [-220.29, +220.79]` `w = 441.08`, `y in [-151.52, +157.27]`
+Y-up -> `[-157.27, +151.52]` Y-down `h = 308.79`, aspect `1.428` matching `CARD_SF_BOX`
+`1.411`). `CObjectMesh2D::Draw` (`0x00B35750`) stores `this` at `mesh_res + 4` and calls
+`mesh_res->vtable[0xF4]` (`GameMesh2D::vfunc_F4` `0x0071A7F0`) at `0x00B35840`
+(`8B 90 F4 00 00 00 FF D2`) with `(CMatrix2D* mat, ctx, color, flag)`. Wrapping the three
+`AfterBuyPopUp` `screen->GetMenu()` (`0x006CC930`) calls records the selected car's emblem slot
+(clearing it for vanilla cars, abilities, challenges, and garages) and locates `garage_logo` on
+`afterBuyPopUp` / `afterBuyPopUp_noSelection`; `mesh2d_draw` at `0x00B35840` shifts a copy of
+`mat` (`MmDk::CMatrix2D`, 36 bytes per `FUN_0071D160`/`FUN_00ADBE70`) to `(-220.29, -157.27)`
+and calls stateless `MmDk::CResSprite::vfunc_B4` (`0x00ADAFE0` -> renderer `+0x74` `0x00718C60`
+-> `0x00718B40`) on `g_spare_res` with `g_slot_uv[emblem - 1]`, skipping the vanilla SF mesh.
+
+**Card ownership (`#67`):** card `N`'s disc sits on card `N`'s top-right corner, which in
+the fanned stack visually overlaps card `N+1`'s left edge. Verified across 428 shots
+(`dsff emblem_check`, Chevrolet 46, Ford 49, GMC 8): every disc matches its owning card.
+
+**Engine calls used:**
 
 | VA | Call | Use |
 | --- | --- | --- |
-| 0x00ABED70 | thiscall `page->Find("Spr3D.unlocked1", -1)` | the card object in one menu page (the vehicles screen's own page is screen +8, FUN_006CC9F0; the plugin asks every page) |
-| `[[[screen+4]+8]+0x280]` vtable +0x14 | thiscall `registry->Find(name, kind, -1)` | resources; kind 1 = sprite, 2 = text; returns an entry, resource at entry +0x1C, kind at +0x14 |
-| 0x00ADA7F0 | fastcall `(resource) -> texture slot` | slot +0x30 u64 UID (a resolved handle with bit 63 set once bound), +0x0C/+0x10 texture size |
-| 0x006CC6F0 | thiscall `slot->Set(lo, hi)` | release (FUN_00BAEA80), set, bind (FUN_006CC640); the picture update uses it |
-| 0x00BAC620 | thiscall `(engine+0xC)->Find(lo, hi, info)` | is a texture UID loaded |
-| 0x00AB3800 | thiscall `object->SetResource(slot, entry, flag)` | re-point the disc sprite |
+| `0x00ABED70` | `page->Find("Spr3D.unlocked1", -1)` | locate card sprite across all menu pages (screen's own page is `screen + 8`, `FUN_006CC9F0`; all pages at `[[screen+4]+8]`, `+0x1B4`/`+0x1B0`, as `FUN_00AB83C0`) |
+| `[[[screen+4]+8]+0x280]` vtable `+0x14` | `registry->Find(name, kind, -1)` | look up sprite/text resources (`entry +0x1C`) |
+| `0x00ADA7F0` | `fastcall (resource) -> texture slot` | slot `+0x30` u64 UID, `+0x0C`/`+0x10` size |
+| `0x006CC6F0` | `slot->Set(lo, hi)` | release (`FUN_00BAEA80`), set, bind (`FUN_006CC640`) |
+| `0x00BAC620` | `(engine+0xC)->Find(lo, hi, info)` | check if texture UID is resident |
+| `0x00AB3800` | `object->SetResource(slot, entry, flag)` | re-point disc sprite (size follows bound texture via `FUN_00B42100`/`FUN_00B2D630`) |
+| `0x006CC930`, `0x006C9E30`, `0x00AB83C0` | `screen->GetMenu()`, `controller->FindScreen()`, `menu->FindPage()` | read selected card index on `CategorySelect_Vehicles` (`+0x26C`) and locate `garage_logo` on `afterBuyPopUp` (`#920`) |
+| `0x00ADAFE0` | `MmDk::CResSprite::vfunc_B4(mat, w, h, ctx, color)` | stateless 2D quad draw for `afterBuyPopUp` emblem (`#920`) |
 
-The sprite takes its size from the bound texture (FUN_00B42100, vfunc
-+0x58, `FUN_00B2D630(w, h)` from the texture slot), the UVs pick the part
-shown. In game a 100 x 72 logo with full UVs drew at about a fifth of the
-disc's size (run `host-20261023-082918`), a 512 x 256 one with full UVs
-several times too big (run `host-20261023-083922`). So the replacement copies
-both: a 512 x 256 texture laid out like the atlas and the SF resource's UVs.
-
-**Two pages, and the challenge browser (confirmed-runtime).** Each card's
-disc exists twice: the maker list page and the card browser page (Enter on
-a maker) each hold their own `Spr3D.unlocked<N>` (run `host-20261023-094324`
-logs two objects per card; re-pointing only the first left SF discs in the
-browser, run `-091416` menu-08). The challenge browser shows its challenges
-with the same card objects and the same `Header_Sprite_01..20` picture
-resources (run `-094324` menu-19: challenge cards wore the Forza logos left
-by the last car list).
-
-**Which card a disc belongs to (confirmed-runtime).** Card N's disc sits on
-card N's top right corner. In the fanned row that corner lies over the left
-part of card N+1's picture, so a disc reads as if it were the next card's.
-It isn't:
-
-- The last card of a group has its disc with no card behind it. In run
-  `vm-20261026-120559`, CHEVROLET's car 46, the vanilla Corvette ZR1, shows SF
-  there (menu-56).
-- The first card has nothing at its top left (menu-11).
-- ABARTH (run `host-20261023-100401`) has three cards and three discs, the
-  front one on the front card's corner.
-
-`img/garage-emblem-card-ownership.jpg` marks the cards and their discs. The
-vanilla game draws the same SF disc on every card, so this only shows once a
-row mixes the two. A disc that seems one card off is the previous card's.
-
-**The patch (`tools/asi/src/mod_hud.cpp`, part of [hud], `card_emblem=1`).**
+**Patch (`mod_hud.cpp`):**
 
 | VA | Original | New | Why |
 | --- | --- | --- | --- |
-| 0x007118A5 | `8B 91 F8 00 00 00 89 3A` (`mov edx,[ecx+0xF8]; mov [edx],edi`: itemState_N) | `E8 <card_stub> 90 90 90` | per car of the list: `card_emblem(screen=esi, id=[esp+0x18], card=ebp, cars=[esp+0x28])` under `pushfd/pushad` (a `je` follows), then the two original moves |
-| 0x0070D72A, 0x0070D3BF | `E8 rel32` (call FUN_00ADA7F0) | `call slot_stub_challenges` | challenge browser fill and picture update: every disc back to the SF resource, spare's UVs back |
-| 0x00711537, 0x00711354 | same | `call slot_stub_cars` | the car list's picture fill and update: if the resource is the spare, its UVs go back |
+| `0x007118A5` | `8B 91 F8 00 00 00 89 3A` | `E8 <card_stub> 90 90 90` | per card: `card_emblem(screen=esi, id=[esp+0x18], card=ebp, cars=[esp+0x28])` under `pushfd/pushad` |
+| `0x00B41BC4` | `8B 90 B8 00 00 00 FF D2` | `E8 <sprite3d_draw> 90 90 90` | per-card UV slot swap on `g_spare_res` for `GarageEmblem = 2..12` (`#918`) |
+| `0x00B35840` | `8B 90 F4 00 00 00 FF D2` | `E8 <mesh2d_draw> 90 90 90` | replace `afterBuyPopUp`'s `garage_logo` SF mesh with selected car's emblem quad (`#920`) |
+| `0x0070F31E`, `0x0070F68E`, `0x00710636` | `E8 rel32` (`FUN_006CC930`) | `call popup_menu_{buy,owned,garage}` | track active `afterBuyPopUp` vehicle emblem slot (clear on vanilla / ability / challenge / garage, `#920`) |
+| `0x0070D72A`, `0x0070D3BF` | `E8 rel32` (`FUN_00ADA7F0`) | `call slot_stub_challenges` | challenge browser fill/update: restore all discs to SF and spare UVs |
+| `0x00711537`, `0x00711354` | same | `call slot_stub_cars` | car list picture fill/update: restore spare UVs if reached |
 
-`card_emblem`: the ctor hook (0x006C6855) also reads the optional
-vehicleStats field `GarageEmblem` (1 = Forza logo). For such a car, in a
-maker group of fewer than 20 cars, or one of 20 or more that the `[garage]`
-module shows 19 cards at a time (`asi.md`, "Maker groups past 20 cars"; mod_hud
-asks `garage_card_limit()`), the spare sprite resource
-`Header_Sprite_20` (card 20's picture slot, unused then) gets the SF
-resource's UVs and texture `f012ef7ef05a2e2d`, once per list fill, and card
-N's `Spr3D.unlocked<N>` in every menu page (menu = `[[screen+4]+8]`, pages
-`[menu+0x1B4]`, count `[menu+0x1B0]`, as FUN_00AB83C0 walks them) is pointed at
-it (`SetResource(0, spare, flag kept)`). Every other car gets its disc's
-original resource back. The spare's own UVs are saved and restored when a
-group of 20 cars shown on 20 cards (only without the window, `[garage]
-max_cars=20`) needs card 20 or a picture site reaches it. Leaving the
-vehicles screen puts the SF resource back on the discs by itself (seen as
-resource sets at the exit in run `-095535`, by a probe hook on
-CObjectSprite3D's raw resource set that the final build no longer has); entering it again refills the
-list and the hook re-applies. Cars without
-the field, every vanilla car, keep the vanilla resource; a game without the
-plugin ignores the field. All site bytes are checked first (all or
-nothing); game calls run under `__try`, a fault turns the feature off and
-is logged.
+Because groups of 20+ cars use a 19-card scroll window (`asi.md`, `#66`/`#76`),
+`Header_Sprite_20` is spare: once per list fill it gets the SF UVs and texture
+`FORZA_LOGO_UID` = `f012ef7ef05a2e2d` (`2048 x 1024` 12-mip DXT5 atlas holding up to 12
+emblems, packed at runtime by `font_virtual.cpp` from per-package `412 x 292` or legacy
+`512 x 256` `emblem.dds` files, `#510`/`#918`/`#928`), with its slot's logical size restored
+to `512 x 256` so card sprites stay vanilla-sized; added cards' `Spr3D.unlocked<N>` across
+every page point to it while vanilla cards keep the SF resource.
 
-**Data (`src/dsfforza/game/gui_assets.py`).** `build` writes `GarageEmblem = 1` into every
-hud.lua entry and always writes Fonts.fchunk, now with one more TEXC in the
-vehicles_font package (`add_glyphs(..., textures=)`; MDID lists it, FNTD
-doesn't): `FORZA_LOGO_UID` = `f012ef7ef05a2e2d`, 512 x 256 DXT5, FH1's
-`UI4/Common/forza_logo3.xds` (the orange and silver logo with alpha) fitted
-into `CARD_SF_BOX` (242, 2, 345, 75), transparent elsewhere
-(`forza_emblem_image`, preview `garage_emblem.png`). `add_textures` (since removed) added it to
-an existing Fonts.fchunk copy (how `out/emblem/td3/Fonts.fchunk` was made from
-out/testdrive3's). The font package is always loaded, so the texture is
-resident before the garage opens. Car packages (#510): every package carries
-the same texture (`emblem.dds`, `emblem_texture`), and `car_gui` adds it
-to its Fonts.fchunk copy the same way (car-packages.md, "The garage card
-emblem is in each package").
+**Confirmed-runtime (headless VM, `#918`, `#920`, `#928`):**
+- `#918` + `#920` baseline: run `vm1-20261222-040125` (`1280 x 720`, 512 x 256 atlas) with
+  `FIA_595_68@fh1` and `FIA_131AbarthStradale_80@fm4` alongside the two vanilla Abarths in
+  Maker #1 (`ABARTH 4/4 OWNED`).
+- `#928` hi-res virtual package mode: runs `vm1-20261222-141015` (`1280 x 720`) and
+  `vm1-20261222-140325` (`1600 x 900`) with zero `dsfcars\generated\` files (`font_virtual.cpp`
+  assembling `412 x 292` per-package `emblem.dds` tiles into the `2048 x 1024` 12-mip DXT5
+  `FORZA_LOGO_UID` atlas, `mod_hud.cpp` binding `2048 x 1024` and restoring logical slot size
+  `512 x 256`). `menu-02.png` and `menu-09.png` show FH1 `FORZA HORIZON`, vanilla `SF`, and
+  FM4 `FORZA MOTORSPORT | 4` simultaneously at matching card size with vanilla-derived drop
+  shadows; `menu-03.png`, `menu-06.png`, and `menu-10.png` confirm razor-sharp `"DRIVE THIS
+  VEHICLE?"` confirmation emblems for FH1, untouched vanilla `SF`, and FM4 (`0` crashes).
+- `#928` legacy backward compatibility: run `vm1-20261222-141317` (`1280 x 720`) confirms
+  existing legacy `512 x 256` `emblem.dds` packages upscale cleanly into the `2048 x 1024`
+  12-mip virtual atlas (`0` crashes).
 
-**In game (out/testdrive3, IDs 1 to 40, plugin with [garage] off; with it on: Open 9).**
-Final build, run `host-20261023-100401` (confirmed-runtime; crops in
-`img/garage-emblem-run-100401.png` and `img/garage-emblem-abarth-mixed.png`):
-FORZA group (12 added cars): Forza logo on every card, in the maker list
-(menu-01) and the card browser (menu-08). ABARTH (vanilla 695 SS Assetto
-Corse, added 500 Esseesse ID 16, vanilla 500): SF, Forza, SF in both views
-(menu-02, menu-13). ALFA ROMEO (vanilla 159 Ti, added MiTo ID 40): SF, Forza
-(menu-03). AMC (vanilla Pacer only): SF (menu-04). Challenge browser: SF on
-every card, log "challenge browser: 20 card discs back to the SF resource"
-(menu-19). Back to VEHICLES: Forza logos again (menu-23, -24). No crash, no
-fault logged. The logo sits exactly where and as large as the disc (same
-texture size, same UVs). Test inputs: `out/emblem/td3/Fonts.fchunk`
-(out/testdrive3's plus the emblem texture, `add_textures`),
-`out/emblem/td3/hud.lua` (testdrive3's plus `GarageEmblem = 1`), the plugin
-with `[garage] enabled=0` (`out/emblem/asi/`).
+## Garage names and HUD vertical alignment
 
-## Fixes after the first test drive (out/testdrive, 40 cars)
+- **Garage names:** plain `ManufacturerName`/`ModelName` strings don't render in the garage;
+  `gui_assets` assigns IDs from `700000` (above vanilla `36190..249144`) into each installed
+  `Locale/<lang>/global.fchunk` (`add_strings`).
+- **HUD glyph alignment:** vanilla maker badges sit on the cell bottom (`y_offset + h = 99`),
+  while model plates centre at `y = 25` (`y_offset = 25 - h/2`). Bottom-aligning plates
+  placed them ~60 px too low over the boost bar; `glyph_y` now matches both conventions.
 
-**Garage names (user: "imported cars missing names").** Plain-text
-`ManufacturerName`/`ModelName` ("BMW", "M5") don't render; the game wants
-"ID:n" string IDs. `build` now gives every plain maker and model name a new
-ID from 700000 up (vanilla IDs run 36190 to 249144) and writes a copy of each
-installed language's `Locale/<lang>/global.fchunk` (`add_strings`: SLRC
-{byte offset, id} rows stay sorted by id, SLRS gets the UTF-16 text, SLRH
-its count; the package is appended and its root row retargeted, vanilla bytes
-unchanged; only English is installed here, other languages get the English
-text). hud.lua then points at "ID:7000xx". Checked offline: all 4537 vanilla
-strings read back unchanged and every hud.lua ID resolves.
+## Fitted-rule audit
 
-**HUD glyphs too low (user: badge/plate "on top of the health bar").** Vanilla
-glyphs have two vertical conventions: maker badges sit on the cell's bottom
-(y offset + h = 99, about 56 x 56), model nameplates are centred near the
-top (y offset = 25 - h / 2; median 97 x 21, up to 47 high). The first
-ported glyphs were all bottom-aligned, so new nameplates sat about 60 units
-low, over the boost bar (`img/r8-m5-hud-badge.png` shows it too). Now
-plates are centred on y = 25 and at most 98 x 34 (two lines below 18 px),
-badges 58 wide and bottom-aligned (`glyph_y`, `BADGE_SIZE`; since the
-fitted-rule audit `BADGE_BOX`, 98 x 56, "Badge glyphs" below). The font atlas
-still grows below row 500 (to 652 for this set); vanilla glyph records are
-unchanged.
+Audit of every rule, constant and threshold in `game/gui_assets.py`, `game/car_render.py`
+(picture path) and `build/car_gui.py` (`uv run dsff gui_assets layout`). Classes: **derived**,
+**choice**, **fitted**, **unknown**, **tooling**. (`render_compare` shading terms are
+audited separately in `render-compare.md`.)
 
-Vanilla sources: with `tools/install.ps1` having replaced the game's gui.sp
-and Fonts.fchunk, `gui_assets` now reads the originals from
-`<game>/dsfcars-backup/` (`vanilla_file`).
+### Picture layout
 
-## Fitted-rule audit (2026-11-05)
-
-Every rule, constant and threshold of the garage picture, badge, plate and name
-code (`game/gui_assets.py`, the picture path of `game/car_render.py`,
-`build/car_gui.py`), classed as AGENTS.md asks: **derived** (a vanilla picture
-or glyph measured, the game's code or data, Forza's own assets), **choice**
-(among Forza's evidence by a property measured over the roster), **fitted**
-(by eye, matched to vanilla's distribution, a per-car exception), **unknown**,
-**tooling**. The measurements below: `uv run dsff gui_assets layout`.
-
-### Picture layout (confirmed-static)
-
-Every vanilla garage picture shows its car's own `vehicles_font` badge and
-plate glyphs (vehicleStats `Manufacturer` and `Model` of the car whose
-`Picture1` it is) at 1:1, each placed in its 99 x 99 cell as the font places
-it (the glyph record's x and y offsets). Found by matching each glyph's opaque
-pixels (alpha over 200) against the picture at every position of the left strip
-(RMS of the RGB difference, 0 to 255):
+Confirmed-static: matching every vanilla car's `vehicles_font` badge and plate glyph (alpha
+`> 200`) against all 142 vanilla garage pictures (best scale 1.0 on every picture):
 
 | | Matched (RMS < 30) | Cell top-left, median | 10th to 90th percentile |
 | --- | ---: | --- | --- |
-| badge | 121 of 142 | (20, 51) | x 18 to 22, y 43 to 53 |
-| plate | 118 of 142 | (20, 147) | x 18 to 23, y 139 to 151 |
+| badge | 121 of 142 | `(20, 51)` | x 18..22, y 43..53 |
+| plate | 118 of 142 | `(20, 147)` | x 18..23, y 139..151 |
 
-The error at the best position is 3 to 25 (both sides are DXT5). Tried at
-scales 0.8 to 1.3, the best is 1.0 on every picture, the misses included: those
-show other art of the same size at the same place (every Cadillac badge, RMS
-48; every Dodge badge, 37; the Lamborghini badges, 30 to 32; a few plates such
-as the Chevelle SS, Hudson Hornet and Murciélago LP670-4 SV). The cells' centre
-is x 69.5; the glyphs' centres measured alone agree (badge 70.0, plate 70.5).
+The remaining ~20 show alternate art of the same size at the same cell (e.g. Cadillac,
+Dodge, Lamborghini). `compose_picture` therefore draws the car's 1:1 badge and plate glyphs
+at `BADGE_CELL = (20, 51)` and `PLATE_CELL = (20, 147)` (replacing the old fitted
+`LOGO_BOX`/`PLATE_BOX`).
 
-So `compose_picture` draws the car's badge and plate glyphs, the images the HUD
-shows with dsfcars.asi, at 1:1 in cells at `BADGE_CELL` (20, 51) and
-`PLATE_CELL` (20, 147): the vanilla badge of a maker DSF has (its glyph from the
-game's Fonts.fchunk), else `badge_glyph` of the Forza logo (or the text badge);
-the vanilla plate of a model DSF has, else `nameplate`. Before, the Forza logo
-was fitted into `LOGO_BOX` (112 x 62) and a separate 124 x 38 nameplate into
-`PLATE_BOX`, both chosen, and a ported Audi or Nissan showed the Forza logo where
-vanilla's pictures show the game's badge.
+### Badge glyphs
 
-### Badge glyphs (confirmed-static)
+Confirmed-static across the 36 vanilla badges: 19 wide badges span 95..100 px (e.g. Bentley
+98x49, Dodge 98x13, McLaren 99x14); 15 narrower badges have median height 56 px (35..72);
+all are horizontally centred (48.5..51) and bottom-aligned (20 exact, rest 1..9 px above).
+`BADGE_BOX = (98, 56)` matches 26/36 within 3 px (median error 1 px vs 37 px for the old
+58x58 square; `dsfcar.image_limits` still accepts `LEGACY_BADGE_H = 58`).
 
-The 36 vanilla badges (the vehicles_font codes vehicleStats `Manufacturer` uses):
+The 141 vanilla plates centre at `y = 25` (`PLATE_CENTRE_Y`, range 17.5..33.5) and `x = 49..53.5`;
+widths fill up to 97..100 px, heights span 8..47 px (106 one-line, 35 two-line).
+The stroke fallback's original 34 px cap and 18 px two-line
+threshold stay fitted (`TODO(fit, #139)`). Source UI labels use the existing
+package bounds without splitting the line.
 
-- 19 are 95 to 100 wide (Bentley 98 x 49, Aston Martin 98 x 45, Dodge 98 x 13,
-  McLaren 99 x 14): wide logos fill the cell's width;
-- the 15 narrower than 90 are 35 to 72 high, median 56 (Alfa Romeo 58 x 58,
-  Nissan 58 x 52, VW 56 x 56, Abarth 53 x 56, Lancia 55 x 56; Pontiac 80 x 72 and
-  Lincoln 24 x 71 are the tallest);
-- all are centred across the cell (glyph centre x 48.5 to 51); 20 sit exactly on
-  its bottom, the rest 1 to 9 px above it.
+### FH4 maker badges (#139, confirmed-static)
 
-A box of the cell's width less one (98, `add_glyphs`' limit) by 56 puts 26 of
-the 36 within 3 px of their size (median error 1 px). The old 58 x 58 square put
-8 (median 37 px: every wide badge drawn 58 wide). `BADGE_BOX` = (98, 56).
-Packages made before it carry 58 x 58 badges, which `dsfcar.image_limits` still
-accepts (`LEGACY_BADGE_H`).
+Use the player's `Data_Car` row (scene ordinal and media name) in the
+supplied SQLite export. Its `MakeID` selects `List_CarMake.ID`. The UI
+references are `IconPathLarge` and `IconPath`, independent of the localized
+display name, media prefix and DSF grouping. For example, Acura's large
+mark is `game:\Media\Stripped\RC0\L_Manu_Logo_ACU.swatchbin`. Resolve the
+member case-insensitively at the root of `media/stripped/RC0HiRes.zip`
+or `RC0.zip`, using the archive number in each reference. Prefer the
+large artwork for a selected car. In `media/UI.zip`,
+`Scenes/Anthem/A_CarSelect.xaml:550–559` binds `ManufacturerIcon` in
+`CurrentCarLargeIconBox` with the uniform, untinted style at lines 81–89.
+Try the regular artwork second, with HiRes first for each to sample the
+highest resolution before reduction to the DSF cell.
+The separate FH4 title emblem still comes from `Anthem.zip`.
 
-The 141 vanilla plates are centred on y 25 (the median of their centres; 17.5 to
-33.5) and across the cell (49 to 53.5): `PLATE_CENTRE_Y`, `glyph_y`. Their sizes
-are art, not a rule: 80 are 97 to 100 wide, and short names fill the width too
-("SLR" 98 x 8, "370Z" 98 x 18, "GT-R" 44 x 32); heights run 8 to 47; 106 have
-one line and 35 two. So `nameplate`'s 34 px cap and 18 px two-line threshold
-stay fits (`TODO(fit, #139)`).
+The Grub 1.1 bundle contains one TXCB blob. Its metadata offset, payload
+offset and size are the little-endian u32s at +28, +32 and +36. TXCH's
+u16 at +6 points from the record to its header. In that header, width
+and height are at +24 and +28, mip count at +38, transcoding at +40,
+colour profile at +48, encoding at +64 and level size at +76. The pinned
+reader's `Texture.deserialize` maps encoding 9, transcoding 0 and profile
+0 to DXGI 98 (`BC7_UNORM`, no sRGB conversion). A single level takes
+`16 × ceil(width/4) × ceil(height/4)` bytes.
 
-### Framing (measured; the rule stays a fit, #551)
+The UI supplies premultiplied RGB in byte space. On the white Acura
+large HiRes mark, 9,465 of 9,964 partial-alpha pixels have max(R,G,B)
+equal to alpha. The other 499 exceed it by at most seven byte levels
+after BC7 decoding. Edge texels include (16,16,16,16) and (48,48,48,48). Treating
+those bytes as straight would multiply white coverage twice in
+`Image.resize` and `Image.paste`. Convert Pillow `RGBa` to straight
+`RGBA` before the common Xbox `trim_logo` (alpha > 12) and `badge_glyph`
+steps. Keep the source colours, including outlines and dark ink.
 
-The vanilla pictures' cars (`vanilla_car_mask`; the left edge is behind the
-logo, so each width is the car's height times the aspect of its vanilla
-silhouette rendered from `VANILLA_CAMERA`) against the 721 pictures of the
-release build (8200cfa):
+`fh4.images` passes the same bottom-aligned glyph to the garage compositor
+and the package's `badge.png`. Without the database fields or a usable
+maker archive, the package retains the DSF group text fallback. As for
+Xbox packages, `car_gui._plan_entries` keeps vanilla `Manufacturer` codes
+and shares the first installed `badge.png` per other maker group through
+`ManufacturerGlyph`. This leaves stock HUD matches intact even when their
+garage pictures carry FH4 artwork.
 
-| | vanilla (142) | ported (721) |
-| --- | --- | --- |
-| height, median (10th to 90th percentile) | 232 (211 to 244) | 225 (201 to 230) |
-| width | 400 (336 to 459) | at most 398 |
-| right edge | 497 (487 to 503) | 498 (497 to 498) |
-| bottom edge | 242 (235 to 249) | 244 (244 to 245) |
-| top edge | 9.5 (1 to 28) | 20 (14 to 43) |
+**Roster check.** `fh4 stock --all` found 759 players in 783 archives.
+They use 125 of 126 makers across 21 RC numbers. PG has no player.
+The 499 available swatches all match the pinned reader's DX10 DDS decode
+byte for byte after the same alpha conversion and crop. All have partial
+alpha and nonempty ink. Dimensions below are source pixels.
 
-The vanilla height varies least (coefficient of variation 0.058; width 0.128,
-pixels per metre of length 0.22). `CAR_BOX` predicts 30 of the 142 heights
-within 5 px, and no box predicts most of them. Vanilla's cars look framed one by
-one; the ported ones come out about 3% smaller. `CAR_BOX` stays, marked.
+| Reference | Archive | Makers | Width | Height |
+| --- | --- | ---: | ---: | ---: |
+| IconPathLarge | HiRes | 124 | 161–760 | 33–624 |
+| IconPathLarge | Standard | 125 | 80–440 | 16–376 |
+| IconPath | HiRes | 125 | 440 | 126–376 |
+| IconPath | Standard | 125 | 220 | 184–188 |
+
+Lola's large icon is present only in standard RC1 (440 × 376). All
+759 cars now use artwork in the garage picture and package. The 125
+distinct maker PNGs span 27–98 × 8–56 and passed `dsfcar.validate` with
+synthetic vehicle payloads. The English vanilla HUD plan keeps 324 cars
+in 27 stock groups and uses the packaged badges for 435 in 99 groups.
+Land Rover and Range Rover account for the extra DSF group.
+
+Reviewed all 125 marks on the recovered DSF card at `BADGE_CELL` and
+on RGB (16,16,16) and (28,28,28) in `out/139`. No double-alpha fringes
+were visible. VUHL and Hyundai are dark on both backgrounds. The smaller
+lettering on DS Automobiles, Ascari and Tamo can also be hard to read.
+Hoonigan, RAESR, RJ Anderson and Subaru have no fully transparent pixels
+in the large source. Preserve those backgrounds and the other authored
+panels, including Maserati blue and Ultima white.
+
+### Backdrop recovery (`#552`)
+
+Confirmed-static across all 142 vanilla garage pictures in `Install/gui.sp` (`uv run dsff gui_assets backdrop --rebuild`):
+
+- **No standalone source texture:** scanned `gui.sp` (all 484 512 x 256 textures: 142 `Picture1` cars, 64 exact DDS duplicates, 9 extra Bay Bridge car cards, and unrelated UI), `GUI_FrontEnd.fchunk`, `GUI_SinglePlayer.fchunk`, `GUI_Online.fchunk`, `GUI_Permanent.fchunk`, `GUI_SplitScreen.fchunk`, `GUI_FilmDirector.fchunk`, and `menusmaster.sp` — none holds an empty garage backdrop card. Across all 135 unobstructed top-left 4 x 4 DXT5 blocks (`x = 4..64, y = 4..40`), 135 of 142 pictures are **bit-for-bit identical** (the remaining 7 have long rear tails entering that region). Across 54,419 multi-maker bit-identical DXT5 anchor pixels (`>= 5` distinct `Manufacturer` codes and `>= 10` pictures, excluding uniform `0x0000`/`0xFFFF`), the photo obeys the exact DXT5 RGB565 greyscale theorem: `|R - B| = 0` on 100.00% of pixels (`max 0`) and `|R - G| <= 8` (`RGB565_GREY_TOL = 8`, exact worst-case quantization gap between 5-bit R/B and 6-bit G).
+- **Exact panel rectangle (`PANEL = (1, 1, 470, 200)`):** all four panel edges (`x = 1`, `x = 469`, `y = 1`, `y = 199`) have `alpha >= 250` across 100.0% of all 142 pictures (one vehicle, `unlicensed_big_rig`, has 417 interior pixels `< 250`, and `y = 200` / `x = 470` are opaque only on car overhangs: 43.81% and 40.19% respectively). Replaces `(0, 0, 471, 198)`, which clipped two bottom rows, included the `x = 470` overhang column, and left a 1-px black border at `x = 0`.
+- **Derived backdrop-independent masks:**
+  - *Observable solid car pixels (`_fit_backdrop_car`):* outside `PANEL` where `alpha >= 250`; inside `PANEL` outside glyphs where either (1) the pixel violates the exact RGB565 greyscale invariant (`R != B` or `|R - G| > 8` — true neither of the monochrome backdrop nor of a black drop shadow composited over it, revealing coloured car roofs/hoods/fenders even where DXT5 anchor blocks are absent, fixing e.g. `jaguar_e_type` IoU `0.9784` and eliminating the red-hood/black-roof leaks seen on 138/722 and 102/722 ported cards under v3), or (2) on multi-maker DXT5 anchor pixels, RGB falls outside `[floor(ref * (1 - peak / 255)) - 8, ref + 8]` where `peak = 92` is `car_render.GARAGE_SHADOW`'s validated shadow opacity.
+  - *Car silhouette + shadow + DXT5 block alignment:* each car's clean exterior and rest-hub wheels (`car_render.load_silhouette`, `coverage`) fitted in `(yaw, pitch, distance, tx1, ty1, height)` across all candidate spool IDs (no early-exit IoU cutoff), dilated by `_backdrop_shadow_pad(ch)` derived from validated `car_render.GARAGE_SHADOW = (-6, 9, 2, 92, 232)` (`3 * sigma` tail `< 0.13/255 < 0.5` uint8 rounding + 1 px raster AA), and snapped to aligned 4 x 4 DXT5 blocks (`_snap_dxt5_blocks`, `DXT5_BLOCK = 4`). Vehicles whose mask falls below tooling QC gate `BACKDROP_FIT_RECALL = 0.99` on observable solid car pixels (`13/142`, e.g. `unlicensed_buggy_boxy`, `cadillac_escalade_cop`, `gmc_savana_news_van` whose `gui.sp` renders carry rollcages/lightbars/roof hardware absent from `dngvehicles.sp` kind 2) are excluded (`129/142` kept; if none passes, recovery aborts with `RuntimeError`).
+  - *Badge & plate glyphs (`_vanilla_glyph_masks`):* `vehicles_font` glyphs matched 1:1 (`121/142` badges, `118/142` plates, `RMS < 30`), dilated by 1 px for integer-match/AA tolerance and snapped to aligned 4 x 4 DXT5 blocks; unmatched alternate-art glyphs mask the matched `CELL x CELL` (`99 x 99`) cell-origin union (`_glyph_cell_fallback`: `(15, 39, 129, 156)` badge, `(10, 128, 125, 200)` plate, clipped to `PANEL` and snapped to DXT5 blocks).
+- **Coverage map across `PANEL` (469 x 199 = 93,331 px, 129/142 kept cars, ~7.8 s cold / < 10 ms warm):**
+
+| Region | Pixels | `cov == 0` (unseen) | `cov >= 1` (recovered) | `cov >= 5` | `cov >= 20` | Median obs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full `PANEL` `(1, 1, 470, 200)` | 93,331 | 27,008 (28.94%) | 66,323 (71.06%) | 54,723 (58.63%) | 43,203 (46.29%) | 13 |
+| Left (`x < 140`) | 27,661 | 0 (0.00%) | 27,661 (100.00%) | 27,629 (99.88%) | 23,421 (84.67%) | 76 |
+| Former `BACKDROP_TEXT_AREA` (`1..138, 68..190`) | 16,714 | 0 (0.00%) | 16,714 (100.00%) | 16,682 (99.81%) | 12,826 (76.74%) | 45 |
+| Right (`x >= 140`) | 65,670 | 27,008 (41.13%) | 38,662 (58.87%) | 27,094 (41.26%) | 19,782 (30.12%) | 2 |
+
+- **Observed medians & explicit unknown interior:** `BACKDROP_MIN_OBS = 1` preserves every genuine unmasked observation (`66,323` pixels, `alpha = 255`, 100.00% of `x < 140` and the former text area) as its exact pixelwise median. Monochrome purity across **all 66,323 `cov >= 1` pixels** is **100.0000%** (`|R - B| == 0`, `max 0`; `|R - G| <= 8`, `max 8`, vs 98.06% / `max 107` in v3), with zero colour or black-roof leaks (0/722 ported cards vs 138/722 red-hood and 102/722 black-roof leaks in v3). Strictly unseen interior pixels (`cov == 0`, `27,008` px — physically covered in every vanilla picture and absent from all game archives) stay explicitly transparent (`alpha = 0`, RGB `(0, 0, 0)`) in `recover_backdrop_from_masks` and cached `backdrop-v3.rgba`/`backdrop-v3.cov`/`backdrop-v3.meta.json`. Because 721 of 722 ported cards expose 10..1,834 `cov == 0` pixels around low/narrow bodies or behind glass, garage-card compositing (`vanilla_backdrop`, `fill_unknown=True`) applies parameter-free discrete Laplace continuation (`_harmonic_fill`, $\nabla^2 u = 0$, `tol = 1e-3`, zero fitted parameters) strictly on `cov == 0` without altering any `cov >= 1` pixel.
+- **Validation:**
+  - *Against 54,419 multi-maker DXT5 anchor pixels in `PANEL`:* mean max-channel error `0.1422` (`p95 = 0.0`, exact-0 `97.72%`, vs `4.65` / `11.13%` for the old synthesised fog & text blend); former text area (`15,850` px) `0.1262` (`p95 = 0.0`, exact-0 `96.00%`, vs `6.53` / `1.94%`); right of `x = 140` (`27,622` px) `0.2077` (`p95 = 0.0`, exact-0 `97.80%`, vs `4.92` / `4.08%`).
+  - *Five-fold prefix-grouped held-out validation across all 129 kept vanilla pictures* (unmasked pixels of held-out maker families vs median of the other four folds): mean max-channel MAE `0.1185` overall (`0.2930` in former text area, `0.0766` right of `x = 140`).
+
+### Framing
+
+Garage framing is authored. The camera fit above found distances of 1.07 to 2.0 car
+lengths. For #551 run `uv run python tools/re/garage_framing_heldout.py` after
+`game_data prepare`. It writes the measurements and predictions for each picture
+to `out/framing/frames.csv` and checks the full fit against `CAR_FRAME`.
+
+**Measurements.** Take one row per existing `Picture1` in vanilla `Install/gui.sp`
+(lowest spool ID for a shared picture). Measure the exclusive right and bottom
+edges and inclusive top of `vanilla_car_mask` against the filled v3 backdrop.
+Keep all 142, even the pictures rejected for backdrop recovery. In particular,
+the raised Sierra and boxy buggy score 0.7403 and 0.4500 IoU with the new framing.
+Their mismatch with the clean mesh still counts against the prediction.
+
+Use `load_silhouette` and `coverage` on the original `dngvehicles.sp`, at the
+fixed production `VANILLA_CAMERA`. No camera is optimized against the test picture.
+`_View` fits a bounding sphere to the width. A square of the same width preserves
+the projection and includes its full vertical extent. The former 1000x560 window
+cut into 24 of 142 silhouettes. All rules below get the same uncut silhouettes
+to isolate the effect of placement.
+
+The glyphs obscure the left edge. As in the original audit, implied width is
+round(height times rendered aspect). This is a proxy and its error is correlated
+with height error. Six implied left edges even fall outside the image (Audi S5,
+Cadillac Eldorado, Ford RS200, Jeep Wrangler, Lamborghini Jalpa and Miura).
+IoU instead compares the placed silhouette directly to visible picture pixels
+at `x >= FIT_LEFT`, using the same nearest-neighbour resampling as the camera fit.
+The mask includes compression and shadow residuals and can miss low-contrast edges.
+
+| Pixels | 10th percentile | Median | 90th percentile |
+| --- | ---: | ---: | ---: |
+| Height | 211 | 232 | 244 |
+| Implied width | 335.2 | 399.5 | 458.4 |
+| Right | 487 | 497 | 503 |
+| Bottom | 235.1 | 242 | 248.9 |
+| Top | 1.1 | 9.5 | 28 |
+
+**Held-out validation.** Sort the 30 distinct prefixes before the first underscore
+in `Picture1` and assign them round-robin to five folds (35, 33, 11, 43, 20 cards).
+All variants stay together, including all `unlicensed_*`. Rebuild
+`_multi_maker_dxt5_ref` from training DDS blocks alone in each fold. Measure
+training boxes using the same alpha and RGB tests restricted to outside the panel
+or known anchors. Only evaluation uses the shared v3 backdrop. On all pictures
+the anchor method differs from v3 on five heights and five right edges, with
+identical bottoms. The largest height discrepancy is 69 px on the E-Type, whose
+roof reaches a region with few shared blocks. This motivates a robust estimator.
+
+- The old box fits 398 x 230 at (498, 244). The median box fits training medians
+  of width and height against training medians of right and bottom. Median height
+  removes the width limit apart from the card. Length replaces the constant height
+  with a Theil-Sen line on the mesh extent along z.
+- Aspect fits independent Theil-Sen lines for height, right and bottom on projected
+  width/height. Each slope is the median over distinct-aspect pairs and each
+  intercept the median residual. Fit on the other four folds for every prediction.
+  The final coefficients in code use all cards, rounded to eight decimal places.
+- Clearance uses the production fit. In descending integer widths, take the first
+  placement keeping the solid car inside the card with one pixel to spare and
+  to the right of all nontransparent glyph pixels on each covered row. The font
+  glyphs in their production cells are inputs. They can differ from alternate
+  art baked into vanilla pictures. The floor shadow does not determine scale.
+  Where it overflows, area-average the shadow-only right and bottom strips into
+  the remaining card margins, preserving every pixel in the fitted body box.
+
+Each error cell gives **median/mean absolute pixels (percent within 5/10 px)**,
+pooled over the 142 predictions. IoU gives median/mean. Overlap counts silhouettes
+touching badge or plate ink.
+
+| Rule | Height | Width | Right | Bottom | Top | IoU | Overlap |
+| --- | --- | --- | --- | --- | --- | --- | ---: |
+| Old box | 12/15.13 (21.1/42.3%) | 20/28.75 (15.5/24.6%) | 5/7.08 (57.0/87.3%) | 4/4.92 (64.1/90.1%) | 11/16.24 (17.6/47.9%) | 0.7205/0.7070 | 44 |
+| Median box | 12/14.89 (20.4/43.0%) | 20/28.17 (12.0/23.9%) | 5/7.03 (56.3/89.4%) | 4/4.89 (67.6/91.5%) | 9/14.31 (25.4/56.3%) | 0.7369/0.7194 | 49 |
+| Median height | 9/11.20 (27.5/57.0%) | 16/19.92 (13.4/29.6%) | 5/7.03 (56.3/89.4%) | 4/4.89 (67.6/91.5%) | 6/8.39 (44.4/75.4%) | 0.7603/0.7447 | 76 |
+| Length | 8/9.63 (33.1/63.4%) | 14/17.25 (20.4/36.6%) | 5/7.03 (56.3/89.4%) | 4/4.89 (67.6/91.5%) | 6/7.95 (46.5/72.5%) | 0.7661/0.7461 | 77 |
+| Aspect | 6/8.27 (43.7/73.2%) | 11/14.96 (31.0/47.2%) | 5/6.68 (59.2/90.1%) | 3/4.23 (71.8/95.1%) | 5/6.80 (55.6/81.7%) | 0.7839/0.7632 | 80 |
+| Aspect + clearance | 9/14.07 (31.7/51.4%) | 16/27.34 (24.6/34.5%) | 5/6.68 (59.2/90.1%) | 3/4.23 (71.8/95.1%) | 8/13.23 (40.8/57.0%) | 0.7546/0.7349 | 0 |
+
+The unrestricted aspect fit has the lowest height error but intersects lettering
+or badges on 80 cards. With clearance, mean error falls on all five measures
+against the old box. Heights within 5 px rise from 30 to 45 and within 10 px
+from 60 to 73. The remaining spread includes hand placement, camera differences
+and mesh mismatches. No per-model correction is applied.
 
 ### The table
 
 | Rule | Where | Class | Source, or what it needs |
 | --- | --- | --- | --- |
-| 512 x 256 DXT5, no mips, the header of nissan_370z's | `PICTURE_SIZE`, `picture_dds` | derived | the vanilla pictures |
-| name hash, SPOI/SSIC/SSLP layout, one SPOI a picture | `name_hash`, `add_pictures` | derived | confirmed-static; #540 (pool 19's slots) |
-| 16384 root entries in the car manager's gui.sp | `car_gui.GUI_ROOT_LIMIT` | derived | dsfcars.asi `[archive] max_entries` |
-| texture UID shape (byte 1 0x12, byte 7 below 0x80); the other bytes, `uid_seed` | `_new_uid`, `_font_uid` | derived; tooling | upvh.md; any unused value |
-| backdrop panel (0, 0, 471, 198) | `PANEL` | derived | the vanilla pictures' opaque panel |
-| backdrop: per pixel the most common colour (5-bit bins, 27 neighbours, at least max(8, n / 5) pictures) | `vanilla_backdrop` | tooling | an estimator of vanilla's shared photo |
-| backdrop fog right of x 140, blended over 40 px | `FOG_FROM`, `FOG_BLEND` | fitted | #552: masks from the vanilla silhouettes and glyph boxes |
-| backdrop text area, a vertical blend | `BACKDROP_TEXT_AREA` | fitted | #552 |
-| car framing: fitted into (100, 14, 498, 244) by its right and bottom edges | `CAR_BOX` | fitted (right and bottom near vanilla's medians) | #551 |
-| badge and plate glyphs at 1:1 in cells at (20, 51) and (20, 147) | `BADGE_CELL`, `PLATE_CELL`, `compose_picture` | **derived (this audit)** | "Picture layout"; replaced `LOGO_BOX` and `PLATE_BOX` (fitted) |
-| logo badge box 98 x 56 | `BADGE_BOX`, `badge_glyph` | **derived (this audit)** | "Badge glyphs"; replaced the 58 square (fitted) |
-| badge on the cell's bottom, plate centred on y 25, both centred across | `glyph_y`, `add_glyphs` | derived | the vanilla glyph records |
-| cell 99; free, spare and slot codes; blank 32; wide codes from 0x100 to below 0xD800 | `CELL`, `FREE_CODES`, `SPARE_CODES`, `UNTESTED_CODES`, `HUD_SLOT_CODES`, `BLANK_CODE`, `WIDE_FIRST` | derived | the font; confirmed-static and -runtime above |
+| 512 x 256 DXT5, no mips, header of `nissan_370z` | `PICTURE_SIZE`, `picture_dds` | derived | vanilla pictures |
+| name hash, SPOI/SSIC/SSLP layout, one SPOI per picture | `name_hash`, `add_pictures` | derived | confirmed-static; `#540` (pool 19 slots) |
+| 16384 root entries in car manager's `gui.sp` | `car_gui.GUI_ROOT_LIMIT` | derived | `dsfcars.asi [archive] max_entries` |
+| texture UID shape (byte 1 `0x12`, byte 7 `< 0x80`); seed | `_new_uid`, `_font_uid` | derived; tooling | `upvh.md`; any unused value |
+| backdrop panel `(1, 1, 470, 200)` | `PANEL` | **derived (`#552`)** | 142 vanilla pictures' opaque panel edges |
+| backdrop observed recovery: pixelwise median for all `cov >= 1` unmasked observations, explicit `alpha = 0` + coverage map for `cov == 0` | `recover_backdrop_from_masks`, `vanilla_backdrop_with_coverage` | **derived (`#552`)** | "Backdrop recovery"; replaced `FOG_FROM`, `FOG_BLEND`, `BACKDROP_TEXT_AREA` |
+| backdrop mask derivation: RGB565 greyscale invariant, `GARAGE_SHADOW` support & alpha bound, 4 x 4 DXT5 block alignment, dynamic `CELL x CELL` glyph origin union | `DXT5_BLOCK`, `RGB565_GREY_TOL`, `_is_greyscale_rgb565`, `_backdrop_shadow_pad`, `_snap_dxt5_blocks`, `_glyph_cell_fallback` | **derived (`#552`)** | DXT5 RGB565 format, validated `GARAGE_SHADOW` (#550), `vehicles_font` `CELL = 99` |
+| backdrop measurement bootstrap (`_multi_maker_dxt5_ref`, `BACKDROP_FIT_RECALL = 0.99`) & compositor fallback (`_harmonic_fill` on unrecoverable `cov == 0` only) | `gui_assets.py` | tooling; choice | measurement QC; parameter-free $\nabla^2 u = 0$ continuation for pixels absent from all game archives |
+| car framing by projected aspect with glyph clearance | `CAR_FRAME`, `_picture_fit` | authored, validated | "Framing" (#551), five grouped folds |
+| badge & plate glyphs at 1:1 in cells `(20, 51)` and `(20, 147)` | `BADGE_CELL`, `PLATE_CELL`, `compose_picture` | **derived (this audit)** | "Picture layout"; replaced `LOGO_BOX`/`PLATE_BOX` |
+| logo badge box 98 x 56 | `BADGE_BOX`, `badge_glyph` | **derived (this audit)** | "Badge glyphs"; replaced 58x58 square |
+| badge on cell bottom, plate centred on y 25, both centred across | `glyph_y`, `add_glyphs` | derived | vanilla glyph records |
+| cell 99; free, spare, slot codes; blank 32; wide `0x100..0xD7FF` | `CELL`, `FREE_CODES`, `SPARE_CODES`, `UNTESTED_CODES`, `HUD_SLOT_CODES`, `BLANK_CODE`, `WIDE_FIRST` | derived | font; confirmed-static and -runtime |
 | control codes 1..31 | `CONTROL_CODES` | unknown | untested; behind `--control-codes` |
-| the one-byte code budget: family plates, by car count, blanks | `plan_glyphs` | tooling | an allocation for a game without the plugin; no value to derive |
-| plate width 98 | `nameplate` | derived | the cell; vanilla's plates fill it |
-| plate height cap 34, two lines under 18 | `nameplate` | fitted | #139 |
-| text badge height 30 | `TEXT_BADGE_H` | fitted | #139 |
-| stroke font, marks, punctuation advances | `STROKES`, `MARKS_*`, `NARROW`, `MARK_STACK` | fitted | #139: the car's own model script, or Forza's UI font |
-| chrome look: stroke 0.95, outline 0.55, italic 0.22, gradient 235 / 150 / 40, outline grey 20, blue x 1.03 | `_text_plate` | fitted | #139 |
-| folds: typographic quotes and dashes, ligatures | `CHAR_FOLD`, `TEXT_FOLD` | derived | Unicode (the characters they stand for) |
-| supersampling 3, a 76 px render height, 8 x 24 tiles | `_text_plate`, `PLATE_RENDER_H`, `PLATE_TILE` | tooling | |
-| maker logos: FH1, then FM4, then the FM4 DLC packs; folder order, aliases | `ForzaUI.logo`, `LOGO_FOLDERS`, `LOGO_ALIASES` | derived | Forza's UI textures and List_CarMake |
+| one-byte code budget: family plates, by car count, blanks | `plan_glyphs` | tooling | allocation without plugin |
+| plate width 98 | `nameplate`, `EMBLEM_PLATE_BOX` | derived | cell; vanilla plates fill it (median 97, p90 99) |
+| Forza model-script emblem extraction, maker exclusion & chrome luminance lift | `emblem_nameplate`, `_select_emblem_plate`, `_style_emblem_plate` | **derived (`#139`)** | Forza stock `emblem`/`badge`/`badge_chrome` + `nodamage.xds` (`alpha >= 128`), `ForzaUI.logo`, vanilla `vehicles_font` luminance; 721-car roster survey (289/672 non-vanilla) |
+| source UI lettering | `plate_fonts` | derived | "Source UI model labels" above, package bounds, Xbox TEXT_CAR_MODEL and FH4 carousel |
+| fallback plate height cap 34, two lines under 18 | `nameplate` | fitted | `#139` (missing UI fonts or glyphs, maker badges) |
+| text badge height 30 | `TEXT_BADGE_H` | fitted | `#139` |
+| stroke font, marks, punctuation advances | `STROKES`, `MARKS_*`, `NARROW`, `MARK_STACK` | fitted | `#139`: car script or Forza UI font |
+| chrome look: stroke 0.95, outline 0.55, italic 0.22, gradient 235/150/40, outline 20, blue x 1.03 | `_text_plate` | fitted | `#139` |
+| folds: typographic quotes/dashes, ligatures | `CHAR_FOLD`, `TEXT_FOLD` | derived | Unicode |
+| supersampling 3, 76 px render height, 8 x 24 tiles | `_text_plate`, `PLATE_RENDER_H`, `PLATE_TILE` | tooling | |
+| maker logos: FH1 -> FM4 -> FM4 DLC; folder order, aliases | `ForzaUI.logo`, `LOGO_FOLDERS`, `LOGO_ALIASES` | derived | Forza UI textures & `List_CarMake` |
 | logo trimmed at alpha 12 | `logo_image` | tooling | |
-| maker keys (SRT and Viper to DODGE, SLR to MCLAREN, Range Rover) | `MAKE_ALIASES`, `dsf_make` | derived | DSF's vehicleStats names and Forza's List_CarMake |
-| names | `car_texts` | derived | Forza's string tables |
-| new string IDs from 700000; badge strings at 900000 + code | `FIRST_STRING_ID`, `GLYPH_STRING_BASE` | tooling | free IDs above vanilla's 249144; 900000 = mod_hud.cpp's |
-| card emblem: Forza's forza_logo3 in the SF disc's rect (242, 2, 345, 75) of a 512 x 256 texture | `forza_emblem_image`, `CARD_SF_BOX` | derived | confirmed-runtime ("Garage card emblem") |
-| the emblem's 2 px margin | `forza_emblem_image` | fitted | #139 |
-| one emblem: the one most enabled packages carry | `car_gui.generate` | tooling | the plugin binds one texture |
-| picture paint: palette entry 0 | `paint_colour` | derived | #402 (Sequence 1) |
-| camera yaw 36.5, pitch 13, distance 1.3 car lengths | `VANILLA_CAMERA` | derived | fitted to 24 vanilla pictures (IoU 0.75 to 0.94) |
-| field of view (the bounding sphere fills the width) | `_View` | tooling | the picture is scaled by `CAR_BOX`; only the distance sets the perspective |
-| camera fit: grid, steps, masks (`FIT_LEFT` 135, alpha 200, difference 40), scores | `fit_camera`, `vanilla_car_mask`, `_vanilla_score` | tooling | measurement |
-| render 1000 x 560; the car's own box at alpha 250 (the shadow peaks at 0.75 x 255) | `RENDER_SIZE`, `render_car` | tooling | |
-| geometry: clean exterior, wheels on the rest hubs, interior, no blur discs | `load_scene` | derived | vehicle-model.md, wheel_clearance, #221 |
-| AO: the converter's sky term undone | `_shade` | derived | vehicle-model.md |
-| light, materials, environment, exposure, glass | `SHADING`, `ENV_*`, `SOFTBOX*`, `KEY_*`, `*_AMBIENT`, `EXPOSURE`, `GLASS_*` | fitted (vanilla's tone percentiles, "Tone") | #550 |
-| occlusion floor 0.15 and gain 1.6 | `_shade` | fitted | #550 |
-| floor shadow: alpha 0.75, footprint 0.92 / 0.95, 0.28 m | `SHADOW_ALPHA`, `_shadow` | fitted | #550 |
-| untextured colours (trim, tyre, chrome, others), the no-palette red | `_load_scene`, `DEFAULT_PAINT_SRGB` | fitted | #550 |
-| low fresnel powers raised to 2, the bias lowered to 0.05 | `picture_paint` | fitted | #550 |
-| depth biases: back faces, the cockpit's shell, behind lenses | `BACK_FACE_BIAS`, `INTERIOR_BIAS`, `INTERIOR_LENS_BIAS` | fitted | #550 |
-| the GUI copies need the vanilla vehicleStats | `require_vanilla_stats` | derived | #544 |
-
-The compare renders' terms in `car_render.py` (`dsf_shading`, `DSF_SPECULAR`,
-`PAINT_*`, `SUN_*`, `DAY_LIT`, `DARK`, the grade and tone map) belong to
-`render_compare` (research/render-compare.md) and are not part of this audit.
+| maker keys (SRT/Viper -> DODGE, SLR -> MCLAREN, Range Rover) | `MAKE_ALIASES`, `dsf_make` | derived | DSF `vehicleStats` & Forza `List_CarMake` |
+| names | `car_texts` | derived | Forza string tables |
+| new string IDs from 700000; badge strings at 900000 + code | `FIRST_STRING_ID`, `GLYPH_STRING_BASE` | tooling | free IDs above vanilla 249144; `mod_hud.cpp` |
+| card emblems: FH1 `Horizon.zip:E3/E3LargeLogo` (fallbacks `BigshotWatermark`, `Forza_Logo_PhotoMode`, `Footer_HorizonLogo`) & FM4 `FM4_Logo` (fallbacks `FM_Splash_Logo`, `Forza_Logo3`), 4x `412x292` tile packed into `2048x1024` 12-mip DXT5 atlas | `forza_emblem_logo`, `forza_emblem_tile`, `pack_emblem_atlas`, `EMBLEM_TILE_SIZE`, `EMBLEM_ATLAS_HIRES_SIZE`, `CARD_SF_BOX`, `EMBLEM_SLOTS` | **derived (`#918`, `#928`)** | Forza ISO survey; `Driver.exe` `0x00BC3FB3` (`>=2048` cap bypass), `0x00BAF8F0` trilinear, `0x00B42100` logical slot size |
+| unified emblem padding `(24, 20)` & drop shadow `offset=(4,4)`, `sigma=6.0`, `opacity=214/255` | `EMBLEM_PAD_X`, `EMBLEM_PAD_Y`, `EMBLEM_SHADOW_*` | **derived (`#928`)** | vanilla `GUI_FrontEnd.fchunk` `20125a7f761d9d2c` `CARD_SF_BOX` ink margins & dark halo measured at 4x |
+| multi-emblem deduplication (up to 12 slots, majority in slot 1) & popup `garage_logo` bounds `(-220.29, -157.27, 441.08, 308.79)` | `car_gui._select_emblems`, `mod_hud.cpp` | derived; tooling | `Install/menusmaster.sp` `MODL[21]`/`DRSP[25]`; confirmed-runtime (`#918`, `#920`) |
+| picture paint: palette entry 0 | `paint_colour` | derived | `#402` (Sequence 1) |
+| camera yaw 36.5, pitch 13, distance 1.3 car lengths | `VANILLA_CAMERA` | derived | fitted to 24 vanilla pictures (IoU 0.75..0.94) |
+| field of view (bounding sphere fills width) | `_View` | tooling | scaled by `_picture_fit`; distance sets perspective |
+| camera fit: grid, steps, masks (`FIT_LEFT` 135, alpha 200, diff 40) | `fit_camera`, `vanilla_car_mask`, `_vanilla_score` | tooling | measurement |
+| render 1000x1000; car box at alpha 250 (shadow alone peaks at 92) | `RENDER_SIZE`, `render_car` | tooling | |
+| geometry: clean exterior (with its own cabin), rest-hub wheels, no kind-1 overlay, no blur discs | `render_car`, `load_scene` | derived | `vehicle-model.md`, `cockpit.md`, `wheel_clearance`, `#221` |
+| AO (garage pictures): GPCH 26 `amb = ao`, `dir = 1 + 0.66 * (ao - 1)` | `DIRECTIONAL_OCCLUSION`, `GARAGE_STUDIO.ao_direct` | **derived (`#550`)** | SSIC `GLOBAL_Chassis(_LOD1)` `g_vDirectionalOcclusionAmount.x = 0.66` (`paint-re.md`) |
+| garage studio light, warm balance, contrast and material responses | `GARAGE_STUDIO`, `SHADING`, `ENV_*`, `SOFTBOX*`, `KEY_*`, `GLASS_TINT` | **authored, validated (`#550`)** | "Studio search" (`#550`), five grouped folds (`all` 142 and `strict` 103) |
+| occlusion floor 0.15 and gain 1.6 (`physical=True` / `render_compare` only) | `_sky_occlusion`, `_shade_physical` | fitted (compare only) | `#550` |
+| silhouette drop shadow | `GARAGE_SHADOW`, `_garage_shadow` | authored, validated | "Garage drop shadow" (#550), five grouped folds |
+| studio chrome texture (`00122b73d1fa1227`), no-palette default paint, D3D9 neutral fallback | `_build_scene`, `_studio_base`, `DEFAULT_PAINT` | **derived (`#550`)** | GPCH 20/66 chrome `tex.r`/`tex.g` (`0/142` textureless); SSIC `GLOBAL_Chassis(_LOD1)` MACO tints |
+| paint Fresnel power and bias passthrough (no floor/cap override) | `picture_paint`, `paint_colour` | **derived (`#550`)** | GPCH 26 `c44`/`c42` (`PixelShader.hlsl:337`); beats override in 5/5 strict folds |
+| depth biases (`render_compare` `interior=True` & `dsff_accel` parity only) | `BACK_FACE_BIAS`, `INTERIOR_BIAS`, `INTERIOR_LENS_BIAS` | fitted (compare only) | `#550`; `Driver.exe` 1.04 single-mask draw (`0x8a8b50`) & `D3DCULL_CW` (`0x00BBC491`) decoded |
+| GUI copies require vanilla `vehicleStats` | `require_vanilla_stats` | derived | `#544` |
+| runtime `gui.sp` SPOI (`143360` B), `Fonts.fchunk` extra pages + `FNTD` (`0x280000` `MDXN`/`DRSP[0]` split), and `"ID:n"` lookup (`0x008352B0`/`00835320`/`008353A0`) | `gui_virtual.cpp`, `font_virtual.cpp`, `mod_locale.cpp`, `car_gui.py` | derived | confirmed-static & confirmed-runtime (`vm1-20261217-184403`, `-184915`; `car-packages.md`) |
 
 ## Open
 
-1. Answered: the patched gui.sp and Fonts.fchunk load, the HUD shows the new
-   badges and nameplates and the garage the `dsfforza_*` pictures (out/testdrive
-   and testdrive3 runs above; "Fixes after the first test drive").
-2. Answered: the default `--id-policy garage` gives the first cars IDs 1..61
-   (`--first-id` only moves the high range); the garage lists them (runs above,
-   `asi.md` for unlock and save flags).
-3. Answered: a plain `ManufacturerName` groups the cars but doesn't render as
-   a label ("Fixes after the first test drive").
-4. Done: `add_strings` adds the localisation strings and the build writes
-   the `global.fchunk` copies ("Fixes after the first test drive").
-5. Answered: the slot-record version drew nothing until the renderer's two
-   blank-text checks were patched ("Why the 16-bit glyphs drew nothing").
-   With them, the driving HUD shows 16-bit badges and plates from pages 1
-   and 2 (run `vm-20261025-080159`, IDs 705, 26, 1, 400:
-   `img/hud-wide-glyphs-before-after.jpg`).
-6. Slot records are rewritten in the loaded FNTD; if an element caches the
-   glyph quad and ignores the refresh, the old glyph would stay until the
-   text changes. The empty-then-slot SetText is meant to force it. In the
-   runs above each car change showed the new car's glyphs.
-7. Answered for the vehicle panel: the card browser's side panel (sites
-   0x00711687..) shows the 16-bit plates of ported cars (run
-   `vm-20261025-083412`, CHEVROLET: "CHEVELLE SS-454", "4 CORVETTE RACING
-   C6.R"). The garage shop screen was not looked at.
-8. Garage card emblem: answered in "Garage card emblem" above. The "SF" disc
-   is the sprite object `Spr3D.unlocked<N>` of each card, one shared sprite
-   resource (UVs 242..345 x 2..75 into atlas `20125a7f761d9d2c`) shown or
-   hidden by the menu script per `itemState_<N>`; nothing per car picks it.
-   dsfcars.asi [hud] re-points it for cars with `GarageEmblem = 1` (in game:
-   run `host-20261023-100401`). A maker group of exactly 20 cars kept the SF
-   disc on all its cards (card 20 needed the spare; ASTON MARTIN, run
-   `vm-20261026-120559`, issue #66); since #66 it is shown through the
-   19-card window like a longer group and wears the emblem (run
-   `vm1-20261026-144501`, asi.md "Maker groups past 20 cars"). Still open:
-   the spare's UV restore when a 20-card group (`[garage] max_cars=20`) or
-   the challenge browser's 20th card uses Header_Sprite_20 is wired but was
-   not exercised.
-   Answered (2026-10-26): the "one card off" emblems in groups of more than
-   20 cars (CHEVROLET in run `vm-20261025-083412`, menu-20 and menu-30, and
-   the user's Volt screenshot) are not off. Each disc was read as the card's
-   whose picture it covers, but it belongs to the card before ("Which card a
-   disc belongs to" above). Read that way, those shots are right: the ported
-   Cobalt SS, Chevelle SS-454, Volt and Express 2500 van wear the Forza logo,
-   the vanilla Camaro SS, Bel Air and Volt the SF disc. The car list hook passes the card
-   index and the model the car list writes for that card (`ebp`, `[esp+0x18]`
-   from `group_car`, which already adds the window's first car), so the
-   window can't shift it. Checked in game over every position:
-   `dsff emblem_check` (asi.md, "Garage card emblem") found no disc that
-   differs from the plugin's per-card decision in 428 Right/Left shots.
-   Those shots cover CHEVROLET (46 cars) and FORD (49), each scrolled to the
-   end, past it and back past the start, and GMC (8), in runs
-   `vm-20261026-120559` and `vm1-20261026-130246`. Each decision matches the
-   car's `GarageEmblem`, except in a 20-car group (ASTON MARTIN), which then
-   kept SF (issue #66, fixed since by #76, above). That the disc reads as the
-   next card's is the vanilla layout (issue #67, closed as such).
-9. Answered: the crash with `[garage]` on (runs `host-20261023-080433`,
-   `-080858`, `-081321`) was not the emblem patch. The garage fills its maker
-   menu (FUN_006C6940) into four menu-script lists of `Install\menusmaster.sp`
-   (`ManufacturerDataList` and three more) that hold 40 entries. With the
-   plugin, register.lua gave the new makers their own groups (49), and the
-   41st maker's string set read through NULL at 0x00ACE11F (caught with
-   `[dsfcars] crash_log=1`, run `-101840`). dsfcars.asi now grows those
-   lists to `max_groups` when the menu is filled and skips a missing element
-   (asi.md, "Garage and save"). In game with the shipped ini (`max_groups=120`)
-   and this set's emblem data: 49 makers listed and the last one opened with
-   the Forza emblem (run `-103212`, `img/garage-49-makers-run-103212.png`);
-   with 600 extra test entries, 109 makers, the save side file written and
-   read back in a second session (runs `-104805`, `-105532`,
-   `img/garage-109-makers-run-104805.png`).
+1. Garage shop screen (`0x0070E361`, `0x0070E373`) wide-glyph hooks are wired like the
+   driving HUD and vehicle panel (both verified in game) but were not individually captured.
+2. Spare `Header_Sprite_20` UV restore when `[garage] max_cars=20` or the challenge
+   browser's 20th card uses `Header_Sprite_20` is wired and untested in game.
+3. A few dark Forza logos (e.g. Hennessey red, Chrysler grey) have low contrast on the black
+   maker list.

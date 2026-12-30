@@ -1,6 +1,6 @@
 # ReDSF in short: for press, creators and AI assistants
 
-State of 2026-12-29, version 0.1.5. Everything here may be checked in the repository; what is measured says so. If this page and [README.md](../README.md) differ, the newer one counts.
+State of 2026-12-30, version 0.1.6. Everything here may be checked in the repository; what is measured says so. If this page and [README.md](../README.md) differ, the newer one counts.
 
 ## One sentence
 
@@ -19,7 +19,7 @@ The engine reads the city, the 150 cars, the sounds and the music from an instal
 | Author | Refilewski, with contributions by naymapl (among them the Metal renderer for macOS) |
 | How it is made | most of the code and the texts was written by an AI, Claude, directed by the author |
 | Started | the new engine in December 2026 |
-| Latest version | 0.1.5, 2026-12-29 |
+| Latest version | 0.1.6, 2026-12-30 |
 | Price | free; donations through Ko-fi are voluntary and unlock nothing |
 | Systems | downloads for Windows and Linux, x64 and ARM64. Tried with the game: Windows x64 and one Linux x64 laptop. macOS only by building it |
 | Needs | an own copy of Driver: San Francisco for PC and a graphics card with Vulkan 1.3; ray tracing for Modern |
@@ -31,14 +31,14 @@ The engine reads the city, the 150 cars, the sounds and the music from an instal
 
 - **There:** the whole city, all 150 cars, traffic, people, police, damage, boost and ram, Shift, sounds and music, photo mode, a film editor, mods, seven languages.
 - **Missing:** missions, story, split screen, online play.
-- **Known mistakes and what nobody has tested:** [README.md](../README.md), "What is wrong and what nobody checked". Among them: the program stops at night on one reported Radeon RX 6800S; only a few graphics cards were tried.
+- **Known mistakes and what nobody has tested:** [README.md](../README.md), "What is wrong and what nobody checked". Among them: only a few graphics cards were tried.
 
 ## Numbers that may be quoted
 
 Measured on 2026-12-28 against the running game. How: [compare.md](compare.md).
 
 - Picture in Original, 24 places: mean difference per pixel 0.009 (median, where 0 is the same and 1 is black against white). Standing still; the picture in motion was not compared.
-- The same keys in both, 24 drives with 3 cars: 0.6 m apart on the way and 1.5 m at the end (medians), at most 9.9 m.
+- The same keys in both, 24 drives with 3 cars: 0.6 m apart on the way and 1.5 m at the end (medians), at most 9.9 m. Before the change of the blows in 0.1.6, not repeated since.
 - Modern, quality High, 2560 × 1440, Radeon RX 9070: 6.4 ms of the card for a frame in an empty street by day, with FSR 4.
 
 "Identical to the original" would be wrong. "Measured close to it, with known differences" is right.

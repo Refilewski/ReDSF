@@ -425,16 +425,194 @@ the spec map):
 | `vm2-20261114-155816` | both fixes + diag | standing 11 min (0 mph) | 2004 (1885) | 3, all IV (236 without a spec); 0 ambient fallbacks |
 | `vm2-20261114-161449` | both fixes + diag | driving, then the #584 Epilogue switch (`409E0517/0 validates 721 of 721`) | 2703 (2615) | 0; no fallback at all |
 
-No run with either build passed 45 spec nodes (peaks 44 to 45), so the page
-storage past 45 is verified by the native fixture only, not in game.
+None of those runs passed 45 spec nodes (peaks 44 to 45). The first
+in-game check of the extra page is under "Expanded spec pool" below.
 
 **Fix.** (1) `decide()` counts a listed model as spawnable only when `get(id)`
 returns that model's own spec, the test construction applies
 (`mod_traffic.cpp`, `spec_ready`). (2) The spec map continues past 45 in
 page storage, as ED/EF do (`vehicle_maps.cpp`, the call at `0086BE67`).
 
-**Open.** The IV spawner `007EBB20` builds its model from `get()` with no
+**Follow-up.** The IV spawner `007EBB20` builds its model from `get()` with no
 check (`007EBB72`), and asked for models whose spec was gone or not yet
 registered: 159 and 150 above, 3 births each. That is a native spawner and the
-live pool doesn't decide it; whether vanilla IVs ever do it is not checked.
+live pool doesn't decide it. See the later pool exhaustion evidence in
+`traffic.md`, "Vehicle spec manager map".
+
+### Expanded spec pool (#624, 2026-12-15)
+
+The class-0xF8 allocator blocked registration before the unpatched map
+could reach its 46th node. `vehicle_maps.cpp` now gives it one object per
+raised kind-0 slot above 45. The slot reserve, streaming caps and weights
+are unchanged. The readiness check still covers the window before UPVH
+registration. `spec_room()` reads the pool's own count and used flags, so
+it can admit a lease when only an extra object is free. For the allocator
+and registration evidence see `traffic.md`, "Vehicle spec capacity with
+raised slots".
+
+The 60-slot VM overlays used identical manager-generated DSFPOOL2 files
+(SHA256 `f124e77a6066ebb8035e829eec52b542097689ebc2fbeb86732fe3ec109ab496`).
+All 280 rows included all 721 positive package IDs. All 16 Chapter 7 rows
+(`47EB4D0E`) retained a cap of 18 and reserve of 42. With eight extra
+mission requests, the original allocator in `vm1-20261215-161550` allowed
+45 specs. Of 39 picker leases, 38 transferred. The picker released 444
+after it loaded without a spec. With the larger pool, `vm1-20261215-161150`
+reached 52 specs. All 46 picker leases transferred. Of 1,028 picker births,
+285 occurred above 45 specs, including 19 for models whose latest
+registration took place above 45.
+
+The offline replay fixture runs capture `0074B7A0` and restore `0074BA20`
+with the traffic hooks installed at the 60-slot admission boundary. The
+snapshot held 18 traffic IDs and 41 other IDs with one reference each.
+The last had two references before capture, including the picker's lease.
+Restore removed the lease, copied all 18 traffic requests and left all
+41 native references at one. An unrelated active unload (state 3) kept
+`005A79F0` from starting disk I/O during the test. This covers replay
+accounting only. It does not exercise playback in the game.
+
+### Transition queue and replay scratch bounds (2026-12-15)
+
+Three `TrafficSpooler` transition bugs were decoded (confirmed-static against
+`Driver.exe` 1.04) and fixed in `tools/asi/src/mod_traffic.cpp`:
+
+1. **Replay 50-node scratch list (`005A69B0`).** Both capture (`0074B876`) and
+   restore (`0074BA8C`) call `005A69B0` with a 50-node scratch list
+   (`(0x264 - 0xC) / 12 = 50`). It appends every positive-refcount node in
+   `+0x998`, every queued load (`op == 0`) in `+0xD94`, and the active load
+   (`state == 2`) before `capture_refs` removes our prefetch lease.
+   `lease_room()` now refuses a live-pool request once `retained + active_load +
+   queued_loads >= 50` (or `+0x9A8 >= 50`), verified in the offline replay
+   fixture.
+2. **Unload completion sentinel erasure (`005A7C62`).** At unload completion
+   (`005A7B80`, state 3), `005A7C4E` calls `005A7E90` (`find` on `+0x998`) and
+   passes the result straight to `006D2710` (`list::erase` on `+0x5A4`) without
+   checking `!= sentinel (+0x998)`. When the unloaded model has already left
+   `+0x5A4`, `006D2710` unlinks the sentinel, turning `+0x998` into a
+   sentinel-less cycle; the next replay capture (`0074B876 -> 005A69B0`) walks
+   the cycle forever and overflows the stack at `005A6A16` (reproduced live in
+   `vm1-20261215-173858` and offline in `erase-before.log`). `erase_resident`
+   at `005A7C62` skips `006D2710` when `node == list + 0x3F4` (`+0x998`).
+3. **Traffic switch while queue non-empty (`005A7A39`).** `setTrafficSettingsName`
+   (`0076FDF0`) calls `0076FB60(false)`, destroying active traffic vehicles and
+   queueing unloads in `+0x9A0` (`+0x9A8 > 0`) while `state` (`+0xDAC`) is still
+   `0`, and immediately calls `005A79F0` (`RequestTrafficVehicles`). `005A79F0`
+   only checks `state == 0` (`005A7A2F`) before calling `005A7490`, which strips
+   overlapping models from `+0x5A4` (`005A776E..005A77D4`) while their queued
+   unloads stay in `+0x9A0`. When those unloads later pop in `005A7A50`, they
+   unload models from the new traffic set and complete at `005A7C62` with no
+   `+0x5A4` node. `start_traffic_set` at `005A7A39` defers `005A7490` when
+   `+0x9A8 != 0 && +0xC8 != 0` and calls `005A6BE0` so `005A7B80 -> 005A7A50`
+   drains `+0x9A0` first and enters `005A7490` at `005A7B59`
+   (`AllTrafficVehiclesLoaded` `005A63B0` already checks `+0xC8 == 0` and stays
+   false until `005A7490` runs).
+
+**Runtime verification** (VM 1, 60 slots, 721-package overlay, probe ID 3,
+8 mission vehicles requested/released + mid-drive Epilogue and Chapter 7
+switches):
+
+| Run | Build | Switches | Outcome |
+| --- | --- | --- | --- |
+| `vm1-20261215-173858` | before | Chapter 7 → Epilogue | crashed `C0000005` at `005A6A16` (write `001B0008`, caller `0074B87B`, `ebp=639`) seconds after Epilogue switch |
+| `vm1-20261215-181532` | after | Chapter 7 → Epilogue → Chapter 7 (same script) | `stage=finished`, 0 crashes; deferred Epilogue switch (`15 models`, `18 queued ops`), 41 unique Forza models |
+| `vm1-20261215-182323` | after | Chapter 7 → Epilogue → Chapter 7 with `AllTrafficVehiclesLoaded` wait + `setTrafficOnOff(true)` | `stage=finished`, 0 crashes, 0 absent-resident erases; deferred both switches (`19` and `20` ops), both loaded in 9–10 ticks, both validated `721 of 721`, **82 unique Forza models** (66 retired) |
+
+### Film Director replay playback, scrubbing and restoration (#591, 2026-12-21)
+
+**Replay lifecycle (`Driver.exe` 1.04, confirmed-static).** `Replay::System`
+(`[Engine+0x22C]`) holds mode at `+0x4E588` (`0` off, `1` `Mode_Recording`,
+`2` `Mode_Playback`, `3` `Mode_Saving`), pause count at `+0x4E9E0`, seek
+state at `+0x4E9F4`, and embeds the `TrafficSpooler` replay proxy at
+`+0x438E4` (vtable `00E2A708`, constructor `0074B6E0` installs itself at
+`[spooler+0xE68]`, restore state at `[proxy+8]`, `0x264`-byte snapshot at
+`[proxy+0xC]`).
+
+- **Recording (`mode == 1 && pause == 0`):** `TrafficSpooler::Request`
+  (`005A78A7 -> 00754D10`) and `Release` (`005A7913 -> 00754D80`) record
+  `client=5` events (`op=1` request, `op=2` release) for non-traffic models;
+  `ApplyTrafficList` (`005A77F6 -> 00754C70`) records `op=0`; `SetForced`
+  (`005A6275 -> 00754DF0`) records `op=3`. Seek points (`0074C320 ->
+  0074B7A0`) capture `+0x330` via `005A6920`, non-traffic models via
+  `005A69B0`, and refcounts via `005A6B00` at `0074B8B6` (`capture_refs`).
+- **Entering Film Director:** reloads the world into the `"Replay"` config
+  (`flagStartingReplay` in `loadfiles.lua`), destroying the Story vehicle
+  spool object and opening a fresh `Install\dngvehicles.sp` spool object
+  before entering `Mode_Playback` (`00796153 -> 0073AA90(2)`). Ambient
+  traffic spawning (`00538291`) is disabled in playback; all traffic cars
+  are recreated from seek points (`0074DDF0 -> 0074BB80/0074BB40 -> 0074BA20`)
+  and replayed events (`00738F20 -> 00754AC0` and `VehicleClient::PlayEvent`
+  `00755194`). Exiting Film Director destroys replay vehicles (`0074AA30`),
+  exits `Mode_Playback` (`0073AA90(0)`), returns to the main menu, and
+  reloading Story constructs another fresh vehicle spool object.
+- **Playback streaming stall (`00738D20`):** shows the yellow loading spinner
+  (and holds the fade-to-black screen on seek until cleared at `007390BE`)
+  while any client's `vtable[+0x20]` (`VehicleClient` `00754FF0`:
+  `[this+0x34]`), `0074B760` (`[proxy+8] != 0 || !AllTrafficVehiclesLoaded`),
+  world spooler `0059C690`, or seek state `+0x4E9F4` is active. In
+  `VehicleClient::PlayEvent` (`00755194`, `CreateVehicle`), the game calls
+  `0074B910 -> 005A6F20(id)` (`IsRequestedOrLoaded`) and `0074B930 ->
+  005A6EA0(id)` (`IsLoaded`); when `005A6F20 && !005A6EA0`, it sets
+  `[this+0x34] = 1` (`007551CC`) and refuses to advance the event stream.
+
+**Four bugs decoded and fixed (confirmed-static):**
+
+1. **Transient lease recording vs `capture_refs` (`mod_traffic.cpp`).**
+   `capture_refs` (`0074B8B6`) excluded our prefetch lease (`refs - 1`) from
+   seek points, but `decide()`'s prefetch `Request` and `retain()` /
+   `forget()` / `release_specless()`'s lease `Release` still notified
+   `[spooler+0xE68]`, recording `op=1`/`op=2` events into the replay stream.
+   A seek point captured between prefetch and vehicle birth restored `ref=0`,
+   then played `008D1475`'s `op=1` followed by `retain()`'s `op=2`, cancelling
+   the model before `VehicleClient::CreateVehicle`. `quiet_request()` and
+   `quiet_release()` now temporarily clear `[spooler+0xE68]` around transient
+   live-pool lease calls while leaving real vehicle `008D1475`/`008D4F8A`
+   events recorded normally.
+2. **Replay restore `+0x9A0` 50-node overflow (`mod_traffic.cpp`, `0074BA20`).**
+   `DoRestore` (`0074BA20`) unloads every currently positive non-traffic
+   model and requests every disjoint saved model in one pass into `+0x9A0`
+   (50 inline 20-byte nodes at `+0x9AC..+0xD94`, no bounds check in
+   `0083B170`; node 51 overwrites sentinel `+0xD94` and `+0xD9C..+0xDAC`).
+   At 60 slots with live-pool rotation, `ops_now + cur_positive +
+   disjoint_saved` can exceed 50 (up to ~70). `restore()` (moved to
+   `g_guard_sites`) now pre-drains disjoint current models via
+   `quiet_release` while keeping queued ops `<= 50`, kicks `005A6BE0`, and
+   sets `[proxy+8] = 1` so `0074BB40` (`UpdateRestore`) waits for `0074B9D0`
+   (spooler idle) and re-enters `0074BA20` safely.
+3. **`TrafficSpooler::IsRequestedOrLoaded` sentinel bug (`mod_traffic.cpp`,
+   `005A6F9C`).** `005A6F20` (only called from `007551B4 -> 0074B910`) walks
+   `+0x9A0` with sentinel `edx` (`+0xD94`), then at `005A6F9C` executes
+   `cmp eax, esi` (`3B C6`, comparing against `+0x998` resident sentinel
+   instead of `edx`). For any absent model, `eax == +0xD94 != +0x998`, so
+   `005A6FA2` reads `[s+0xDA0]` (`current_op`) and falsely returns `true`
+   whenever the last spooler op was a load (`0`), making `005A6FAF`
+   (`state == 2 && active_id == id`) unreachable dead code and deadlocking
+   `007551CC` forever on the yellow spinner if any model is missing.
+   `install_guards()` patches `005A6F9C` `3B C6` → `3B C2` (`cmp eax, edx`).
+4. **Vehicle slot raise skipped on world/replay reload (`mod_archive.cpp`,
+   `apply_vehicle_slots`).** `apply_vehicle_slots()` gated itself on a
+   one-shot `g_slots_done = true`. Entering Film Director (or returning to
+   Story from the main menu) constructs a fresh vehicle spool object with
+   vanilla `header[0x18] = 35` and inline ID pools; `apply_vehicle_slots()`
+   returned early, leaving Film Director (and reloaded Story worlds) at 35
+   slots while `g_slots_applied` still reported 60. In `vm1-20261221-134137`,
+   Film Director hit `35 >= 35` in `005A70BA` at `00:03`, refused model 856,
+   and deadlocked via `005A6F9C` (black screen + spinner forever after `Tab`).
+   `apply_vehicle_slots()` now runs on every fresh vehicle spool object and
+   reuses one zeroed 7 × 16 KiB `g_slot_id_pools` array (0 leaked bytes
+   across reloads).
+
+Offline selftests in `mod_traffic_selftest()` and `slots_selftest()` cover all
+four fixes (listener suppression, 35+35 `restore()` pre-drain with `+0xDA8`
+canary, `005A6F20` absent/active-load/queued-op cases, and multi-reload
+`apply_vehicle_slots` with reused zeroed pools); `.\tools\asi\build.ps1 -Test`
+passes with 0 failures.
+
+**Runtime verification** (VM 1, 60 slots, 721-package overlay, identical
+`DSFPOOL2` SHA-256 `f124e77a...`, `read_log=1`, `crash_log=1`, `-SpoolTrace`,
+Atlas road-following probe in ID 3 with live Chapter 7 traffic):
+
+| Run | Build | Cycles | Outcome |
+| --- | --- | --- | --- |
+| `vm1-20261221-134137` | fixes #1–#2 only | Story #1 → Film Director #1 (play, fast-play, 2× `Tab` scrub, exit) | Reproduced bugs #3 & #4 live: Film Director's fresh spool object stayed at 35 slots (`busy=34..35`), refused further loads at `00:03`, and deadlocked on black screen + yellow spinner after `Tab` |
+| `vm1-20261221-145546` | all 4 fixes (`dsfcars.asi` `490AD6AE`) | Story #1 → Film Director #1 (play `00:00→00:25`, fast-play, 2× `Tab` scrub, exit) → Reload → Story #2 → Film Director #2 (play `00:00→00:36`, 2× `Tab` scrub to `00:10`, resume, exit) → Reload → Story #3 | `stage=finished`, `crashed=False`, `reloads=2`, 0 faults, 0 absent-resident erases, 0 cancels; **all 5 spool object opens** raised to 60 kind-0 slots (`pool 9` peak `44` in Story #1 & FD #1, `43` in Story #2 & FD #2, `48` in Story #3); **45** and **33** unique Forza packages streamed cleanly during FD #1 and FD #2 (70 and 68 reads, no stall); **107 unique constructed Forza models** across Story #1–#3 (46 / 33 / 69 unique transfers, with 9 and 34 models reused across post-replay worlds; 47 / 31 / 79 native retirements); all 3 Story worlds validated `721 of 721`; peaks `traffic 18 retiring 12 retained 30 operations 17` (38,962 samples), `uid 30780/85000`, `hash-issued 43478/45000`, `submodel-live 7564/15000 (over-stock 0)` |
+
 

@@ -1,6 +1,6 @@
 # Render comparison: every port against Forza's own look
 
-Updated: 2026-10-30
+Updated: 2026-12-15
 
 `dsff render_compare` (`src/dsfforza/harness/render_compare.py`, `render_match.py`,
 `forza_render.py`, `render_diff.py`, `render_sheet.py`; the renderer
@@ -93,10 +93,9 @@ light from the camera's upper left, the comparison renders have a sun beyond the
 25 degrees up, specular only (`SUN_POWER`): the light that put the Camaro ZL1 12's cream
 band on its splitter (#176) when the sun was ahead of the camera.
 
-The garage picture is unchanged (the default `physical=False`): the same pixels on three
-cars before and after (`render()` = `rasterize()` + `shade()`), and the converter's
-build fingerprints too: of `car_render` it runs only `_submodel_triangles`, `_elements`,
-`_decode_normals` and `TYRE_UIDS` (`wheel_clearance`), which this doesn't touch.
+The original renderer split kept the garage picture on `physical=False`.
+Three cars produced identical pixels before and after splitting `render()`
+into `rasterize()` and `shade()`. The build fingerprints also matched.
 
 ## The Forza reference
 
@@ -143,7 +142,21 @@ lamp brake-only; head lamps 0x1D when the built car has 0x1D lamps), at DSF's le
 that type, a 0x1D head lamp like a 0x01 one (the converter draws those texels at
 `DAYTIME_GLOW`, a fifth, against the type's five times higher level). How much each texel
 glows is Forza's alpha. So the reference says where Forza's glow mask puts the light, at
-DSF's level; the plan's choices themselves are not judged.
+DSF's level. The plan's choices themselves are not judged.
+
+For FH1 `slorange`, the slot supplies only the switch and level (#841).
+The shader adds `SideLightsOrangeColor * sidelight * alpha`
+(`forza-lenses-re.md`, Glow). Use the colour resolved by `forza_lamp_spec`
+and include it in the reference slot key. Scale all three channels by
+the DSF palette peak divided by the source peak. A black source stays
+black. This preserves the source channel ratios without applying the
+source gain again on top of DSF's level. This keeps a white running lamp
+and an amber marker distinct even if the plan puts both on white type 3.
+All 46 cars with this technique in the 721-car survey have it at LOD 1.
+The Boss 429 override (1, 0.5, 0) gives linear green/red 0.214, matching
+the port. In the front three-quarter comparison the reference used to
+give 0.958 from the white palette entry. The new tint changes 128 lit
+reference pixels and leaves the port and the unlit reference unchanged.
 
 **Lamp units behind their lenses (#313).** Until #313 the reference drew some cars' head
 lamps as dark patches: the Lotus Carlton's as dark grey with white slivers, the Thunderbird
@@ -180,11 +193,11 @@ carbin's body round it at its finest LOD (the converter's coarser shell can clos
 cockpit, #157). Forza's digital displays (`digital_gauge*`) and DSF's live digital dials
 are drawn live by the games: region `displays`, not compared.
 
-**Against Forza's own pictures** (`render_compare thumbnail`): FM4's 503
-`Thumbnails/Thumbnail_<id>.xds` (by FM4 gamedb id) and FH1's, at a camera like theirs and
-in the picture's paint: the reference has Forza's shapes, the X6 M's body-coloured
-mirrors, the Devon's black stripe and lower body; Forza's studio is darker and its rims
-read darker than both renders (`img/render-compare-thumbnails.jpg`).
+**Checking the reference.** `render_compare thumbnail` puts the game's
+thumbnail beside the Forza reference and the converted car. Use the X6 M's
+body-coloured mirrors and the Devon's black stripe and lower body to check
+material placement. Forza's studio lighting makes the rims darker than in
+either render.
 
 ## The ID buffer: which Forza triangle each pixel is
 
@@ -192,9 +205,95 @@ read darker than both renders (`img/render-compare-thumbnails.jpg`).
 two see-through layers in front of it. Both scenes carry per-triangle data, so a pixel's
 triangle gives its region and lamp function on both sides and, on ours, its DSF program.
 
+### Interior depth and triangle ownership (#320, #664)
+
+**Confirmed in the offline renderer.** In a scene with both entries, the interior
+pass applies its bias in float64 to the fragment's float32 inverse depth. The depth
+buffer holds float32. At 90c07c92 a fragment could raise the maximum, clear the old
+triangle and then fail the equality test against its own rounded value. The streaming
+NumPy pass (`_commit_z_f64`), batch reference (`_nearest`) and native pass
+(`dsff_car_render_opaque`) all made that comparison. For example, the Carlton's
+nose at `float64(float32(0.2275)) * (1 - 0.03)` beats the plate at 0.2178 but left ID -1.
+
+Keep the product in double precision and round once to the buffer's precision before
+the depth test. Both opaque passes now use the same rule. Greatest stored inverse
+depth wins, then smallest triangle index on a tie. An opaque triangle owns every
+finite depth. Glass alone can still have no opaque triangle and depth minus infinity.
+The accelerator requires ABI 7 so a stale DLL cannot silently restore the old rule.
+The precision fix left the back-face, window, shell and lens biases unchanged (#550).
+
+**Check against 90c07c92.** Count `isfinite(frame.depth) & (frame.tri < 0)` before
+shading. Both runs read the Nov 19 build's own `work/<media>.chnk` beside the same
+vanilla archive. The 721 garage views (`VANILLA_CAMERA`, 1000 x 560) went from
+1,794,072 such pixels across all 721 cars to zero. Every car gained exactly that
+many interior pixels. Depth, exterior triangle IDs and the transparent layers
+were unchanged. #664 reproduced exactly on the M3 E30 (1,657), Supra RZ (971)
+and RX-7 (438). Checked the fitted 512 x 256 pictures on those three and the
+Carlton too.
+
+Five exterior views at 800 x 450, summed per side. The build is newer than #320's
+original sample (the exterior now includes cabin geometry, #447 and #579).
+
+| Car | Built car before | Forza reference before | After on each side |
+| --- | ---: | ---: | ---: |
+| LOT_Carlton_89 | 14,166 | 43,469 | 0 |
+| VW_GTIVR6_98 | 9,468 | 30,760 | 0 |
+| BMW_X6M_10 | 10,930 | 20,388 | 0 |
+| FER_458Spider_12 | 4,230 | 13,656 | 0 |
+| FOR_Thunderbird_57 | 9,191 | 12,520 | 0 |
+
+On these 50 frames and the four garage examples, native and NumPy depths and
+triangle IDs agreed bit for bit both before and after. The Carlton's `front3q`
+view shows what the precision fix leaves open. With only the exterior in the
+same frame, 278 pixels show the front plate (`plate_triangles`). With both
+entries, 272 of them were empty and now show the interior entry's copy of the
+nose. Its inverse depth **after** bias is still 1.01322 to 1.01361 times the
+plate's. Changing which surface wins would need DSF's draw and depth rules (#550).
+Runs in `out/r320/{before,after}` and `out/r320/parity.log` in worktree
+`t3-d89e943a-ba8942788ba5d644`.
+
+### Local chassis colour passes (#550, confirmed-static)
+
+In physical renders of a packed DSF body, the local `_Chassis` and
+`_Chassis_LOD1` materials inherit clockwise culling from Driver.exe 1.04
+(`0x00BBC491`, `0x00E98600[2] = D3DCULL_CW`, [vehicle submission and
+cull state](gui-assets.md)). A type-11 `rs_cullmode` MARP overrides it
+per MARH pass, with the state value at MARP +36. The two depth passes
+(`C41D2DA4`, `55B3FEFD`) reverse the winding for shadows. Reading the
+last state across all passes would select the wrong side for colour.
+All 300 local vanilla chassis MACOs checked (161 stored in kind 0, 79 in
+kind 1, 60 in kind 2) agree on the six colour passes. The storage entry
+can differ from the drawing entry.
+
+Require each colour pass once, with default state or explicit CW culling.
+Keep the previous behaviour for other states or incomplete pass sets.
+For a verified opaque chassis draw, discard nonnegative projected area
+in Y-down coordinates before the Python or native opaque rasterizer.
+The surviving faces get no normal-based depth penalty. Smoothed normals
+can point away from the camera on a front-facing triangle. The original
+triangle indices still identify the surface in each pixel. Garage pictures,
+wheel draws, glass and the separate interior depth rules are unchanged.
+
+On native MAZ_RX7_97, full mask 4, the back of `hoodLiner/ID13_frame`
+was winning 5,537 pixels despite the bias at 1440 × 420, eye
+`(0,1.02,3.4)`, target `(0,.036,1.65)`, horizontal FOV 46°. All now show
+hood paint. At 800 × 450 `front3q` with the full entry's bounds, 141
+pixels return to hood paint and 16 to cover paint. Adding the interior
+at that framing leaves the same 157 liner pixels. Clean mask 2 loses
+zero liner pixels in both views. The wider upper seam at mask 4 remains.
+The separate Carlton shell overlap above still needs its own resolution.
+
+The eight-car comparison also exposed missing surfaces in the packed FH4
+cars (#966). For example, all 275 newly empty pixels across the Integra's
+two clean three-quarter views intersect front-facing `backfacingGeo`
+triangles skipped by the importer. No garage control changed. Evidence in
+`out/colour-cull` and `out/rx7-qa/cull` on `fix/physical-chassis-culling`.
+
+### Matching triangles
+
 The built triangles get their Forza origin by geometry (`render_match.match`), which works
 on any build, including those made before this tool: the converter writes every body
-vertex at `round(Placement.point(p) x 4096)` (`forza2dsf.encode_vertex`), so each built
+vertex at `round(Placement.point(p) x 4096)` (`forza2dsf.vertices.encode_vertices_batch`), so each built
 triangle lies on the Forza triangle it came from, exactly for the copied ones and inside
 it for the pieces the converter cuts (cutout's badges, damage's split panels). Per built
 triangle the match is the reference triangle with the smallest largest corner distance
@@ -257,86 +356,54 @@ may be on its holder). Each flag's severity is its size times the region's weigh
 
 ## Calibration
 
-Known cases, each car rendered from a build that had the bug and one that has its fix
-(`out/rc/k-*` in the `t3-1b4e7c10` worktree, `--keep`; `out/rc/calib.py` prints the
-table). Bad builds: the main checkout's `out/master` (master of 2026-10-27, before
-#143/#163/#164/#175/#177) and `out/build` (master at 50b7cb6, before #190), and two small
-builds of these cars from old commits (5e6ce2d, before #178; c5fce5c, before #167). Good:
-the same cars built from master d1fbc57 (17 cars), and `out/build` for what was fixed
-before it. The flags of the case's region:
+The 17 regression cases compare the same car before and after a fix.
+They cover Mustang bowls and domes (#158, #190), X5 M lens tint (#145),
+X6 M tails (#190), the Devon GTX tail plate (#160), washed-out trims
+on the Camaro ZL1, Raptor and Express (#176), daylight glare on the
+GTI VR6, Evo VI and M3 E30 (#167), the Mazda 2 badge (#159), two R10
+cockpits (#157), shared Camaro trim (#173) and two Esperante lamp
+defects (#190).
 
-| Case | Car | Bad build: flags (car score) | Fixed: flags (score) |
-| --- | --- | --- | --- |
-| #158 bowls drawn as glass, no front lamp | Mustang GT 05 | drawn as glass 89%, no glow by day and dark, detail lost 78% (14.6) | glows elsewhere than Forza's mask, 29% (2.6) |
-| #190 white domes | Mustang GT 05 | flat glow by day (4.4) | as above (2.6) |
-| #145 swatch lens tint | X5 M | no glow by day and dark (ours 0.008 / 0.02, Forza 0.16) (12.9) | darker than Forza by day, L* -22 (1.9) |
-| #190 flat tail lenses | X6 M | no glow by day and dark (7.4) | colour off, delta E 26 (2.7) |
-| #160 flat red tail plate | Devon GTX | detail lost 85%, too dark, flat glow by day (15.2) | colour off, delta E 32 (#166, open) (6.5) |
-| #176 cream splitter, vent insert | Camaro ZL1 12 | trims washed out, L* +21 (3.4) | - (1.8) |
-| #176 khaki vents | SVT Raptor 12 | trims washed out, L* +10 (2.0) | - (1.5) |
-| #176 cream bumper | Express 2500 | trims washed out, L* +23 (11.0) | - (8.7) |
-| #167 white plates by day | GTI VR6 | white plate by day, glow 7.2 (7.2) | - (0) |
-| #167 | Lancer Evo VI | white plate by day, glow 8.5 (11.1) | washed out by day, structure (4.1) |
-| #167 | M3 E30 | white plate by day, glow 7.6; detail lost 54%; drawn as glass 38% (12.3) | - (1.6) |
-| #159 plate on the badge | Mazda 2 | plate 18% over the badge (14.7) | - (10.3) |
-| #157 shell lid in the cockpit | Audi R10 (10) | cockpit 3.1% covered (12.1) | - (8.8) |
-| #157 | Audi R10 (08) | cockpit 4.6% covered (11.0) | - (8.0) |
-| #173 trims as shared trim on the player's car | Camaro ZL1 12 | trims detail lost 66% (11.6) | - (1.8) |
-| #190 painted-on head lamps | Esperante GTLM | head lamps washed out, L* +26 (7.9) | washed out, L* +29 (9.2): not separated |
-| #190 left and right tails differ | Esperante GTLM | glows elsewhere (7.9) | glows elsewhere (9.2): not separated |
+The original run (`out/rc/k-*`) separated 15 of 17. The cockpit limit
+of 2% came from 3.1% and 4.6% covered against at most 0.4% on controls.
+The trim limit of +8 L* lay between controls at +6 or less and misses
+at +10 to +23. The Mazda 2 plate covered 18% of its badge against the
+10% limit. The original glare limit of 3 has since changed.
 
-15 of the 17 cases separate: the bad build carries the case's flag, the fixed build
-doesn't. The limits came from these cars (`LIMITS`, the numbers in its comments): the
-glare limit 3 (#167 7.2 to 8.5, fixed 1.6; a 0x01 lamp's texel at full alpha glows 2), the
-cockpit cover 2% (#157 3.1 and 4.6%, fixed and controls 0.4% at most), trims 8 L* lighter
-(good builds +6 at most, #176 +10 to +23), a plate 10% over badges, lamps or chrome
-(#159 18%; the fixed Mazda 2's plate sits on its trim holder). The Esperante's head lamps
-look alike to the scores before and after #190 (the reference draws its clear lens over
-dark bowls, both builds lighter); left/right symmetry is not measured.
+#313 changed the reference lighting. In `out/r313/calib-table.md` the
+Esperante's headlamps separated on colour (delta E 34), its tails still
+didn't, and both renderers flagged the fixed R10s (5.1% and 4.3%).
+The later run below tests which cases still separate.
 
-The build of 2026-10-27 shows #160 on 9 of the 10 cars rendered from it: their front lamp
-covers are DSF's window glass ("front lamps: drawn as glass" 70 to 100%); on master
-(d1fbc57) 3 of 17 still have such covers (Devon GTX, Cougar Eliminator, Golf R).
+**Rerun for #320 (2026-12-15).** The original builds were gone. Rebuilt the
+case cars with the historical `port_batch.worker` and the Nov 19 roster's sources
+and IDs. Used 56558e37 (before #143) for the early bad build, 5e6ce2d for #176,
+c5fce5c for #167, 50b7cb6 for #190 and d1fbc57 for the fixed build. Compared
+90c07c92 and the precision fix on exactly those chunks at 800 x 450, five
+exterior views for the exterior cases and the cockpit for the R10s. Both Panoz
+variants included. Runs under `out/r320/cal/<commit>/{before,after}` in the
+worktree above. Across 32 car/build combinations, 1,662,547 missing triangle IDs
+went to zero with identical depth buffers.
 
-Flags that remain on fixed builds are differences from Forza that the converter makes on
-purpose or that are open: rear lamps darker than Forza by day (the red lamp texels are
-darkened to vanilla's, #166), front lamps glowing where Forza's mask doesn't (the
-converter lights reflectors and gives head lamps vanilla's daytime glow, #124), the
-Esperante's lamps lighter than Forza's.
+The same 12 of 17 cases separate on both renderers using today's limits and
+lamp model. #158, #190 Mustang and X6 M, #145, #160, #176 (three), #159, #157
+(two) and #173 retain their distinguishing flags. Only two flag categories
+changed, both on 56558e37's front lamps. The Devon gained colour off in
+`front3q` (delta E 23.3 to 25.1), and the Mustang lost the structure flag in
+`front` (contrast 2.03 to 1.42). The previously empty areas behind glass now
+show the cabin material. On the Nov 19 build, 16 exterior cars plus both R10
+cockpits, no flag category changed. The largest score change was +0.019 on
+the Thunderbird.
 
-**Rerun after #313 (2026-10-30).** The 17 cases again, master 6c02916's code against #313's
-on the same builds: `out/master` and `out/rc/b-head` (worktree t3-1b4e7c10), and the three
-builds that are gone rebuilt from their commits (50b7cb6, c5fce5c and 5e6ce2d, the case's
-cars only; `out/r313/b-<commit>` in worktree t3-47f7edee). Runs `out/r313/cal-master` and
-`cal-mine`, table `out/r313/calib-table.md` (`out/r313/calib.py`). Every case that separates
-on master's code still separates, with the same flag on the bad build: #158, #190 domes, #145,
-#190 X6 M, #160, #176 (3), #167 (3), #159, #173. What changed:
-
-- #190 domes: the fixed Mustang's "glows elsewhere than Forza's mask" (29%) is gone: its
-  front lamps now have no flag. The domes are inside the reference's bowls, which glow now.
-- #190 Esperante head lamps now separate: the bad build is "colour off, delta E 34" on top
-  of washed out, the fixed one only washed out (L* +22 against +26 to +29 before). The tails
-  still don't.
-- #157 (R10 lid) doesn't separate on master's code either: the fixed builds are flagged at
-  5.1% and 4.3% (#245: none). It's older than #313, which gives the same numbers (#321).
-- New flags on lamps the reference used to draw empty, now lit: the fixed Devon's head
-  lamps "no glow" by day and dark (its covers are DSF window glass, #160 above); the
-  Oct-27 Mazda 2's the same (window-glass covers); the Mustang's tails "no glow" (ours 0.027
-  against the 0.03 floor, Open 8) and too dark. Rear lamps "too dark" go 5 to 7 L* deeper on
-  the X5 M, the M3 E30 and the bad Devon (the reference's tails now draw their recessed
-  reflectors).
-  Car scores move with them (fixed Mustang 2.6 to 10.6, Devon 6.5 to 12.2).
-
-#294's 15 ports (its after-build `out/l8/n2` in worktree t3-a7c21235; `out/r313/s15-master`
-against `s15-mine`, flag diff `out/r313/s15-flagdiff.txt`): "glows elsewhere than Forza's
-mask" goes on 6 cars: the R8, the 458 Spider (rear), the Mustang, the Thunderbird, the
-Carlton, the Esperante (rear). Also gone: "detail lost" on the Carlton's and Thunderbird's
-head lamps and the Carlton's tails, "washed out" on the Evo VI's and Esperante's head lamps
-and the 458's tails, "colour off" on the Thunderbird's and S60's tails. New:
-rear lamps "too dark" on the Carlton (L* -31) and Esperante (-33), deeper on the S60 (-22 to
--36); "no glow" on the Golf R's tails (0.016) and the Mustang's (0.027); "colour off" on the
-Esperante's head lamps (delta E 27). The white plate by day flags (glare) don't change: they
-measure ours.
+- #157 separates even before this fix. The R10s (2010, 2008) show 3.1% and
+  4.6% covered on 56558e37, 0.3% and 0.1% on d1fbc57 and the Nov 19 build.
+  No mixed-entry bias in those views. #321's earlier discrepancy remains
+  unexplained.
+- #167's three glare flags are absent on both renderers. The GTI, Evo VI
+  and M3 E30 peak at 3.745, 4.235 and 4.029 (maximum front lamp p95 across
+  views) on c5fce5c, below today's 4.3 limit (vanilla p90, #372, `lights.md`).
+  On d1fbc57 they reach 0.804, 0.843 and 0.902. The two Esperante cases
+  also fail to separate on both renderers.
 
 ## Roster
 
@@ -359,13 +426,11 @@ second pass (`out/rc/roster-final-cockpit`). Flags by kind (cars):
 | plates | over badges, lamps or chrome | 44 | over chrome bumpers on most; over a lamp on five race cars (#251) |
 | front lamps | white plate by day | 3 | Volvo S60 11 7.7, Venom GT 12 6.1, Boss 429 3.1 (#250) |
 
-The worst-ranked cars (score): FER_458Spider_12 20.7 (head lamps under window glass;
-rear lamps' structure), PON_FirebirdTransAm_69 18.0 (tails unlit; trims L* 6 against 69),
-DOD_StealthTurbo_96 17.7, FOR_Thunderbird_57 17.6, CAD_6_LMP_02 17.5, AUD_2_R8_06 17.3
-(head lamps at about 4% of Forza's glow under lexan covers drawn as window glass, #247),
-BMW_15_LMR_99 16.7, CHE_CorvetteGrandSport_96 16.4, NIS_12_GTR_10 16.3,
-CHE_ElCaminoSS_70 16.0; `sheet.html` has all 573 and the flag table. Ten cars, ours |
-Forza: `img/render-compare-sample.jpg`.
+The highest scores in this run included the 458 Spider (20.7), Firebird
+Trans Am (18.0) and Stealth Turbo (17.7). Several cars had headlamps under
+lexan covers drawn as window glass, leaving about 4% of Forza's glow (#247).
+For a current ranking and flag table, run `render_compare sheet` on a new
+comparison and open `sheet.html`.
 
 The second pass (the cockpit view and the full entry's two traffic views; 573 cars, no
 errors; car score median 3.8, p90 8.6) repeats the exterior's categories at the traffic
@@ -381,26 +446,23 @@ converter's design or vanilla's behaviour.
 
 ## Before/after
 
-`render_compare diff --before A --after B` (`render_diff.py`): the cars whose drawn
-data differ are found by hashing, in both archives, each car's three VEHC entries: their
-MDXN and NONR's MODL, UPVH and paint palette (SPSR). VO3D (handling, cameras) and VSRT
-are left out, so a handling change touches no car. Hashing 573 cars in both archives
-reads a few GB; on 17 cars it takes 4 s. Only those cars are rendered, from both builds
-against the same Forza reference. Per view, mode and region it reports the share of the
-region's pixels that changed (moved, or delta E 6 or more), the delta E, what draws the
-region before and after, and the flags each build raises against Forza (fixed, new).
-`diff.html` shows before | after (changed pixels outlined) | Forza.
+`render_compare diff --before A --after B` hashes the visual data in each
+car's VEHC entries (MDXN and the MODL, UPVH and SPSR chunks of NONR).
+Changes confined to VO3D or VSRT do not trigger a render. A handling
+change can still move the settled hubs in UPVH.
 
-On #190 (the 17 calibration cars built from 50b7cb6 and from d1fbc57 at the same IDs,
-`out/rc/diff-190`): all 17 cars' drawn data changed, 6 are drawn differently: the X6 M's
-tails (82 to 88% of the region's pixels; "no glow by day and dark" fixed, score 7.4 to
-2.7), the Mustang GT 05's head lamps (68 to 79%; 4.4 to 2.6), the Esperante GTLM's head
-lamps (91 to 94%), the Golf R's and Mazda 2's tails, the X5 M a little (8 to 15% in the
-lit modes). The other 11 render alike: their data differ because #192's handling change
-moves the settled hubs (UPVH, a few bytes) and the full entry's atlas is not built byte
-for byte the same twice (#84); `diff.json` lists them as `renders_alike`
-(`img/render-compare-diff-190.jpg`). 359 s for the 17 cars at 2 jobs (21 s a car
-and build pair).
+For each changed hash, the tool renders both builds against the same
+Forza reference. It reports the share of pixels that moved or changed by
+at least 6 delta E per view, mode and region, the DSF programs that drew
+them and any new or resolved flags. `diff.html` shows both builds with
+changed pixels outlined alongside the Forza reference.
+
+A changed hash need not mean a visible change. In the #190 comparison
+(`50b7cb6` against `d1fbc57`, `out/rc/diff-190`), all 17 hashes changed
+but only six cars rendered differently. The X6 M's rear lamps changed
+across 82–88% of their pixels and its score fell from 7.4 to 2.7.
+`diff.json` lists the other 11 cars under `renders_alike`. Their differences
+included settled hub positions (#192) and atlas bytes (#84).
 
 **One frame for both builds (#254).** Each render is framed by the car's extent; in the
 diff both builds of a car are framed by the union of their extents (`union_box`), so a
@@ -410,14 +472,16 @@ badges 76% and wheels 42% in the report; with one frame only its plate changes, 
 2-Eleven's plate and the badge it now uncovers. The #190 pair reports what it did before
 (the same 6 cars drawn differently, the same regions and shares).
 
-**Added geometry and the cockpit (#249).** The diff lists the cockpit view too (the after
-build's eye for both builds), and region `other` as `added`: our triangles with no Forza
-triangle under them, such as the virtual displays' housings (`dsf_dial_panel`) and moved
-wheel displays (`dsf_dash_panel`), which no region held before. On #249's build
-(`out/g147/build` in worktree t3-adf67db3, against master ede81a1): the ARX-02a's new dash
-housing is "added, cockpit, 84% of its pixels", the R10's "added, 43%"
-(`img/render-compare-diff-added.jpg`); before, both cars listed no change. A build without
-`batch-report.json` is read from its `work/<media>.json` reports.
+**Added geometry and the cockpit (#249).** When both builds have a cockpit,
+the diff uses the after build's eye for both. It reports region `other` as
+`added` for triangles with no Forza triangle behind them. This catches
+virtual display housings (`dsf_dial_panel`) and moved wheel displays
+(`dsf_dash_panel`). The original comparison missed both the ARX-02a and
+R10 housings. With this region, 84% and 43% of their pixels respectively
+registered as changed.
+
+If `batch-report.json` is missing, the tool reads `work/<media>.json`
+for each car.
 
 ## Runtime
 
@@ -455,7 +519,7 @@ itself, its workers inherit it). `--keep` stores 6.6 MB a car (3.8 GB for the ro
    running lights in this renderer (266 0.04, 182 0.06, 147 0.20, 227 0.03, 229 0.04,
    171 0.09, 205 0, 241 0.24). A limit taken from vanilla's distribution per light type
    would make it a test of "darker than vanilla".
-9. `rasterize` leaves 2 to 8% of a car's pixels empty on both sides (the cabin behind the
-   windows, plates, window frames): where an interior surface is nearest, its float64 depth
-   matches no fragment (#320). #313 removed it only under the reference's lamp glass.
-10. #157's cockpit cover case no longer separates on today's code (#321).
+9. The cockpit's shell can still win over exterior parts such as plates. How DSF
+   orders the entries remains open (#550). The missing triangle IDs are fixed (#320).
+10. #157's cockpit cover case separates again on rebuilt inputs. The cause of
+    the earlier false positives (#321) is unknown.

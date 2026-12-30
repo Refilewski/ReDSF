@@ -150,7 +150,7 @@ def server():
         def ok(name, *want, **args):
             t, bad = c.tool(name, **args); print(f"== {name} {args}\n{t[:200]}"); assert not bad, name
             for w in want: assert w in t, f"{w!r} is missing in:\n{t[:1500]}"
-        assert len(c.tools) == 9, c.tools
+        assert len(c.tools) == 10, c.tools
         ok("find", "car.step", words="car step"); ok("show", "called by: ", what="0x8C0DF0"); ok("uses", "car.8bee70 call", what=["0x8C3CF0"]); ok("path", "car.step", start="0x8C4840", end="car.engine")
         ok("grep", "ram.step", pattern="extraSpeed", object="ram"); ok("disasm", "008C0DF0: sub", "0xcfc", address="car.step", length="0x10"); ok("disasm", "; car.step", address="0x8C4840")
         for name, args in (("show", {"what": "nothing.here"}), ("disasm", {"address": "nobody"}), ("live", {"place": "ram"}), ("none", {})):

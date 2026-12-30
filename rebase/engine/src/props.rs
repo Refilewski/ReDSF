@@ -6,7 +6,7 @@ use std::{collections::{HashMap, VecDeque}, path::Path};
 
 const SQUARE: f64 = 8.; const BEAT: f64 = 1. / 120.;
 /// Speed (m/s) needed to break a thing off, and what the breaking alone costs
-const BREAKS: f64 = 1.5;
+const BREAKS: f64 = 1.5; /* beyond the original: m/s that a thing takes at least */ const COST: f64 = 0.7;
 /// How hard a blow counts in the game (0x58CFE0): ten times the speed that the two would share (m/s), and from what on it is middling and hard. Below that it is light; there is no speed too low for a thing that breaks off
 fn level(fast: f64, car: f64, thing: f64) -> u32 { let hard = 10. * fast * car / (car + thing); HARD.iter().filter(|h| hard > **h).count() as u32 }
 const HARD: [f64; 2] = [200. / 3., 400. / 3.];
@@ -68,11 +68,15 @@ fn pieces(s: &Spot, i: u32, at: V3, vel: V3, d: V3, now: Option<(V3, [V3; 3])>) 
     } new
 }
 
+/// Where in the file of the program that lies which the running game has at an address
+fn place(exe: &[u8], a: u32) -> Option<usize> { let pe = u32_(exe, 0x3C) as usize; let first = pe + 24 + u16_(exe, pe + 20) as usize; let base = u32_(exe, pe + 52); (0..u16_(exe, pe + 6) as usize).find_map(|i| { let o = first + 40 * i; let d = a.checked_sub(base)?.checked_sub(u32_(exe, o + 12))?; (d < u32_(exe, o + 16)).then(|| (u32_(exe, o + 20) + d) as usize) }) }
+/// A table out of the player's own Driver.exe, by its address in the running game (version 1.04)
+pub fn table(game: &Path, a: u32, n: usize) -> Res<Vec<u8>> { let exe = std::fs::read(crate::system::real(&game.join("Driver.exe"))).map_err(|e| format!("Driver.exe: {e}"))?; if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err("Driver.exe is not a program for Windows".into()); } guarded("Driver.exe", || { let at = place(&exe, a).ok_or("Driver.exe has no such table")?; Ok(exe.get(at..at + n).ok_or("Driver.exe is too short")?.to_vec()) }) }
 /// The numbers of models that cutscenes use for their things: 178 keys and beside them the models (0xF33960 and 0xF333D0, 0x82C380), read from the player's own Driver.exe
 fn models(exe: &[u8]) -> Res<HashMap<u32, Uid>> {
     const MANY: usize = 178; let bad = || "Driver.exe is not the version 1.04 whose list of things we know".to_string(); if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err(bad()); }
     guarded("Driver.exe", || {
-        let pe = u32_(exe, 0x3C) as usize; let first = pe + 24 + u16_(exe, pe + 20) as usize; let base = u32_(exe, pe + 52); let place = |a: u32| (0..u16_(exe, pe + 6) as usize).find_map(|i| { let o = first + 40 * i; let d = a.checked_sub(base)?.checked_sub(u32_(exe, o + 12))?; (d < u32_(exe, o + 16)).then(|| (u32_(exe, o + 20) + d) as usize) });
+        let place = |a| place(exe, a);
         let (k, m) = place(0xF33960).zip(place(0xF333D0)).ok_or_else(bad)?; let l: HashMap<u32, Uid> = (0..MANY).map(|i| (u32_(exe, k + i * 4), u64_(exe, m + i * 8))).collect(); if l.len() != MANY || l.values().any(|u| !(0x25..=0x2D).contains(&(u >> 56))) { return Err(bad()); } Ok(l)
     })
 }
@@ -144,12 +148,13 @@ impl Props {
         let new = pieces(&self.all[i as usize], i, at, vel, d, None);
         self.down.extend(new); self.wrecks.retain(|w| *w != i); self.wrecks.push_back(i); if self.wrecks.len() > WRECKS { let old = self.wrecks.pop_front().unwrap(); for (_, b) in self.down.iter_mut().filter(|b| b.0 & WHOLE == old && b.0 >> PART > 0) { (b.back, b.sleeps, b.told) = (true, true, false); } }
     }
-    /// The player's car. Returns where it hit something, how hard and of what material, for the sound, and which thing it was, for `blasts`. Things that give way cost it neither speed nor life, as measured in the game (`compare/things.py`)
-    pub fn car(&mut self, c: &mut Vehicle) -> Vec<(V3, f64, u8, u32)> {
+    /// The player's car. Returns where it hit something, how hard and of what material, for the sound, and which thing it was, for `blasts`. Things that give way cost it neither speed nor life, as measured in the game (`compare/things.py`); slows: beyond the original they take speed (`beyond.rs`, naymapl, pull request 3)
+    pub fn car(&mut self, c: &mut Vehicle, slows: bool) -> Vec<(V3, f64, u8, u32)> {
         let under = c.under(); let body = hull(under.iter().map(|p| [p[0], p[2]]).collect()); let low = under.iter().fold(f64::MAX, |a, p| a.min(p[1])); let (mid, vel) = (c.pos, c.vel); let (mut out, mut hits) = (vec![], vec![]);
         self.meet(&body, mid, 5., low, mid[1] + c.hi[1], vel, &mut |at, n, j, stands, kind, which| hits.push((at, n, j, stands, kind, which)));
         for (at, n, j, stands, kind, which) in hits {
             if let Some(depth) = stands { c.solve([at[0], c.pos[1], at[2]], mulk(n, -1.), depth); continue; }
+            if slows { let less = if which == NOTHING { (j / c.mass).min(0.3) } else { (COST + j / c.mass).min(vel[0].hypot(vel[2]) * 0.8) }; let fast = c.vel[0].hypot(c.vel[2]); if fast > 0.1 { let k = 1. - (less / fast).min(0.8); c.vel = [c.vel[0] * k, c.vel[1], c.vel[2] * k]; } }
             out.push((at, j.min(9000.).max(800.), kind, which));
         } out
     }
@@ -207,14 +212,14 @@ mod tests {
         assert!(at(20.).is_empty() && at(40.).iter().all(|b| b.event != 0x23251D42)); let hard = at(80.); assert!(hard.iter().any(|b| b.event == 0x23251D42 && b.go[0] > 11. && b.go[0] < 11.2 && len(sub(b.at, p.all[bin as usize].middle())) < 3.)); assert!(p.blasts(NOTHING, [20., 0., 0.], 1500.).is_empty());
         let mut many = std::collections::BTreeMap::new(); for s in &p.all { *many.entry((s.weight as u32, s.shots.is_empty())).or_insert(0) += 1; } println!("kg, throws nothing: {many:?}");
     }
-    /// A bollard, a bin and a lamp post in the way: each falls, comes to rest on the ground and costs 2-8 km/h; a slow car is stopped. Needs the game
+    /// A bollard, a bin and a lamp post in the way: each falls, comes to rest on the ground and costs nothing, or with `slows` 2-15 km/h; a slow car is stopped. Needs the game
     #[test] fn fall_over() {
         let Ok(dir) = crate::data::need_game() else { return }; let d = crate::data::garage(&dir).unwrap().load(62, 0).unwrap().drive;
-        for (name, lo, hi, foot) in [("bollard", [-0.08, 0., -0.08], [0.08, 0.91, 0.08], [-0.08, 0.08, -0.08, 0.08]), ("bin", [-0.33, 0., -0.3], [0.33, 1.03, 0.3], [-0.33, 0.33, -0.3, 0.3]), ("lamp post", [-0.17, 0., -2.91], [0.17, 12.78, 0.14], [-0.11, 0.11, -0.14, 0.14])] { for speed in [0.8, 8., 20., 45.] {
+        for (name, lo, hi, foot) in [("bollard", [-0.08, 0., -0.08], [0.08, 0.91, 0.08], [-0.08, 0.08, -0.08, 0.08]), ("bin", [-0.33, 0., -0.3], [0.33, 1.03, 0.3], [-0.33, 0.33, -0.3, 0.3]), ("lamp post", [-0.17, 0., -2.91], [0.17, 12.78, 0.14], [-0.11, 0.11, -0.14, 0.14])] { for (speed, slows) in [0.8, 8., 20., 45.].into_iter().flat_map(|s| [(s, false), (s, true)]) {
             let mut p = Props::new(vec![Spot::plain([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.3, 0., 6.]], lo, hi, foot)]); let mut c = Vehicle::new(&d, &Flat); c.place(&Flat, [0.; 3], 0.); c.vel = [0., 0., speed]; let mut was = speed; let mut lost = 0.;
-            for _ in 0..240 * 14 { c.step(&Flat, Input { gas: if speed < 1. { 0.02 } else { 0. }, ..Input::default() }); let before = c.vel[2]; let hit = p.car(&mut c); if !hit.is_empty() && lost == 0. { was = before; lost = before - c.vel[2]; } p.step(&Flat, crate::vehicle::STEP); }
+            for _ in 0..240 * 14 { c.step(&Flat, Input { gas: if speed < 1. { 0.02 } else { 0. }, ..Input::default() }); let before = c.vel[2]; let hit = p.car(&mut c, slows); if !hit.is_empty() && lost == 0. { was = before; lost = before - c.vel[2]; } p.step(&Flat, crate::vehicle::STEP); }
             if speed < 1. { assert!(p.fallen() == 0 && c.pos[2] < 5., "{name}: a slow car went through, {:.1?}", c.pos); continue; } let b = p.down.values().next().unwrap_or_else(|| panic!("nothing fell: {name} {speed}, the car is at {:.1?}, {:.1?}", c.pos, c.vel)); let low = b.corners().iter().fold(9f64, |a, q| a.min(q[1])); println!("{name} at {was:.1} m/s: {:.1} km/h lost, lies {:.1?} from its place, lowest corner {low:.2}, rests {}", lost * 3.6, sub(b.at, b.from), b.sleeps);
-            assert!(b.sleeps && low.abs() < 0.12 && lost.abs() < 0.01 && len(sub(b.at, b.from)) < 110.);
+            assert!(b.sleeps && low.abs() < 0.12 && (if slows { lost * 3.6 > 2. && lost * 3.6 < 15. } else { lost.abs() < 0.01 }) && len(sub(b.at, b.from)) < 110.);
         } }
     }
     /// A shelter of a stump, a roof and a wall: the car goes through, loses no life, the stump stays, the other two lie on the ground and can be pushed again; a take shows the same and puts it back. Needs the game
@@ -222,7 +227,7 @@ mod tests {
         let Ok(dir) = crate::data::need_game() else { return }; let d = crate::data::garage(&dir).unwrap().load(62, 0).unwrap().drive;
         let s = Spot::plain([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0., 0., 8.]], [-1.5, 0., -0.8], [1.5, 2.5, 0.8], [-1.5, 1.5, -0.8, 0.8]).breaking(&[([0.; 3], [-0.2, 0., -0.2], [0.2, 0.1, 0.2], true), ([0., 2.4, 0.], [-1.5, -0.05, -0.8], [1.5, 0.05, 0.8], false), ([0., 1.2, -0.7], [-1.4, -1.1, -0.03], [1.4, 1.1, 0.03], false)]);
         let mut p = Props::new(vec![s]); let mut c = Vehicle::new(&d, &Flat); c.place(&Flat, [0.; 3], 0.); c.vel = [0., 0., 18.]; let mut hidden = false;
-        for k in 0..240 * 14 { c.step(&Flat, Input::default()); let was = c.blows.len(); p.car(&mut c); assert_eq!(c.blows.len(), was, "a shelter costs life"); p.step(&Flat, crate::vehicle::STEP); if k % 8 == 0 { hidden |= p.moved().iter().any(|m| m.bit == 0 && m.hidden); } }
+        for k in 0..240 * 14 { c.step(&Flat, Input::default()); let was = c.blows.len(); p.car(&mut c, false); assert_eq!(c.blows.len(), was, "a shelter costs life"); p.step(&Flat, crate::vehicle::STEP); if k % 8 == 0 { hidden |= p.moved().iter().any(|m| m.bit == 0 && m.hidden); } }
         assert!(hidden && p.broken() == (1, 3) && p.fallen() == 1, "{:?} {:?}", p.broken(), c.vel); let b = |k: u32| &p.down[&(k << PART)]; assert_eq!(b(1).at, b(1).from); for k in [2, 3] { let low = b(k).corners().iter().fold(9f64, |a, q| a.min(q[1])); assert!(b(k).sleeps && low.abs() < 0.15 && len(sub(b(k).at, b(k).from)) > 1., "piece {k}: {:.2?}, lowest {low:.2}", b(k).at); }
         let take = p.poses(b(2).at); assert_eq!(take.len(), 4); p.moved(); p.show(&[]); assert!(p.moved().iter().all(|m| m.hidden == (m.bit > 0)) && p.fallen() == 0 && p.broken() == (0, 0)); p.show(&take); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit == 0))); p.stand(0); let m = p.moved(); assert!(m.len() == 4 && m.iter().all(|m| m.hidden == (m.bit > 0) && m.at == m.from) && p.fallen() == 0 && p.broken() == (0, 0) && p.moved().is_empty());
     }

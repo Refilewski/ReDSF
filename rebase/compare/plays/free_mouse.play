@@ -1,0 +1,19 @@
+# The mouse up and to the side behind the car: nothing up and down as in the original, then with the free mouse, which is ours (beyond.rs), then off again
+size 320x180
+style look=original
+people 0
+traffic 0
+long 12
+at -3045,-978.7,172.5
+car 62
+2.5 mouse 0 60
+2.8 want over = 0
+4 beyond free-mouse
+4.1 mouse 0 60
+4.8 want over = 8.6 0.2
+7.5 want over = 0 0.5
+8 mouse 300 0
+8.8 want look < -30
+9 beyond off
+9.2 want over = 0
+9.2 want look = 0 1

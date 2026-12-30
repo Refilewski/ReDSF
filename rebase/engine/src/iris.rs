@@ -1,5 +1,5 @@
 //! The eye the player looks through in Shift: rings of light around the picture that bend it, brighten it and split into streaks. Meshes and pictures are the game's (media/SfxMisc.fchunk, "zap_flare"), so are the numbers of the rings
-//! (0x5E21A0), how they move (0x5E35A0), where they are drawn (0x5E3D30), and what the two programs of theirs do with the picture ("soapBubble", with and without distortion). Ours: how long a change of the height takes here.
+//! (0x5E21A0), how they move (0x5E35A0), where they are drawn (0x5E3D30), and what the two programs of theirs do with the picture ("soapBubble", with and without distortion). How they turn and change was recorded in the running game on 2026-12-30; ours: the last height is reached like the others.
 use crate::{gpu::*, math::clamp, spv, pack::{f32_, guarded, root, u16_, u32_, u64_, Dds, Pack, Res}};
 use std::{collections::HashMap, path::Path};
 
@@ -20,7 +20,7 @@ const RINGS: [Ring; 5] = [
 /// One unit of a mesh in half heights of the picture; how far a ring gives way at full steering; how long a change of the height takes [s]
 /// While a car is meant, a piece in the lower right corner is taken out of two of the rings, so that the car on its card is seen (0x5E3340, 0x5E3D30: a mesh 1.035 times as large as the picture, with this picture in its alpha); the sparks give way to 0.9 besides. In 0.35 s
 const HOLE: u64 = id([0x90, 0x1f, 0xcf, 0x1d, 0x66, 0xae, 0x58, 0x2d]); const HOLED: [usize; 2] = [0, 2]; const OPENS: f64 = 1. / 0.35;
-const UNIT: f64 = 0.32; const GIVE: f64 = 0.1; const LONG: f64 = 0.7;
+const UNIT: f64 = 0.32; const GIVE: f64 = 0.1; /* into and out of a car [s] (0x5E3380) */ const LONG: f64 = 0.25; /* between the heights it goes as the camera's height does (0x5E35A0; `CLIMB` and `EYE` in shift.rs): 120 times a second these parts of what is left, the second after the first */ const EASE: [f64; 2] = [10. / 120., 0.05];
 
 /// What the file has: for each ring the corners (place x, z; place in the picture; colour) and its pictures: colours, bumps, sparks
 pub struct Eye { rings: Vec<(Vec<f32>, [Option<usize>; 3])>, pictures: Vec<Dds>, hole: usize }
@@ -51,8 +51,8 @@ impl Eye {
 /// How a ring stands now
 #[derive(Clone, Copy, Default)] struct Now { scale: f64, light: f64, turn: f64, run: [f64; 2], give: [f64; 2], swell: f64 }
 /// The rings as they move: from where to where they change and how far they are
-pub struct Motion { was: [State; 5], to: Option<usize>, part: f64, down: bool, time: f64, now: [Now; 5], /* is a car meant, and how far the hole for it is open */ pub card: bool, hole: f64 }
-impl Default for Motion { fn default() -> Self { Motion { was: std::array::from_fn(|i| RINGS[i].car), to: None, part: 1., down: true, time: 0., now: Default::default(), card: false, hole: 0. } } }
+pub struct Motion { was: [State; 5], to: Option<usize>, part: f64, down: bool, /* from one height to another, not from or into a car */ rides: bool, /* the first of the two parts, and steps not yet made */ ahead: f64, owed: f64, time: f64, now: [Now; 5], /* is a car meant, and how far the hole for it is open */ pub card: bool, hole: f64 }
+impl Default for Motion { fn default() -> Self { Motion { was: std::array::from_fn(|i| RINGS[i].car), to: None, part: 1., down: true, rides: false, ahead: 0., owed: 0., time: 0., now: Default::default(), card: false, hole: 0. } } }
 fn state(i: usize, to: Option<usize>) -> State { to.map_or(RINGS[i].car, |l| RINGS[i].at[l.min(3)]) }
 impl Motion {
     fn between(&self, i: usize) -> State { let b = state(i, self.to); std::array::from_fn(|k| self.was[i][k] + (b[k] - self.was[i][k]) * self.part) }
@@ -60,8 +60,8 @@ impl Motion {
     pub fn seen(&self) -> bool { self.to.is_some() || self.part < 1. }
     /// level: the height (shift::LEVELS), None in a car or on the way into one; steer: to the right and ahead, -1 to 1; dt: real seconds
     pub fn step(&mut self, level: Option<usize>, steer: [f64; 2], dt: f64) {
-        if level != self.to { let was = std::array::from_fn(|i| self.between(i)); let rank = |l: Option<usize>| l.map_or(0, |l| l + 1); self.down = rank(level) < rank(self.to); (self.was, self.to, self.part) = (was, level, 0.); for n in &mut self.now { n.swell = if self.down { 1. } else { 0. }; } }
-        self.part = (self.part + dt / LONG).min(1.); self.time = (self.time + dt * 0.2) % 1000.; let near = |a: f64, b: f64, by: f64| a + clamp(b - a, -by, by);
+        if level != self.to { let was = std::array::from_fn(|i| self.between(i)); let rank = |l: Option<usize>| l.map_or(0, |l| l + 1); self.down = rank(level) < rank(self.to); self.rides = level.is_some() && self.to.is_some(); (self.was, self.to, self.part, self.ahead, self.owed) = (was, level, 0., 0., 0.); for n in &mut self.now { n.swell = if self.down { 1. } else { 0. }; } }
+        self.part = if self.rides { self.owed += dt * 120.; while self.owed >= 1. - 1e-9 { self.owed -= 1.; self.ahead += (1. - self.ahead) * EASE[0]; self.part += (self.ahead - self.part) * EASE[1]; } if self.part > 0.997 { 1. } else { self.part } } else { (self.part + dt / LONG).min(1.) }; self.time = (self.time + dt * 0.2) % 1000.; let near = |a: f64, b: f64, by: f64| a + clamp(b - a, -by, by);
         self.hole = near(self.hole, self.card as u8 as f64, OPENS * dt);
         for i in 0..RINGS.len() {
             let (r, [scale, light, turn, u, v]) = (&RINGS[i], self.between(i)); let n = &mut self.now[i]; if (!self.down || r.both) && self.part > r.pulse[0] { n.swell = near(n.swell, if self.down { 0. } else { 1. }, r.pulse[1] * dt); }
@@ -97,6 +97,11 @@ impl Iris {
 #[cfg(test)] mod tests {
     use super::*;
     /// Every height has its own rings after the change, nothing is left in a car, and the bright ring runs over the picture once on every change
+    /// From one height to another as recorded in the running game (2026-12-30): how many steps of 1/120 s, how far
+    #[test] fn the_rings_follow_the_height() {
+        let mut m = Motion::default(); m.step(Some(0), [0.; 2], 1.); m.settle(); let mut n = 0;
+        for (to, part) in [(6, 0.07), (15, 0.272), (27, 0.537), (39, 0.725), (59, 0.893), (83, 0.968)] { while n < to { m.step(Some(1), [0.; 2], 1. / 120.); n += 1; } assert!((m.part - part).abs() < 0.002, "{n}: {} {part}", m.part); }
+    }
     #[test] fn the_eye_opens_and_closes() {
         let mut m = Motion::default(); assert!(!m.seen()); let mut most: f64 = 0.; for _ in 0..180 { m.step(Some(0), [0.; 2], 1. / 60.); most = most.max(m.now[4].light); } assert!(most > 0.95 && m.now[4].light < 0.01, "{most}"); assert!((m.now[0].scale - 0.95).abs() < 1e-9 && (m.now[1].light - 2.).abs() < 1e-9);
         most = 0.; for _ in 0..180 { m.step(Some(3), [1., 0.], 1. / 60.); most = most.max(m.now[4].light); } assert!(most > 0.95 && (m.now[0].light - 0.5).abs() < 1e-9 && (m.now[0].give[0] + 0.1).abs() < 1e-9); most = 0.; for _ in 0..180 { m.step(None, [0.; 2], 1. / 60.); most = most.max(m.now[4].light); } assert!(most > 0.95 && !m.seen() && m.now.iter().all(|n| n.light < 0.01));

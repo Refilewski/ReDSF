@@ -21,6 +21,9 @@ check("throttle and steering: as from keys, right is above 0 in the game", row[2
 check("orders in Lua fall on the clock of the game", [t for t, _ in cues] == [180] and not air)
 try: script("long 2\n1 menu main\n"); check("a word that the original does not know is refused", False)
 except Problem as e: check("a word that the original does not know is refused", "menu" in str(e), e)
+flat = script("traffic 0\npeople 0\nplate 1000\nlong 2\n0.5 gas 1\n"); check("a plate is read, and the first order found", flat["plate"] == 1000 and both.starts(flat) == .5)
+try: script("plate 1000\nlong 2\n1 gas 1\n"); check("a plate with traffic is refused", False)
+except Problem as e: check("a plate with traffic is refused", "traffic 0" in str(e))
 def record(late=0, slow=1.): return "".join(f"{t} now body=1 x=0 y=0 z={t / 12 * slow} vx=0 vy=0 vz={10 * slow} zx=0 zz=1 damage=0 siren={int(t >= 60 + late)} lamps=0 shift=0 car=62 level=0 boost=160\n" for t in range(0, 241, 2))
 seen, found = both.rows("0 did x\n30 sound A67235D2 who 00000001 from 00000000\n" + record()); here = [both.nearest(seen, i / 10) for i in range(20)]
 part = lambda text: {k: first for k, first, *_ in both.compared(both.rows(text)[0], here) if first is not None}

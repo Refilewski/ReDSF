@@ -21,7 +21,7 @@ struct Source { kind: usize, at: V3, axes: [V3; 3], /* the four speeds with the 
 struct Bit { kind: usize, p: V3, v: V3, t: f64, life: f64, size: f64, mass: f64, pull: V3, /* where between their ends all of its values are, -1 to 1 */ luck: f64, floor: Floor, touched: bool, lies: bool }
 /// Ours: more bits than this are not drawn at once, the oldest go
 const MOST: usize = 6000;
-pub struct Debris { pipe: Pipe, tex: Vec<Image>, now: Flying }
+pub struct Debris { /* beyond the original: pictures of light shine */ pub shines: bool, pipe: Pipe, tex: Vec<Image>, now: Flying }
 /// Everything in the air, without the graphics card
 struct Flying { all: Vec<Effect>, events: HashMap<u32, Vec<usize>>, car: [usize; 2], sources: Vec<Source>, bits: Vec<Bit>, rnd: Random, time: f64 }
 impl Flying {
@@ -60,7 +60,7 @@ impl Bit {
     }
 }
 impl Debris {
-    pub fn new(e: &Effects) -> Res<Debris> { Ok(Debris { pipe: gpu().graphics(&Look { vs: spv!("debris.vert"), fs: spv!("debris.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?, tex: e.pics.iter().map(|d| { let i = d.rgba()?; Image::picture(i.w, i.h, &i.px, SRGB8, true) }).collect::<Res<Vec<_>>>()?, now: Flying::new(e) }) }
+    pub fn new(e: &Effects) -> Res<Debris> { Ok(Debris { shines: false, pipe: gpu().graphics(&Look { vs: spv!("debris.vert"), fs: spv!("debris.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?, tex: e.pics.iter().map(|d| { let i = d.rgba()?; Image::picture(i.w, i.h, &i.px, SRGB8, true) }).collect::<Res<Vec<_>>>()?, now: Flying::new(e) }) }
     pub fn clear(&mut self) { self.now.sources.clear(); self.now.bits.clear(); }
     /// A thing on the street is hit (`Props::blasts`)
     pub fn blast(&mut self, all: &[Blast], land: &dyn Land) { for b in all { self.now.blast(b, land); } }
@@ -74,7 +74,7 @@ impl Debris {
         let q = &self.now; if q.bits.is_empty() { return; } let mut order: Vec<(f64, &Bit)> = q.bits.iter().map(|b| (len(sub(b.p, eye)), b)).collect(); order.sort_by(|a, b| b.0.total_cmp(&a.0));
         #[repr(C)] #[derive(Clone, Copy)] struct One { p: [f32; 3], kind: u32, size: [f32; 2], turn: f32, /* the field now, the next one, how far on the way there */ field: [f32; 2], row: f32, next: f32, tint: [f32; 4], v: [f32; 3] }
         #[repr(C)] #[derive(Clone, Copy)] struct Kind { tex: u32, cut: [u32; 2], how: u32, shade: [f32; 2] }
-        let kinds: Vec<Kind> = q.all.iter().map(|e| Kind { tex: self.tex[e.pic].tex, cut: e.cut, how: e.axial as u32 | (e.lit as u32) << 1 | (e.soft as u32) << 2, shade: e.shade.map(|v| v as f32) }).collect(); let all: Vec<One> = order.iter().map(|(_, b)| { let e = &q.all[b.kind]; let s = b.shown(e); One { p: b.p.map(|v| v as f32), kind: b.kind as u32, size: s.size.map(|v| v as f32), turn: s.turn as f32, field: s.field.map(|v| v as f32), row: s.row as f32, next: s.next as f32, tint: s.tint.map(|v| v as f32), v: b.v.map(|v| v as f32) } }).collect();
+        let kinds: Vec<Kind> = q.all.iter().map(|e| Kind { tex: self.tex[e.pic].tex, cut: e.cut, how: e.axial as u32 | (e.lit as u32) << 1 | (e.soft as u32) << 2 | ((self.shines && e.shines) as u32) << 3, shade: e.shade.map(|v| v as f32) }).collect(); let all: Vec<One> = order.iter().map(|(_, b)| { let e = &q.all[b.kind]; let s = b.shown(e); One { p: b.p.map(|v| v as f32), kind: b.kind as u32, size: s.size.map(|v| v as f32), turn: s.turn as f32, field: s.field.map(|v| v as f32), row: s.row as f32, next: s.next as f32, tint: s.tint.map(|v| v as f32), v: b.v.map(|v| v as f32) } }).collect();
         #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, bits: u64, kinds: u64 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, bits: g.put(bytes(&all)).2, kinds: g.put(bytes(&kinds)).2 }); g.draw(4, all.len() as u32);
     }
 }
@@ -92,7 +92,7 @@ impl Bit {
     /// Flat to x = 5, from there on it falls at half a right angle
     struct Edge; impl Land for Edge { fn ground(&self, x: f64, _: f64, _: f64) -> Option<Surface> { Some(if x < 5. { Surface { h: 0., n: [0., 1., 0.], kind: 5 } } else { let k = 0.5f64.sqrt(); Surface { h: 5. - x, n: [k, k, 0.], kind: 5 } }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
     fn same<const N: usize>(v: [f64; N]) -> Keys<N> { Keys { to: [v; 4], off: [[0.; N]; 4], when: [0., 0.33, 0.66, 1.] } }
-    fn plain() -> Effect { Effect { name: String::new(), pic: 0, cut: [4, 2], rate: same([1000.]), lasts: 0.1, most: 768, life: [4., 0.], mass: [1., 0.], size: [0.1, 0.], place: [0.; 3], ball: None, out: None, speed: same([0., 0., 3.]), pull: [0., -9.8, 0.], push: [0.; 3], drag: 0., wind: [0.; 2], bounce: None, seen: 256., tint: same([1.; 4]), glow: same([1.]), turn: same([0.]), wide: same([1.]), tall: same([1.]), field: same([0.]), any: false, restless: false, axial: false, lit: false, shade: [1., 0.], soft: false } }
+    fn plain() -> Effect { Effect { name: String::new(), pic: 0, cut: [4, 2], rate: same([1000.]), lasts: 0.1, most: 768, life: [4., 0.], mass: [1., 0.], size: [0.1, 0.], place: [0.; 3], ball: None, out: None, speed: same([0., 0., 3.]), pull: [0., -9.8, 0.], push: [0.; 3], drag: 0., wind: [0.; 2], bounce: None, seen: 256., tint: same([1.; 4]), glow: same([1.]), turn: same([0.]), wide: same([1.]), tall: same([1.]), field: same([0.]), any: false, restless: false, axial: false, lit: false, shade: [1., 0.], soft: false, shines: false } }
     fn throw(e: Effect, at: V3, to: V3, go: V3, t: f64) -> Flying { let mut f = Flying { all: vec![e], events: [(7, vec![0])].into(), car: [0; 2], sources: vec![], bits: vec![], rnd: Random(5), time: 0. }; f.blast(&Blast { event: 7, at, to, go }, &Edge); f.step(t, at); f }
     #[test] fn it_flies_as_thrown() {
         let f = throw(plain(), [0., 50., 0.], [0., 1., 0.], [2., 0., 0.], 0.5); assert!((100..=118).contains(&f.bits.len()), "a thousand in a second, for a tenth and the step it ends in: {}", f.bits.len()); assert!(f.sources.is_empty()); for b in &f.bits { assert!((b.v[0] - 2.).abs() < 1e-9 && (b.v[1] - 3. + 9.8 * b.t).abs() < 0.2, "{:?}", b.v); }

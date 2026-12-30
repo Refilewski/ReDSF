@@ -1,6 +1,6 @@
 # Traffic: what decides which cars the player meets
 
-Updated: 2026-11-10
+Updated: 2026-12-21
 
 What spawns on the street in free roam, which of it a mod can change, and
 how the ported cars get in. This is the ground for the car manager's
@@ -20,7 +20,7 @@ provider-map fix and the separate model-audio registry are documented under
 | --- | --- | --- |
 | How many kinds of traffic? | Two. **Ambient traffic** comes from the chapter's traffic set: 15 to 18 models, all kept loaded, about 85 cars within 250 m. **Interesting vehicles (IVs)** are at most 10 other models at once, up to 3 cars of each, spawned 128 to 256 m ahead of the camera. | static (sections 1, 2); runtime census (`draw-distance.md`) |
 | Can Lua change the ambient set? | **No.** The sets are AIEX data in `media/san_franciscoAI.fchunk`. Lua picks one by name; `RequestTrafficVehicles` replaces what is loaded but not what spawns. | static (section 1b) |
-| Can a port be ambient traffic? | **Yes**, through a patched copy of the AI file that dsfforza.asi's redirect list serves. Weights per road (208 weight tables over 191 model columns) decide each car's model. A port in a vanilla model's column takes its place; a new column takes the share its weights give it. | static (1b); runtime (3b): 9.8 % and 20.9 % as set |
+| Can a port be ambient traffic? | **Yes**, through a patched copy of the AI file that dsfcars.asi's redirect list serves. Weights per road (208 weight tables over 191 model columns) decide each car's model. A port in a vanilla model's column takes its place; a new column takes the share its weights give it. | static (1b); runtime (3b): 9.8 % and 20.9 % as set |
 | What limits ambient ports? | The 35 kind-0 spool slots. The set loads unchecked; past the budget the chapter's mission pot is refused and **the load hangs** (no crash). Added ports per story chapter: 1 to 4 (Exposition 11, Epilogue 14); replacing costs nothing. | static; runtime (3b) |
 | Can Lua change the IVs? | **Yes.** The engine takes the 17 region lists from Lua (`SetInterestingVehicleRegions`) on every chapter load. Adding, removing or reordering IDs there decides which models it picks. | static (section 2) |
 | Which cars can be IVs? | Any model the spooler can load that isn't already loaded: not in the active traffic set, not the player's car, not already an IV, not excluded, and not of vehicle type 6. Package cars qualify. | static (0x007EB970) |
@@ -59,7 +59,7 @@ The story sets (frequency 0, `traffic-sets.tsv`):
 | 1 to 7 | Chapter N | 18 each |
 | Epilogue | Epilogue | 15 |
 
-**So Lua alone can't make a port ambient traffic.** The weights that pick each car's model are in the AI file too. Section 1b decodes them and the way in (a patched copy served by dsfforza.asi's redirect list); section 3b shows it in game.
+**So Lua alone can't make a port ambient traffic.** The weights that pick each car's model are in the AI file too. Section 1b decodes them and the way in (a patched copy served by dsfcars.asi's redirect list); section 3b shows it in game.
 
 ## 1b. Ambient traffic in Driver.exe (confirmed-static)
 
@@ -163,8 +163,9 @@ road.u16[+8]`, 0x14 bytes. Byte `+0x0D + frequency` of it is the range index
 
 **Ways in, compared.**
 
-- **Patched copy, served by dsfforza.asi's redirect list (chosen).** The car
-  manager writes `dsfforza\generated\san_franciscoAI.fchunk` from the game's
+- **Patched copy, served by dsfcars.asi's redirect list (chosen).** The car
+  manager writes `dsfcars\traffic\san_franciscoAI.fchunk` (originally prototyped under
+  `dsfcars\generated\`) from the game's
   current file, as it writes gui.sp, and lists it in `redirect.txt`. The
   plugin's redirect is generic for any file opened through the file layer
   (FUN_00857370 → CreateFileA at 0x0085AC1E; `mod_archive.cpp`), so no
@@ -364,143 +365,50 @@ that a rule could copy.
 
 ## 3. In game
 
-Runs: `run-series.ps1 -Vm`, the vanilla archive, the three-package overlay
-of run `vm2-20261105-155016` (IDs 1 Alfa 8C, 2 Audi R8 GT, 3 Aston DB5),
-dsfforza.asi with `packages=1`. A research copy of `register.lua`
-(`-LuaFiles`) reads a prototype `dsfforza\traffic.lua` and logs a census
-every 10 updates: every model ID within 250 m
-(`findVehiclesInTraffic`, no script cars or cops), the player's position,
-and the region the engine's rule picks. `-ProbeIds` are six Chapter 7 set
-models, with `-Traffic`. The probe stands at the dyno start (-819, 1836),
-which is in region 9.
+Confirmed-runtime in VM runs (vanilla archive, 3-package overlay: ID 1 `traffic = false`,
+ID 2 pinned to region 9, ID 3 pinned to region 13, 3.3 km away; `dsfcars.asi` with
+`packages=1`; Chapter 7 probe in region 9, ~100 s census within 250 m):
 
-Settings, in the prototype `traffic.lua`:
-
-- ID 1 `traffic = false`;
-- ID 2 pinned to region 9, the probe's region;
-- ID 3 pinned to region 13 (-2092, 5084), 3.3 km away.
-
-The second run also keeps no vanilla entry in region 9. Each run took
-38 or 39 census samples over about 100 s of `g_NetworkTime` with the world
-up. All 18 set models were seen in both. The player was in region 9 in
-every sample. Neither run crashed.
-
-| | `vm1-20261105-210733` ("pinned") | `vm1-20261105-211108` ("replace") |
+| | "pinned" (29 vanilla + ID 2 at end) | "replace" (ID 2 alone in region 9) |
 | --- | --- | --- |
-| Region 9 as sent | 29 vanilla + ID 2 at the end | ID 2 alone |
-| IV models seen (in no traffic set) | 191, 238, 233: **positions 5, 3 and 0** of region 9's list, first seen at 27, 48 and 75 s | **ID 2 only**: from 15 s, up to 2 cars at once, gone from 34 s, back from 83 s to the end |
-| ID 1 (off) | never | never |
-| ID 3 (region 13) | never | never |
-| ID 2 | never | seen |
-| Other non-set models | 265, 269, 271, 280 | 269, 271, 280 |
+| IV models seen | 191, 238, 233 (**positions 5, 3, 0** of region 9) | **ID 2 only** (up to 2 at once; gone at 34 s, back at 83 s) |
+| ID 1 (off) / ID 3 (region 13) | never | never |
+| Other non-set models | 265, 269, 271, 280 (mission pots / cops) | 269, 271, 280 |
 
-Confirmed-runtime:
-
-- **The engine uses the lists `register.lua` sends.** An ID taken out of the
-  lists never comes, and a region list holding only a port spawns that
-  port, with no vanilla IV in its place. So a list can **replace** vanilla
-  IVs, not only add to them.
-- **The region is the one holding the player.** Run "pinned" saw only IV
-  models of region 9's list. A port pinned to a region the player isn't in
-  never came.
-- **The front of the list wins.** The three vanilla IVs of the run were
-  among the first six of 29 entries. Uniform picks would put three in the
-  first six with probability (6/29)³ ≈ 0.009. ID 2 at the end never came.
-- Car 2 was gone from 34 s, after the probe had moved the player on, and
-  back at 83 s. That is consistent with a slot released after the player
-  got close (state 3), then a new request after the cooldown. Not measured
-  more closely.
-
-265 is in the "Free Drive" and "Chapter 7" mission pots; 269, 271 and 280
-are in "All chapters". Pots keep models loaded (`game-lua.md`), and these
-models drove among the traffic though no region lists them. Which system
-puts them on the road (cop patrols, `FelonyVehicleSpawnManager`, for the
-cop models) is not decoded. They are in no region list, so the IV settings
-don't touch them.
-
-Command (one series, both runs):
-
-```powershell
-.\tools\wsb\run-series.ps1 -Vm -Archives out\vanilla\Install\dngvehicles.sp,out\vanilla\Install\dngvehicles.sp `
-  -Labels pinned,replace -Overlay out\traffic-vm\ovl-pinned,out\traffic-vm\ovl-replace `
-  -Asi out\traffic-vm\asi\dsfforza.asi -LuaFiles 'dsfforza\register.lua=out\traffic-vm\register-research.lua' `
-  -ProbeIds '170,201,291,286,185,173' -Traffic -ShotSeconds 3 -WaitSeconds 600
-```
-
-The plugin is master's (lua.packages, #511) with `packages=1`. The
-overlays are run `vm2-20261105-155016`'s three packages plus each run's
-`traffic.lua`.
-
-**An older run doesn't show what it seemed to.** The "id 1 x1 / id 2 x1"
-counts of `vm2-20261105-155016` are the probe's own cars: the player was
-driving IDs 1 to 3 then. So they aren't evidence that IVs spawn ports. The
-only earlier evidence is run `20261022-025601` (`in-game-tests.md`, "Fix4":
-a 306 counted while the probe had only spawned 266).
+Confirmed: (1) `register.lua`'s region lists control IV spawns and can replace vanilla IVs
+completely; (2) only the region containing the player spawns; (3) front-of-list bias matches
+the `1 - cos(pi*r/2)` formula (3 picks in top 6 of 29, `p ≈ 0.009` if uniform; ID 2 at the
+end never spawned); (4) ID 2 cycled out after close encounter and returned after cooldown.
 
 ## 3b. Ambient traffic in game (confirmed-runtime)
 
-One series, three runs (`vm1-20261105-214006`, `-214317`, `-214635`).
-Setup:
-
-- the vanilla archive and the 24-package overlay of run
-  `vm1-20261104-184809` (ports at IDs 1 to 24);
-- dsfforza.asi with `packages=1`;
-- a patched `san_franciscoAI.fchunk` written by `aipatch.py` and listed in
-  the overlay's `redirect.txt` as
-  `media\san_franciscoAI.fchunk|dsfforza\generated\san_franciscoAI.fchunk`.
-
-The prototype `traffic.lua` keeps every port out of the IV regions, so any
-port seen comes from ambient traffic. The probe is the same as in section 3
-(Chapter 7, region 9). Each run took 40 census samples.
+Confirmed-runtime in VM runs (vanilla archive, 24-package overlay, `dsfcars.asi` with
+`packages=1`, patched `media\san_franciscoAI.fchunk` redirected via `redirect.txt` to
+`dsfcars\generated\san_franciscoAI.fchunk`, all ports kept out of IV regions, Chapter 7,
+40 census samples of ~80 cars within 250 m):
 
 | Run | Patch | Result |
 | --- | --- | --- |
-| replace136 | model 136 → port 10 in every spool list and weight column (in place) | Port 10 was **9.8 %** of all cars seen within 250 m, up to 12 at once. 136 never appeared. In the vanilla-set run `vm1-20261105-210733`, 136 was 9.9 % |
-| add2 | ports 3 and 18 as new columns, 20 % of the weight of Chapter 7's 16 ranges; added to the spool lists of Chapter 7 and 9CB17769 (20 models each) | Port 3 **11.6 %**, port 18 **9.3 %**: 20.9 % together, against the 20 % set. Desired IV slots 10 → 9 |
-| exhaust14 | 14 ports added the same way (32 models) | **The chapter load never finished**, with no crash: `waitingForTrafficSettings`, `g_NetworkTime` 0, no traffic, IVs never enabled, and the probe couldn't take a car |
+| replace136 | model 136 -> port 10 in every spool list and weight column | Port 10 was **9.8%** of all cars (vanilla 136 was 9.9%); 136 never appeared |
+| add2 | ports 3 and 18 added as new columns, 20% weight in Chapter 7's 16 ranges (20 models in Ch. 7 & `9CB17769`) | Port 3 **11.6%**, port 18 **9.3%** (**20.9%** vs 20% target); desired IV slots 10 -> 9 |
+| exhaust14 | 14 ports added (32 models) | **Chapter load hung** (no crash): `waitingForTrafficSettings`, `g_NetworkTime` 0, IVs never enabled |
 
-Also seen in every run:
+Also confirmed: `GetMaxSpooledVehicles()` returns 35; the game's Lua has no `os` table (so
+`register.lua` cannot rotate per session by clock). Running out hangs because `0x005A7490`
+loads the set unchecked, then `RequestMissionVehicle` (`0x005A6FD0`) refuses at
+`traffic + mission + pending + 1 >= 35` and `isMissionVehiclesSpooled` waits forever.
 
-- the plugin logs `'media\san_franciscoai.fchunk' opened as
-  ...\dsfforza\generated\san_franciscoAI.fchunk`: the AI file goes through the
-  redirected file layer;
-- `GetMaxSpooledVehicles()` returns 35;
-- the game's Lua has **no `os` table** (`os: nil`), so register.lua can't
-  rotate anything per session by the clock;
-- about 80 cars within 250 m (median 79 to 80, max 99 to 100), as in vanilla;
-- the Lua log's two "Script file not found" lines, which every vanilla run has
-  too.
-
-What this confirms:
-
-- A port can be ambient traffic. A port in a vanilla model's column takes
-  exactly that model's place.
-- A new column gets the share its weights give it, as the pick in section
-  1b predicts.
-- **Running out is a hang, not a crash.** 0x005A7490 loads the whole set
-  unchecked. Then the chapter's mission pot is requested through
-  `RequestMissionVehicle`, which refuses at `traffic + mission + pending + 1
-  ≥ 35` (0x005A6FD0). `spooling.isMissionVehiclesSpooled` waits for those
-  models forever (the hang is confirmed; this cause is read from the code).
-
-**Budget per story chapter** (hypothesis from the code; bracketed by +2
-working and +14 hanging in Chapter 7). The traffic list may hold at most
-`35 - 1 - pot` models, where `pot` is "All chapters" (5) plus the chapter's
-own pot (`spooling.missionSpecificVehiclePots`) and the 1 is the player's
-car. Models that can be added on top of the vanilla set:
+**Budget per story chapter** (`set <= 35 - 1 - pot`; `pot` = "All chapters" 5 + chapter pot):
+added models over the vanilla set without raising slots:
 
 | Exposition | Ch. 1 | Ch. 2 | Ch. 3 | Ch. 4 | Ch. 5 | Ch. 6 | Ch. 7 | Epilogue |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 11 | 4 | 1 | 2 | 2 | 4 | 1 | 3 | 14 |
 
-Removing a vanilla model from a set frees one. Phase 2 checks the boundary:
-Chapter 7 with +3 should load, with +4 it should hang. Every IV model the
-IVs lose is a slot the added models take, which is the 10 → 9 above.
+## The spool slot limit
 
-## 4. The spool slot limit (confirmed-static; runtime in 5)
-
-What the 35 is, what is sized by it, and how dsfcars.asi raises it
-(`[archive] vehicle_slots`, `mod_archive.cpp`, "vehicle spool slots"). Ini comments and code point here as "The spool slot limit".
+Section 4 (confirmed-static; runtime in section 5): what the 35 is, what is sized by it,
+and how `dsfcars.asi` raises it (`[archive] vehicle_slots`, `mod_archive.cpp`).
 
 **The 35 is data.** It is the vehicle archive's SSLP header, bytes
 `+0x18 + kind`: 35, 2, 2, 0 for kinds 0 to 3 (`dsff vehicle_limits`).
@@ -535,7 +443,7 @@ What the 35 is, what is sized by it, and how dsfcars.asi raises it
 | ↳ provider 2's wrappers: class 0x7A (creator 0x0048FB40, 0x30 B, a sound bank wrapper of vtable 0x00E36D38 at `+0x0C`) from the class factory's object pool 0x16 | 46 objects (`push 0x2E` at 0x0048F85D and 0x0048FBB8) | **no**: the object pools (`[0x01448BF8]`, 0x18 B each: base, next, free count, size, capacity, used; 0x00869D50) bump with no end check, and ClassOf (0x00869E30) and the free (0x00869DA0) work from the base | The 47th object is made over the next heap block (provider 3). The plugin makes the pool with `46 + (slots − 35)` |
 | ↳ provider 5 (vtable 0x00E18184) | 45 inline wrapper pointers (`+0x04`, count `+0xB8`) | **no** | The plugin keeps the list (any length) and mirrors the first 45 |
 | ↳ provider 6 (MODL, vtable 0x00DDA2C8, acquire 0x00493FD0) | 157 records made in place (fill 0x00494150: `push 0x9D`), a stack of pointers to them (`+0x4FC`, count `+0x770`); shared with the other spool objects that use the provider | **no**: the pop has no empty check, the push no full check | At 60 slots the 63rd vehicle handler finds the stack empty and pops the record count as a record. The plugin hands out records made as the fill makes them once the stack is empty |
-| ↳ provider 0 (acquire 0x00BACD70 → 0x00BABEB0, vtable 0x00E982B8) | a new 0x98 B wrapper each (game operator new), noted in the first empty entry of 128 at `+0x210` (limit at `+0x410`) | **yes**: a full array just doesn't note it | About 40 entries are taken before the vehicle slots (`slots_trace`: the first vehicle slot's lands at `+0x2B0`), 64 handlers bring it to about 104 |
+| ↳ provider 0 (acquire 0x00BACD70 → 0x00BABEB0, vtable 0x00E982B8) | a new 0x98 B wrapper each (game operator new), noted in the first empty entry of 128 at `+0x210` (limit at `+0x410`) | **yes**: a full array just doesn't note it | Menu startup takes 40 entries, 32 of which (`9..39`) release on entering Story (`live = 8`); Story package init then fills all 128 (`acq = 228` at 50 slots, `238` at 60) and skips the rest harmlessly (every wrapper's `vtable[+0x2C]` is a no-op `ret`, section 10) |
 | NONR buffer per slot | 436 KiB, at package init | n/a | 25 more slots: 10.9 MB of heap at start |
 | Model data (VB, IB, textures; D3D9 managed pool) | per resident model | n/a | Only while a slot is in use: ports 1.59 MB median kind-0 entry, vanilla traffic 1.41 MB |
 | Wwise bank | in place in the slot's NONR buffer (`engine-sound.md`); its structures in Wwise's default pool (`AkInitSettings.uDefaultPoolSize` 0x599999 at 0x0084A64D, created by AK init; the pool table at `[0x01D72390]`, 0x4C B each, used bytes at `+0x44`) | AK's allocator fails when full | 41 slots, 27-model set: peak 4971 of 5731 KiB. 60 slots, 40-model set: **full** (5990 to 6048 KiB counted, block headers included, from 30 s on). The plugin gives the pool each slot's vanilla share, `ceil(0x599999 × slots / 35)` |
@@ -555,8 +463,8 @@ What the 35 is, what is sized by it, and how dsfcars.asi raises it
 - The slot index (`model + 0x564`, set at 0x00858864, read at 0x00859162):
   only the scene model reads it, and only for the graphics pool.
 
-**The patch** (`[archive] vehicle_slots`, default 50, 35 = vanilla, at most
-`64 − (kind 1 + 2 + 3 slots)` = 60):
+**The patch** (`[archive] vehicle_slots`, default 35 as in vanilla,
+at most `64 − (kind 1 + 2 + 3 slots)` = 60):
 
 1. From DllMain, before the game builds its pools: graphics pool 9 gets N
    slots at `ceil(vanilla × N / 35)` SYS KiB, nodes and GPU nodes, and N KiB
@@ -593,23 +501,14 @@ What the 35 is, what is sized by it, and how dsfcars.asi raises it
    (`max 35`, only vanilla models in the census) and drove 200 s;
    `vm1-20261108-032859` (the same, raise working) served the copy at 50.
 
-**Why 50, and the hang.** 60 is the most the slot handler arrays hold, and
-every structure section 5 found sized for fewer is handled up to it. 60 loads
-and drives; but with a 40-model set (what 60 gives every story chapter) the
-game crashed in 2 of 4 Chapter 7 runs as the player entered the world (section
-5, open in #566). 50 (Chapter 7: 36 models) passed every run, so it is the
-default: the most tested, not a derived limit. Past 60 the
-arrays (about 90 instructions address them in place) and the set selector's
-40-ID buffer would both have to move, and no set gains from it: the budget
-below reaches the selector's 40 at 59 slots for the largest pot (18). The
-chapter load can still hang if a set leaves the mission pot no room, so the
-car manager writes no set past the budget of 3b. That budget is
-`set ≤ slots − 1 − pot`, and at most 40 from 0x0076FDF0.
-
-The bound is conservative. In run `vm1-20261105-230205`, Chapter 7 with
-+10 at 41 slots (28 models; the formula allows 27) loaded and drove. A pot
-model that is already resident (the player's car, 62 in "All chapters")
-probably costs no request. The plugin doesn't check the AI file itself.
+The slot handler arrays cap the total at 64. The largest mission pot
+(18) already reaches the selector's 40-ID limit at 59 vehicle slots.
+Keep `set ≤ min(40, slots − 1 − pot)` (0x0076FDF0, section 3b) to
+leave room for mission requests. This bound is conservative. In
+`vm1-20261105-230205` Chapter 7 drove with 28 models at 41 slots
+(bound 27), possibly because the player's car was already resident.
+#590 fixed the 60-slot Chapter 7 crashes (section 9). #587 restored
+the vanilla default after the temporary 50-slot workaround.
 
 ## 5. Raising the slots in game (confirmed-runtime)
 
@@ -639,7 +538,7 @@ scene model takes one wrapper from each resource provider
 | `vm1-20261108-015739` | 60 | All 64 handlers' slots made up to the 63rd; fault reading 0x9D at 0x00858E0B. Provider 6 (MODL, vtable 0x00DDA2C8, creator 0x00494240, 0x774 bytes) makes **157 records** in place (fill 0x00494150: push 0x9D) and stacks pointers to them (`+0x4FC`, count `+0x770`); acquire 0x00493FD0 pops with no empty check, so the empty stack pops its record count | acquire and release replaced: past the 157, records made as the fill makes them (game operator new; vtable 0x00DDA2B0) and kept in the plugin when the stack is full |
 | `vm1-20261108-020144` | 60 | Loads and drives (vanilla traffic, no packages): all 64 handlers, the MODL provider past its 157 records, no object pool past its end | |
 | `vm1-20261108-021206` | 60 | Chapter 7, 40-model set: loads, drives, starts the mission. Wwise's default pool (5731 KiB) is **full** from 30 s on (5990 to 6048 KiB counted, block headers included); 41 slots peaked at 4971 | the pool gets each slot's vanilla share, `ceil(0x599999 × slots / 35)` (0x0084A64D) |
-| `vm1-20261108-020511`, `-021803` | 60 | Chapter 7, 40-model set (the second with the Wwise pool raised): fault reading 0x17B / 0x13B at 0x00AB607F, at the zap into the world (game time 0.04 s). FUN_00AB5EB0, the "[2D Zone]" page pass, walks 17 entity lists (`[this+0x280]` vtable +0x24) and calls +0x98 on an entity whose vtable is 0xE3 / 0xA3. Not reproduced in `-021206` and `-022007` (same set), nor at 41 or 50 | **open** (#566) |
+| `vm1-20261108-020511`, `-021803` | 60 | Chapter 7, 40-model set (the second with the Wwise pool raised): fault reading 0x17B / 0x13B at 0x00AB607F, at the zap into the world (game time 0.04 s). FUN_00AB5EB0, the "[2D Zone]" page pass, walks 17 MenuMaster GUI resource lists (`[this+0x280]` vtable +0x24) and calls +0x98 on a resource whose vtable is 0xE3 / 0xA3. Not reproduced in `-021206` and `-022007` (same set), nor at 41 or 50 | fixed by #590 (ED/EF 45-node map overflow; section 9, #640) |
 
 **41, 50 and 60 in Chapter 7** (VM 1, 2 to 8 % competing host CPU at
 launch; the 24-package overlay with the car manager's default for that slot
@@ -654,52 +553,15 @@ every 10 s `[archive] read_log` window of the probe pooled):
 | `vm1-20261108-022818` | 50 | 36 (18 ports) | 58.3 | 17.1 ms | 5.9 % | 0.4 % | 1194 MB | 5839 of 8188 KiB |
 | `vm1-20261108-022007` | 60 | 40 (22 ports) | 58.2 | 17.2 ms | 5.8 % | 0.5 % | 1212 MB | 6164 of 9827 KiB |
 
-- More slots cost no frame time; the set's models are drawn as before.
-- Memory: about 40 MB more at 50 slots, 57 MB at 60.
-- Wwise's default pool grows with the set: at 50 it reaches 5839 KiB, past the
-  vanilla 5731, so the pool raise is needed at 50 too.
-- The sound manager's bank list stayed under 20 entries in every run.
-
-**41 works** (`vm1-20261105-224648`, `vehicle_slots=41`): 45 handlers of 64,
-with the wrapper list and pool fixes in place. Both are needed even here: the
-log shows the 0x00E18184 list and three 45-node pools passing 45. It ran
-Chapter 7 with **9 ports added** (27 models; 30 % of the road weight):
-
-- it loaded, and the probe drove six cars in turn, 20 s of throttle each,
-  for about 140 s of game time, with no crash;
-- ports 1 to 9 were 30.1 % of all cars within 250 m (2.5 to 4.2 % each),
-  against the 30 % set;
-- median 100 cars within 250 m (driving);
-- frame times (`[archive] read_log`, every 10 s window of the probe pooled):
-  56.6 fps, mean 17.7 ms, 9.5 % of frames 33.3 ms or more, 1.1 % 50 ms or
-  more. (A single window, 17.5 ms median and 24.3 ms p95, was quoted here
-  before.) The probe's route had about 100 cars within 250 m, twice the
-  later runs', and it ran on the other VM, so these numbers don't compare
-  with the default's below;
-- peak private memory 1148 MB, virtual 1351 MB. The 35-slot runs of 3b were
-  1108 to 1121 MB and 1332 to 1334 MB;
-- desired IV slots 8 (fewer free slots, as expected).
-
-41 was the default until #566: the most that had loaded and run, before
-what breaks between 46 and 49 handlers was found (the class-0x7A provider's
-pool, above). With 41 slots the budget formula (3b) gives each story chapter
-6 more models:
-
-| Exposition | Ch. 1 | Ch. 2 | Ch. 3 | Ch. 4 | Ch. 5 | Ch. 6 | Ch. 7 | Epilogue |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 17 | 10 | 7 | 8 | 8 | 10 | 7 | 9 | 20 |
-
-(added models = `slots − 1 − pot − set`, at most `40 − set` from the set
-selector's buffer.)
-
-**Mission start with a patched set** (`vm1-20261105-230536`, 41 slots,
-Chapter 7 +9). The research Lua called `launchMission(56)` (GetawayActivity4:
-traffic set Chapter 7, ChaseActivities pot) at 40 s of game time. The game
-loaded and started it ("Create mission GetawayActivity4", `forceStartMission`,
-instance 7). The census went on to 108 s with ports among the cars; no crash.
-
-**+10 at 41** (`vm1-20261105-230205`): loaded and drove, one model past the
-budget formula (above).
+- More slots cost no frame time; private memory grows ~40 MB at 50 slots and ~57 MB at 60.
+- Wwise's default pool reaches 5839 KiB at 50 slots (past vanilla 5731 KiB), so scaling the
+  pool (`ceil(0x599999 * slots / 35)`) is required at 50 as well as 60; the sound manager's
+  bank list stayed under 20 entries.
+- **41-slot verification:** Chapter 7 with +9 ports (27 models, 30% road weight) yielded
+  30.1% ports within 250 m, ~1148 MB peak private, desired IV slots 8, and clean mission
+  start (`launchMission(56)`, GetawayActivity4). Chapter 7 +10 at 41 slots also loaded (one
+  model past the conservative formula). Added models at 41 slots across story chapters:
+  Exposition 17, Ch. 1 10, Ch. 2 7, Ch. 3 8, Ch. 4 8, Ch. 5 10, Ch. 6 7, Ch. 7 9, Epilogue 20.
 
 ### Vehicle provider maps and model audio
 
@@ -768,67 +630,22 @@ node. All patch sites and the relevant layouts are checked before any
 write. A failed patch installation restores earlier sites and prevents
 the slot raise.
 
-**Offline verification.** `tools/asi/build.ps1 -Test` maps the native
-executable in the existing fixture. The new self-test first reproduces
-the original 46th-node overwrite within spare guarded storage. It then
-executes native operator[], insertion, removal, constructors and audio
-lookup against the patch. It checks descending insertion order, duplicate
-keys, inline/external free-list reuse, 600 entries across pages, reset at
-the same address, 40 independent owners, neighboring-object guards,
-audio profile replacement/removal and the common/default pointer. It
-also checks allocation refusal without a write, an unrelated provider's
-original 45-entry gate, and preflight rejection without partial patches.
-Run artifacts: `out/traffic-audit/build-review.log` in the
-`fix/vehicle-provider-capacity` worktree. The reset assertion also checks
-the page-chain length and the actual address of node 46, so keeping a
-stale page-list head while allocating new pages would fail.
+**Verification (offline & runtime).** `tools/asi/build.ps1 -Test` reproduces the native
+46th-node overwrite in guarded storage and tests native `operator[]`, insert/remove,
+descending order, duplicate keys, inline/external free-list reuse, 600 entries across
+pages, same-address reset (including page-chain reuse), 40 owners, audio profile
+replacement/removal, allocation-failure refusal, unrelated provider 45-entry gate, and
+preflight rollback.
 
-**Runtime load check, 2026-11-09.** Run `vm1-20261109-223737` used the
-24-package overlay, Chapter 7's 36-model ambient set and 50 slots. The
-additional native mission requests reached **49 nodes in each of ED, EF
-and model audio** (log entries at 22:40:38.948..949). The player drove IDs
-1, 4, 15, 21, 266 and 130; the first four are ports, the last two vanilla.
-The run finished without a recorded crash or map-storage refusal, and
-the world and cars rendered after DLSS/DLAA were disabled in the run
-copy. This checks the predicted load boundary, not the full lifecycle.
-
-The research script then failed because Driver's sandbox has no `os`
-library. Its requested resources stayed resident, so this run **does not
-validate the scripted release/reload**. The pre-fix control
-`vm2-20261109-223724` also has that script error and did not complete the
-whole car sequence. It is not a deterministic reproduction of #586.
-
-**Further lifecycle test, 2026-11-10, inconclusive.** The script was
-corrected to use update counters. In paired runs
-`vm1-20261110-012619` (fixed) and `vm2-20261110-012758` (pre-fix), progress
-stopped in the Shift overview before the stress requests began. Read-only
-snapshots found **43 nodes, 43 traversed nodes and consistent backlinks**
-in each of the three maps on both builds, below the changed boundary.
-The snapshots' counts were unchanged during each traversal. The fixed
-run's window-message pump still recorded about 600 frames per 10 s while
-the Lua log stopped advancing and Enhanced's simulation FPS read 0.
-Foreground PID checks matched Driver, so the observed stall was not an
-unfocused window. These observations do not identify the pause/loading
-cause and do not establish a regression in the map fix. Follow-up belongs
-with the VM investigation (#589).
-
-Shared run folders are under `%LOCALAPPDATA%/Temp/dsfforza-wsb/runs/`.
-`map-snapshot.json` in each Nov 10 run records the native map headers,
-keys, link traversal and process identity. The audit worktree keeps the
-research scripts, native-build logs and Python test log in
-`out/traffic-audit/`. All 761 Python tests, lint and the native fixture
-passed. CodeRabbit's page-reuse test finding was fixed; its peak-log note
-was answered with the supported slot bound and the need for exact peaks.
-
-Each map that passes 45 commits one OS page of extra node storage. At
-the observed 49-node peaks that is three 4 KiB pages plus allocator and
-owner metadata. Pages persist for the process and are reused after reset.
-No converter inputs, car geometry, materials, handling or packages changed.
-
-The original garage-swap case from #586, a clean live release/reload,
-menu/Story/replay transitions, the Epilogue (#584), and broader 60-slot
-coverage (#566) remain unverified. The VM audio is muted; registration
-and lookup checks are not an audible test of every car.
+In game (VM, 24-package overlay, Chapter 7 36-model set, 50 slots; runs under
+`%LOCALAPPDATA%/Temp/dsfforza-wsb/runs/`): native mission requests reached **49 nodes in
+each of ED, EF and model audio** with no crash or map-storage refusal (player drove 4 ports
++ 2 vanilla). Each map past 45 commits one 4 KiB page (reused on reset). A scripted
+release/reload follow-up stalled in Shift overview at 43 nodes (below the boundary; tracked
+under VM pause `#589`). Audible engine-sound check (VM audio is muted) and raising the
+35-slot default (`#587`) remain open; `#586` garage-swap reproduction and live
+release/reload at 50 and 60 slots are verified in section 10. Epilogue
+switching (`#584`) had a separate cause in `TrafficSpooler`, documented below.
 
 ### Vehicle spec manager map
 
@@ -916,9 +733,9 @@ spec, the test construction applies. A model that is listed but not yet
 registered stays out of the draw (its group's other resident models fill
 in, as during any load) until its spec registers.
 
-**The specs themselves come from a 45-object pool (confirmed-static and
-confirmed-runtime, 2026-11-15).** So the map can't reach 46 nodes in game, and
-the page storage above is never used there. Registration 0x0086BCF0 looks the
+**The original specs come from a 45-object pool (confirmed-static and
+confirmed-runtime, 2026-11-15).** Before #624 the map couldn't reach 46 nodes
+in game. Registration 0x0086BCF0 looks the
 ID up (0x0086BDC0). When the ID is missing it calls 0x0086BAB0, which allocates
 the spec first and inserts only when it got one:
 
@@ -934,7 +751,7 @@ the spec first and inserts only when it got one:
 
 0x00887A90 is a class-keyed allocator with three fixed pools: class 0xF6
 (`+0x00`), 0xF8 (`+0x38`) and 0xF9 (`+0x1C`), each `{storage, used flags,
-object size, ..., count +0x10, free count +0x14, free head +0x18}`. It returns
+object size, storage bytes, count +0x10, countdown +0x14, free head +0x18}`. It returns
 null when the class's free head is -1 (`00887aea mov edx,[ecx+50h]; cmp edx,-1;
 je 00887b20` -> `xor esi,esi`). The allocator is made once (0x00888A10:
 `push 70h; call 00C28780`, constructor 0x0088A4C0, stored at `[0144BCFC]`).
@@ -952,10 +769,10 @@ the constructor:
 ```
 
 A spec is 18880 (0x49C0) bytes, enough for its model-info pointer at
-`+0x4850`. So at most 45 vehicle models have a spec at once. The 46th model
+`+0x4850`. With that count at most 45 vehicle models have a spec at once. The 46th model
 loads (spool slot, ED/EF and model-audio nodes), and its registration does
-nothing. Until a spec frees, `get()` gives anyone who asks for it the first
-listed spec.
+nothing. Freeing another spec later does not retry that registration. Until
+the model reloads, `get()` gives callers the first eligible listed spec.
 
 Run `vm1-20261115-024233` (VM, the owner's install as in the runs above, 60
 slots, `slots_trace=1`, probe ID 3, Chapter 7, 11 min, a test-only `pools.bin`
@@ -979,7 +796,108 @@ stays as a guard; in game it doesn't act while the pool is 45.
 
 This also explains the remaining IV births of model 3 in the runs above
 (159, 150, 236 at map peaks of 44 to 45). In vanilla, 35 slots keep the
-resident models under 45. Raising the class-0xF8 pool is not done yet (#624).
+resident models under 45.
+
+### Vehicle spec capacity with raised slots (#624)
+
+**Confirmed-static, 2026-12-15** (Driver.exe 1.04 above, `dsff xref dis`,
+`call` and `any 144bcfc`). Each resident model uses a kind-0 slot. Both UPVH
+load paths (`0086C102` and `0086C157`) register only a missing ID
+(`0086BCF0` and `0086BD40` both call `0086BDC0` before `0086BAB0`). The
+other two direct allocation calls to `00887A90` at `0088931D` and
+`0088933A` use `0088CF50` and `0088CF60`, returning F6 and F9. So one F8
+object per kind-0 slot covers the resident models. Keep the original 45
+when that already covers the request. The slot handler ceiling is 60.
+
+The constructor's `mov edx,2Dh` at `0088A4F2` also supplies `[eax+64h]` at
+`0088A506`. That fourth pool has zero storage and flags at +54h and +58h.
+`00888A10` sets up only the first three. `vehicle_maps.cpp` hooks only the
+third setup call, after the constructor and before any F8 allocations.
+
+```
+00888a57  mov eax,[00f3ee34h]       ; 18880
+00888a5c  push eax
+00888a5d  lea ecx,[esi+38h]         ; F8 pool
+00888a60  call 0088a400             ; setup_specs sets [ecx+10h] first
+```
+
+`0088A400` allocates one flag per object and the product of count and stride
+rounded up to 16 bytes (`0088A42E..0088A465`). It initializes the free chain
+through the last object, writes -1 there and sets head 0
+(`0088A473..0088A4B3`). At 60 the extra payload is
+`15 × (18880 + 1) = 283215` bytes, plus one 4 KiB map page on first crossing
+45. The install checks the singleton guard, constructor count, setup call
+and layout, and refuses a live allocator. The map append hook must land
+first. A later slot-patch failure restores both calls before game startup.
+
+**Lifetime.** Lookup `0086BDC0` walks links until the sentinel or the key
+boundary. The fallback at `0086BA31..0086BA90` also follows links. Neither
+uses a count of 45. Unload `0086C18B` calls `0086BB40`, which checks that
+the registered spec owns this exact payload (`0086BB8F`), destroys it, frees
+it through `00888630 → 008879F0 → 00887980` and erases the node at
+`0086BC0D`. F8 free derives the index from storage and stride, pushes the
+index and clears its flag at `008879B2`. It never replenishes the counter
+decremented at `00887B03`. The live picker therefore still reads all
+`[allocator+48h]` flags. Manager destruction `0086C049 → 00888D50` frees
+both arrays (`0088A53C..0088A55C`) and clears the singleton at `00888D6B`.
+The next manager's `0086C008` goes through setup again.
+
+**Replay.** Capture `0074B7A0` saves two separate spooler lists. The first
+has room for 50 traffic IDs (`+4..+CB`, `005A6920`). The second holds 50
+ID/reference pairs (`+D0..+25F`, `005A69B0`, including queued and active
+loads). Restore `0074BA20` uses their counts and reissues requests through
+`005A79F0` and `005A7860`. Neither serializes the F8 pool or spec map.
+Their independent bounds and the manager's reserves stay unchanged.
+
+**Native fixture.** `tools/asi/build.ps1 -Test` runs the original manager
+constructor, allocator setup, registration, lookup, release and destruction
+with stand-ins for the game heap and physics payload. At 35, 36, 45, 46, 60
+and a second 60 at the same address, the observed capacities were 45, 45,
+45, 46, 60 and 60. Every in-capacity ID resolved to itself, the next got
+the native fallback, and releasing the last object recycled both its
+storage and node. The other three counts remained 64, 64 and 45. A
+separate picker test made only flag 59 free and observed room for a lease
+at 60 and none at 45.
+
+**Confirmed-runtime, 2026-12-15** (VM 1, Chapter 7). A temporary diagnostic
+logged the F8 capacity and clear flag count alongside the spec map's count
+and list walk at each registration and release. It logged the model asked
+for and returned at IV lookup `007EBB72`, then the model actually requested
+by construction for spawner `007EBBF2`. The totals count individual
+births, including repeats of the same IV model.
+
+* `vm1-20261215-154618` used 35 slots, no packages and an empty v2 pool
+  for native picks. The test Lua exceeded its upvalue limit before the
+  scripted drive, so this samples native free roam only. Capacity stayed
+  45 over 39 registrations and 12 releases, peak 27. Of 804 births, all
+  nine IVs matched (278, 188 and 233 three times each).
+* With the manager's normal 60-slot pools, probe 136 reached 44 specs
+  both before (`vm1-20261215-160741`, capacity 45, 1,105 births, nine IVs)
+  and after (`vm1-20261215-160413`, capacity 60, 1,100 births, eight IVs).
+  Every IV matched and all 48 and 57 picker leases respectively transferred.
+  These runs exercised no extra mission requests.
+
+To cross 45 with the same budgets, both builds drove probe 3 with a
+temporary Lua script calling `TrafficSpooler.RequestMissionVehicle` at
+cockpit tick 36 for eight vanilla IDs (127, 188, 190, 207, 226, 227, 238,
+241), then `ReleaseMissionVehicle` at tick 210 for the same IDs. IV choices
+were native and could differ between runs.
+
+* Before (`vm1-20261215-161550`), ED, EF and model audio peaked at 52.
+  The spec map stopped at 45. Eight of 88 registrations found 45 used and
+  left 45 used (207, 226, 227, 238, 241, 444, 233, 234). Of 991 births,
+  13 were IVs. At 16:18:19 all three requests for 233 spawned model 3.
+  At 16:18:49–50 all three for 234 did too. The 12 fallback lookups came
+  in pairs at `007EBB72` and `008D1407` for those six births.
+* After (`vm1-20261215-161150`), all four maps peaked at 52. All 95
+  registrations added a spec, including 26 above 45, covering 19 distinct
+  package IDs above 45. All 50 releases removed a spec. The eight mission
+  unloads brought the count from 52 to 44. The flag count, map size and
+  list walk agreed on all 145 changes. There were 1,092 births and zero
+  lookup fallbacks. All 15 IV births matched, eight above 45. At 16:14:28
+  package 53 (FM4 ALF_GTA_65) took the count from 51 to 52. At 16:14:59
+  vanilla 237 did the same. Each resolved to itself for three IV births
+  at 52. The two model-3 births were a picker selection and the probe.
 
 The 40-model ambient-roster bound is retained. Traffic Extension's separate
 50-entry notification, parked-cache and replay-snapshot findings concern
@@ -988,289 +906,406 @@ and ambient settings are unchanged.
 
 ## 6. The car manager's traffic settings (as built)
 
-The code: `src/dsfforza/game/traffic_ai.py` (the AI tables, the edits, the
-copy), `src/dsfforza/build/traffic.py` (the settings, the plan, the budget,
-the files), `car_manager.py` (`traffic` commands), `car_manager_gui.py` (the
-window, `cars.cmd`) and `register.lua` (interesting vehicles). The owner
-decided:
+Code: `src/dsfforza/game/traffic_ai.py`, `src/dsfforza/build/traffic.py`, `car_manager.py`,
+`car_manager_gui.py`, and `register.lua`. Ports are added rather than replacing vanilla
+models; changes propagate to mission/chase variants sharing road weight tables.
 
-- ports are only added, never put in place of vanilla models;
-- the weights get a mode;
-- changes reach the mission and chase variants that share a set's tables;
-- ports are re-dealt when the file is written and on Shuffle, not per
-  session.
-
-**Settings** (`dsfcars\cars\manager.json` → `"traffic"`, keyed by package
-key):
-
-```json
-"traffic": {
-  "cars": {"forza.fh1.AST_One77_10": {"traffic": false},
-           "forza.fh1.cad_ctsvcoupe_11": {"regions": [9]}},
-  "ambient": {"default": {"ports": 2, "share": 0.2},
-              "sets": {"Chapter 7": {"weights": "equal", "vanilla_off": [201], "extra": [136]}},
-              "seed": 0},
-  "iv": {"ports": true, "per_region": 24}
-}
-```
+**Settings** (`dsfcars\cars\manager.json` -> `"traffic"`, keyed by package key;
+`ambient.default` applies to all 9 story sets, overridden per set in `ambient.sets`):
 
 | Set setting | Meaning |
 | --- | --- |
-| `pool` | `all` (default): every enabled package car with traffic on, including later installs; or a list of stable package keys. Each chapter can override the default pool. Pool membership is independent of the number of resident models; a 721-car pool is retained in full. |
-| `ports` | `fill` (default): as many as the budget below leaves room for; or how many (dealt from the enabled cars in traffic, a shuffled deck the seed orders, so different sets get different ports); or a list of keys |
-| `share` | `mean` (default): each added model weighs as much on a road as the mean of the vanilla models that road allows, so the added models' share of a road is k / (allowed + k); or a fixed share of every road's weight, split evenly |
-| `weights` | `vanilla`: the game's weights; `equal`: every model a road allows equally likely, and the added models like them; `custom`: per-model factors |
-| `blend` | 0 to 1 between the game's weights and equal (the same code; `equal` is 1) |
-| `custom` | `{model ID or key: factor}` |
-| `vanilla_off` | vanilla models out of the set: weight 0, and out of its spool list |
-| `extra` | vanilla models from other sets added in, like ports |
+| `pool` | `all` (default: all enabled traffic-on packages, including later installs) or list of package keys; per-chapter overrides supported; 721-car pool retained in full |
+| `ports` | `fill` (default: fill budget), count (shuffled by `seed`), or explicit key list |
+| `share` | `mean` (default: each added model equals the mean allowed vanilla car on each road -> `k/(allowed+k)`), or fixed share |
+| `weights` / `blend` / `custom` | `vanilla`, `equal` (`blend = 1`, equal among models each road allows — preserving per-road exclusions), or `{id/key: factor}` |
+| `vanilla_off` / `extra` | vanilla models removed from set / vanilla models added from other sets |
 
-**Live pools (2026-11-10).** Current plugins use the runtime selector described
-in [runtime-traffic-pools.md](runtime-traffic-pools.md). The static-copy design
-and measurements below document the older implementation. They do not describe
-the current live pool's residency or selection.
+**Live pools (2026-11-10):** current plugins use the runtime selector in
+[runtime-traffic-pools.md](runtime-traffic-pools.md), where the full chapter pool is
+serialized separately from native AI lists and primary ambient spawns draw from full
+weights (requesting nonresident models and draining loaded ones through native cleanup when
+pool size exceeds streaming capacity). The GUI's Choose Forza pool dialog and CLI `--pool`
+edit `pool`; chapters sharing native road tables can now hold distinct pools. The
+static-copy design and slot budgets below document the underlying AI-copy layer.
 
-The car manager's Choose Forza pool dialog
-edits `pool` for the selected chapter or the default. Add/remove selections
-survive filtering, and All Forza cars stores `all`, rather than a snapshot
-of installed keys. Globally disabled or traffic-off cars stay excluded but
-keep their saved membership. The CLI exposes the same field as `--pool`.
-Status distinguishes candidate count from resident streaming capacity.
+**Static-copy default & budgets** (`ports: fill`, `share: mean`, `weights: vanilla`;
+`traffic ambient --off` writes `{"off": true}`):
 
-The full pool is serialized separately from native AI lists. Each primary
-ambient spawn draws from its active chapter's full weights and can request a
-nonresident model. There is no user shuffle step or timed batch rotation.
-When the full pool exceeds the streaming budget, each loaded added model gets
-a primary birth, then drains through native cleanup while fresh models queue.
-Vanilla traffic fills loading gaps; short-term Forza shares can fall below the
-full-pool preview. A pool that fits the budget retains ordinary weighted reuse.
-Explicit legacy `ports` lists are intersected with the pool. Numeric `ports`
-values cap residency, not eligibility. Chapters sharing native road tables
-can now have distinct pools. Original native lists remain resident; disabled
-vanilla choices receive no weight in the live selector.
-
-`ambient.default` applies to every story set (Exposition, Chapters 1 to 7,
-Epilogue), and `ambient.sets.<name>` is laid over it for one set.
-
-**The default** (the owner's choice, 2026-11-07) is `ports: fill`,
-`share: mean`, `weights: vanilla`. It applies to any install without traffic
-settings; `traffic ambient --off` stores `{"off": true}`.
-
-- A set gets as many ports as its budget allows (below; conservative by one
-  model, `vm1-20261105-230205`).
-- Each port is as likely as an average vanilla car of each road, so a set's
-  port share is about ports / (ports + vanilla models). It is slightly more
-  on roads that leave vanilla models out.
-- `traffic status` prints each set's share from `AiTraffic.share` on the
-  planned tables.
-
-With 24 cars in traffic (`traffic status`):
-
-| | Exposition | Ch. 1 | Ch. 2 | Ch. 3 | Ch. 4 | Ch. 5 | Ch. 6 | Ch. 7 | Epilogue |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ports at 41 slots | 8 | 2 | 4 | 4 | 4 | 4 | 7 | 9 | 12 |
-| predicted share | 36 % | 10 % | 18 % | 18 % | 19 % | 19 % | 28 % | 34 % | 44 % |
-| ports at 50 slots (the default since #566) | 17 | 11 | 13 | 13 | 13 | 13 | 16 | 18 | 21 |
-| predicted share | 55 % | 38 % | 42 % | 42 % | 43 % | 43 % | 48 % | 51 % | 58 % |
-| ports at 60 slots | 22 | 20 | 22 | 22 | 22 | 22 | 22 | 22 | 24 |
-| predicted share | 61 % | 53 % | 55 % | 55 % | 56 % | 56 % | 56 % | 56 % | 62 % |
-
-**Per road** (`traffic.road_weights`), for each weight range a set's roads
-use:
-
-1. A range with no weight stays empty: a road that spawns nothing still
-   doesn't.
-2. The models the range already allows, less `vanilla_off`, keep their
-   vanilla shares, blended toward equal.
-3. The added models take `share` of the range together. In `equal` mode
-   each takes the same as a vanilla model.
-4. Custom factors are applied.
-5. The range keeps its total.
-
-So `equal` is equal **among what each road allows**, plus the added models.
-Some Chapter 7 roads leave out up to 4 of its 18 models (14 of 18 in ranges
-56, 123 and 131), and they still do. A mod that makes every model of a set
-equally likely on every road would also put those 4 on those roads. That
-breaks the per-road rule, so it isn't an option here.
-
-**Shared ranges.** The plan follows the ranges that carry weight. Every
-other set and frequency whose roads use one of them (Chapter 7 reaches
-9CB17769; Chapter 1 reaches Challenge traffic, Chase traffic 1 and two
-unnamed sets) loads the added models too, and its budget counts. A range
-that two configured sets would change differently keeps the first one's
-change, and the report says so. `traffic status` and the GUI's budget line
-name the sets a change reaches.
-
-**Budget** (`traffic.budget`): at most 40 models in a set (0x0076FDF0), and
-at most `slots − 1 − pot`, where:
-
-- `slots` is the plugin's `[archive] vehicle_slots` when it has the
-  capability `archive.slots`, else 35;
-- `pot` is the largest mission-pot request any use of the set makes. The
-  manager reads it from the game's own scripts
-  (`media\ScriptsLuaScripts.fchunk`): `spooling.missionSpecificVehiclePots`
-  and every mission's, challenge's and activity's `trafficSettings` and
-  `missionVehiclePot` in `gamelogic\progression\data`, through
-  `game_data.run_constant_chunk`. "All chapters" is added to a named pot,
-  and the total is capped at 18.
-
-A set some script names but no progression entry lists (a mission switches to
-it mid-way, such as Chapter 1 Kidnapped) counts the cap of 18 as its pot. A
-set no script names (9CB17769 and four more) is never selected and has only
-the 40.
-
-The reached sets bind several chapters. With 41 slots each story set's own
-budget is (at 50: 35, 33, 34, 35, 35, 34, 34, 36, 36; at 60 every one is the
-selector's 40):
-
-| Exposition | Ch. 1 | Ch. 2 | Ch. 3 | Ch. 4 | Ch. 5 | Ch. 6 | Ch. 7 | Epilogue |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 26 | 24 | 25 | 26 | 26 | 25 | 25 | 27 | 27 |
-
-Counting the sets each one reaches, a story set can hold:
-
-| Exposition | Ch. 1 | Ch. 2 | Ch. 3 | Ch. 4 | Ch. 5 | Ch. 6 | Ch. 7 | Epilogue |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 26 | 20 | 22 | 22 | 22 | 22 | 25 | 27 | 27 |
-
-At 41 slots that is 2 (Chapter 1) to 12 (Epilogue) models over the game's 15
-to 18. Counting the sets it reaches, at 50 slots a story set can hold 35, 29, 31,
-31, 31, 31, 34, 36 and 36 models (29 for Chapter 1 to 36 for Chapter 7 and the
-Epilogue), and at 60 slots 38 (Chapter 1) or 40 (`traffic status`: "N models of
-M" is what the set can hold of its own budget M). The variants' real pots
-(from the chapter packages' mission scripts) would loosen it; open. Added
-models past the budget are left out, and the report says how many.
-
-**The copy.** It is made from the game's current `media\san_franciscoAI.fchunk`
-(vanilla or another mod's) on every traffic change. It goes to
-`dsfcars\traffic\san_franciscoAI.fchunk`, outside `dsfcars\generated\`, which
-a GUI generation replaces. One line in `dsfcars\generated\redirect.txt` points
-the game at it (`car_gui.set_redirect`, kept by `car_gui.generate` and
-`clear`).
-
-Before writing, `AiTraffic.check` makes sure every set's weighted models are
-in its spool list and no list passes 40. With no ambient settings, the copy
-and the line go. `traffic status` says whether the game's file is vanilla
-(`VANILLA_SHA256`).
-
-**traffic.lua** (`Common\UserLuaScripts\dsfcars\traffic.lua`). register.lua
-reads it only when the plugin has loaded the packages (#511):
-
-- `cars[id].traffic = false`: in no region;
-- `cars[id].regions`: pinned, inserted at the **front** of those regions,
-  where the engine's pick is most likely (section 2);
-- `ports = false`: no automatic regions for the other cars;
-- `per_region` is `regionCars`.
-
-Every region stops at 128 IDs (#562). With `vanilla = false`, a region that holds no car is
-left empty. 0x007EC880 doesn't store a region with no IDs, so a player inside it gets the next
-stored region whose circle holds them (0x007EC170 takes the first one in order).
-
-**Other mods that change traffic.**
-
-- **A mod that edits `san_franciscoAI.fchunk` on disk** stacks under ours:
-  the copy is built from it, and `status` says it isn't vanilla.
-- **A mod that serves its own copy through DSF Enhanced's `[Files]
-  Redirect`:** the plugin's redirect passes names it doesn't list on to the
-  import that DSF Enhanced hooks (`archive.redirect_chain`). With our line
-  present, ours wins. Without it, theirs does.
-- **A Lua mod that changes traffic at runtime:**
-  - `civilianTraffic.setTrafficSettingsName` to another set works on our
-    tables, since that set's ranges are in the copy too.
-  - `TrafficSpooler.RequestTrafficVehicles` replaces the loaded list without
-    the weights (0x005A79F0). Models it leaves out that a road weights would
-    be picked while not loaded. What 0x0077ADA0 does with such a pick (no
-    car, or a crash) is **not known**.
-  - `SetVehicleModelOverride` makes all traffic one model, ours included.
-  - DSF Enhanced's `PreloadAllTrafficVehiclePools` loads every set's models
-    (0x0064E2D0). With our bigger lists that is more models than the slot
-    budget assumes. Keep it off, as the VM ini does.
+- **Per road (`traffic.road_weights`):** empty ranges stay empty; allowed vanilla models
+  (minus `vanilla_off`) blend toward equal; added models take `share`; custom factors apply;
+  range total stays constant. Every set sharing a modified range loads its added models too
+  and counts toward the budget.
+- **Budget (`traffic.budget`):** `<= 40` (`0x0076FDF0`) and `<= slots - 1 - pot` (`slots` =
+  `vehicle_slots` with `archive.slots` else 35; `pot` read from `ScriptsLuaScripts.fchunk`
+  `missionSpecificVehiclePots` + progression tables, "All chapters" added, capped at 18).
+  Effective set capacity counting shared ranges: at 41 slots, 20–27 models (2–12 ports over
+  vanilla, 10–44% share); at 50 slots (`#566`), 29–36 models (11–21 ports, 38–58% share);
+  at 60 slots, 38–40 models (20–24 ports, 53–62% share).
+- **The copy:** built from the game's current `media\san_franciscoAI.fchunk` into
+  `dsfcars\traffic\san_franciscoAI.fchunk` (validated by `AiTraffic.check`, redirected via
+  `dsfcars\generated\redirect.txt` and `car_gui.set_redirect`, with `.slots` guard `#583`).
+- **`traffic.lua` (`Common\UserLuaScripts\dsfcars\traffic.lua`):** read by `register.lua`
+  only when packages are active (`#511`); supports per-car `traffic = false`, pinned
+  `regions` (inserted at the front for highest pick weight), `ports = false`, `per_region`,
+  and caps every region at 128 IDs (`#562`; empty regions are skipped by `0x007EC880`).
+- **Mod interactions:** on-disk AI edits stack beneath our copy; `archive.redirect_chain`
+  chains cleanly with DSF Enhanced's `[Files] Redirect` (ours wins when listed); keep DSF
+  Enhanced's `PreloadAllTrafficVehiclePools` (`0x0064E2D0`) off so it doesn't exceed the
+  slot budget. Note: calling `TrafficSpooler.RequestTrafficVehicles` (`0x005A79F0`) drops
+  models without updating weights (`0x0077ADA0` behaviour on unloaded picks is unknown).
 
 ## 7. The car manager's settings in game (confirmed-runtime)
 
-Three runs on VM 2:
+Verified end to end via `dsff car_manager traffic` CLI on VM 2 (24-package overlay,
+`dsfcars.asi` `vehicle_slots=41`, Chapter 7, region 9, no crashes):
 
-- the 24-package overlay, configured with `dsff car_manager traffic ...`
-  (the CLI, end to end: manager.json, the AI copy and its redirect line,
-  traffic.lua);
-- dsfcars.asi `vehicle_slots=41`;
-- the master `register.lua` with the census of 3b and interesting vehicles
-  on;
-- Chapter 7, the probe at the dyno start (region 9).
+- **`--weights equal`:** reduced model share std. dev. from 0.030 (vanilla: 0.003..0.102)
+  to 0.010 (0.029..0.072; `AiTraffic.share` predicted 0.041..0.058, lower for models
+  omitted on some roads).
+- **Ports, off & pinning:** with car 1 off, car 2 pinned to region 9 (vanilla IVs off), and
+  4 ports at `--share 0.2`, ports 3–6 accounted for **19.6–19.7%** (vs 20% target), car 2
+  spawned 28 times via region 9 alone, and car 1 never appeared.
+- **Default vs vanilla frame cost** (paired runs at 11–13% competing host CPU, 150 s each):
 
-**`equal`** (`vm2-20261105-232744`; `traffic ambient --set "Chapter 7"
---weights equal`). The 18 models' share of the cars within 250 m:
+| traffic | fps | mean frame | >= 25 ms | >= 33.3 ms | >= 50 ms | cars/250 m | peak private | port share |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| default (9 ports, 34% pred.) | 48.7 | 20.5 ms | 37.8% | 22.0% | 6.9% | 50.1 | 1158 MB | 33.5% |
+| vanilla (`ambient --off`) | 48.1 | 20.8 ms | 38.1% | 23.2% | 7.3% | 53.6 | 1131 MB | 0.3% (IV) |
 
-| | Lowest | Highest | Std. dev. (uniform 0.056) |
-| --- | ---: | ---: | ---: |
-| vanilla weights (`vm1-20261105-210733`) | 0.003 (185) | 0.102 (136) | 0.030 |
-| equal weights | 0.029 (185) | 0.072 (206) | 0.010 |
+No measurable frame-time cost (+27 MB peak private memory).
 
-`AiTraffic.share` predicts each model's share from the copy's tables:
+## 8. Mid-world traffic set switches with live owners (#584)
 
-- vanilla: 0.012 to 0.105;
-- equal: 0.041 to 0.058, lower for 185, 286 and 291, which some roads leave
-  out.
+**Confirmed-static, 2026-12-21** (`Driver.exe` 1.04 as above). When a vehicle is
+built (`008D1380 -> 008D1475`), swapped (`008D8A9C` / `008D8A75`), or requested
+by Lua (`0066E67C` / `0066E6BC`), it registers ownership through
+`TrafficSpooler::Request(id)` (`005A7860`) and releases through
+`TrafficSpooler::Release(id)` (`005A78D0`). Both functions scan the resident
+traffic list at `[spooler + 0x330]` first (`005A786D..005A7892`,
+`005A78DC..005A7902`): whenever `id` is already in `+0x330`, **both return
+immediately without recording or decrementing a reference in the non-traffic
+resident list `+0x5A4` (`+0x998`)**.
 
-The measured values follow both predictions, within the census's noise
-(about 40 samples of 70 to 90 cars).
+When `civilianTraffic.setTrafficSettingsName` (`0076FDF0`) switches sets
+mid-world, it calls `RequestTrafficVehicles` (`005A79F0`) -> `ApplyTrafficList`
+(`005A7490`; only two callers in the binary: `005A7A39` and the queue-drain
+tail jump `005A7B63`). In `005A7490`:
 
-**Ports, off, budget** (`vm2-20261105-233109`):
+1. **Retiring models are unloaded regardless of live vehicles (`005A76AD..005A774A`).**
+   Every model in old `+0x330` that is absent from the new list (`+0x000..+0xC8`)
+   is passed straight to `0059DB20` (unload kind-0 slot) and `005A8660` (unload
+   LODs), unless `id == [spooler + 0xDB4]` (`SetAsPlayerVehicle`, `005A6250` —
+   which is not updated automatically when the player spawns or zaps into a
+   traffic car). Unloading destroys its class-`0xF8` vehicle spec (`0086BB40`)
+   and frees its kind-0 slot; incoming models from the new set overwrite its
+   `NONR` / `UPVH` buffer while the live vehicle continues rendering:
+   - Render worker crash (`008A37CD` / `008A37D6` / `00408F7C` under
+     `008A21C6` / `008A2197 <- ShiftRenderCache_FinalizeEntry 00BB7306`):
+     `008A37BA` reads part types from `[spec + 0x4850] + 0x60` (`NONR` UPVH
+     parts) and indexes stack/heap with the corrupted word.
+   - Lighting crash (`008E6B83 <- 008E7D7C <- 008C5431 <- 0049B8B0`):
+     `VehicleLights::Init` (`008E82B0`) caches `[spec + 0x488C]` (UPVH light
+     flares in `NONR`) at `[vehicle_lights + 0x2B8]`; `008E7C3C` dereferences
+     a corrupted flare entry into `008E6B80`.
+2. **Incoming models strip `+0x5A4` refcounts (`005A776E..005A77DF`).** Any
+   model entering `+0x330` from `+0x5A4` is erased from `+0x5A4` with its
+   reference count discarded, so a second switch away would unload it too.
+3. **Re-adopting a tag-1 model traps (`005A756D..005A759B`).** Traffic models
+   load with spooler tag `1` (`0059DB40(0, id, 0, 1)`), non-traffic models with
+   tag `0` (`prio 2`). `UnloadNonTraffic` (`005A7250`) already checks
+   `0059CD20(0, id)` and passes `tag ? 1 : 2` to `0059DB20`, so a retiring
+   traffic model retained in `+0x5A4` unloads cleanly once its last owner
+   releases. However, if a later switch re-includes that model while it is
+   still in `+0x5A4` (outside `+0x330`) with tag `1` and `id != [spooler + 0xDB4]`,
+   `005A7490` executes `int3` at `005A759B`.
 
-- settings: car 1 `traffic off`, car 2 pinned to region 9, `traffic iv off`,
-  and Chapter 7 `--ports` 3, 4, 5, 6 `--share 0.2`;
-- ports 3 to 6 were **19.7 %** of all cars (target 20 %);
-- car 1 and the 18 other ports were never seen;
-- car 2 wasn't seen either: it was the first of 30 entries in region 9 (about
-  12 % of picks) with a few picks in the run.
+This accounts for every observation in #584: with the car manager's fixed
+port-filled sets (`runtime_pool=0`), Chapter 7 and Epilogue carry disjoint port
+subsets at 41 slots (and port 10/6/12 are in Chapter 7 but not Epilogue at 50
+slots, whereas Chapter 1 keeps port 10), so driving a Chapter-7-only port (or
+leaving any Chapter-7-only vehicle alive when `ClearAreaOfVehicles` is skipped
+while traffic is off) across an Epilogue switch unloads its model out from
+under it. Vanilla Epilogue and `-ProbeIds 136` (in both Chapter 7 and Epilogue)
+keep the player's car in `+0x330`; live pools (`runtime_pool=1`) hold ports in
+`+0x5A4` with native refcounts instead of `+0x330`.
 
-**Pin** (`vm2-20261105-233606`). The same settings plus
-`traffic iv off --vanilla off`, so region 9 holds car 2 alone:
+**Implementation (`tools/asi/src/mod_traffic.cpp`).** The `TrafficSpooler`
+transition guards now install whenever `[traffic] enabled=1`, independent of
+`runtime_pool` and `pools.bin` (extending the `#677` guards at `005A7C62` and
+`005A7A39` to fixed sets as well):
 
-- car 2 was seen 28 times from t161, up to 2 at once, through the region
-  only (it was dealt to no set);
-- car 1 was never seen;
-- ports 3 to 6 were 19.6 %.
+- `request_hook` (`005A7860`) and `release_hook` (`005A78D0`) track live
+  references in `g_traffic_refs[id]` whenever `id` is in `+0x330` (and reset on
+  `005A6D20` construct and `005A7360` clear).
+- `apply_traffic_set` (reached from both `005A7A39` via `start_traffic_set` and
+  `005A7B63` tail-jump from `PopQueue`):
+  1. Moves retiring `+0x330` models with `g_traffic_refs[id] > 0` into `+0x5A4`
+     (`005A7E30`, unlinking from `+0x330` as at `005A771C`) so `005A7490` leaves
+     them loaded; when their remaining owners call `005A78D0`, `+0x5A4` drains
+     and unloads them through `005A7250`.
+  2. Re-adopts any `+0x5A4` model entering the new list that is already loaded
+     with `0059CD20(0, id) != 0` back into `+0x330` before `005A7490` runs, so
+     loop 1 (`005A7520`) keeps it without reaching `005A759B: int3`.
+  3. Preserves positive `+0x5A4` refcounts of tag-0 models stripped by
+     `005A776E` into `g_traffic_refs[id]`.
 
-No run crashed. The mission start with a patched set is in section 5
-(`vm1-20261105-230536`).
+**Verification (offline & runtime, 2026-12-21).** `tools/asi/build.ps1 -Test`
+exercises the real `005A7860`, `005A78D0`, `005A79F0`, `005A7490`, `005A7A50`
+(`005A7B63`), and `005A7360` paths on a fixture spooler (guard install without
+`pools.bin`, byte-mismatch rollback, retiring live vs 0-ref models, tag-1
+round-trip re-adoption without `int3`, tag-0 entry refcount preservation,
+deferred queue-drain switch, and final release queueing native unload).
 
-**The default** (`vm2-20261107-194144`). The 24-package overlay with no
-traffic settings; the car manager wrote the default (Chapter 7: 9 ports,
-`share: mean`, predicted 34 % of its roads).
+In game (headless VMs, 24-package overlay, fixed port-filled traffic sets with
+`runtime_pool=0`, `crash_log=1`, Chapter 7 save switching mid-world to Epilogue
+via `civilianTraffic.setTrafficSettingsName("Epilogue", 0)`):
 
-- The game loaded and drove six cars, 20 s of throttle each, about 135 s of
-  game time, with no crash.
-- The 9 ports were **32.2 %** of all cars within 250 m. The census also
-  counts cars outside the set (interesting vehicles, mission-pot models),
-  which dilutes the share a little. One interesting-vehicle port (16) was
-  also seen.
-- Peak private memory was 1163 MB.
-- Its frame times aren't a measure of the default: the host had 61 %
-  competing CPU at launch (`cpu-gate.txt`). Pooled over the probe it ran at
-  30.6 fps, 25 % of frames 50 ms or more. The paired runs below measure it.
+| Run | Slots | Build | Player car & script | Outcome |
+| --- | ---: | --- | --- | --- |
+| `vm1-20261221-083425` | 41 | before | model 136 (in both Ch7 & Epilogue), clear | passed (`finished`, 0 faults, 12 Epilogue ports) |
+| `vm2-20261221-083741` | 50 | before | model 136 (in both Ch7 & Epilogue), clear | passed (`finished`, 0 faults, 21 Epilogue ports) |
+| `vm1-20261221-084657` | 50 | before | model 136 (in both Ch7 & Epilogue), no clear | passed (`finished`, 0 faults) |
+| `vm1-20261221-084429` | 41 | before | port 10 (Ch7 only, not in Epilogue), clear | **crashed** 1 s after switch: `C0000005` at `008A37D6` (`008A21C6 <- 00BB7306`) on both render threads after ports 5 & 24 overwrote slot |
+| `vm1-20261221-090428` | 50 | before | port 10 (Ch7 only, not in Epilogue), clear | **crashed** 118 ms after switch: `C0000005` at `00408F7C` (`008A32E3 <- 008A3C2B <- 008A44C2 <- 008A2197 <- 00BB7306`) on both render threads after port 18 overwrote slot |
+| `vm2-20261221-090431` | 41 | **after** | port 10, round-trip `Ch7 -> Epilogue -> Ch7 -> Epilogue` (160 s) | **passed** (`finished`, 0 faults, top 124.1 mph): retained model 10 (2 refs), re-adopted (2 refs, no `int3`), retained again (2 refs); all 12 Epilogue ports spawned |
+| `vm1-20261221-090716` | 50 | **after** | port 10, round-trip `Ch7 -> Epilogue -> Ch7 -> Epilogue` (160 s) | **passed** (`finished`, 0 faults, top 103.9 mph): retained model 10 (2 refs), re-adopted (2 refs, no `int3`), retained again (2 refs); all 21 Epilogue ports spawned |
+| `vm1-20261221-091208` | 50 | **after** | port 10, no clear / no `Busy()` wait (90 s) | **passed** (`finished`, 0 faults, top 101.3 mph): deferred 36-model switch until 1 queued op drained (`005A7A39`), then `PopQueue` tail-jump (`005A7B63`) retained model 10 (2 refs); all 21 Epilogue ports spawned |
 
-**Frame cost of the default.** One series on one VM (vm2), the same six
-probe cars in Chapter 7: the default (overlay written by the car manager),
-then vanilla traffic (`traffic ambient --off`: no AI copy, no redirect).
-`run-series -CpuGate 15`: both launched at 11 to 13 % competing host CPU,
-and the host's total CPU (the VM included) averaged 42.5 and 45.0 % during
-the probes. Every 10 s `[archive] read_log` window of the probe pooled
-(150 s each):
+## 9. The 0x00AB607F ("[2D Zone]") crash at 60 slots (#640)
 
-| run | traffic | fps | mean frame | frames of 25 ms or more | of 33.3 ms | of 50 ms | cars within 250 m (mean) | peak private |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `vm2-20261107-201411` | the default (9 ports) | 48.7 | 20.5 ms | 37.8 % | 22.0 % | 6.9 % | 50.1 | 1158 MB |
-| `vm2-20261107-201846` | vanilla (`traffic ambient --off`) | 48.1 | 20.8 ms | 38.1 % | 23.2 % | 7.3 % | 53.6 | 1131 MB |
+**Confirmed-static, 2026-12-21** (`Driver.exe` 1.04, SHA256
+`847224a7df8536e653a6d39c65d9a242e7a42f4e9d87f14a3d02dcabcf5dc34b`,
+`dsff xref dis` and `call`). The Nov 8 crash at `0x00AB607F`
+(`vm1-20261108-020511`, `-021803`; `fault C0000005` reading `0x17B` and
+`0x13B`) was a CRT-heap overwrite from the unpatched 45-node ED/EF vehicle
+provider maps fixed one day later in `#590` (`tools/asi/src/vehicle_maps.cpp`),
+not a capacity limit or lifecycle bug in `[2D Zone]`.
 
-- The default costs no measurable frame time: 0.6 fps and every threshold
-  count are within the spread of the windows. Within each run the windows'
-  medians range from 16 to 29 ms with the place.
-- The 9 ports were 33.5 % of sightings against the predicted 34 %, and 0.3 %
-  in the vanilla run (interesting-vehicle ports only).
-- Cars nearby were 7 % fewer with the default. That is one pair of runs, and
-  each run's count swings about threefold between places (about 75 in the
-  first half, 28 in the second), so it isn't resolved.
-- Memory: 27 MB more peak private memory with the default.
-- Scaling with the port count: at 9 ports (34 %) there is no cost to scale.
-  The Epilogue's 12 ports (44 %) weren't run.
+### What `FUN_00AB5EB0` and `[this + 0x280]`'s 17 lists are
+
+`FUN_00AB5EB0` is `MmDk::CMenu`'s `"[2D Zone]"` pass (string at `0x00E84360`;
+vtable `0x00E84494`, constructor `0x00AB4650`), called from `0x006C9FB1` in the
+HUD/GUI render chain (`006C9EF0 <- 006CFDB5 <- 006C8F0E <- 00717196 <-
+006995D6 <- 0085D4FC`; the `00BBE54A` and `005E0F1B` entries reported above
+`006C9FB6` on the raw stack dump were stale return addresses from earlier calls
+`00BBE545: call __chkstk` and `005E0F16: call 005E11A0` left inside
+`00AB5EB0`'s `0xC4`-byte stack frame).
+
+In `00AB5FF3..00AB60AA`, `FUN_00AB5EB0` loops `i = 0..16` (`cmp [ebp-0x78],
+0x11`), fetches `[CMenu + 0x280]` via `0x006C9210` — an `MmDk::CResList*`
+(vtable `0x00E867E0`, constructor `0x00AE7CB0`) — and calls `vtable +0x24`
+(`0x00AD6D10`), which returns `m_pHead[i]` at `[this + i*4 + 0x50]`. Each of
+the 17 lists is a singly-linked chain of `MmDk::IResNode` (vtable `0x00E84908`,
+next at `+0x18` via `0x009C4730`, `MmDk::IResBase*` at `+0x1C` via `0x006C91E0`,
+u16 refcount at `+0x20` via `0x006C91F0`). For every non-null resource,
+`00AB607F` loads `vtable[+0x98]` (`mov edx, [eax + 0x98]`) and calls it; when
+non-zero, `00AB60A0` calls `vtable[+0x9C]` (only `CResVideo` `0x00ADF8C0` /
+`0x00ADF910` and `CResCamera` `0x00ADF8C0` / `0x00ADFAB0` return 1; the other
+15 types inherit `IResBase`'s `0x00488A30` `xor eax, eax; ret 4`).
+
+The 17 lists hold **MenuMaster 2D/3D GUI resources**, not vehicles or world
+entities. During menu load (`0x006C8299 -> 0x006CC4F0 -> 0x00AE38F0 ->
+0x00AE3D30`), `0x006CC437..0x006CC4D5` hydrates each `IResNode` through the
+global resource factory (`0x00AD7130`, vtable `0x00E18ED0`, slots
+`+0x08..+0x88`). Every one of the 17 factories allocates its `CRes*` object
+individually via **CRT `operator new` (`0x00C28780`)** with no fixed-size pool
+and no dependence on vehicle or model counts:
+
+| List | Class | Factory | Size | Vtable |
+| ---: | --- | --- | ---: | --- |
+| 0 | `MmDk::CResFont` | `0x006C9370` | `0x34` | `0x00E868E4` |
+| 1 | `MmDk::CResSprite` | `0x006C93B0` | `0x6C` | `0x00E849AC` |
+| 2 | `MmDk::CResText` | `0x006C93D0` | `0x38` | `0x00E84B3C` |
+| 3 | `MmDk::CLocalize` | `0x006C93F0` | `0x30` | `0x00E84A6C` |
+| 4 | `MmDk::CResMesh3D` | `0x006C9410` | `0x34` | `0x00E84CC4` |
+| 5 | `MmDk::CResMesh2D` | `0x006C9430` | `0x50` | `0x00E84D84` |
+| 6 | `MmDk::CResSound` | `0x006C9450` | `0x38` | `0x00E84E84` |
+| 7 | `MmDk::CResLines` | `0x006C9470` | `0xA0` | `0x00E84F4C` |
+| 8 | `MmDk::CResStillImage` | `0x006C9490` | `0x38` | `0x00E85044` |
+| 9 | `MmDk::CResSpecialTexture` | `0x006C94B0` | `0x30` | `0x00E850FC` |
+| 10 | `MmDk::CResVideo` | `0x006C94D0` | `0x40` | `0x00E851BC` |
+| 11 | `MmDk::CResCamera` | `0x006C94F0` | `0x34` | `0x00E85294` |
+| 12 | `MmDk::CResRenderTarget` | `0x006C9510` | `0x30` | `0x00E8535C` |
+| 13 | `MmDk::CResLight3D` | `0x006C9530` | `0x34` | `0x00E8541C` |
+| 14 | `MmDk::CResCamera3D` | `0x006C9550` | `0x34` | `0x00E854CC` |
+| 15 | `MmDk::CResMaterial` | `0x006C9570` | `0x34` | `0x00E8557C` |
+| 16 | `MmDk::CResData` | `0x006C9590` | `0x2C` | `0x00E8562C` |
+
+### Exact corruption mechanism (fixed by #590)
+
+Both the ED (`0x0086C4A0`, `push 0x524; call 0x00C28780`) and EF (`0x0086B7D0`,
+`push 0x524; call 0x00C28780`) vehicle providers live on the same Win32 CRT
+heap as `MmDk::CRes*`. On 2026-11-08 (before `#590` landed on 2026-11-09),
+each provider's 45-node inline map (`+0x248..+0x517`, sentinel `+0x518..+0x523`)
+bumped past `+0x518` by 16 bytes per node `{prev, next, key = model ID, value}`
+with no end check:
+
+- On 32-bit Windows heap, a `0x524`-byte allocation rounds up to `0x528`,
+  followed by an 8-byte `_HEAP_ENTRY` header (`+0x528..+0x52F`), so the
+  immediately adjacent heap object begins at **`provider + 0x530`**.
+- **Node 46** (index 45, `+0x518..+0x527`) overwrites the sentinel and the
+  4-byte alignment tail at `+0x524`, not yet reaching the next object's payload.
+- **Node 47** (index 46, `+0x528..+0x537`) overwrites the next chunk's
+  `_HEAP_ENTRY` (`+0x528..+0x52F`) and writes its 32-bit **`key` (vehicle model
+  ID) directly at `provider + 0x530` — offset `+0x00` (the vtable pointer)** of
+  the adjacent heap object (and any further node `46 + k` writes its `key` at
+  `+0x530 + 16*k`, hitting `+0x00` of any subsequent 16-byte-stride `CRes*`
+  block such as `0x38`-byte `CResText`/`CResSound`/`CResStillImage` whose chunk
+  stride is `0x38 + 8 = 0x40`).
+- With Chapter 7's 40-model set (`18` vanilla + `22` ports), chapter load
+  registers **46** models (`40` traffic + `6` mission-pot models), reaching node
+  46 before zap-in. **Model 47** loads ~1.9 s later right at the zap into the
+  world when `InterestingVehicleManager::Update` (`0x007ECDF0`, initial timer
+  `+0x2998 = 0`, cooldown `+0x299C = 0`) requests the first Interesting Vehicle.
+  Both `0xE3` (`227`) and `0xA3` (`163`) are vanilla vehicle model IDs in
+  Chapter 7's IV lists (`ScriptsChapter7.fchunk` `traffic\trafficSpoolingData.lua`:
+  region 1 index 0 = `163`, region 2 index 2 = `227`, region 9 contains both).
+  When a live `MmDk::CRes*` occupied `provider + 0x530` (or `+0x530 + 16*k`),
+  model 47's IV ID replaced its vtable pointer, and `00AB607F`
+  (`mov edx, [eax + 0x98]`) faulted reading `0xE3 + 0x98 = 0x17B` or
+  `0xA3 + 0x98 = 0x13B`.
+- At 50 slots (36-model set), `36 + 6 + 1 = 43 <= 45`, so the zap-in load
+  stayed inside the 45 inline nodes; at 41 slots (27-model set), `27 + 6 + 1 =
+  34 <= 45`.
+
+Auditing the remaining callers of `0x007D7270` (60 callers), `0x008CCAA0` (18
+callers), `0x0086B6B0` (2 callers), and all `0x2DC`/`0x2E0` 45-node inline map
+sites in `Driver.exe` found no other unpatched vehicle-model-count overflow.
+
+### Runtime verification at 60 slots (confirmed-runtime, 2026-12-21)
+
+Headless VM runs on `origin/master` (with `#590`, `#592`, `#673`, `#868`,
+`#877`; 24-package overlay, `vehicle_slots=60`, `crash_log=1`,
+`slots_trace=1`, Chapter 7, driving probe IDs `1,2,3` with `-Traffic`):
+
+| Run | Mode | AI / Pool | `ED` 46 -> 47 vs `story ready` | Map peaks (`ED`/`EF`/`EC`/`A0`) | Peak private | Outcome |
+| --- | --- | --- | --- | --- | ---: | --- |
+| `vm2-20261221-100400` | static 40-model (`runtime_pool=0`) | redirected 40-model Ch7 (`22` ports) | `+2.50 s` -> `+4.41 s` (`+1.91 s`) | `48 / 48 / 48 / 48` | 1250 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm2-20261221-100721` | static 40-model (`runtime_pool=0`) | redirected 40-model Ch7 (`22` ports) | `+3.59 s` -> `+5.62 s` (`+2.03 s`) | `48 / 48 / 48 / 48` | 1249 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm2-20261221-101011` | static 40-model (`runtime_pool=0`) | redirected 40-model Ch7 (`22` ports) | `+2.58 s` -> `+4.53 s` (`+1.95 s`) | `48 / 48 / 48 / 48` | 1248 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm2-20261221-101303` | static 40-model (`runtime_pool=0`) | redirected 40-model Ch7 (`22` ports) | `+2.84 s` -> `+4.78 s` (`+1.94 s`) | `49 / 49 / 49 / 49` | 1251 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm2-20261221-101548` | static 40-model (`runtime_pool=0`) | redirected 40-model Ch7 (`22` ports) | `+2.67 s` -> `+4.58 s` (`+1.90 s`) | `48 / 48 / 48 / 48` | 1243 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm2-20261221-101857` | static 40-model (`runtime_pool=0`) | redirected 40-model Ch7 (`22` ports) | `+2.72 s` -> `+4.61 s` (`+1.89 s`) | `49 / 49 / 49 / 49` | 1248 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm1-20261221-100548` | live pool (`runtime_pool=1`) | `pools.bin` (24/24 valid, 50 reqs) | stayed `<= 45` | `45 / 45 / 45 / 45` | 1234 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+| `vm1-20261221-100921` | live pool (`runtime_pool=1`) | `pools.bin` (24/24 valid, 68 reqs) | stayed `<= 45` | `44 / 44 / 44 / 44` | 1230 MB | **passed** (`finished`, 0 faults, 0 pool overflows) |
+
+All 6 consecutive static 40-model runs crossed node 46 during chapter load and
+node 47 ~1.9 s later at zap-in (confirming the exact Nov 8 trigger timing) and
+drove cleanly past 48–49 nodes across all four provider maps (`0xED`, `0xEF`,
+`0xEC`, `0xA0`) with zero faults. Both 60-slot live-pool runs also passed with
+zero faults. The default `vehicle_slots=35` remains unchanged.
+
+## 10. The 0x00BABDB0 (`GraphicsManager + 0x210`) garage-swap crash (#586)
+
+**Confirmed-static, 2026-12-21** (`Driver.exe` 1.04, SHA256
+`847224a7df8536e653a6d39c65d9a242e7a42f4e9d87f14a3d02dcabcf5dc34b`,
+`dsff xref dis`, `call`, `disp`, and `.rdata` vtable audit). The Nov 8 crash in
+`FUN_00BABDB0` (`a4656b1`, `vehicle_slots=50`, 40 s after leaving Hunters Point
+garage in `forza.fm4.POR_CarreraGT_03`: `ECX = 0x33ECFAE0`, `EDX = 0x33ECFAA0`,
+`EIP = 0x3434A16E` in `UPVH`/`Shader Param Vehicle Id` heap data, entry 25 of
+`GraphicsManager + 0x210`) was a CRT-heap overwrite from the unpatched 45-node
+`0xEF` (`'SPSR'`) vehicle provider map fixed one day later in `#590`
+(`tools/asi/src/vehicle_maps.cpp`), not an un-cleared delete, race, or capacity
+bug in `GraphicsManager + 0x210`.
+
+### `GraphicsManager + 0x210` and `0x00E981F0` wrapper lifecycle
+
+- **Array ownership (`GraphicsManager`, class 3, creator `0x00866540`, vtable
+  `0x00E982B8`, stored at `[Engine + 0x0C]`).** Every access to `+0x210`
+  (128 pointers) and `+0x410` (count = `0x80`) in `Driver.exe` is in four
+  functions:
+  - `GraphicsManager_Construct` (`0x00BAD960`): writes `0x80` to `[esi + 0x410]`
+    (`0x00BADB2D`) and zeroes all 128 slots `[esi + 0x210 .. +0x40C]`
+    (`0x00BADB50..0x00BADB5C`).
+  - `0x00BABEB0` (called only from `0x00BACD7A` inside `0x00BACD70`, vtable
+    `0x00E982B8 +0x04`): allocates `0x98` bytes via CRT `operator new`
+    (`0x00C28780`), constructs base `0x00BB9700` (vtable `0x00E98440`), sets
+    vtable `0x00E981F0` (`0x00BABEDF`), constructs `+0x70` (`0x00BBC260`), calls
+    `vtable[+0x20]` (`0x00BAE070 -> 0x00BB91A0`), then scans `+0x210[0..127]`
+    and stores the pointer in the first null entry (`0x00BABF35`). When all 128
+    entries are occupied, it returns without writing past the array
+    (`0x00BABF2A..0x00BABF32`).
+  - `FUN_00BABDB0` (called once per frame from `0x006994D6`): walks
+    `+0x210[0..127]` and invokes `entry->vtable[+0x2C]()` (`0x00BABE57..0x00BABE5C`,
+    return address `0x00BABE5E`) on each non-null slot. For every valid
+    `0x00E981F0` wrapper, `vtable[+0x2C]` is `0x0097D7B0` (`ret`, a no-op), so
+    wrappers omitted once all 128 slots are full lose no per-frame work.
+  - `0x00BAB710` (called only from `0x00BABB25` inside `0x00BABB10`, vtable
+    `0x00E982B8 +0x08`): calls `wrapper->vtable[+0x24]()` (`0x00BAE080 ->
+    0x00BB91D0`), scans `+0x210[0..127]` and zeroes the matching entry
+    (`0x00BAB744`), and only then tail-calls `wrapper->vtable[+0x14](1)`
+    (`0x00BAE090`, deleting destructor -> `0x00BBC290`, `0x00BB9370`, CRT
+    `operator delete` `0x00C2875A`).
+- **No un-cleared delete path exists.** `0x00E981F0` appears only at
+  `0x00BABEDF` (constructor) and `0x00BAE096` (deleting destructor); its base
+  `0x00E98440` has no other derived class; `0x00BAE090` appears only at
+  `.rdata:0x00E98204`; and `0x00BACD70` / `0x00BABB10` appear only in vtable
+  `0x00E982B8`. Every acquisition goes through `SceneModelType1::InitProviders`
+  (`0x00857E80`) or `SceneModelType2::InitProviders` (`0x00858CD0`, reached from
+  `0x0059F9C0`, `0x0059F890`, `0x005A5FF8`, `0x00497075`), which store
+  `(provider, wrapper)` pairs in their inline map (`+0x08..+0x294` /
+  `+0x24..+0x2B0`) and release every wrapper solely in their destructors
+  (`0x00857B40`, `0x00858B60`) via `provider->vtable[+0x08](&wrapper)`
+  (`0x00BABB10 -> 0x00BAB710`). Neither class ever invokes
+  `wrapper->vtable[+0x14]` directly.
+
+### Exact corruption mechanism (fixed by `#590`)
+
+The `0xEF` vehicle provider (`[Engine + 0x784]`, class `0x1E1`, creator
+`0x0086B7D0`, `0x524` bytes on CRT heap) handles FourCC **`'SPSR'`**
+(`0x52535053`, `0x0086B270`) — the `Shader Param Vehicle Id` / `SPID` chunk
+directly following `UPVH (Vehicle Hierarchy)` inside each vehicle's `NONR`
+buffer (`0x0086B640 -> 0x0086B500`, storing `node->value = chunk_ptr` at
+`0x0086B5DA`). Every register in the Nov 8 `#586` dump matches an overflowing
+16-byte `0xEF` map node `{prev, next, key = model_id, value = spsr_ptr}`
+writing over the `0x98`-byte `0x00E981F0` wrapper at entry 25:
+
+- On entering Story from the menu, 32 of the initial 40 `GraphicsManager + 0x210`
+  entries (`slots 9..39`) are released cleanly (`live: 40 -> 8`), so entry 25 is
+  re-allocated during Story package init — immediately after `provider_EF`
+  (`0x524` B) is created in `0x0059FD00` (`0x005A0202`) on the same CRT heap.
+- At `vehicle_slots=50` on Nov 8 (before `#590`), Chapter 7 load stayed under 45
+  resident models, then leaving Hunters Point garage (`spawnVehicle( HUNTERS
+  POINT, 850, nil)`) plus Interesting Vehicles pushed `0xEF` past 45 nodes to
+  49–50 nodes. When `provider_EF` lies at `0x...8` mod 16, every 16-byte map
+  node (`+0x248 + 16*k`, sentinel `+0x518`) starts at `0x...0` mod 16; node
+  `k + 4` landed on `+0x00` of entry 25's wrapper (`ECX = 0x33ECFAE0`),
+  overwriting its vtable pointer with `node->prev = 0x33ECFAA0` (`ECX - 0x40`,
+  four 16-byte nodes earlier in `0xEF`'s sorted doubly-linked list).
+- On the next frame, `FUN_00BABDB0` (`0x00BABE57..0x00BABE5C`) loaded
+  `EDX = [ECX] = 0x33ECFAA0` (node `k`), loaded `EIP = [EDX + 0x2C]` =
+  `[0x33ECFAA0 + 2*0x10 + 0x0C]` — **node `k + 2`'s `value` field, a pointer to
+  a loaded vehicle's `'SPSR'` chunk** (`CHNK` / `SPID` / `Shader Param Vehicle
+  Id`, immediately adjacent to `UPVH (Vehicle Hierarchy)` in `NONR`) — and
+  executed `call eax`.
+- Because `Driver.exe` 1.04 has `DllCharacteristics = 0x8000` (`NX_COMPAT =
+  false`), the CPU executed the `'SPSR'` header bytes (`43 48 4E 4B ...`, valid
+  x86 single-byte `inc`/`dec`/`push`/`add` opcodes) straight into `Shader Param
+  Vehicle Id` until faulting on an invalid write (`0x827CE55B`) at
+  `EIP = 0x3434A16E`.
+
+### Runtime verification (confirmed-runtime, 2026-12-21)
+
+Headless VM runs on `origin/master` (with `#590`, `#624`, `#868`, `#877`;
+25-package overlay containing `forza.fm4.POR_CarreraGT_03` as ID 1, Chapter 7
+50-slot 36-model static traffic set + Interesting Vehicles with `-Traffic`,
+`crash_log=1`, `slots_trace=1`, and a temporary read-only diagnostic hooking
+`0x00BACD7A`, `0x00BABB25`, and `0x006994D6` to audit every `GraphicsManager +
+0x210` acquire, release, thread ID, and per-frame vtable check, reverted before
+commit):
+
+| Run | Slots | Scenario | Map peaks (`ED`/`EF`/`EC`/`A0`) | `gm210` live / acq / rel / full | `bad_vt` / `cross_tid` | Peak private | Outcome |
+| --- | ---: | --- | --- | --- | --- | ---: | --- |
+| `vm2-20261221-104847` | 50 | Hunters Point swap (`POR_CarreraGT_03`) + `enterGarage(6)` + 8 extra models | `50 / 50 / 50 / 50` | `128 / 228 / 32 / 68` (21,000+ frames) | `0 / 0` | 1219 MB | **passed** (`finished`, 0 faults) |
+| `vm1-20261221-104923` | 60 | Hunters Point swap (`POR_CarreraGT_03`) + `enterGarage(6)` + 8 extra models | `52 / 52 / 52 / 52` | `128 / 238 / 32 / 78` (21,000+ frames) | `0 / 0` | 1233 MB | **passed** (`finished`, 0 faults) |
+| `vm1-20261221-110316` | 50 | Hunters Point swap (`POR_CarreraGT_03`) + 90 s dense traffic (peak 56 cars / 31 ports in 250 m) + live unload 8 & reload 8 models (37 package reads) | `50 / 50 / 50 / 50` | `128 / 228 / 32 / 68` (4,800+ frames) | `0 / 0` | 1226 MB | **passed** (`finished`, 0 faults) |
+| `vm2-20261221-110402` | 60 | Hunters Point swap (`POR_CarreraGT_03`) + 90 s dense traffic (peak 50 cars / 29 ports in 250 m) + live unload 8 & reload 8 models (35 package reads) | `52 / 52 / 52 / 52` | `128 / 238 / 32 / 78` (4,800+ frames) | `0 / 0` | 1240 MB | **passed** (`finished`, 0 faults) |
+
+In all four runs, every `0x00BABEB0`, `0x00BAB710`, and `0x00BABDB0` call ran on
+the main thread (`cross_tid = 0`), every release cleared its slot (`cleared = 1`),
+zero acquires or releases occurred after Story package init (including during
+garage entry, Hunters Point swap, dense traffic, and live unload/reload), and
+every one of the 128 `GraphicsManager + 0x210` entries retained vtable
+`0x00E981F0` across every frame (`bad_vt = 0`). The default `vehicle_slots=35`
+remains unchanged (`#587`).

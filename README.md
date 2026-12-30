@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.5-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.5" /></a>
+  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.6-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.6" /></a>
   <a href="https://discord.gg/GfZVqTF85T"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://youtu.be/LpmWz4ZcPQc"><img src="https://img.shields.io/badge/Film-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="Film on YouTube" /></a>
   <a href="https://ko-fi.com/refilewski"><img src="https://img.shields.io/badge/Ko--fi-2A6674?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi" /></a>
@@ -35,7 +35,7 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.5) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.6) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -47,7 +47,7 @@ From 0.1.4 on ReDSF asks GitHub at a start whether there is a newer version, and
 |---|---|---|---|
 | **Linux x64**, laptop | **Intel HD Graphics 630, integrated** | **25 fps** in Original, quality Potato, 1920 × 1080, 2 minutes | 0.1.3 |
 | Windows x64 | GeForce RTX 4080 | 90 fps in Modern with ray tracing, 2560 × 1440, 18 minutes | 0.1.3 |
-| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.5 |
+| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.6 |
 
 Windows and Linux on ARM64 are in the downloads too, but only passed the tests that need no game. **macOS has no download**: GitHub, where the other systems are built, had no free Mac. You can build it from the source.
 
@@ -101,11 +101,11 @@ Traffic, people, night and rain cost more. The small card inside the processor d
 | **Driving** | tyres, engine, gears, brakes, springs, blows, boost, ram | along a wall the car turns a little less than in the game |
 | **Damage** | dents, glass, parts that hang and fall off, 335 pieces of things on the street | scratches, some springs of doors and lids are ours |
 | **Cameras** | behind, bonnet, bumper, the driver's eyes, Shift | replay, helicopter |
-| **Traffic and people** | roads, lanes, models, speeds, walks and jumps aside from the game | how drivers follow, overtake and cross is ours |
+| **Traffic and people** | roads, lanes, models, speeds, walks and jumps aside from the game; how many people walk at each place | how drivers follow, overtake and cross is ours |
 | **Police** | when a chase begins and ends | barricades, helicopter, voices, a price for being caught; finding the way and ramming are ours |
 | **Interface** | speed, badges, boost bar, small map, signs of Shift, with the game's animations | main menu, pause menu, large map |
 | **City life** | 130 film tokens, 10 garages, money for driving well, 76 songs | upgrades in the garages, the challenges behind the tokens |
-| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 80 dares; the game's cutscenes play only in the film editor, without people |
+| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 80 dares; the game's cutscenes play only in the film editor |
 | **Several players** | nothing | split screen, 11 modes online |
 
 After that come things the original never had: very wide screens, your own music, better surfaces for Modern. No dates.
@@ -119,6 +119,7 @@ After that come things the original never had: very wide screens, your own music
 
 ![Night, rain, storm and snow in Original and in Modern](rebase/compare/images/weather.jpg)
 
+- **Beyond the original**: a page of the menu under Mods with five switches, for example a mouse that also moves the camera up and down, or lamp posts that slow the car. All are off until you turn them on.
 - **Updates** from GitHub, asked for at the start.
 - **Menu, texts of the hints, photo mode, film editor**, gears by hand, steering wheels.
 - **Mods**: folders with textures, driving and places, switched in the menu ([how](docs/MODS.md)). Cars out of your own copies of Assetto Corsa, BeamNG.drive, Forza Horizon 2 and car mods for GTA V are made by a program of its own, [uni-ReDSF](https://github.com/Refilewski/UNI-ReDSF).
@@ -128,10 +129,8 @@ After that come things the original never had: very wide screens, your own music
 
 Known mistakes:
 
-- On a Radeon RX 6800S the program stops when it is switched to night ([issue 5](https://github.com/Refilewski/ReDSF/issues/5)). 0.1.4 has a guard against one possible cause; whether it helps is not known.
-- People can bunch up on a narrow pavement and stand in one another; one ramp can be driven through.
-- Pressing against a wall with the throttle keeps damaging the car.
-- Shift, flown backwards at the lowest height, can end under the map; from high up the sea in Original shows squares of different brightness.
+- In Shift the camera does not go lower under bridges and decks, as the game's does; from high up the sea in Original shows squares of different brightness.
+- The jump off the ramp truck was up to 0.7 m too low at full speed. Blows were changed in 0.1.6, and this jump was not measured again.
 - Tyre smoke ends in a hard line on the road in Original and Console.
 - In our test 42 of 48 police chases reached the player. Money, garages and tokens are kept, but there is only one save.
 
@@ -141,7 +140,7 @@ Not checked:
 - **Linux beyond one laptop.** It runs on the laptop with integrated Intel graphics; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. Two crash reports say that changing to full screen stops the program.
-- **Long drives.** What is new in 0.1.5 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
+- **Long drives.** What is new in 0.1.6 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - The picture in motion: all comparisons of pictures were made standing still.
 
@@ -155,7 +154,7 @@ How it is measured, what was found inside the game, and how to build it.
 
 <img src="docs/readme/numbers.svg" alt="Original against the running game, in four numbers; all of them are in the tables below" width="100%" />
 
-The same car is put in the same place in both programs (within 1 mm), the game's time is stopped, its frame is read from the graphics card, and the engine draws the same view. Then the pictures are subtracted. Drives get the same keys at the same moments. Everything below was measured again on 28 December 2026, with `measure.py` and the other tests of [rebase/compare](docs/compare.md).
+The same car is put in the same place in both programs (within 1 mm), the game's time is stopped, its frame is read from the graphics card, and the engine draws the same view. Then the pictures are subtracted. Drives get the same keys at the same moments. Everything below was measured on 28 December 2026, where no other day is given, with `measure.py` and the other tests of [rebase/compare](docs/compare.md).
 
 | Compared with the clean game | How far apart |
 |---|---|
@@ -165,7 +164,9 @@ The same car is put in the same place in both programs (within 1 mm), the game's
 | Brightness of the whole picture, all of the above | at most 0.005 |
 | Camera behind the car, driving and into a wall | 0.6 and 1.8 cm on average, at most 5 cm; looking back during a crash up to 53 cm |
 | Cameras on the bonnet, the bumper and in the driver's eyes | 0.4 cm or less on average; the bumper camera up to 15 cm off while looking back |
-| Camera of Shift, 4 flights | 0.4 to 2.3 m on average, at heights from 6 m to 3.5 km. Weakest at street height: 1 m on average and 4 m after turning |
+| Camera of Shift, 5 kinds of flight (30 December) | at street height 0.1 m on average, backwards past houses 0.05 to 0.7 m and at most 1.9 m; higher up, to 3.5 km, 0.3 to 2.2 m, for a moment 20 m while rising. One more flight, straight on along a street on a hill, ended 20 m apart |
+| How many people walk near the car, 11 places (30 December) | within 2 of the game at 9 places with 33 to 205 people; at the 2 without a pavement the game keeps 4, ours none |
+| Jump off a metal ramp, 48 starts from the game's own state (30 December) | 0.3 to 0.9 m after 1.5 s; the car points 2 to 7 degrees another way, two drives of the game itself up to 8 |
 | Road under the wheels, 47 789 points | none missing, height within 0.4 mm (median), 99 of 100 within 3.2 cm |
 | Engine, 12 112 recorded beats | within 0.2 % in 99 of 100 |
 | Turning of the car, the same recordings | 0.2 to 0.5 °/s (median), 90 of 100 within 2.7 °/s |
@@ -178,7 +179,7 @@ What is left is mostly leaves, drifting clouds and exhaust smoke. In the three w
 
 ![Speed, path and distance between both cars in four tests](rebase/compare/images/driving.png)
 
-Three cars, each test twice, 24 drives:
+Three cars, each test twice, 24 drives, all from 28 December. Since then blows were changed (0.1.6), and these drives were not repeated:
 
 | Test | Distance | Apart on the way (median) | Apart at the end |
 |---|---|---|---|

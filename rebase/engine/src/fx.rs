@@ -9,7 +9,7 @@ pub fn there() -> (bool, bool) { static T: OnceLock<(bool, bool)> = OnceLock::ne
 
 /// The camera of this frame. jitter in pixels, y down; angle: the field of view from top to bottom, radians; ms: since the last frame
 #[derive(Clone, Copy)] pub struct Eye { pub jitter: [f32; 2], pub near: f32, pub angle: f32, pub ms: f32, pub fresh: bool, pub at: [f32; 3], pub up: [f32; 3], pub right: [f32; 3], pub ahead: [f32; 3] }
-impl Eye { fn seen<'a>(&self, colour: &'a Image, depth: &'a Image, motion: &'a Image, out: &'a Image, before: Option<&'a Image>) -> Seen<'a> { Seen { colour, depth, motion, out, before, jitter: self.jitter, near: self.near, angle: self.angle, ms: self.ms, fresh: self.fresh } } }
+impl Eye { fn seen<'a>(&self, colour: &'a Image, depth: &'a Image, motion: &'a Image, out: &'a Image, before: Option<&'a Image>) -> Seen<'a> { Seen { colour, depth, motion, out, before, jitter: self.jitter, near: self.near, angle: self.angle, ms: self.ms, fresh: self.fresh, at: self.at, up: self.up, right: self.right, ahead: self.ahead } } }
 
 /// Only so that the pictures are found under the same name as in fsr.rs
 pub struct Side { pub own: Vec<Image> }

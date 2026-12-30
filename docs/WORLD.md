@@ -89,6 +89,8 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 - **How the game's drivers think** (read by Astra 6.3 in the program, the whole report: `astra-2026-12-28.md` beside the database of `code/`; only the main numbers checked by us, not written into the engine): behind another car up to its speed + 5 m/s per second of gap, at a red light half the distance as speed, braking up to 15 m/s², a new plan 16 times a second near the player.
 - **The player** (measured in the running game and written on 2026-12-28, not judged). Standing in a lane: the game's cars slow down to 20-25 km/h from about 35 m and go round. Ours also look where the player will be in the next 2.5 s: one who cuts in, crosses or comes the wrong way is braked for, with the horn.
 - **After a hit** the game's cars never stop for good: pushed from 70 to 90 km/h they are at 40 a second later, back on their lane, and drive on. Ours the same (`push`, `slide`, `back`): a light touch leaves a car on its lane. Test `roads`: of 108 cars hit at 2-8 m/s 7 are off the road after 2 s, 2 after 15 s; 36 cut-ins, nobody runs into the player.
+- **They keep apart** (2026-12-30): a new one gets a free place, comes in at the edge of what is filled (0x56ED20), and gives way or waits below 0.6 m. The game asks nobody when it places people (0x56B4C0) and lets two walk through each other now and then; its number for a place is the next point.
+- **How many there are** (2026-12-30, `check crowd`): density x area of the pavement x 0.063 (0x55E960). The density stands in `Driver.exe` (0xF07B30, 32 x 32 squares of 512 m, in ninths, blended between them; read from the player's own file). The area counts the pieces of pavement within 110 m of a point 82.5 m ahead of the camera (0x55E2B0, 0x56C2D0). At 11 places the area is the game's to 1 m² and the number within 2 at nine (33 to 205 people, before that the same everywhere); where no pavement is near the game keeps 4, ours none. The slider "People" is a share of that number: 100 % is the original. People walk round crossings on the game's own links.
 - Nobody can be run over, as in the game: people jump aside.
 - **Walls** (2026-12-28; not measured in the running game yet): nobody goes through a wall, a house or over an edge (`touch`, `free`, `glide` in `people.rs`). Whoever has a wall behind him jumps to the other side while there is time, otherwise he runs along the wall. To another pavement he goes only where the line is free. Before: 31 497 of 1 014 408 moments inside something, now 0 (`check roads`).
 - **Jumping aside** is one of the game's eight animations for it (`Avoid_N` to `Avoid_NW`), the one that fits the way out, with its own way over the ground; it goes up to 1.9 times as fast when the car is near. Afterwards six of ten scold the driver (`post_avoid_react`; how many is ours).
@@ -153,7 +155,7 @@ Up from the car, over the city, down into another car or back into the own one. 
 
   Ours: the eye stays 1.8 m from the houses and out of them and glides along walls. The game's rises or comes closer behind an obstacle; how was not looked up.
 - **The zoom keys** (`camera_functions.lua`, `buttonlayouts.lua`, the game's own hints): `Zap_Up` goes **nearer**, `Zap_Down` goes **away**. So up and RT are ZOOM IN, down and LT are ZOOM OUT. Ours were the wrong way round until 2026-12-28.
-- **The overlay** (`iris.rs`, `iris.frag`; compared with the running game): five of the game's six rings, the sixth one is never lit. They bend the light of the scene before its tone curve, what they add is cut off at 1, and the sparks are read as sRGB. Modern bends the finished picture.
+- **The overlay** (`iris.rs`, `iris.frag`; compared with the running game): five of the game's six rings, the sixth one is never lit. Recorded on 2026-12-30: they turn 0.1 rad/s at 60 pictures a second (the game counts by pictures, so faster at more; ours by time), and from one height to another they change as the camera's height does, 0.0006 of the way apart. How they go into and out of a car (0.25 s) is read, not held against ours; the end of the way is ours. They bend the light of the scene before its tone curve, what they add is cut off at 1, and the sparks are read as sRGB. Modern bends the finished picture.
   While a car is meant, a corner at the lower right is taken out of two rings within 0.35 s, so that the car on the card is seen; the sparks go down to 0.9 besides (`HOLE`).
 - **The car on the card** (`Game::card` in `above.rs`, `car.vert`): the real model of the car that is meant, before a camera of its own. Its scale is the game's rule, its way in from the right (x 6 to 1.7 in 10.5 frames) the game's scene. **Measured:** its turn, from the matrix in the running game; its place and the angle of the camera, from points on one picture (within 3 of 2560 pixels). **Guess:** the game divides by the width of the collision box, we take the seen width times 1.11, right for the Challenger. Lamps are off, no rays see it. Looked at only with the own car, in Original by day.
 - **The top height** has the net of all streets with a red drop (`google_map_show`, `google_map_icon`) instead of the round map. Missing: the fading between the two (`minimap_to_zap_in`, `_out`).
@@ -217,7 +219,8 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 - **Film tokens** ("znaczki" in the user's list: the blue ones): the game's 130 at the game's places, taken within 3.5 m, 2000 each. On the round map only those within 250 m.
   **Signs and panel** (2026-12-29, from the files and the program, not measured in the running game; first by naymapl, pull request 4): the game's own two signs (`FORMATS.md`). Over the street at 0.7 of the model's size, 1.5 m above the place, up to 300 m away (0x845C50). On the map 15 m to each side.
   A taken token shows the game's own panel with its bar: "Movie challenge unlock", "Progress..." and how many of the next ten (texts 246418 and 245966, 0x6D1E60). The tenth shows the title of the film challenge that it opens and "Unlocked!" (245785). The line TOKEN + 2000 stands in the corner for 2.5 s. After 130 tokens there is nothing more to open.
-  Ours: the sign fades over the last 25 m, and the panel leaves out the picture beside the title. The game's sign has a dark back 8 cm behind it; ours paints both into one picture.
+  Ours: the sign fades over the last 25 m, and the panel leaves out the picture beside the title. The game's sign has a dark back 8 cm behind it; ours leaves it out, because painted into one flat picture it made a dark edge (naymapl, pull request 7).
+  **Looked at in the running original** (2026-12-30, five pictures in `compare/out/token-original-*.png`): nothing dark around the ring; the body of a car covers the sign, through its windows it is seen, and it is whole at 5 m. Ours does the same since then (`Sign.deep`, `free` in `sprite.frag`), also in the frame in between. **Not the same yet:** the inside of the original's sign is half clear, with splashes of blue paint, smears and white specks, the clapper board soft; ours is flat black and white. Half its width is 0.74 m, not compared with ours.
   To see it: `--token 3` (the third token), `--token 9,100` (its sign 100 m ahead).
 - **Garages:** the game's ten with its prices; bought by driving there. Each brings more cars to buy (the game's list and prices), repairs the car and pays 100 a minute. All cars stay free under Cars.
 - **Money for driving well** (2026-12-28, not judged; `stunts.rs`, `Menu::feats`; `--feats` shows the lines): read from `Driver.exe` (addresses in `../code/names.txt`), not measured in the running game. Nothing is paid for what is knocked over: only a mission does that (the author of pull request 3, 2026-12-28).
@@ -266,6 +269,22 @@ The game's own sounds, played by its own rules: `wwise.rs` reads the banks and p
 - **Rain and snow are denser and larger** (`rain.rs`, `MANY`).
 - **Blizzard**: the fifth weather, storm and snow together (`Style::blizzard`): flakes nearly level, thick air, lightning, a howling wind (ours).
 - **Fog**: menu, "Weather and traffic", five steps (`render::FOGS`, `fog=0` to `4`), in every style and weather. It replaces the switch "Haze" and is kept with the other settings.
+
+## Beyond the original (2026-12-30)
+
+Things that the game of 2011 does not do and that somebody has made well (`beyond.rs`; rule 13 of `../AGENTS.md`). Menu: Mods, "Beyond the original". **All are off until the player turns them on**; kept in `beyond.txt` beside the program, a name in every line. Pictures, plays, films and comparisons do not read that file; a play turns one on with `beyond NAME`. All five are naymapl's.
+
+| Name | What it does | What the original does |
+|---|---|---|
+| `free-mouse` (pull request 7) | the mouse moves the camera up and down too (-0.2 to 0.8 rad), a quick move does not jump | only to the sides, measured (`CONTROLS.md`) |
+| `clear-panel` (6) | the panel of a film token says "Unlock a movie challenge" until the tenth, in French, Spanish and Polish | says in these three that it is open already |
+| `sunny-start` (3) | the window begins 40 m further down the street, "Back to start" too | not a thing of the original; without it the first place of the list. Until 2026-12-30 this was always on |
+| `heavy-things` (3) | things on the street take speed: a bollard 3 km/h, a lamp post 5 to 10 | none, measured (`compare/things.py`) |
+| `shining-bits` (4) | sparks and streaks add light | they cover, as read in the program |
+
+Other than in pull request 4: only bits up to 0.7 m wide shine, and at 1.5 instead of 2. With the flashes of 2 to 3 m the whole car was hidden in light.
+Not here, because they are no behaviour of the game or have a switch already: Metal, keys, languages, badges, "Finer clouds", "Frame generation".
+Tests: `beyond::tests`, `camera::tests::free_mouse` (and `mouse` for the original), `props::tests::fall_over`, `the_tenth_token_opens_a_film`, `compare/plays/free_mouse.play`, the page itself in `check_window.py`.
 
 ## Read in the program, not built yet (2026-12-29)
 

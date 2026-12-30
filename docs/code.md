@@ -15,6 +15,8 @@ Everything works with Claude through MCP and by hand in a console: `python rebas
 | where is such a line? | `grep extraSpeed`, in one object or everywhere |
 | what is in it now, and what changes? | `live car`, `live ram.charge` for some seconds, or a look before and after (`changes`) |
 | what do the scripts see: which names, values, functions? | `lua_map` once with the game in the city, then `find` and `show` know it; all of it in `lua.txt` beside the database |
+| does our function give the same as the game's? | `record.py`, then `check calls` ("Recording calls") |
+| what do the scripts ask of the program? | `tape.py` |
 | who writes it? | `uses car.steer`: the functions with `w` |
 | what did other people find out about it? | `find` and `show` say it too, under "others wrote"; whole paragraphs: `python others.py 0x8C2420`, `python others.py wall contact` |
 | how does the car behave, step by step? | recordings: MCP `dsf-physics` |
@@ -97,16 +99,19 @@ Also in it: places of collectables, dares and missions, all moods as numbers, va
 **`live` and `first_calls` work with the real game since 2026-12-27.** What it showed: `car` led to a wrong object (two had been taken for one; corrected in `names.txt`), and `first_calls` closed the game, because 424 addresses in tables were texts and not functions. `live.safe` leaves them out; since then 35 000 functions waited through six drives without harm.
 Good practice: a clean drive first and look at the table of `drive` for jumps of the heading (a wall was touched). Leave out 0x900000-0xB00000, the library for the network, which works by itself at any time.
 
-## Frida (tried 2026-12-29)
+## Recording calls with Frida (2026-12-30)
 
-`frida` 17.32.3 from PyPI (wxWindows licence, installed with the user's consent) hooks functions of the running game from Python and JavaScript. Chosen instead of new C++ in the bridge. **There is no tool of ours yet**, only a trial with the original and the Challenger, drives of 4.5 s from (-432.7, 2009.1):
-- It attaches in 0.55 s beside our bridge, and the game went on running to the end of the trial and closed normally.
-- `Interceptor` on `contact.change` 0x894600 and `contact.corner` 0x894060: 794 calls, each with both contacts (0x310 bytes) before and after, arguments and result. All in one thread. The two are cdecl; for a method the object is in `this.context.ecx`.
-- What they showed: `contact.corner` changed the contact in 2 of 397 calls, `contact.change` in 277. The old suspicion against the corner (since 2026-12-28) came from reading alone.
-- `setHardwareWatchpoint` on `car+0x54`, on all 75 threads: one writer, 0x8B1A8B (in 0x8B1A20), 114 times in 4.5 s. The address is the instruction after the write. Only four such traps exist.
-- **Not known: whether recording disturbs the drive.** One drive each, with and without: heading 150 ended 0.8 m apart, heading 60 12.9 m apart (top speed 57 and 41 km/h). At walls the game's own runs differ too, so this has to be measured on an empty road, several times.
-- The bridge must have its own hooks in first (`state`, then the clock once): it refuses a function whose first bytes Frida has changed. Never replace `Present` of the device: the bridge kept the stand-in, and the screen stood still until the game was started again (2026-12-29).
-- Not tried: functions called very often, `Stalker` (branches; said to be weak in 32-bit programs).
+`frida` 17.32.3 from PyPI (wxWindows licence, installed with the user's consent) hooks functions of the running game from Python and JavaScript, beside our bridge. Recordings lie in `code/out/calls`, never in git.
+
+- **`record.py`: functions of the program.** `python record.py play wall contact.solve car.step --runs 2` plays a script of `both.py` in the original and keeps every call: arguments, what they point at before and after, answer, caller, time. `show`, `show FILE 7` (one call), and `apart` (two runs of the same drive: the first call that is no longer the same, and which fields). Descriptions such as `car.step(this:0x1400*,a1:4,x:f)` stand in its head. Test: `check_record.py`.
+- **Our code on the same input:** `check calls FILE` in Rust. First case: **4748 calls of `contact.solve` 0xC05F90 in two drives into a wall, `law` in `vehicle.rs` gives the same push in every one** (none further off than 0.1 %; with 1 % less friction put in on purpose 1271 are). So the law of the blow is right, and what differs along a wall is what goes into it.
+- **`tape.py`: what the scripts ask of the program** (GPT, 2026-12-30; tried by Claude in the game). Every call from Lua of a function of the program with arguments and answer: `tape.py for 14`, `show`, `count`. During a police chase 185 764 calls in 14 s, none lost, a call put in on purpose (`math.abs(-713.25)`) found with its answer. `[DSF]` marks what our bridge asked. `--limit N`: at most N of each function. No dare or mission has been taped yet. Test: `check_tape.py` (needs Node).
+- **Recording does not disturb the drive:** on the plate (`compare.md`) three drives with the recorder and one without end within 0.3 m of each other after 8.5 s; a second one without it ended 4 m away, the game's own chance.
+- **`fieldwatch.py`, `writers` of `dsf-code`: who writes this field, live** (GPT, 2026-12-30). A place such as `car+0x54` and a few seconds: every instruction that wrote there, how often, with its function and the value. In the game `car+0x54` led to 0x8B1A88, 60 times in 2.5 s; the game lived on. Test: `check_fieldwatch.py`.
+- **`proof.py`: how sure is a name** (GPT, 2026-12-30). Lines `#proof` in `names.txt` say read, seen or tested, with date, test and our function; `show` of `dsf-code` prints the state. When our function changes, "tested" falls back until the test has run again: `proof.py check`, and `proof.py set NAME tested "TEST" FILE:FUNCTION` afterwards. Test: `check_proof.py`.
+- `Interceptor` on `contact.change` 0x894600 and `contact.corner` 0x894060: the corner changed nothing in 1065 calls (2 of 397 the day before), the change 704 times. A contact is 0x310 bytes. Both are cdecl.
+- `setHardwareWatchpoint` tells the address of the instruction AFTER the write; only four such traps exist.
+- The bridge must have its own hooks in first (the tools see to it): it refuses a function whose first bytes Frida has changed. Never replace `Present` of the device: the bridge kept the stand-in, and the screen stood still until the game was started again (2026-12-29).
 
 ## Ghidra
 

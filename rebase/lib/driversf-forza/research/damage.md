@@ -2,26 +2,18 @@
 
 Updated: 2026-10-31
 
-How a vanilla DSF car's body damages, from static analysis of the vanilla
-archive and the shared vehicle shaders, and what `src/dsfforza/convert/damage/` builds
-for converted Forza cars. Evidence levels follow `dngvehicles.md`
-(confirmed-static, confirmed-runtime, hypothesis). Hosts checked: Saloon 15
-(ASYM Desanne, 266), Sports Car 06 (vanilla 370Z, 227), Saloon 03 (147),
-DriftCar 03 (229), Old 01 (130), Tanner (62), plus fleet surveys of all 150.
-
-Scratch scripts: `out/damage/` (`fleet.py`, `roles.py`, `s5delta.py`,
-`gpdis.py`, `overlap.py`). Tool: `src/dsfforza/convert/damage/` (`panels`, `render`,
-`check`).
+How vanilla DSF car bodies damage (static analysis of the vanilla archive and shared vehicle
+shaders) and what `src/dsfforza/convert/damage/` builds for converted Forza cars. Evidence levels
+follow `dngvehicles.md`. Hosts checked: Saloon 15 (ASYM Desanne, 266), Sports Car 06 (370Z, 227),
+Saloon 03 (147), DriftCar 03 (229), Old 01 (130), Tanner (62), plus fleet surveys of all 150.
+CLI: `uv run dsff damage panels|render|check`.
 
 ## The vertex shader (confirmed-static)
 
-The archive's shared chunk (SSIC, root entry 450) holds the vehicle GPU
-programs: 87 `GPCH` containers, each a D3DX `fx_2_0` effect (`GPUS`) with
-`vs_3_0`/`ps_3_0` shaders compiled with debug info (source lines and
-variable names). `out/damage/gpdis.py` cuts the shaders out and disassembles
-them with `D3DDisassemble` (d3dcompiler_47). Program 2 is the depth pass,
-program 1 a colour pass; both run the same code from
-`R:\Resources\Shaders\Uber2_0\Vehicles\Vehicles_Functions.hlsl`:
+The archive's shared chunk (`SSIC`, root entry 450) holds the vehicle GPU programs: 87 `GPCH`
+containers, each a D3DX `fx_2_0` effect (`GPUS`) with `vs_3_0`/`ps_3_0` shaders compiled with
+debug info (`R:\Resources\Shaders\Uber2_0\Vehicles\Vehicles_Functions.hlsl`). Program 2 is the
+depth pass and program 1 a colour pass; both execute:
 
 ```text
 inputs  v0 position (int16 x4)      v1 texcoord1 = semantic 9 bytes 0, 1
@@ -39,1479 +31,2001 @@ normal        = (sin polar sin az, cos polar, sin polar cos az)
 world         = g_PanelTransforms[3 * s9.byte0 .. +2] * position'   // per-panel 3x4 matrix
 ```
 
-So, per vertex:
+Per-vertex fields:
 
 | Data | Meaning |
 | --- | --- |
-| s9 byte 0 | panel transform index = UPVH record +0x34 ("slot"; records without one use 0, the chassis). Swinging (bonnet, boot, bumpers, doors, wings) and detached panels move through it. |
-| s9 byte 1 | panel data index = record +0x2A ("model"). Selects the panel's damage amount. |
-| s9 byte 2 | lamp: light id + 1 (`src/dsfforza/convert/lights.py`, research by the lights work). |
-| s9 byte 3 | 1 on body vertices (wheel buffer: 0, 1, 2). |
-| s12 | the vertex's fully crushed position (car space, w = 1). |
-| s5 bytes 2, 3 | change of the normal's polar and azimuth angles at full damage; 127/128 = none. |
+| s9 byte 0 | panel transform index = UPVH record `+0x34` ("slot"; records without one use 0, chassis). Swinging and detached panels move through it. |
+| s9 byte 1 | panel data index = UPVH record `+0x2A` ("model"). Selects the panel's damage amount. |
+| s9 byte 2 | lamp: light ID + 1 (`lights.py`). |
+| s9 byte 3 | `1` on body vertices (wheel buffer: `0`, `1`, `2`). |
+| s12 | fully crushed position (car space, `w = 1`). Equals rest position where uncrushed (~1/3 of vertices: glass, cabin, middle body). |
+| s5 bytes 2, 3 | normal polar/azimuth angle deltas at full damage (`127`/`128` = 0). On the Desanne, reconstructed normals at `fDamage = 1` match the `s12` mesh within 2.0° median vs 10.7° undamaged (4,750 moved vertices). |
 
-The damage amount is per panel and varies linearly across x
-(`data.x - offset * x`), so one corner of a bumper can crush more than the
-other. `fDamage * g_hDecalDamageScale` also goes to the pixel shader
-(damage decal), and `data.w` packs a scratch amount next to the offset.
+Damage is per panel and varies linearly across `x` (`data.x - offset * x`). `fDamage *
+g_hDecalDamageScale` feeds the pixel shader, and `data.w` packs scratch amount next to the offset.
 
 ### Scratch and dent decal: UV1 (confirmed-static)
 
-The colour pass's pixel shader (program 1) samples `g_samDecalNormalMap`
-and `g_samDirtinessDecalMap` at `v0.zw`, the vertex shader's copy of
-semantic 8 components 2-3 (UV1) of the 32-byte buffers (paint and lamp
-materials). Both textures are shared, in SSIC:
-`00122b6db3fa1227` (1024² DXT5: dent normals in RGB, scratch mask in alpha;
-`out/damage/tex-00122b6db3fa1227-*.png`) and `001251560b05e528` (1024²
-DXT5 dirt). The decal's blue and alpha give `fDecalTintMask`, which fades
-the paint tint to bare metal as damage rises; dent normals feed the
-lighting.
+Program 1's pixel shader (`Vehicles_Functions.hlsl` lines 191–256) samples `g_samDecalNormalMap`
+(`00122b6db3fa1227`, SSIC, 1024² DXT5: dent normals in RGB, scratch mask in alpha) and
+`g_samDirtinessDecalMap` (`001251560b05e528`, 1024² DXT5 dirt) at `v0.zw` (semantic 8 components
+2–3 = UV1 on 32-byte paint/lamp buffers). Where scratch alpha + per-vertex scratch
+(`UnpackData_VS::fScratchOffset`) drops below 1, `fDecalTintMask` fades paint tint toward the
+decal's green channel (bare metal), and dent normals feed lighting.
 
-Vanilla UV1 is an unwrap of each panel onto its own tile of that one atlas,
-the same layout for every car (`out/damage/uv1.py`; Desanne, CTS-V,
-Mustang 193, in the full, exterior and interior entries): front bumper top
-left, rear bumper top right, boot in the middle, bonnet on the right, the
-sides and wings in the three rows below; lamps (Lights material) on the
-small tile of three dark blobs (broken lamp), hidden faces on one corner
-texel, and vanilla interiors' GLOBAL_LOD_Chrome tiles UV1 over -4..5.
+Vanilla UV1 unwraps each panel onto a fixed tile of the shared atlas (front bumper top-left, rear
+bumper top-right, boot middle, bonnet right, sides/wings in three rows below; lamps on a small
+broken-lamp blob tile; hidden faces and all paint above the waist on one clean texel near
+`(0.98, 0.01)`; interior `GLOBAL_LOD_Chrome` tiles UV1 over `-4..5`).
 
-Converted cars carried Forza's UV1 on paint and the lamp-atlas UV on
-lamps, so their panels sampled the wrong tiles: damaged cars showed bright
-white shapes and speckle on the paint (run `20261022-040545`:
-`img/r7-m5-damaged-decals.png`, `img/r7-skyline-damaged.png`, the bonnet
-from the cockpit in `img/r7-mustang-cockpit-damaged.png`; confirmed-runtime
-symptom, cause confirmed-static). The fix is in `damage.py` below (step 3b).
-
-Checked against the data: on the Desanne the normal rebuilt from s5 bytes 0-3
-at fDamage = 1 is within 2.0° (median) of the face normal of the s12 mesh,
-against 10.7° for the undamaged normal (`out/damage/s5delta.py`, 4,750
-moved vertices).
-
-s12 equals the position only on vertices that don't crush (glass, cabin, the middle of the body: about a
-third of all vertices).
+Related shared shaders (disassembled):
+- Trim (`GLOBAL_Chassis_Simple_LOD1`, SSIC program 41): `(ambient * sky + sun * N.L) * tex.R +
+  specular * tex.G`.
+- Paint (program 15): `tex.R * lerp(1, paint_colour, tex.B)` (`B = 0` outside paint blocks).
 
 ## Crush targets on vanilla cars (confirmed-static)
 
-Every vanilla body vertex carries a crushed position. Fleet survey
-(`out/damage/fleet.py`, MODL part 0, full mask 4 and exterior mask 2):
+Fleet survey across all 150 vanilla vehicles (MODL part 0, full mask 4 and exterior mask 2):
 
-| | Full entry | Exterior |
+| Metric | Full entry | Exterior |
 | --- | --- | --- |
-| front 10% of the length: median dz / length | -0.060 (range -0.13 to 0) | -0.061 |
+| front 10% of length: median dz / length | -0.060 (range -0.13 to 0) | -0.061 |
 | rear 10%: median dz / length | +0.022 (0 to 0.069) | +0.023 |
 | middle 20%: median displacement | 1 mm | 0 mm |
-| vertices with s12 = position (median per car) | 36% | 38% |
-| s9 pairs that are no record's (slot, model) | at most 2.8% (DriftCar 05), 0 on most | at most 1.7% |
+| vertices with `s12 = position` (median/car) | 36% | 38% |
+| s9 pairs matching no record `(slot, model)` | <= 2.8% (0 on most) | <= 1.7% |
 
-137 of 150 full entries push the nose back by more than 5 cm; the three
-without crush targets are the trailers (123, 131, 289). The shape is artist-made:
-on the Desanne the nose goes back 0.42 m (median, front 0.4 m of the car,
-up to 0.62 m), the bonnet buckles up by up to 0.27 m in its middle, the
-wings fold back, the tail moves forward 0.09 m (up to 0.39 m on the boot
-lid), the doors dent by a few centimetres, the suspension parts rise 0.1 m
-(0.2 m in the exterior) and glass doesn't move.
-Render: `img/damage-vanilla266-crushed.png` (every panel at fDamage = 1,
-coloured by panel), `img/damage-vanilla227-crushed.png` (vanilla 370Z).
+137 of 150 full entries push the nose back > 5 cm; the 3 without crush are trailers (123, 131,
+289). On the Desanne, nose crushes back 0.42 m median (up to 0.62 m), bonnet buckles up 0.27 m,
+tail moves forward 0.09 m (boot lid up to 0.39 m), doors dent a few cm, suspension rises 0.1–0.2 m,
+and glass does not move.
 
 ## Panels: MODL parts and UPVH records (confirmed-static)
 
-Part records (type 1) carry the panel identity. Roles (+0x0A) across the
-fleet, by where their MODL part sits in the car (`out/damage/roles.py`;
-x/y/z normalised by the part-0 box, +z front, +x the car's left):
+Part records (type 1) carry panel roles at `+0x0A` (DSF `+z` front, `+x` car left):
 
 | Role | Records | Panel | Hinge |
 | --- | ---: | --- | --- |
-| 38 | 150 | chassis shell, s9 (0, 0) | none |
-| 37 | 147 | front structure (wings' inner faces, front panel), fixed (slot 0), own damage index | none |
-| 8 | 401 | glass panels (windscreen, rear window) | none |
+| 38 | 150 | chassis shell, s9 `(0, 0)` | none |
+| 37 | 147 | front structure (inner wings, front panel), fixed (slot 0), own damage index | none |
+| 8 | 401 | glass panels (windscreen, rear window, door glass) | none |
 | 1 | 147 | steering wheel | column |
-| 185 | 147 | gauge cluster (no geometry; parent of the gauge records) | x |
-| 31 / 32 | 144 / 147 | front doors +x / -x | vertical, limit 0 |
-| 54 / 55 | 46 / 48 | rear doors | vertical, limit 0 |
-| 33 / 34 | 110 / 110 | front wings +x / -x | vertical, limit 0 |
-| 4 | 140 | bonnet | x axis at its rear edge, limit 0.5655, param 24 |
-| 5 | 134 | boot lid | x axis at its front edge, limit 0.5655, param 15 |
-| 124 | 49 | hatch / spoiler (y 0.45, z -0.87) | mostly none |
-| 35 / 36 | 139 / 126 | front / rear bumper | z axis through the bumper's centre, limit 0.1257, param 4000 |
-| 50 / 51 | 144 / 144 | headlights +x / -x | none |
-| 40 / 41 | 143 / 134 | mirrors +x / -x (also the UPVH mirror table) | none |
-| 188 / 190 | 143 / 146 | front / rear suspension (struts, arms) | x axis at the axle |
-| 155 / 156 | 130 / 130 | front hubs (brake disc) +x / -x | at the hub |
-| 15 / 136 | 91 / 99 | exhausts +x / -x | none |
-| 52 / 53 | 4 / 7 | side doors: the Vista Cruiser's rear doors (231), the vans' side doors (198, 200), the airport fire truck's lockers (186). Doors in `damage.py` (`DOORS`) since #209 ("Side doors 52/53" below) | vertical, limit 0 |
-| 0 | 209 | miscellaneous | |
+| 185 | 147 | gauge cluster (no geometry; parent of gauge records) | x |
+| 31 / 32 | 144 / 147 | front doors `+x / -x` | vertical, limit 0 |
+| 54 / 55 | 46 / 48 | rear doors `+x / -x` | vertical, limit 0 |
+| 33 / 34 | 110 / 110 | front wings `+x / -x` | vertical, limit 0 |
+| 4 | 140 | bonnet | x axis at rear edge, limit 0.5655, param 24 |
+| 5 | 134 | boot lid | x axis at front edge, limit 0.5655, param 15 |
+| 124 | 49 | hatch / spoiler (`y 0.45, z -0.87`) | mostly none |
+| 35 / 36 | 139 / 126 | front / rear bumper | z axis through centre, limit 0.1257, param 4000 |
+| 50 / 51 | 144 / 144 | headlights `+x / -x` | none |
+| 40 / 41 | 143 / 134 | mirrors `+x / -x` (also UPVH mirror table) | none |
+| 188 / 190 | 143 / 146 | front / rear suspension (struts, arms) | x axis at axle |
+| 155 / 156 | 130 / 130 | front hubs (brake disc) `+x / -x` | at hub |
+| 15 / 136 | 91 / 99 | exhausts `+x / -x` | none |
+| 52 / 53 | 4 / 7 | side doors (Vista Cruiser 231 rear doors, Savana 198 / Vandura 200 side doors, fire truck 186 lockers; in `DOORS` since #209) | vertical, limit 0 |
+| 0 | 209 | miscellaneous | — |
 
-(The "+x/-x" naming is ours; DSF's +x is the car's left, the driver's side
-on left-hand-drive cars.)
+Structure (checked on Desanne 266, 227, 147, 229, 130, 62):
+- **MODL part 0** is the intact car merged per material (Desanne: 8,027 vertices = sum of all
+  non-wheel parts). Each panel's own MODL part references the same vertices with disjoint index
+  ranges; parts 7, 8, 23, 25 on the Desanne have no record and duplicate part 1 (left empty on
+  converted cars).
+- **Rigid-body table (`bodies`, `0xB0`):** Stores panel CoM `c` as `pos = -(R^T c)` (bonnet/boot
+  tilted), inertia, and mass (bumpers 12–20 kg, bonnet 15 kg, doors 8–9 kg, small parts 5 kg).
+  Panel collision model (PDL, record `+0x20`) is one box in that body frame (half extents at
+  `+0x50`). Bumper hinge pivots equal their body centres. Root collision model (5 boxes) is the
+  car hull.
+- **Exterior entry (`N+2000`):** Merged part 0 carries full `s9` bindings and crush targets so the
+  driven car deforms and swings like the full entry. Extra parts are front/rear suspension
+  (records 31, 63), a small gauge-record part, and the wheel, linked via UPVH LOD links.
 
-On the Desanne (`uv run dsff damage panels <vanilla> --id 266`):
+## Hinge `(limit, param)` and panel body `mass` (`Driver.exe` 1.04, confirmed-static)
 
-- **MODL part 0 is the whole intact car**: one submodel per material holding
-  every panel's triangles (8,027 vertices = the sum of all other parts but
-  the wheel). Each panel's own MODL part holds the same vertices with its own
-  index lists (zero shared index ranges, all part-0 triangles also in some
-  panel part: 227, 147, 229, 130 and 62 checked the same way). So the intact
-  car is drawn from part 0, skinned per panel through s9; the per-panel
-  parts are presumably what a detached panel is drawn from (hypothesis).
-- Parts 7, 8, 23 and 25 have no record and are exact copies of part 1 (the
-  chassis panel), with their own submodels. Purpose unknown; converted cars
-  leave them empty, as before.
-- The rigid-body table entry of a panel (`bodies`, 0xB0) stores the panel's
-  centre of mass c as `pos = -(Rᵀ c)` (R the stored 3x3 rows; the bonnet and
-  boot are tilted), inertia and mass (bumpers 12-20 kg, bonnet 15 kg, doors
-  8-9 kg, small parts 5 kg). The panel's collision model (PDL, record +0x20)
-  is one box in that body frame (identity matrix), half extents at +0x50.
-  Both bumpers' hinge pivots are exactly their body centres.
-- The root record's collision model (5 boxes) is the car hull.
+Exhaustive static RE of all readers of `spec+0x4868` / `obj+0xAB4` (`hinges`, stride `0x30`) and
+`spec+0x4864` / `obj+0xAB0` (`bodies`, stride `0xB0`) in `Driver.exe` 1.04 (`0089A8E0`, `0089AAE0`,
+`0089BC80`, `0089C330`, `0089B140`, `0089B790`, `0089D650`, `008716E0`, `0087EC50`, `0087E9E0`,
+`0086FAF0`, `00BE6C50..00BE6E70`, `00BD1440`, `00BD14E0`, `00C1DF30`, `00C1E080`), checked against
+all 2,616 hinges and 3,462 bodies across the 150 vanilla UPVHs:
 
-**The exterior entry** (N+2000) has the same merged part 0 with every
-panel's s9 and its own crush targets (14,181 vertices), so the driven car
-crushes and swings like the full entry. Its other parts are the front and
-rear suspension (records 31, 63), a 6-vertex part on the gauge record and
-the wheel, linked through the UPVH LOD links. The two suspension parts are struts
-and arms, not bumpers (renders: `out/damage/desanne-ext-parts.png`).
+### UPVH `hinges` (`+0x20` = `limit`, `+0x24` = `param`)
 
-## Hypotheses (not traced in the exe)
+Only two functions read `hinge +0x20` (`limit`) and one reads `hinge +0x24` (`param`) — both
+exclusively when a hinged damage panel enters damage state 3 (open / swinging, excluding roles
+`0x75`/`0x78`):
 
-1. The CPU side sets `g_v4PerPanelData[model].x` from impacts on the
-   panel's collision box and `g_PanelTransforms[slot]` from its hinge
-   (swing within `limit`, `param` maybe a break-off strength: 4000 on
-   bumpers, 24/15 on bonnet/boot) and, once detached, from the debris body.
-   Doors and wings have limit 0, but they do swing: `forceOpenPanels`
-   opens vanilla doors wide (confirmed-runtime, see "Doors and wings swing"
-   below), so limit 0 is not "locked"; what it means is untraced.
-2. A detached panel is drawn from its own MODL part.
-3. ~~The glass crack state follows the glass panel's damage index~~ Now
-   confirmed-static: the damage-aware glass techniques (SSIC programs 47,
-   50, 55) draw `v + 0.25 * floor(g_v4PerPanelData[s9 byte 1].y)`, so glass
-   shows the crack state (`.y`, 0 to 3) of whatever record its vertices are
-   bound to, chassis included (`vehicle-model.md`, "Glass"; `src/dsfforza/convert/glass.py`).
-   What sets `.y` on the CPU side is still untraced.
+- **`0089D0A4..0089D11B` (panel state-3 joint setup in `0089C330`):**
+  1. Calls `0089A8E0(role, &k, &c, &aero, &rest_tol)` to load hardcoded per-role joint defaults:
+     spring stiffness `k` (`+0x3BC`), viscous damping `c` (`+0x3C0`), aerodynamic wind coefficient
+     `aero` (`+0x3B8`, used by `00C1DF30` when vehicle speed `> 10 m/s`), and joint tolerance
+     (`+0x1C`).
+  2. Calls `0089AAE0(role, flag=1, &lo, &hi, &init, &off)` to load hardcoded per-role angular stops
+     in radians: lower limit `lo` (`+0x14`), upper limit `hi` (`+0x18`), initial angle `init`
+     (`+0x08`), and rest-angle offset `off` (`+0x24`).
+  3. Overwrites **`hi = hinge->limit`** (`+0x20`), clamps `init` to `[off + lo, off + hi]`
+     (`0040A340`), and overwrites **`k = hinge->param`** (`+0x24`).
+  4. In the joint solver `00C1E080..00C1E144` (mode `+0x3B4 == 1`), total hinge torque is:
+     `τ = (θ - θ_rest) * k + ω * c + τ_aero`, where `k` is **`hinge->param` (return-spring
+     stiffness, N·m/rad — NOT a break-off threshold)** and `τ_aero = sign(a) * a^2` from
+     `00C1DF30`.
+  5. For doors (`0087E9E0`: roles `31, 32, 52..57`), `0089D1AD` also applies an initial opening
+     angular velocity `+2.0 rad/s` (`0086FAF0 -> 00BE8DC0 -> joint +0x0C`).
+- **`0089BC80` (called by `008803D0`, e.g. `forceOpenPanels`):** reads `hinge->limit` (`+0x20`) in
+  state 3 as `hi` and sets `angle = (hi - lo) * open_fraction + off + lo`.
+- **`008716E0` (blow-off check):** reads `hinge +0x10` (`axis.x < 0`, rear-hinged lid) and joint
+  `lo`/`hi`/`off`/`angle`; if `|angle - (lo + off)| >= 0.8 * |(hi - lo)|` for `0.2 s`, detaches
+  the panel (`0089C330(..., state=4)`).
+- **Steering wheel (`1`), wheels (`type 2`), suspension (`188, 190`), hubs (`155, 156`), gauges
+  (`185`):** `limit` and `param` are never read at runtime (`00879406`, `0087A9DD`, `00873B39`,
+  `008756D0`, `0087B2CC`, `0087C933` read only `pivot` and `axis`).
 
-## What `src/dsfforza/convert/damage/` does (ConvertOptions.damage, `port_car.py --damage`)
+| Role (`0089AAE0` / `0089A8E0`) | `lo` (`+0x14`) | Engine `hi` | Vanilla `limit` (`+0x20`) | Engine `k` | Vanilla `param` (`+0x24`) | `c` / `aero` | Meaning |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `4` bonnet (140) | `-0.7697` (`-44.1°`) | `+0.5655` (`0.18π`) | `0.5655` (123/140) | `24.0` | `24.0` (140/140) | `1.0` / `2.0` | `76.5°` default arc; 17 exceptions are authored integer-degree arcs (`20°–45°`) from `-44.1°` |
+| `5` boot (124) | `-0.7697` (`-44.1°`) | `+0.5655` (`0.18π`) | `0.5655` (112/124) | `15.0` | `15.0` (123/124) | `8.0` / `0.1` | `76.5°` arc; 11 limit exceptions are authored integer-degree arcs (`5°–90°`), `sid=144` has `k=150` |
+| `31, 32, 52..55` doors (386) | `-0.7697` (`-44.1°`) | `+0.5655` | **`0.0` (386/386)** | `0.0` | **`0.0` (386/386)** | `9.0` / `1.5` | **`hi = 0.0` is the closed stop:** door swings strictly outward across `[-44.1°, 0°]` (`k=0` free-swinging) |
+| `33, 34` wings (214) | `-0.0785` (`-4.5°`) | `+0.0785` | **`0.0` (214/214)** | `3000.0` | **`0.0` (214/214)** | `90.0` / `0.5` | Swings outward across `[-4.5°, 0°]` with `k=0` (`off = -0.7069`) |
+| `35, 36` bumpers (260) | `-0.0314` (`-1.8°`) | `+0.1257` (`0.04π`) | `0.1257` (256/260) | `4000.0` | `4000.0` (260/260) | `90.0` / `0.1` | `9.0°` stiff arc (`off = -0.7540`); 4 exceptions are `30°` (`179`) and `5°` (`211, 212, 300`) |
+| `0` misc (43) | `-0.7697` (`-44.1°`) | `-0.6283` (`-0.2π`) | `-0.6283` (31/43) | `20.0` | `20.0` (33/43) | `9.0` / `0.5` | `8.1°` default; 10 animated/fixed `(0, 0)`, 2 `15°` (`214`) |
+| Other `type 1` (721) | — | `+0.5655` | `0.5655` (713/721) | `0.0` | `0.0` (721/721) | `9.0` / `1.5` | Exporter default `(0.18π, 0.0)`; `4` animated spoilers `124` use `(0, 0)` |
+| `type 2` wheels (624) | — | — | `0.0` (624/624) | — | `0.0` (624/624) | — | Unread by runtime |
 
-Converted cars used to put every body triangle on the chassis panel with
-s12 = position: no crush, no swinging or falling parts, and the panel parts
-empty. `port_car.py` and `ConvertOptions.damage` still default to that, but
-`port_batch` passes `--damage` (`DEFAULT_PORT_OPTIONS`), so every roster
-build and release has it. With the option:
+This resolves why doors with `limit = 0` swing wide: `0089AAE0` supplies `lo = -0.76969 rad`
+(`-44.1°`), and `limit = 0.0` sets the upper stop at the shut line (`0°`) so doors never swing into
+the cabin. `src/dsfforza/convert/damage/tree.py` exposes these confirmed-static defaults as
+`HINGE_ROLE_DEFAULTS` / `hinge_defaults(role, record_type=1)`.
 
-1. **Panel per triangle.** Forza sections map to host roles by name:
-   `bumperF*` front bumper (35), `bumperR*` rear bumper (36), `bumperFrameF`/`R`
-   their bumper, `hood*` bonnet (4), `trunk` boot (5, else 124),
-   `headlight*`/`glass?HL` and `mirror*` and `exhaust*` the record of their
-   side (never the other side's, split per side if a section has both;
-   "One panel for both mirrors" below), `glassF`/`glassR` the centred glass panel in that half (the vanilla
-   370Z has none at the rear: its rear window goes with the hatch), tail
-   lamps and wings the majority of their nearest centred panel (left and
-   right voting together), side windows their door or the chassis,
-   `interior`/seats/undercarriage the chassis, the steering wheel its
-   record. Everything else (`body`, skirts) goes per triangle to the
-   nearest body-type panel (chassis, front structure, doors, wings, side doors 52/53):
-   a vote of the 3 host part-0 triangles nearest to its centroid, in
-   coordinates normalised by each car's box, scored by surface distance
-   plus 0.15 per unit of normal mismatch; a paint triangle asks the host's
-   paint triangles first (score up to 0.12), since outer skins are shared
-   paint and the structure under them is not. Then
-   the labels are smoothed over the Forza surface (`smooth_labels`: two
-   area-weighted majority passes over edge neighbours, and connected
-   patches under 0.08 m², or of at most 3 triangles under 0.3 m², join the
-   panel they share most edges with). See "Tears in crushed doors" below for
-   why. (`forza2dsf.vanilla_sections`
-   now drops upgrade variants past `d` too: the FM4 Skyline kept bumperFe/f/g
-   and hoodg stacked on the vanilla parts.)
-2. **Crush targets.** For each new vertex, the host's crush displacement of
-   the same panel, inverse-distance weighted over the 6 nearest host
-   vertices (normalised coordinates), scaled per axis by the car size
-   ratio. A position that triangles of two or more never-swinging panels
-   share (a seam inside one Forza surface: chassis, front structure, doors,
-   wings, side doors 52/53), or that lies within 3 mm of another rigid panel's
-   vertex, gets the mean of those panels' displacements on every copy
-   (`_seam_map`). Since 2026-10-23 the seam is also pinned: on body paint
-   always, on trim where the host's own border of those two roles stays
-   still, the displacement is 0 at the seam and fades in over 0.2 m
-   (`_pin_map`, `_pin_weight`), so the seam stays shut whatever damage
-   amounts the two panels get. See "Seam gaps after side hits" below. The
-   full entry uses the host's full-entry field, the exterior its exterior
-   field. Since 2026-10-24 rigid panels are drawn through the chassis'
-   transform slot (s9 byte 0) with their own damage index (byte 1), so
-   doors and wings never swing open along those seams ("Doors and wings
-   swing" below).
-3. **Normal deltas** (s5 bytes 2, 3) from how each vertex's area-weighted
-   face normal turns between the intact and crushed mesh.
-4. **Parts.** Each panel's triangles go into the panel's own MODL part
-   (detail masks 4, 8, 16), and part 0 gets them all again, merged per
-   material on the same vertices (split when a vertex span passes 16 bits).
-   The exterior gets the merged part 0 only. The shadow LOD stays on the
-   chassis in part 0.
-5. **UPVH.** Per panel, from the host panel's vertex box to the Forza
-   panel's (2nd-98th percentile box): hinge pivots (bonnet rear edge, boot
-   front edge, bumper centres, door and wing lines; centred hinges stay at
-   x = 0; a move over 0.35 m keeps the host's), body centre of mass, inertia
-   by the size ratio, collision box and translation scaled (clamped to
-   0.67-1.5x). Steering, gauges, suspension and hubs are left to the
-   cockpit and wheel code; the chassis body/box only with the hull option.
-   The hull option (`--damage`, the default since #210; `--damage panels`
-   leaves it out) also maps the root collision hull from the host's body
-   box to the Forza one ("Collision hull" below).
-6. **Exposed inner geometry** (`split_exposed`, `DamagePlan._expose`). Before
-   the lamp plan, `forza2dsf.convert` splits trim subsections into their own:
-   trim triangles of `hood*`/`trunk*` facing away from the section's nearest
-   paint triangle (within 0.2 m) are the panel's underside and become
-   technique `dsf_inner` (shared paint, like vanilla undersides); trim
-   triangles of other sections below the hood surface (a 5 cm height map
-   of the hood, 1 cm clearance) are the bay. Each split subsection is
-   tagged by facing (`bay+y` floor, `bay-y` underside, `bay x` side walls,
-   `bay+z`/`bay-z`, `inner y/z/x`) and carries a sentinel UV0 that
-   `add_geometry(exposed=True)` writes. `_expose` replaces it with a planar
-   projection of the vertex, in the bay box (hood footprint, 0.55 m deep)
-   or the panel's box, onto the tag's picture of the shared chassis texture
-   (`EXPOSED_MAP`: engine and wiring for floors, subframe for undersides,
-   inner wing/strut tower for side walls, bulkhead and radiator for the
-   front and rear walls, the inner-frame picture for panel undersides), and
-   the baked sky with a facing-based value like vanilla (bay 0.62 up, 0.35
-   sideways, 0.04 down; undersides 0.2). Without `--damage` (and in the
-   shadow LOD and the interior shell) the split subsections draw as before
-   (`dsf_inner` as plain paint). Since 2026-10-23 the bay is one of four
-   zones (`exposed_zones`): under the engine cover (`bay`), under the other
-   cover (`boot`: luggage well), behind the rear and the front bumper skin
-   (`rear`, `front`); a triangle joins the zone that hides most of its
-   sample points. See "Black boot well and rear panel" below.
+### UPVH `bodies` (`0xB0` bytes: transform, inertia, mass, damaged swap, pivot shift)
 
-3b. **Decal UV1.** Every new 32-byte vertex (paint, lamps) gets the host's
-   UV1 at the closest point of the nearest host triangle (normalised
-   coordinates, barycentric interpolation), searching the same panel and
-   material first, then the same panel and material class (shared vs the
-   entry's own), then any panel. Host triangles whose UV1 leaves 0..1
-   (tiled chrome) are used only as a last resort, and a normal-mismatch
-   penalty keeps outer faces on outer faces. Host triangles whose UV1
-   collapses to one texel (vanilla's unscratched surfaces: hidden faces,
-   and everything above the waist) are candidates like the rest since
-   #298 ("Scratches above the waist" below). The rebuilt interior's 32-byte vertices (its outer shell, seen
-   through the windscreen) get the host interior's UV1 the same way, any
-   panel (`DamagePlan.interior_uv1`, called after `cockpit.convert_interior`).
-   A Forza triangle whose corners land on different host charts (UV1
-   islands, found by joining host triangles through shared position+UV1)
-   is put on the chart most of its corners use; the other corners get a
-   copy of their vertex with UV1 from that chart (`_split_seams`).
-   Offline: the panels land on the vanilla tiles (`img/damage-uv1-305.png`,
-   vanilla `img/damage-uv1-vanilla266.png`). Paint area on exterior triangles
-   whose UV1 spans more than 0.15 (vanilla: 0%): 2.4-6.2% without the seam
-   split (a white streak along the Mustang's roof centre in the preview),
-   0.1% with it (Mustang). Lights-material triangles without a lamp byte
-   (s9 byte 2 = 0: badges, plate, reflector trim) take their panel's paint
-   layout, not the lamp layout, which would put them on the broken-lamp tile. `uv run dsff damage render ... --by decal`
-   previews the scratch mask at UV1 (`img/damage-decal-305.png`
-   against `img/damage-decal-vanilla147.png`).
+- **`+0x00..+0x3F` (`4×4` matrix):** car-to-body rigid transform `[R_body, 0; -(c @ R_body), 1]`
+  read by `0089B140` (actor spawn), `00878A72` (`g_PanelTransforms`), `00880B2B` (impact hit test),
+  and `0089C330` (hinge setup).
+- **`+0x40..+0x4B` (`vec3 inertia`) & `+0x4C` (`f32 mass`):** passed directly to `00BD14E0`
+  (principal inertia) and `00BD1440` (stores `1/mass` at actor `+0xD0` and `mass` at `+0x3B0`) by
+  `0089B140` (`0089B3BB`/`0089B3CC`) and `0089B790` (`0089B7FC`/`0089B816`). On full detachment
+  (state 4), `0089D650..0089D71C` overrides mass and inertia for roles `37` (front structure), `39`,
+  and `14` to `1/3` of the vehicle's VO3D chassis mass and inertia (`spec +0x2960/+0x299C..+0x29A4`).
+- **Exact vanilla mass formula (3,462 / 3,462 = 100.0000% exact to float32 precision, max relative
+  error `0.0000%` across all 2,838 panels and 624 wheels):**
+  `mass = max(5.0, 20.0 * sum(V_active))` (`20.0 kg/m³` uniform collision-volume density with a
+  `5.0 kg` floor, where `V_box = 8 * ex * ey * ez` and `V_cyl = 2 * pi * r^2 * h`; `2,276` bodies
+  hit the `5.0 kg` floor with `V <= 0.2500 m³` and `1,186` bodies have `mass / V ∈ [19.999997,
+  20.000002]`). Exposed as `BODY_DENSITY`, `BODY_MIN_MASS`, `pdl_volume`, and `panel_body_mass` in
+  `tree.py`.
+- **`+0x50..+0x8F` & `+0x90..+0x9F`:** alternate/damaged `4×4` transform and `vec4(inertia, mass)`
+  paired with record `+0x38` when panel state bit 6 is set (`0089B206`, `0089B367`, `0089B7C5`,
+  `00878A79`, `00880B3A`). Identity / zero on `3,461 / 3,462` vanilla bodies; non-identity/non-zero
+  only on `sid=273 rec=29` (left mirror, damaged `mass = 5.0`, `inertia = (0.031, 0.026, 0.028)`).
+- **`+0xA0..+0xAF` (`vec4`):** car-space hinge-pivot damage shift read by `0087EC50` (called from
+  `0089C929` and `0089C179`), offsetting the hinge pivot linearly by `(d0 + d1) / 2 * vec`. Zero on
+  `3,439 / 3,462` vanilla bodies; non-zero on 23 bonnets, boots and headlights.
 
-The lamp bytes (`src/dsfforza/convert/lights.py`) pass through: damage writes s9 bytes 0
-and 1 only.
+## Remaining untraced hypotheses
 
-Checks (`uv run dsff damage check <archive> --id N`): every part-0 s9
-pair is a host panel, part 0 uses many panels and has crush targets, every
-panel part's triangles carry that panel's pair and are in part 0. All three
-test cars pass; `upvh.py lint` passes.
+1. Detached panels draw from their own MODL part.
+2. Glass crack state (confirmed-static): damage-aware glass programs (SSIC 47, 50, 55, 61, 63)
+   shift UV0 by `0.25 * floor(g_v4PerPanelData[s9.byte1].y)` (`vehicle-model.md`, "Glass"); what
+   writes `.y` on the CPU side is untraced.
 
-### Test build (2026-10-22)
+## Converter pipeline (`src/dsfforza/convert/damage/`)
 
-`port_car.py ... --car NIS_370Z_10 --car BMW_M5_12 --car NIS_SkylineGTR_93
---mdxn-limit 0x2C0000 --damage` (hosts chosen by `host_select`: 227 vanilla
-370Z, 147 Saloon 03, 229 Skyline R33 drift):
+Enabled via `--damage` (`ConvertOptions.damage`, default in `port_batch.DEFAULT_PORT_OPTIONS`;
+`--damage` includes hull mapping since #210, `--damage panels` omits hull). Lamp bytes (`s9`
+byte 2) pass through untouched. Full-entry MDXN grows by `~0x1B000–0x20800` and exterior by
+`~0x4800–0x7000`. Verified across all 137 usable vanilla hosts (`s9_pair` defaults to `(0, 0)` on
+buffers without s9, e.g. hosts 173/184 interiors; `interior_uv1` reads VDCL offsets and skips
+stride-20 needle buffers with VDCL name hash `0x75FAD367` `DASHBOARD_INSTRUMENT`).
 
-| Car | Panels used | Notes |
-| --- | ---: | --- |
-| 304 370Z | 18 | hatch glass on the boot panel; tail lamps on the chassis |
-| 305 M5 | 21 | spoiler and boot on the boot panel; rear-door windows on the rear doors |
-| 306 Skyline R32 | 19 | wing on the hatch/spoiler panel (124); side windows on the chassis |
+### 1. Panel assignment, side splits, and lexan glazing
 
-Crush statistics against the hosts (MODL part 0; dz/L = median z
-displacement of the front or rear 10% over the car length; "still" =
-vertices that don't move):
+- **Named Forza sections (`section_rule`):**
+  - `bumperF*` / `bumperFrameF*` -> front bumper (35); `bumperR*` / `bumperFrameR*` -> rear
+    bumper (36) (keeping `bumperFrame*` on its bumper prevents frame poke-through on crush).
+  - `hood*` -> bonnet (4); `trunk` -> boot lid (5, else 124).
+  - `headlight*` / `glass?HL` / `lexan?HL`, `mirror*`, `exhaust*` -> record on their side only
+    (never the opposite side; sections spanning both sides split per side; missing side borrows
+    mirrored partner vertices for side test/crush/box; centred record e.g. host 278 exhaust takes
+    either side; fallback chassis). Fixed floating/paired mirrors on S2000/RX-7 and paired
+    headlights/exhausts across 7 of 8 affected testdrive cars (confirmed-runtime).
+  - `glass<suffix>` and `lexan<suffix>` (`forza_materials.glass_name`, re-exported by `damage.host`;
+    #411): `glassF`/`lexanF` ->
+    front glass record (role 8), `glassR`/`lexanR` -> rear glass record (else hatch/boot/chassis
+    majority), `glass*HL`/`lexan*HL` -> headlight record, `*TL` -> tail-lamp majority, side glass
+    -> door or chassis. `forza2dsf.interior_glass_skin` shares this mapping. Before #411, 430
+    lexan sections on 87 race cars went to `nearest` body panels, splitting 29 windscreens across
+    chassis + front structure (up to 0.32 m crush and mismatched crack bands, e.g. Joss JT1,
+    Apollo S, Speed 8); fixed and confirmed in game.
+  - Mixed lamp sections use the end of each triangle before the headlight
+    side test and the tail vote. See "Mixed lamp sections" below.
+  - `interior`/seats/undercarriage -> chassis; steering wheel -> steering wheel record.
+- **Body vote & smoothing (`nearest`, `smooth_labels`):** Remaining sections (`body`, skirts)
+  vote by the 3 nearest host part-0 triangles in box-normalised coordinates (surface distance +
+  `0.15 * normal_mismatch`; paint queries host paint first up to score `0.12`). Two area-weighted
+  edge-neighbour majority passes smooth labels, and islands `< 0.08 m²` (or `<= 3` triangles
+  `< 0.3 m²`) merge into their longest-edge neighbour. Reduced jagged door-skin islands across 40
+  testdrive cars from 4,376 patches (46.5 m²) to 73 (13.4 m², 0–8 per car).
+- **Side doors 52/53 (#209):** Roles 52/53 are members of `DOORS` / `SWINGS` / `BODY` (previously
+  held as sills). Single-sided doors (GMC Savana 198 cargo doors on `CHE_Express2500Cargo_05`)
+  qualify without an opposite-side partner. Confirmed in game on Express (198) and A4 Avant (231).
 
-| Car (host) | Full: front dz/L, rear dz/L, still | Host full |
-| --- | --- | --- |
-| 304 370Z (227) | -0.049, +0.032, 40% | -0.048, +0.030, 31% |
-| 305 M5 (147) | -0.056, +0.024, 30% | -0.065, +0.023, 39% |
-| 306 Skyline (229) | -0.075, +0.036, 37% | -0.081, +0.037, 32% |
+### 2. Crush targets, seam pinning, and normal deltas
 
-The exteriors match the same way. MDXN sizes grow by 0x1B000 to 0x20800 per full
-entry (mostly the second index list) and 0x4800 to 0x7000 per exterior; all fit
-`--mdxn-limit 0x2C0000`. Lamp bytes are unchanged against the same build
-without `--damage` (`out/damage/baseline.sp`). `chnk.py rebuild --verify`
-is byte-identical.
+- **Crush field:** Inverse-distance weighted average of the 6 nearest same-panel host vertices
+  (box-normalised), scaled per axis by car size ratio (full entry uses host full field, exterior
+  uses host exterior field). Normal deltas (`s5` bytes 2–3) measure area-weighted face normal
+  rotation from intact to crushed mesh.
+- **Seam pinning (`_seam_map`, `_border_motion`, `_pin_map`, `_pin_weight`):** Rigid-panel
+  vertices (chassis, front structure, non-swinging doors/wings) within `SEAM_NEAR = 3 mm` of
+  another rigid panel share one seam group. Any seam on body paint (single-skinned Forza shell),
+  or on trim whose host border moves `< SEAM_STILL = 3 cm`, is pinned (`d = 0`), fading crush in
+  via `smoothstep(dist / SEAM_REACH)` (`SEAM_REACH = 0.2 m`). Keeps seams shut under uneven
+  real-crash panel damage `|fA - fB| * |d|`. Swinging/detaching panels remain unpinned.
+  - **Survey (40 testdrive cars, LOD 1):** Paint seam separation under side-hit scenarios drops
+    from 12–475 mm (15,394 openings > 1 cm) to 0.4–3.5 mm (0 openings > 1 cm); worst differential
+    drops from 12–678 mm to 0.5–3.5 mm. Median rigid-panel mean crush is 72% of unpinned
+    (41–100%). Confirmed in game with `-DamageSide` (`GameVehicleResource.applyDamage` takes
+    car-space hit coordinates).
 
-Renders: `img/damage-304-panels.png` (intact, by panel),
-`img/damage-304-crushed.png` against the vanilla 370Z
-`img/damage-vanilla227-crushed.png`, `img/damage-304-parts.png` (the panel
-parts without part 0), `img/damage-305-exterior-crushed.png` against
-`img/damage-vanilla147-exterior-crushed.png`.
+### 3. Decal UV1 and unscratched upper surfaces (#298)
 
-### In-game test plan (2026-10-22)
+Every 32-byte vertex (paint, lamps; plus interior outer shell via `DamagePlan.interior_uv1`)
+samples host UV1 by closest point on the nearest host triangle (same panel+material -> same
+panel+class -> any panel; normal-mismatch penalty; tiled UV1 outside `0..1` last resort).
+`_split_seams` resolves triangles straddling host UV1 charts onto the majority chart (reduces
+streaked paint area > 0.15 UV span from 2.4–6.2% to ~0.1%). Non-lamp Lights-material triangles
+(`s9` byte 2 = 0) take paint UV1 rather than the broken-lamp tile.
 
-The panels variant ran as the r7 and later builds below, with this probe;
-`damage-hull.sp` has no recorded run (the hull ran in game later, #210, "Collision hull" below). Archives in `out/damage/` (IDs 304 370Z, 305 M5, 306 Skyline; the same
-three builds apart from the damage option):
+**Scratches above the waist (#298):** Vanilla maps all paint above the waist (pillars, roof,
+spoiler, tailgate band) onto a single clean texel near `(0.98, 0.01)` (e.g. 71% of host 239
+chassis side paint). Treating one-texel host triangles as normal candidates (`Uv1Field.__init__`,
+safe since `_split_seams` isolates charts) restores clean upper surfaces across all 573 cars:
 
-- `damage-panels.sp`: `--damage`.
-- `baseline.sp`: no damage option (control).
-- `damage-hull.sp`: `--damage hull` (bare `--damage` since #210).
+| Paint share on scratch tiles (full / ext median, 573 cars) | Hosts | Before #298 | After #298 |
+| --- | ---: | ---: | ---: |
+| side paint on tiles | 59% / 67% | 96% / 87% | 80% / 80% |
+| side paint above host's 98% tile height line | 0% / 0% | 8.7% / 6.8% | 1.7% / 1.5% |
+| roof-facing paint on tiles | 53% / 51% | 97% / 82% | 55% / 54% |
+| cars with > 5% side paint above line | — | 463 / 375 | 78 / 73 |
+| cars with roof tiles > host + 20 pts | — | 503 / 388 | 33 / 36 |
 
-`run-test.ps1 -Damage` makes the probe call
-`GameVehicleResource.fullVisualDamage` on each car 3 s into its chase view
-(logged as `fullVisualDamage ok`), so screenshots catch the crushed car in
-chase and cockpit view. Look for: the nose pushed in and the bonnet buckled
-(not the host's shape), bumpers, bonnet and boot ajar or hanging, cracked
-glass, dented doors; no triangles flung across the car (a wrong panel
-binding) and no invisible panels; the control should only crack its glass.
-In normal crashes (drive into traffic), a bumper that falls off should lie
-on the road as the Forza bumper.
+Confirmed in game on Range Rover 2012, X6 M, Express, TT RS (and vanilla 239 confirmed bare-metal
+door scrapes on dark paint are vanilla behaviour).
 
-### Run 20261022-062852 (confirmed-runtime) and the bumper frames
+**Keeping non-lamp paint and decals off the broken-lamp shatter tile (#916, confirmed-static, confirmed-runtime):**
+On SSIC `00122b6db3fa1227` (`1024x1024` DXT5), the dedicated bordered broken-lamp shatter tile
+lies at `x = [631..694], y = [201..445]` (`u ∈ [0.6162, 0.6777], v ∈ [0.1963, 0.4346]`),
+holding three solid broken-lamp blobs where both `B < 128` and `A < 128` (e.g. `B = 19, A = 18`).
+Two things previously let non-lamp paint/decal triangles inherit UV1 from this tile:
 
-`out/cockpit3/ported-cockpit3.sp` (with the UV1 fix), `-Damage`: scratches
-look vanilla-like and the Mustang bonnet from the cockpit is clean
-(`img/r8-mustang-cockpit.png`). The damaged M5 still showed a white chevron
-low on the rear bumper (`img/r8-m5-damaged.png`); the r7 build showed the
-same shape while its bumper UV1 was a constant (0, 0), so it was not the
-decal. Cause (confirmed-static): the Forza `bumperFrameR` section (bumper
-frame, trim material with Forza UVs over the whole trim texture) was on the
-chassis panel, right behind the bumper skin. Crushed, the skin moves forward
-more than the chassis there, and the frame pokes through near the centre
-(`out/damage3/305-rear-before-after.png`: chassis-coloured bits in the
-crushed bumper, gone after the fix). Fix: `bumperFrameR`/`bumperFrameF` go
-on their bumper panels (vanilla bumper parts carry their own trim), so they
-move and crush with the skin. `out/damage3/poke.py` counts pixels, over
-five views, of triangles hidden on the intact car that show when every
-panel is crushed by t: comparable to vanilla (M5 at t = 0.5: 2,816 px against
-2,430 for vanilla 147).
+1. `Uv1Field._keys` jumped from `("pc", pair, local)` straight to `("c", local)` with no
+   `("m", material)` step, pooling shared paint (`10122b9653b14e2a` / `001283358afd1027`) with
+   shared `GLOBAL_Chrome` (`00128338d7fd1027`, vanilla headlamp reflectors mapped onto the
+   shatter blobs). Any synthetic panel with no host triangles of its own (e.g. pop-up headlamps)
+   fell through to `("c", False)` and matched nearer headlamp reflectors.
+2. 19 of 150 vanilla hosts also map fixed headlight housing paint (roles 50/51) onto the shatter
+   tile (`1,028` / `1,197` triangles across all 150 hosts).
 
-### Run 20261022-040545 (confirmed-runtime)
+A 721-car roster survey found **119 / 721 cars** (4,603 exterior paint triangles) with paint
+triangles on the shatter blobs — including 5 / 16 FH1 `0x4C48` pop-up cars (`MAZ_RX7_97` 138
+ext / 63 full, `FER_355Challenge_95` 19 / 18, `LAM_DiabloSV_97`, `FER_F40_87`, `FER_GTO_84`)
+and 16 / 30 FM4 `0x4C53` pop-up cars (`FER_512TR_91` 278 / 50, `LOT_Esprit_02`,
+`DOD_ChargerDaytona_69`, `MAZ_RX7SpiritR_02` 142 / 89, etc.).
 
-`out/r7/ported-r7.sp` (`--damage panels`, five cars 304-308, hosts 227,
-147, 229, 193, 251), probe `-Damage`: `fullVisualDamage ok` on all five;
-panels crumple, bumpers, bonnet and boot deform, glass cracks, no crash; the
-undamaged run `20261022-040320` is fine too. Defect: the wrong decal UV1
-above. Fixed build: `out/damage2/ported-d2.sp` (same five cars and options).
+Fix (`src/dsfforza/convert/damage/uv.py`, `host_cache.py`, `plan.py`):
+- Decode both blue and alpha channels of `00122b6db3fa1227` (`_decal_ba`) and exclude charts
+  sampling a shatter blob (`B < 128` and `A < 128` inside `[631..694] × [201..445]`) from
+  non-lamp groups (`pm`, `pc`, `m`, `c`) while keeping them in `lamp_p`/`lamp` and `all`.
+  Across all 150 vanilla hosts this filters 5.31% of host triangles (`70,577 / 1,330,231`),
+  and every host retains >= 378 clean paint triangles.
+- Insert `("m", material)` before `("c", local)` in `Uv1Field._keys` (and remap `("m", ...)`
+  UIDs in `host_cache._swap_uv1`), and resolve exterior local decals (`FORZA_Decal_*`) via
+  `DamagePlan._paint_mat(f)` (`SHARED_EXTERIOR["paint"]` when present).
+- On the 5-car test batch (`MAZ_RX7_97`, `FER_355Challenge_95`, `FER_512TR_91`,
+  `MAZ_RX7SpiritR_02`, `POR_997Turbo_07`), non-lamp paint triangles on the shatter tile drop to
+  **0 / 0** (ext / full) on all 5 cars while lit-lamp shatter triangles stay unchanged and
+  `render_compare diff` (`out/rc/popup-decal-uv1`) reports `0 drawn differently, 5 alike`.
+- Confirmed in game in paired headless VM runs `vm1-20261222-010800` (before) vs
+  `vm1-20261222-011215` (after) on `MAZ_RX7_97`, `FER_355Challenge_95`, `FER_512TR_91`, and
+  `MAZ_RX7SpiritR_02`.
 
-### Host coverage
+### 4. MODL parts and UPVH patching
 
-The 31-car batch (`src/dsfforza/build/port_batch.py`) crashed on hosts 173 and 184:
-their interior entries have 32-byte buffers without semantic 9, and
-`Uv1Field.read` read it unconditionally. Every semantic-9 read in
-`damage.py` now goes through `s9_pair` ((0, 0), the chassis, when a buffer
-has none), and `interior_uv1` takes the UV1 and normal offsets from each
-buffer's VDCL instead of the converter's layout. `out/damage3/hostsurvey.py`
-runs the damage path on every usable host in `research/hosts.tsv` (137):
-`DamagePlan` (panels, crush fields, UV1 fields of the full, exterior and
-interior entries), a full-entry panel build and merge, the UPVH patch
-(re-parsed), the exterior build, and `interior_uv1` on the host's own
-interior, with the 370Z at its coarsest LOD. Host local materials (Chassis,
-Lights) use only 28- and 32-byte buffers on all of them, the layouts
-`damage.py` writes.
+Each panel's triangles go into its own MODL part (masks 4, 8, 16) and merged per material into
+part 0 (split if vertex span > 16 bits; exterior gets merged part 0 only; shadow LOD on chassis).
+`patch_upvh` maps hinge pivots (centred hinges stay at `x = 0` only if Forza panel spans centre;
+shifts > 0.35 m keep host), builds single-box panel rigid bodies and PDL boxes directly from
+intact Forza panel vertices (pure-X min-area YZ OBB for tilted roles `4, 5, 8`, exact AABB for
+other roles, `t_prim = 0`, `R_prim = I`, exact `mass = max(5, 20*V)`, exact cuboid inertia, exact
+`00BD5200` radius; `pdl.md`), and retains donor-box scaling (`COLLISION_SCALE`, `TODO(fit, #903)`)
+only as fallback for rare compound/cylinder/shared-model panels (`~0.3%`). Steering, gauges,
+suspension, and hubs are left to cockpit/wheel converters.
 
-That VDCL test (semantic 8 as four halves) also matched the interior's
-stride-20 needle buffers, whose semantic 8 is DashboardInstrument (u, v,
-gauge id, 0): `interior_uv1` wrote a decal UV over the gauge id, and no
-converted needle turned (`cockpit.md`, "Static needles in the 40-car
-build"). It now skips semantic 8 with VDCL name hash 0x75FAD367
-(`DASHBOARD_INSTRUMENT`), and `forza2dsf` fails a car whose needle ids
-aren't 1 or 2 after the interior is finished.
+### 5. Exposed inner geometry (`split_exposed`, `DamagePlan._expose`)
 
-## Testdrive3 report: tears in crushed doors and the black bay (2026-10-23)
+Forza has no modelled engine or luggage tub and bakes hidden trims dark (`TRIM_UV`, R 24).
+`split_exposed` tags trim undersides of `hood*`/`trunk*` (facing away from nearest paint within
+0.2 m) as `dsf_inner` (shared paint, inner-frame picture, sky 0.2) and hidden trim triangles in
+four zones (5 cm height/depth maps; triangle joins the zone hiding >= 25% of its corners,
+centroid, and 10 cm interior samples):
 
-The user's installed build (`out/testdrive3`, 40 cars, `--damage`) showed
-two defects on the damaged BMW M5 (ID 35, host 147): black angular slits
-across the crushed doors and side panels, and a solid black engine bay once
-the bonnet had come off. Scratch scripts and renders: `out/dmgfix/`.
-
-### Tears in crushed doors (cause confirmed-static)
-
-Not folding: triangles that turn over at full crush cover 0.10% of the M5's
-exterior, the same as vanilla 147 (`flips.py`), and the crushed-normal turn per
-panel matches vanilla (`ndelta.py`). The slits are panel borders. The old vote
-(7 nearest host vertices) put long chassis-bound triangle islands into the
-M5's door skins (`td3-m5-roles.png`, `m5-ext-panels.png`): the host's door
-skins are large triangles with vertices only at their edges, so mid-door
-points sat nearer to chassis vertices behind the skin (jambs, cabin). Every
-island border is a seam inside one Forza surface whose two sides follow
-different panels (crush field and damage amount), so it opened when crushed;
-behind it is the unlit inside of a single-skinned Forza body, hence black.
-Vanilla panels meet at real shut lines, backed by jambs and door cards.
-
-Islands per car (`survey.py`: connected same-panel patches under 0.3 m²
-touching another panel, `nearest`-rule sections, exterior LOD, testdrive3
-hosts), old rule against the new one (step 1: nearest host triangles, paint
-first, then `smooth_labels`): 4,376 patches (46.5 m²) over the 40 cars to 73
-(13.4 m²), every car at 0 to 8 (M5 186 to 3, WRX STI 203 to 4, Raptor 256
-to 2; `out/dmgfix/survey-testdrive.txt`). The remaining patches are real
-small panel pieces (sills, front-structure corners). The Durango and the
-Express van have no `hood*` section (the bonnet is part of `body`), so no
-bay is found and none is exposed: their host bonnet record has no
-geometry. Renders: `av-m5-new2.png`, `av-mustang-old.png` (sawtooth door
-borders) against `av-mustang-new.png` (doors as clean patches).
-
-Seams that remain between rigid panels now share the crushed position
-(step 2). Converted M5 exterior, positions on more than one panel whose
-crushed positions differ by more than 1 cm: 375 (testdrive3) to 129, all on
-seams with panels that swing or detach (boot, bumpers, headlights, mirror),
-as on vanilla (147 has 185 such positions). They still open when two rigid
-panels get different damage amounts, along the shut line, as vanilla seams do.
-
-Cost: big flat Forza triangles with one seam corner fold over at full crush
-under the nose (undertrays facing down: Mustang 1.0% to 1.8% of the
-exterior area, Skyline 0.36% to 0.55%, M5 0.10% to 0.23%; vanilla 0.01-0.10%).
-They face the road and only show from below.
-
-### Black bay and panel undersides (cause confirmed-static)
-
-Vanilla bays (147, `vanilla147-ext-nobonnet-sky.png`) are drawn from the shared
-chassis texture's bay pictures (GLOBAL_Chassis_Simple: radiator, inner
-wings, subframe; `out/dmgfix/trimtex-grid-*.png`) plus the host's own engine
-cover, with baked sky 0.4-0.7 on floors and ~0.34 on walls; bonnet and boot
-undersides are GLOBAL_Chassis paint on the texture's inner-frame picture
-(`inner.py` on 147 and 266). The M5's bay (Forza `frame`/`black` trims,
-`undercarriagea` at LOD 1; Forza has no engine model, the hood never opens)
-was 1,729 triangles on `TRIM_UV` (R 24) with Forza AO baked shut (sky 0.26),
-and its hood underside (2 m² of `black`) the same texel. Fix: step 6. The
-exposed geometry per car is large (testdrive cars at LOD 1: 700 to 3,200 bay
-triangles, 90 to 490 underside triangles; `survey-testdrive.txt`); the
-material budget is unchanged (shared trim and paint only). Renders of the
-four test cars from above without the bonnet: `s2-bays-top.png` (right:
-vanilla 147). An earlier variant copied the host's UV0 per vertex; Forza's bay
-floors are a few large triangles (the M5's: 44 over 1.65 m²) and the
-pictures came out as streaks (`m5new-ext-nobonnet-sky.png`).
-
-### Test build `out/dmgfix/set2`
-
-No recorded run; the next section's `out/underside/build` holds the same
-four cars with this fix and the boot-well fix, and ran in game.
-`port_batch.py build --out out/dmgfix/set2 --car BMW_M5_12 --car NIS_370Z_10
---car NIS_SkylineGTR_93@fm4 --car FOR_MustangBOSS429_70` (IDs 1 to 4, hosts
-147, 227, 229, 193): all lint, `damage.py check` passes on all four. Probe:
-`run-series.ps1 -Archives out\dmgfix\set2\dngvehicles.sp -ProbeIds '1,2,3,4,147'
--Damage -DamagePanels -ShotSeconds 3` (`-DamagePanels`: after
-`fullVisualDamage` at ~3 s the probe calls `forceOpenPanels` at ~6 s and
-`removeAllPanels` at ~9 s in the same chase view; vanilla 147 is the control).
-
-## Black boot well and rear panel (testdrive4, 2026-10-23)
-
-User report on `out/testdrive4`: "when body parts fall off, car is solid
-black underneath". Host run `host-20261023-092156` (`-Damage
--DamagePanels`): with every panel removed, the M5 (ID 35, observe-03) and
-the FM4 Skyline (ID 36, observe-12) showed a flat, near-black, featureless
-surface where the boot lid and the rear bumper had been, and in the boot
-well. Scratch: `out/underside/` (`view.py` shaded render from any angle with
-panels removed and a census of what is visible in a screen box,
-`vanillaref.py`, `forzarear.py`, `atlas.py`, `survey.py`).
-
-### What vanilla cars show there (confirmed-static, confirmed-runtime)
-
-Vanilla run `host-20261023-093807` (vanilla archive, probe `62,147,227,229,266`,
-`-Damage -DamagePanels`): 147 with its panels removed (observe-03) shows a
-grey boot tub and, behind the rear bumper, the rear panel and crash beam
-with bright bolts; 229 (observe-12) the same beam under its opened boot lid.
-Static, every vanilla trim triangle hidden by a removable panel (inside the
-panel's footprint and inward of it; `vanillaref.py`, exterior entries of 147,
-227, 229, 266, 193, 251; `vanillaref-ext.txt`): almost all
-`GLOBAL_Chassis_Simple` on pictures of the shared chassis texture (SSIC
-`00122b73d1fa1227`): the boot tub panels (u 0.40-0.48, v 0.10-0.29), the
-rear panel/crash beam picture (u 0.31-0.50, v 0.35-0.53), radiator,
-subframe and undercarriage pictures, a little body paint (the Mustang 193's
-boot is 23% paint), texel R 16-90 (mean around 40). Baked sky 0.23-0.34 in
-boot wells, 0.09-0.41 behind the bumpers. Renders: `out/underside/cmp-rearlow.png`
-and `cmp-frontlow.png` (147, 227, 266, testdrive4 M5 and Skyline without
-boot lid and bumpers; tiles left to right).
-
-The trim shader (`GLOBAL_Chassis_Simple_LOD1`, SSIC program 41, disassembly
-`out/underside/gp41_ps.txt`): colour = (ambient x sky + sun x N.L) x tex.R
-+ specular x tex.G; the paint shader (program 15) = tex.R x lerp(1, paint
-colour, tex.B). R is brightness, B the paint mask; the chassis atlas is
-grey with B = 0 outside the paint blocks.
-
-### Cause (confirmed-static)
-
-The previous fix (step 6) only re-textured trims under the bonnet. The
-M5's boot well and rear panel are Forza `body` trims (`frame`, `black`:
-0.4-1.3 m² each, a few large triangles; `forzarear.py`), and every
-converted trim sits on `TRIM_UV`, one texel (R 24) of the uniform dark
-block. The census of the testdrive4 M5 from behind with the boot lid and
-bumper removed: 100% `GLOBAL_Chassis_Simple` at uv (0.97, 0.50), against
-vanilla 147's tub and beam pictures. Normals, sky (0.2-0.45) and material
-binding were fine (`view.py --mode backface`: the stored normals face the
-viewer); the surface was just one dark texel.
-
-### Fix (`src/dsfforza/convert/damage/`, `src/dsfforza/convert/forza2dsf/`)
-
-`split_exposed` now finds four zones (`exposed_zones`, `zone_maps`,
-`zone_vote`), each from a 5 cm map of the covering panel's sections:
-
-| Zone | Panel | Hidden when | Pictures (`EXPOSED_MAP`) |
+| Zone | Covering panel | Hidden condition | `EXPOSED_MAP` shared chassis atlas (`00122b73d1fa1227`) |
 | --- | --- | --- | --- |
-| `bay` | engine cover | below its lowest point (as before) | engine, subframe, inner wing, bulkhead, radiator |
-| `boot` | the other cover | below its lowest point | boot tub panels (u 0.42-0.495, v 0.17-0.30) on floor and walls, subframe below |
-| `rear` | `bumperR*`, `bumperFrameR*` | 2 cm to 0.6 m inward of its outer skin | crash beam / rear panel facing back, subframe, inner wing |
-| `front` | `bumperF*`, `bumperFrameF*` | the same | radiator facing forward, beam, subframe, inner wing |
+| `bay` | engine cover (`Data_Car.EnginePlacementID`: `trunk` if mid/rear-engined, else `hood`) | below cover | engine, subframe, inner wing, bulkhead, radiator |
+| `boot` | opposite cover | below cover | boot tub (`u 0.42–0.495, v 0.17–0.30`), subframe below |
+| `rear` | `bumperR*`, `bumperFrameR*` | 2 cm..0.6 m inward of skin | crash beam/rear panel (`u 0.31–0.50, v 0.35–0.53`), subframe, inner wing |
+| `front` | `bumperF*`, `bumperFrameF*` | 2 cm..0.6 m inward of skin | radiator, beam, subframe, inner wing |
 
-The engine cover is the bonnet unless Forza's gamedb lists the car as
-mid- or rear-engined (`engine_placement`: `Data_Car.EnginePlacementID`;
-then the boot lid covers the bay and the bonnet a luggage well). A trim
-triangle joins the zone that hides most of its sample points (corners,
-centroid, points 10 cm apart; at least 25%), so large Forza triangles that
-poke out of a map are no longer missed (the M5's rear wall and the
-Skyline's boot walls are a few triangles; centroids alone left half of
-them dark: `cmp3-tu.png` against `cmp4-tu.png`, red = still `TRIM_UV`).
-Bumper, exhaust and plate sections are never re-textured outside the bay.
-Projection boxes: the cover's box deepened by 0.55 m, the bumper's box
-deepened inward by 0.6 m. Sky by facing: 0.08 down, 0.28 sideways, 0.40 up
-(vanilla 0.09-0.41). The material budget is unchanged (shared trim only).
+Projection boxes deepen covers by 0.55 m and bumpers by 0.6 m; facing-based sky: bay `0.62` up /
+`0.35` side / `0.04` down; boot/bumper zones `0.40` up / `0.28` side / `0.08` down (vanilla
+`0.09–0.41`). Bumper/exhaust/plate sections are excluded outside `bay`. Survey: new exposed zones
+on 38/40 testdrive cars; confirmed in game under `removeAllPanels` on M5 and Skyline.
 
-### Survey (40 testdrive cars, exterior LOD; `out/underside/survey-testdrive4.txt`)
+## Doors and wings as Forza parts
 
-New exposed geometry on 38 cars: boot zone on 36 (112 m² in total), rear
-on 35 (32 m²), front on 36 (14 m²); bay and inner counts as before (a few
-% more bay triangles from the vote). Mid/rear-engined cars swap covers:
-205 T16, Agera, Huayra, DMC-12 get the engine pictures under the boot lid
-and the tub under the bonnet; the S5S Raptor and Veyron have no `trunk*`
-section, so their front lid now covers a luggage well and no bay is
-found. No zone: Express van (no covers), Veyron and SVT Raptor (no boot
-lid or rear bumper sections), 250 GTO / 2000GT / Agera (no bumper
-sections). Offline renders: `out/underside/offline-rear-before-after.png`
-(vanilla 147/229 against the M5, Skyline and RX-7 before and after),
-`mid-check.png` (Agera, DMC-12; red = untouched trims).
+Confirmed-static and confirmed-runtime. Held-shut doors/wings (`DamagePlan.bound` using chassis
+slot 0 with own `s9` byte 1) eliminated the 44–187 mm slits caused by host-layout patches swinging
+across uncut Forza skins (`forceOpenPanels` swings `limit 0` doors/wings wide), but prevented
+clean doors from opening.
 
-### Test build and in-game result
+Forza carbins have no separate door/wing sections (the vertex tail table holds packed 10:10:10
+vectors, not part IDs), but `body` does not share vertex indices across real shut lines. Connected
+components by shared vertex index isolate real doors and wings cleanly.
 
-`port_batch.py build --car BMW_M5_12 --car NIS_SkylineGTR_93@fm4 --car
-FOR_MustangBOSS429_70 --car MAZ_RX7_97 --car NIS_370Z_10 --out
-out/underside/build` (IDs 1-5): lint and `damage.py check` pass on all five.
-Host run `host-20261023-101158` (probe `147,1,3,2,4,5`, `-Damage
--DamagePanels`; confirmed-runtime): no crash, all phases ok. With every
-panel removed the M5 (observe-03) shows a grey tub wall where the boot was
-and the crash beam and undercarriage pictures, with bright bolts, below it;
-the Skyline (observe-12) a textured grey rear panel under the lamps and a
-grey boot well. Side by side with testdrive4 and vanilla 147/229:
-`out/underside/ingame-before-after.png`. Both are clearly textured now,
-not flat black, but still darker than vanilla 147's boot. That boot has a
-floor that faces up into the sun; the M5's Forza "boot" is one rear-facing
-wall (risk 7). An earlier build of the same cars with the centroid rule and
-the darker tub crop (run `host-20261023-100134`) was visibly darker.
+**Rule (`part_components`, `part_stats`, `part_relabel`, `part_spans`, `part_trim`):**
+- Score each vertex-index connected component of `nearest`-rule sections by area-weighted panel
+  labels.
+- A door or wing (`SWINGS`) qualifies as a Forza part when the components it wins with >=
+  `PART_SHARE` (60%) area total >= `PART_MIN_AREA` (0.15 m²) and >= 60% of its voted area, and
+  its opposite-side partner also qualifies (unpaired side doors like Savana 52/53 qualify alone).
+- Qualifying parts take those whole components (excluding stray components outside the largest
+  component's length, e.g. S5S Raptor intake surround), plus sideways-facing side glass within
+  door length and cabin-facing `interior` door cards within 0.2 m inward of the door skin.
+- Qualifying parts keep their own transform slot (`DamagePlan.bound`) and swing/detach cleanly;
+  non-qualifying doors/wings stay on chassis slot 0 with their own damage index.
 
-M5 gaps (user report "damaged body parts have gaps"): in the damaged shots
-(testdrive4 observe-02, `out/underside/ingame-damaged-gaps.png`) the doors
-are closed and untorn. The gaps are at the boot lid: at full damage it
-crushes forward and lifts, so dark wedges open between it and the tail
-lamps or wings, and a slot opens under the plate where the lid parts from
-the bumper. Vanilla 147 opens the same shut lines, but less. Through the
-gaps you see the boot zone, now on the tub picture instead of the black
-texel. The lid's crush and hinge come from the host's field (147), not
-from this fix.
+**Survey (40 testdrive cars, LOD 1):** Swinging doors on 37 cars (held: M3 E30, 300 SL gullwings,
+250 GTO single shell) and swinging wings on 25. Swinging panel border cutting a Forza surface
+drops from 3.9–30.7 m/car to **0 m** on all 40 cars. Confirmed in game under `forceOpenPanels` /
+`removeAllPanels` (S5S Raptor, M5, S2000).
 
-## Seam gaps after side hits (testdrive7, 2026-10-23)
+### Coarse FH4 fender strips (#966, confirmed-static)
 
-User report on `out/testdrive7`: "saleen has those body gaps that I earlier
-told you about, on bmw". After a crash into the S5S Raptor's (ID 22, host
-163) front corner, wide, jagged black slits opened in front of the door
-and through the rear quarter, from the window down to the sill (user
-screenshot, crop `out/seams/user-crop.png`). Scratch: `out/seams/`
-(`border.py`, `vanillaside.py`, `dview.py`, `panelview.py`, `comps.py`,
-`survey.py`, `zoom.py`, `summary.py`).
+The Integra's `Fenders` paint draw splits the indices at the end of the
+front arch. At each of LOD3 and LOD4, each side has a two-triangle
+strip. One triangle votes for the wing and the other for the chassis.
+The existing component vote and trim leave both on the chassis. Each
+13-triangle `backfacingGeo` return meets eight wing edges and one edge
+on that strip. The strip and wing share an exact edge in opposite
+directions. See also [Fender backing](fh4-views.md#fender-backing-confirmed-static-966).
 
-### Cause (confirmed-static)
+`assignment._assign_arch_strips` runs after `part_trim`, before publishing
+the completed assignment to the host cache. Only a host-free level
+coarser than the one that established the swinging wings can change.
+Start with a paint-only return touching the chassis and one swinging
+wing in one `body_fh4` subsection. Within that draw, group triangles
+by whole edges at the original endpoint positions. Reject repeated
+directed edges and zero-length edges. This leaves exactly one occurrence
+in each direction for every interior edge. All contacts must belong to
+one such group, entirely on the wing's side (Forza negative x for DSF
+role 33, positive for 34), with no other owners.
 
-- The slits are panel borders, not the Forza shut lines. The S5S Raptor's
-  `body` is one connected surface: body, both bumper skins and the door
-  share edge positions, and the door's shut line is a groove in that
-  surface (`comps.py`: 15,402 of 21,880 LOD-1 triangles in one
-  component). The panel vote follows the host's layout, so the "door
-  front -x" patch runs past the real door into the rear quarter's intake
-  and ends in a sawtooth of Forza triangle edges in front of the door and
-  behind the intake (`sal-td7-panels-crop.png`; green = door).
-- A vertex is drawn at p + f·d, f being its panel's damage amount
-  (`data.x - offset * x`, unclamped). The testdrive3 fix gave both copies
-  of a seam vertex the same d, which keeps a seam shut only while both
-  panels get the same f. `fullVisualDamage` does that (every probe so far
-  used it, so seams looked shut: `sal-td7-full-crop.png`); a real impact
-  damages the door and wing more than the chassis, and each seam opens by
-  |fA - fB|·|d|. Behind it is the unlit inside of a single-skinned body.
-  With the door and wing at 1, bumper 0.8, front structure 0.7 and chassis
-  0.15 (`dview.py --scenario side-x`) the offline render shows the same
-  jagged slits as the screenshot (`z-sal-cmp-side-x.png`, top).
-- Positions of two rigid panels 0.5-3 mm apart (separate Forza shells
-  touching) were not seams at all and opened even at uniform damage
-  (S5S Raptor: up to 0.29 m, chassis against front structure).
+Before moving the chassis triangles, check their edges and those of
+every newly attached return against the rest of the level. Use the
+packed SHORT4 position grid (4096 units/m) only to veto a split. A
+shared edge on another panel, a previously unanimous piece becoming
+mixed, or a return that would draw by borrowing contacts outside the
+group cancels the move. The ordinary `Backing.owner` veto still applies.
+Save the original draw partition in `box_votes` for the same reason
+as lid accessories. The first full mask can be coarser than the clean
+entry. Without those votes the Integra's wing pivots and the Astra's
+collision data changed.
 
-Vanilla cars (`border.py`, `vanillaside.py`, exterior part 0 of 147, 163, 205,
-227, 229, 274): door, wing, sill and chassis vertices where two panels
-meet barely move (median 0-3 mm; p90 up to 30 mm, max 77 mm), the dents
-are in the panels' middles. Wings against the front structure move
-0.14-0.33 m, but that border is under the bonnet. Vanilla borders still part
-by up to 5-8 cm with uneven damage; they are real shut lines with jambs and
-inner panels behind them, so no hole shows.
+The [issue survey](https://github.com/xob0t/driversf-forza/issues/966#issuecomment-8184769878)
+counted potential joins. Exact paint connectivity alone cannot establish
+that the free edge of the lining is safe. In an intermediate experiment
+the Integra gained 54 triangles at LOD2 but introduced eight packed
+edges with different transform slots, two with different crush targets.
+At LOD5 the 4C's strip meets a separate headlamp on each side. Keep
+those boundaries, even when the paint contacts alone would agree.
 
-### Fix (`src/dsfforza/convert/damage/`)
+Stock replay on Ocean, LOD1–5, 759 FH4 scenes and 722 Xbox cars.
+Only the four rows below change. Counts are triangles across both sides.
+The Peugeot also moves seven already drawn lining triangles with the
+paint. No previously drawn lining disappears.
 
-- `_seam_map`: positions of different rigid panels within 3 mm
-  (`SEAM_NEAR`) join one seam group (union-find); every copy takes the
-  group's panels and the crush computed at the group's first position.
-- `_border_motion`: per role pair, the host's median crush at its own
-  borders (rigid host vertices within 15 mm of another rigid panel's).
-- `_pin_map`, `_pin_weight`: a seam group on body paint (the Forza skin
-  has no backing), or on trim where the host's border of those two roles
-  moves less than 3 cm (`SEAM_STILL`), is pinned. Every rigid-panel vertex
-  scales its crush by smoothstep(distance to the nearest pinned seam of its
-  panel / 0.2 m) (`SEAM_REACH`); copies of one seam position use the
-  smallest weight of their panels, so unpinned seams also stay shut at
-  equal damage. Pinned seams have d = 0 and stay shut for any damage
-  amounts.
-- Swinging and detaching panels (bonnet, boot, bumpers, lamps, mirrors)
-  are not rigid and are untouched: their seams open by hinge and crush as
-  before (the M5's boot lid above), and they still detach from their own
-  MODL parts. The exposed-surface work (step 6) is unchanged; the test
-  build logs the same exposed counts as testdrive7.
+| FH4 car | Paint moved | New LOD3 | New LOD4 | Shared edges checked in full part 0 |
+| --- | ---: | ---: | ---: | ---: |
+| `ACU_IntegraR_01` | 8 | 26 | 26 | 96 |
+| `NIS_SkylineGTR_93` | 4 | 0 | 5 | 17 |
+| `PEU_207Super2000_07` | 10 | 0 | 6 | 36 |
+| `VAU_Astra_12` | 2 | 5 | 5 | 16 |
 
-### Survey (40 testdrive cars, exterior LOD 1; `out/seams/survey-testdrive7.txt`)
+Paired host-free fleet builds in `out/arch966` (logs and matched views).
+Decode part 0 at masks 4, 8 and 16. Compare triangle multisets by
+packed position and `s9` pair, then both endpoints of every shared
+edge incident on an added or reassigned triangle. All 165 agree at
+rest, after a −4.5° rotation about the packed wing pivot and axis,
+and at full packed `s12`. All UPVH bytes agree before and after.
+The wider seam check also compares old and new edges across the
+whole level, including changes to pinning on unchanged owners.
+No new split. The four controls (4C, F142, Prelude and RX-7) have
+identical chunks. In the 1800 × 900 three-quarter render the Integra
+fills the front arch behind the tyre. The side view still shows an
+opening behind part of the wheel at LOD4. No runtime claim.
 
-`survey.py` runs `DamagePlan` and the exterior build on the vanilla host
-without a full conversion, once with the testdrive7 rules and once with
-the fix, and measures every pair of rigid-panel vertices within 3 mm:
-separation at uniform damage, worst differential (one panel at 1, the
-other at 0) and both side scenarios.
+### Side panes crossing a door span (#1323)
 
-| | Before (testdrive7) | After |
+Confirmed-static. A triangle in the rear side glass slot can meet a neighbour
+at exactly the same positions and UVs and still show a different crack band.
+The DSF glass vertex shader adds `0.25 * floor(g_v4PerPanelData[s9.byte1].y)`
+to V (see [Glass](vehicle-model.md#glass)). A different `s9.byte0` can also
+pull the neighbours apart when the door opens. The old assignment tested the
+centroid of each triangle separately against a door span extended for trim.
+
+The host-free Xbox path resolves conflicting votes before caching the
+section membership. In a named side window (`glassLF/RF/LM/RM/LR/RR` or the
+corresponding `lexan` section), group glass triangles by **shared edge** in
+the packed DSF position grid (4096 units/m). DSF projects one UV frame for
+this section, so duplicated source indices at a texture seam still meet.
+A single common point leaves two panes independent.
+
+Include the opaque ceramic border when it shares edges with a pane.
+Forza places `black_glass` and `black_glass_breakable` in the glass group
+in `Cars/shaders_v16.fxobj` (FH1 #34–46, FM4 #32–42). The converter maps
+them to DSF trim to keep the border opaque. Only use the clear surface to
+measure area and vote for the panel. Keep unrelated trim, badges, roof
+glass, lamp covers and FH4 bone assignments separate.
+
+For a split pane, compute its surface centroid from the triangle centroids
+weighted by cross-product magnitude. A candidate swinging door must be on
+that side and span the centre in Z. Use the unpadded bounds of the finest
+Forza shut-line component from `_detect_doors_and_wings`. Consider all these
+doors even where a coarse LOD has lost a shut line. Prefer the largest area
+of existing votes if the centre falls over multiple doors. The left front
+window of FM4 `BMW_M5_09` at LOD2 has 17 chassis votes and two rear-door
+votes. Its centre at Z 0.141 m lies over the front door (−0.203 to
+0.921 m). That front door also owns the pane at LOD1 and LOD3.
+
+A sloping door can extend under the edge of a separate fixed window.
+Identify each door's largest pane whose entire Z extent fits over its
+skin. Keep a smaller split light on the chassis if it crosses the edge
+of that skin and has chassis votes. This distinguishes the main pane
+from an overhanging quarter light even when the centre alone lies inside.
+The comparison uses the panes in the same LOD on the same door, including
+panes from different named sections.
+
+| Source | Smaller pane Z range (m) | Centroid Z (m) | Door Z range (m) | Clear areas, smaller and main (m²) |
+| --- | --- | ---: | --- | --- |
+| `TOY_Prius_11` LOD1 | 0.895 to 1.106 | 0.992 | −0.084 to 1.035 | 0.021 and 0.280 |
+| `CHR_Cuda426_71` LOD1 | −0.823 to −0.444 | −0.600 | −0.607 to 0.817 | 0.059 and 0.317 |
+| `AUD_R8GT_11` LOD1 | −0.390 to −0.164 | −0.274 | −0.308 to 1.027 | 0.043 and 0.294 |
+
+The smaller panes above already have unanimous chassis votes at LOD2.
+Stock Audi R8 V10 (139) keeps the four full-model and five exterior
+triangles of the left rear quarter on transform 0, model 19. The left
+door uses slot 8. Both stock Challengers (172, 173) also keep the quarter
+on slot 0, separate from the front door on slot 9 or 10.
+
+When no door covers the centre, retain the chassis if present, otherwise
+the largest existing area vote. An already unanimous clear pane with its
+edge-connected inserts keeps its owner. The original votes stay available
+for mirror mounts, collision boxes and pivots, including when a subset of
+the body reuses an assignment.
+
+- FH1 `CHR_JeepGCSRT8_12` LOD1 left quarter light had five triangles on the
+  door and 17 on the chassis. All 22 are fixed. Its separate 19-triangle
+  door pane stays on the door.
+- FM4 `TOY_Prius_11` LOD1 `glassLR` has **two** panes. The 16 triangles on
+  the moving door stay there. Of the adjacent quarter light's 28 triangles,
+  14 were on each panel. The complete quarter light now stays fixed.
+- FH1 `TOY_RAV4Sport_04` LOD3 `glassLM` has a four-triangle door window
+  and a two-triangle fixed insert. The old split two and two across the
+  door window is gone. Both panes remain separate at LOD1 as well.
+
+Stock check on 150 vanilla vehicles, full mask 4 and exterior mask 2.
+For glass triangles entirely inside the rear side UV rectangle
+(`u >= 0.67`, `0.125 <= v <= 0.25`), the two models contained a total of
+13,716 shared edges across the fleet with matching positions and UVs.
+Only four had differing panel data. All four are vertical borders on bus 167,
+at the rear corners in the full model and at Z -1.041 m on the right side
+in the exterior. Both sides use transform zero in every case.
+Separately, the actual door and quarter records of
+Range Rover Sport 239 had zero conflicting assignments across 38 full
+and 80 exterior shared edges.
+
+The offline survey compared `DamagePlan.assignment` before and after for all
+available body LODs 1 through 5 on 722 cached sources (170 FH1 and 552 FM4).
+Each LOD counts separately. Among 14,933 nonzero-area clear islands,
+3,009 had multiple owners before and zero did afterwards. Including
+edge-connected ceramic borders gives 14,913 components, with 3,260 split
+before and zero afterwards. 28,246 clear and 4,773 border triangles
+changed owners across 726 FH1 and 2,534 FM4 components. None moved to a
+door on the opposite side.
+
+The change affects 141 FH1 and 465 FM4 sources covering 605 distinct names.
+The affected source counts by LOD are 308, 507, 277, 306 and 153 respectively.
+378 changed at LOD1 or LOD3. A build selects a subset according to its budgets.
+The contact sheets show both sides at the most affected LOD per car.
+`out/revision-all-*.png` compares with master and `out/revision-delta-0.png`
+covers the 119 cars changed by the review. The final change to the Hyundai's
+LOD5 insert below leaves those views unchanged.
+
+Twelve split front panes gained a door that was absent from their votes.
+Seven were at LOD2 (Lancer Evo VI GSR, M5, CTS-V and Legacy B4 GT) and
+five at LOD5 (Mazda 2, E63 AMG, Sentra and Liana). Another two clear
+islands gained a new owner where the black border joins them to the main
+pane of the Corvette ZR1 #4. The other 18 such bridges preserved the same
+owners as the clear-only fix. No bridge joined two islands with different
+unanimous votes.
+
+An unbroken pane can still have the wrong owner (#1327). The right front
+pane of `CHR_300C_08` at LOD2 stays on the chassis with all ten votes.
+Its left counterpart moves with the door. Both move at LOD1 and LOD3.
+On `HYU_ix20_11` the right rear quarter is fixed and the main pane moves
+at LOD1 through LOD4. At LOD5 the main pane has all three votes on the
+chassis. Using the geometry alone for the larger pane's support keeps
+the two-triangle insert fixed there too. Confirmed in full mask 16 of
+`out/review-ix20` at `fd5984d9`. All left windows at that LOD remain
+unanimously assigned to the front door.
+
+Other uncertain cases in the contact sheets and LOD comparisons follow.
+
+- The front corner windows move on the Leaf (LOD1 and 3), SX4 and Leon
+  Supercup (LOD1) where the large pane overhangs the rear of the door.
+- Where there is no distinct painted upper door frame, rear quarter
+  ownership remains uncertain on the M5 E28, Lancer Evo X GSR, S4, Leon
+  Cupra, Insignia VXR, G8 GXP and Ceed. For example, the Lancer and
+  Insignia have fixed inserts at LOD1 and unanimous door votes at LOD3.
+- Disconnected black strips retain their separate votes in #1326;
+  splits on the 599XX (LOD5), #8 TT R (1/2), #55 787B (1/4) and #12
+  Skyline (1/3/4) are resolved below (#1330). Donor-based side-glass
+  conversions have a separate report #1329.
+
+### One panel per side pane across Xbox LODs (#1327)
+
+Confirmed-static, including packed `s9`. The glass test in
+`DamagePlan.assignment` uses `part_spans`, the centre bounds of the
+largest **index-connected** component won by each door at the current
+LOD. Simplification can separate its triangles or join them to adjacent
+panels. A whole pane then gets the wrong unanimous vote, which the
+split-surface rule above deliberately preserves.
+
+Measurements with stock tyres, template 266 and the generated hierarchy.
+Coordinates below are placed DSF metres. The glass normals still pass
+the existing side test.
+
+- FM4 `CHR_300C_08`, right front. The 24, 10 and 4 clear triangles
+  span Z −0.2224 to 0.6618 at LODs 1, 2 and 3. Their absolute X normals
+  range from 0.817 to 0.924, 0.854 to 0.916 and 0.878 to 0.917.
+  The largest door-32 component shrinks from 96 faces spanning centroid
+  Z −0.1702 to 0.9966 to **one face** out of 180 components, then five
+  faces at 0.2088 to 0.6039. The single LOD2 centroid is at
+  (−0.9099, −0.3928, 0.6263). Even with the existing 0.05 m trim
+  margin, the foremost window centroid at 0.5419 misses. On the left
+  the single centre at 0.0208 catches two votes, enough to invoke
+  #1323. The finest skin box is −0.2003 to 0.9993 on both sides.
+  Testing full Z containment would reject the main pane on both.
+- FM4 `BMW_M5_09`. Each rear door wins a largest component of 151,
+  16 and 55 faces at LODs 1, 2 and 3. The LOD2 components span just
+  −0.2241 to −0.1496 and −0.2242 to −0.1480, against −1.1394 to
+  −0.2224 at LOD1 and about −1.089 to −0.224 at LOD3. All 18 left
+  and 19 right main-pane centres are behind −0.3625. Both quarters
+  miss too. Minimum absolute X normal on the main panes is 0.842.
+- FM4 `HYU_ix20_11`. The two 216-face rear door components at LOD1
+  span −1.0471 to −0.1719. At LOD5 the only spans are 26 faces on 31
+  stretching from −1.3916 to 1.7032, and two on 55 at −1.1864 to
+  −1.0896. All three left main-window triangles therefore take 31,
+  the three right triangles take 38. Minimum absolute X normal is
+  0.939. Both quarters overhang the unpadded rear skin (−1.0718 to
+  −0.0704), unlike the main panes (−0.8644 to −0.2000).
+
+**Correspondence.** The finest body assignment already determines
+which doors can swing, before any coarse level is assigned. For each
+coarse connected pane, project the centres of its nondegenerate clear
+triangles along X onto the finest clear glass on that side. A point is
+strictly inside a YZ triangle when its three oriented edge cross products
+all have the same nonzero sign. Ignore boundaries and misses. Accept a
+single distinct owner across all hits, provided it is chassis or a
+swinging door with a skin box. Otherwise keep the previous local
+resolution. No match by section order or name is required. The FH1 LFA
+rear quarter moves from `glassLM` to `glassLR` between LOD1 and LOD2.
+Frit sharing a pane edge still travels with it. A disconnected opaque
+sheet can cover the opening or the surround, so project its centres
+onto complete assemblies. Save original box votes as in #1323.
+
+**Upper frames.** None of the ten insert examples in #1327 has a
+separate `door*` draw. Following packed edges through `body` joins
+the trim at the main pane and the insert into one component, including
+fixed bodywork. On the E28 the left quarter and main pane share six and
+eight edges respectively with `rubber_trim` on role 38. The SX4 front
+insert shares 16 with `black_glass` on 38, while the main pane touches
+12 trim edges on 38 too. On the Leaf the insert touches seven painted
+edges on wing 33 and four body edges on 38. At original vertex-index
+seams the Lancer's main and quarter panes touch the same 21-face
+`plastic2` component on 38. The Insignia's touch the same 20-face
+`misc` component on 54 as well as separate fixed trim. On the Ceed
+the quarter touches only fixed plastic and on the G8 only fixed
+`black_glass`, but both main windows also touch only fixed trim.
+These contacts alone cannot prove articulation. Preserve the finest assignment, including its
+uncertainties. E28, Lancer Evo X GSR, Insignia VXR, S4 and Leon Cupra
+rear quarters stay fixed. Ceed and G8 GXP rear quarters follow the
+rear doors. SX4, Leaf and Leon Supercup front inserts follow the front
+doors. These predictions assume the existing finest assignment is
+correct. The physical attachment of these inserts remains open.
+
+**Roster replay.** Compare `DamagePlan.assignment(car.body, lod)` at
+`0ee5a18b` and the revision for 170 FH1 and 552 FM4 sources, all five
+levels, both generated and donor 266 hierarchies. Of 11,894 nonzero
+coarse clear components, 20 have no finest hit (16 Holden #88 Commodore
+and four Cortina, all fixed). None hits competing owners. Differences
+from the projected owner fall from 2,334 to 11. Those 11 map to
+non-swinging 31 at LOD1 on #2 Monte Carlo SS and #1 Fusion. Both
+records use transform zero via `DamagePlan.bound`. Leave their distinct
+damage indices alone pending evidence for the correct crack state.
+
+| Source LOD | Sources changed | Components | Clear triangles | Opaque triangles |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0 | 0 | 0 | 0 |
+| 2 | 320 | 743 | 10,823 | 1,424 |
+| 3 | 45 | 82 | 856 | 112 |
+| 4 | 109 | 221 | 1,597 | 571 |
+| 5 | 488 | 1,285 | 3,936 | 457 |
+
+563 sources change (130 FH1 and 433 FM4). No new split or opposite-side
+binding. All 12 previously split opaque inserts from #1330 keep their
+owners. Of 59 opaque-only components, eight previously unanimous ones
+change. At LOD5 the #8 TT R left blank and both 458 Challenge blanks
+become fixed, both Leaf front inserts move from rear to front doors,
+and both #55 787B ten-face back sheets follow the outer windows. Their
+Z extents match the 20/21-face LOD4 back sheets at 0.0408 to 0.6913.
+One separate LOD4 left 787B surround triangle also joins the door.
+All 10,699 roof-section triangles including the ZR1 hood window remain
+unchanged, as do non-side sections and all donor assignments (#1329).
+
+Reflecting each clear component across X and repeating the projection
+against its own level gives 676 to 69 directed mismatches with one
+opposite owner. The remaining five sources are the two rigid race cars
+above and the tour bus, Express and DS4 with longitudinally different
+left and right door boxes (#1354). The asymmetric Velosters account for
+12 multi-owner projections. Another 52 have no opposite hit. A mirror
+match is a diagnostic only.
+
+**Prediction checked on packed geometry.** Forcing exterior LOD2,
+mask 2 changes the Chrysler's ten right-front triangles from (0,0)
+to (8,9) and the BMW's 18/19 rear main panes from (0,0) to (23,26)
+and (21,24). At default full mask 16 the Hyundai's left/right rear
+main panes change from (8,9)/(0,0) to (22,24)/(20,22), with both
+quarters on (0,0). At full mask 4 the SX4 front inserts move with
+their respective doors and the S4 and Leon Cupra rear quarters remain
+on (0,0). See `out/measure.log`, `out/packed.log`, `out/finaldelta.csv`
+and `out/sheets/final*.png` in the #1327 worktree.
+
+### Legacy donor side panes (#1329)
+
+Confirmed-static. The generated hierarchy already supplies door bounds
+for #1323 and #1327. With a cloned hierarchy the converter skipped both
+steps, so the trim span of each LOD decided the transform and crack index
+of every triangle separately. A donor's own geometry is in a different
+frame from the placed Forza door.
+
+Use the actual `(slot, model)` pairs from `host_panels` after panel
+allocation. Require a door in `DamagePlan.swinging` (the shut-line test
+above), its own transform, a visible variant mask, a hinge and both
+opening flags. See [UPVH](upvh.md) for the record fields at +0x34,
++0x32, +0x1C and +0x10. Driver.exe 1.04 checks bit 0 and a nonzero
+axis in bits 16–21 for damage states 2/3. A zero hinge limit still
+allows a door to open. Across 150 stock hierarchies 386 of 396 door
+pairs qualify before the Forza shut-line test. Ten have no hinge,
+including both rear doors of 281. Savana 198 has two separate role 53
+pairs, (3,4) and (22,25), so a role alone cannot identify a door.
+
+On the finest body LOD, take only the `nearest` triangles assigned
+to each qualifying pair after `part_trim`. As in `part_spans`, select
+the largest surface by area connected through vertex indices within
+one section and pool. Its placed **corners** give the unpadded bounds.
+This excludes cabin cards, glass and disconnected trim. Use the same
+finest assignment even when the converter requests a coarse LOD first.
+Run the existing pane and projection rules against those boxes. A held
+panel can keep its own damage index on transform zero. Original box votes
+still drive mirror mounts, collision and hinges.
+
+**Packed prediction.** On donor 266 with stock tyres, the Jeep rear
+skins span Z −1.1533 to −0.1400 m and the Prius −1.0759 to −0.0584 m.
+The exterior LOD1 quarter lights should stay fixed. On each side the
+Jeep moves 5 of 22 triangles and the Prius 14 of 28 to (0,0), keeping
+all 19 and 16 main-pane triangles respectively on (23,26) left and
+(21,24) right. RAV4 rear skins span −0.7703 to −0.1464 m. Full mask
+4 (LOD3) puts all four main triangles on (21,24) left and (19,22)
+right, previously two each, leaving the two-triangle insert fixed.
+These are the packed pairs after allocation, which can differ from
+the original donor numbering.
+
+Across these cars, the 300C and the 370Z, part 0 exterior mask 2
+and full masks 4/8/16 have 35 conflicting shared side-glass edges
+before and zero after (matching packed positions and UVs). All five
+keep identical glass positions and UVs and byte-identical UPVH and
+VO3D. The 370Z has no swinging door here and its entire chunk matches.
+See `out/packed.log`, `out/panes.jpg` and `out/rc/legacy-glass` in the
+#1329 worktree.
+
+**Roster replay.** Compare the retained box votes with the new assignments
+through `DamagePlan.bound` on every nonzero-area side pane, including
+opaque inserts, counting each available LOD separately. On 266, 2,309
+of 14,968 components had multiple pairs before and zero after. Of 722
+cached sources, 443 change (102 FH1, 341 FM4), covering 29,294 triangles
+in 3,690 components. In 231 of those components the winning panel stays
+held shut on slot zero with its own damage index.
+
+Repeat on every twentieth source in sorted FH1 then FM4 order plus
+the five builds and FH1 Express, 43 sources per donor. Among 877
+components per donor, split counts were 96 (227), 94 (239), 45 (198),
+45 (231), 85 (281), 64 (200) and 116 (271). All fall to zero. On 271,
+21 splits differed only in the damage index. No changed component ends
+on the opposite side or gains a nonzero slot outside the measured
+opening doors. A hinge-less door can win a shut line and still split
+the trim votes even without any eligible door skin (Vandura 200 role
+53). Resolve such splits without projecting a moving surface. If the
+area fallback selects that hinge-less slot, use the chassis instead.
+See `out/records.log`, `out/summary.log` and `out/sheet-*.png`.
+
+**Runtime check.** VM runs `vm1-20261229-165012` and
+`vm1-20261229-165357` completed full damage, opening and removal on
+the Jeep, Prius and RAV4. Both logs report `forceOpenPanels ok` and
+`removeAllPanels ok` for each car. The snapshots capture different
+stages, so the per-edge comparison above uses the packed meshes.
+
+### Roof glazing (`glassT` / `lexanT`, #1328)
+
+Confirmed-static. `section_rule` (`src/dsfforza/convert/damage/host.py`) previously routed
+`glassT` and `lexanT` into the generic `glass*`/`window*` branch (`("majority", DOORS + (38,))`),
+relying on `DamagePlan.assignment`'s `abs(normal[0]) >= 0.5` filter to keep flat roof faces off
+opening doors. Any steep perimeter bevel, ceramic border, or sunroof latch/hinge face whose
+normal crossed `|nx| >= 0.5` inside the front doors' Z-span was still bound to doors `31`/`32`
+(or `54`/`55`), splitting one continuous sunroof across chassis and opening door transforms.
+
+- **Vanilla DSF (150 vehicles, mask 4):** horizontal roof glazing (`ny > 0.90`, top 15% height)
+  binds to chassis `38` (`(0, 0)`) on sunroof cars (`147` Cadillac CTS-V, `196` Ford Taurus SHO,
+  `224` McLaren F1, `239` Range Rover Sport) or fixed slot-0 records (`238` Trans Am T-tops),
+  never to opening doors.
+- **Xbox roster (721 cached FH1 + FM4 cars, LODs 1–5):** 87 cars carry `glassT` (86) or `lexanT`
+  (1, `fm4/SPY_C8LM85_10`): 6 FH1 dummy placeholder cubes (`glassT_LOD1`), 80 cars with
+  roof/sunroof/T-top/cabin-partition glazing over the chassis (including `fh1/PAG_Huayra_12`,
+  whose DSF door skins `31`/`32` stop at `y = 0.058 m` while the roof surround above `y = 0.30 m`
+  is 100% chassis `38`, and LODs 2–5 already kept `glassT` 100% on chassis), and 1 hood-window
+  counterexample (`fh1/CHE_CorvetteZR1_09`, whose `glassT` is the 94-triangle LOD1 supercharger
+  window embedded in `hooda` role `4`; already bound to chassis `38` before #1328 and tracked
+  separately in #1342). Zero of the 87 place a moving door window in `glassT` or `lexanT`. FH4
+  never emits `glassT`/`lexanT` into exterior `car.body`, so 0 FH4 cars change.
+- **Rule:** `section_rule` maps `glass_name(name) == "glasst"` (`glassT`, `lexanT`) to
+  `("fixed", (38,))`, while preserving `self.independent` overrides and leaving all side-window
+  sections (`glassLF/RF/LM/RM/LR/RR`, `lexan*`) untouched.
+- **Full 721-car before/after replay (LODs 1–5):**
+  - Host-free: **11 / 721 cars** change (`166` triangles total, `149 -> 0` cross-role shared
+    edges), all strictly in `glassT`: `fm4/MAZ_RX7_85` LOD1 (`window` `20/108`, `misc` `4/48`),
+    `fm4/HYU_TuscaniElisa_03` LOD3 (`window` `1/14`), `fh1/PAG_Huayra_12` LOD1 (`black_glass`
+    `28/168`), `fh1/KOE_Agera_11` LOD3/4 (`black_glass` `1/52`, `2/42`),
+    `fm4/DOD_RampageChallenger_11` LOD1 (`black_glass` `6/90`), `fm4/NIS_240SX_94` LOD1
+    (`matte_colors` `12/34`), `fm4/PON_FieroGT_88` LOD1 (`black_glass` `20/136`, `plastic2`
+    `64/144`), plus 4 FH1 placeholder `glassT_LOD1` cubes (`GMC_YukonXL_01`,
+    `LAM_ReventonRoadster_09`, `TOY_CorollaDX_95`, `VOL_XC70_12`, `2/8` each). Zero side windows
+    or other sections change on any car.
+  - Donor-host (`266` Desanne, all 87 `glassT`/`lexanT` cars): **7 / 87 cars** change
+    (`KOE_Agera_11`, `DOD_RampageChallenger_11`, `HYU_TuscaniElisa_03`, `NIS_240SX_94`, and 3
+    FH1 placeholder cubes), all `doors -> 38` with `0` remaining split edges.
+- **Paired build + `render_compare diff` (`out/before`, `out/after`, `out/rc/sunroof-1328`):**
+  6 cars (`MAZ_RX7_85@fm4`, `HYU_TuscaniElisa_03@fm4`, `PAG_Huayra_12@fh1`,
+  `PON_FieroGT_88@fm4`, plus untouched controls `MER_SLSAMG_11@fh1` and `NIS_370Z_10@fh1`) pass
+  `upvh lint` (`6/6 ok`). Packed `dngvehicles.sp` matches the replay counts (`MAZ_RX7_85` ext m2
+  `24` tris `31/32 -> 38`; `HYU_TuscaniElisa_03` full m4 `1` tri `31 -> 38`, also removing the
+  stray sunroof vertex from door `31`'s UPVH box; `PAG_Huayra_12` ext m2 `28` tris;
+  `PON_FieroGT_88` ext m2 `84` tris; controls `0` diffs, byte-identical UPVH/VO3D).
+  `render_compare diff` reports `4 changed (0 drawn differently, 4 alike), 2 unchanged`.
+
+### Lid-embedded `glassT` / `lexanT` (#1342)
+
+Confirmed-static. While `section_rule` (`src/dsfforza/convert/damage/host.py`) keeps roof glazing
+(`glassT` / `lexanT`) fixed on chassis `38` (#1328), `fh1/CHE_CorvetteZR1_09` places its
+polycarbonate supercharger hood window in `glassT` (`glass`, LOD1: `94` tris, LOD2: `10`, LOD3: `8`,
+LOD4: `8`, LOD5: `2`), sitting wholly inside `hooda` (role `4`) and sharing packed 4096-grid edges
+with `hooda` across every LOD. Leaving it on chassis `38` left the hood window floating on the
+chassis whenever `hooda` buckled, hinged open, or detached, in both exterior/full entries and
+DriverEye (`kind 1`, where `glassT` is drawn in the exterior shell).
+
+- **Xbox roster audit (all 722 cached FH1 + FM4 cars, LODs 1–5; 87 `glassT`/`lexanT` cars, note FM4
+  has no `CHE_CorvetteZR1_09`):**
+  - **Exclusively lid-embedded (`1` car):** `fh1/CHE_CorvetteZR1_09` `glassT` is a single
+    packed-edge connected component sharing `26 / 12 / 10 / 10 / 4` packed 4096-grid edges (and
+    `26 / 12 / 10 / 10 / 4` packed vertices) with `hooda` across LODs 1–5 and **zero** packed edges
+    or vertices with `body`, `interior`, or any other non-lid section at every LOD.
+  - **Rear cabin window abutting both fixed bulkhead and rear clamshell (`1` car):**
+    `fh1/KOE_Agera_11` `glassT` has two components: a targa roof skylight (`c1`, `0` lid edges) and
+    a rear cabin window behind the seats (`c0`, directly in front of `interior/tail_light` CHMSL and
+    `body/frame` cabin bulkhead), which shares `14 / 8 / 6 / 4 / 0` packed edges with `trunk` AND
+    `8 / 8 / 6 / 4 / 2` packed edges with `body` (plus `6` with `interior` at LOD1). Because it
+    shares packed edges with non-lid chassis sections, it stays on chassis `38`.
+  - **All other 85 `glassT`/`lexanT` cars** (79 roof/sunroof/T-top/cabin-partition cars including
+    `fh1/PAG_Huayra_12`, `fm4/LAM_DiabloGTR_99`, `fm4/MAZ_RX7_85`, `fm4/HYU_TuscaniElisa_03`,
+    `fm4/PON_FieroGT_88`, `fm4/SPY_C8LM85_10` + 6 FH1 placeholder cubes): `0` shared packed edges or
+    vertices with any `hood*` or `trunk*` across all 5 LODs.
+  - **`glassR`/`lexanR` check:** rear-window / decklid glass (246 lid-interacting cars, e.g.
+    `fm4/aud_r8v10_10`, `fh1/CHE_CorvetteZR1_09`, hatchbacks) already routes to DSF's dedicated
+    rear-glass record (`section_rule` -> `("glass", ("rear",))`), outside `#1342` scope.
+- **Rule (`side_glass.bind_lid_glass`, called from `DamagePlan.assignment` for non-FH4 cars in both
+  host-free and donor-host modes):**
+  - For each packed-edge connected component (`POSITION_UNITS = 4096`) of a `glassT`/`lexanT`
+    section (skipping sections explicitly bound in `plan.independent.sections`), if the component
+    shares at least one packed 4096-grid edge with **exactly one** opening lid panel (`hood*`
+    assigned to role `4` or `trunk*` assigned to role `5`, never a fallback role `37` front
+    structure) and shares **zero** packed 4096-grid edges with any non-lid section (`body`,
+    `interior`, etc.), rebind every triangle of that component to that lid panel via `_bind`
+    (preserving `box_votes` so UPVH collision boxes and hinges are unchanged).
+  - DriverEye (`kind 1`) follows automatically: `interior_glass_skin` reads
+    `DamagePlan.assignment(car.body, lod)` for all `glass*`/`lexan*` sections and passes `glassT`'s
+    bonnet `s9` into `shell_skin` and `InteriorGlass`.
+- **Full 722-car before/after replay (LODs 1–5; 721 on `ocean` + `fm4/LAM_MiuraP400_67` locally):**
+  - Host-free: **1 / 722 cars** change (`fh1/CHE_CorvetteZR1_09`: `glassT` `glass`, `122` tris total
+    `38 -> 4`: LOD1 `94`, LOD2 `10`, LOD3 `8`, LOD4 `8`, LOD5 `2`). All 80 roof/sunroof/T-top/
+    cabin-partition cars (including `fh1/KOE_Agera_11`) and 6 placeholder cubes stay 100% on
+    chassis `38`.
+  - Donor-host (`266` Desanne, all 87 `glassT`/`lexanT` cars): **1 / 87 cars** change (exact same
+    `fh1/CHE_CorvetteZR1_09` `122` tris `38 -> 4` across LODs 1–5).
+- **Paired build + `render_compare diff` (`out/before`, `out/after`, `out/rc/lid-glass-1342`):**
+  5 cars (`CHE_CorvetteZR1_09@fh1` plus controls `KOE_Agera_11@fh1`, `MAZ_RX7_85@fm4`,
+  `PAG_Huayra_12@fh1`, `NIS_370Z_10@fh1`) built with `--vehicle-buffer --damage --no-forza-sound`
+  pass `upvh lint` (`5/5 ok`). `UPVH` and `VO3D` are byte-identical on all 5 cars; all 4 controls
+  have byte-identical `.chnk` outputs; `CHE_CorvetteZR1_09` `.chnk` size delta is `0 B`. Packed
+  `dngvehicles.sp` matches the replay across all three VEHC kinds: `full` part 0 masks `4/8/16`
+  move `8/8/2` tris `(0, 0) -> (15, 17)` bonnet (and move those `8/8/2` tris from detached chassis
+  part `1` into detached bonnet part `18`), `exterior` part 0 mask `2` moves `94` tris
+  `(0, 0) -> (15, 17)`, and DriverEye `interior` (`kind 1`) part 0 mask `64` (`glasst/side_front`)
+  moves `94` tris `(0, 0) -> (15, 17)`. `render_compare diff` reports
+  `1 changed (0 drawn differently, 1 alike), 4 unchanged`.
+
+The first seven cars at `1d875dce` and `b83cbf19` in `out/before` and
+`out/review-after` used the same IDs and options
+`--damage --vehicle-buffer --no-forza-sound`. The four packed masks (full 4, 8, 16 and exterior 2)
+contained 1,987 glass triangles in the two side slots, counting every
+triangle with `u >= 0.67`. Positions and UVs matched throughout.
+277 triangle bindings changed and 117 shared edges with conflicting
+records became zero. The Grand Cherokee, Prius and RAV4 account for
+12, 73 and 6 changed triangles. The V12 Zagato had 182 more, including
+the Lexan vent, and the ML63 AMG had four in mask 8 only. Both Range
+Rovers stayed unchanged. The merged UPVH and VO3D payloads match byte
+for byte on all seven cars. The original comparison in `out/rc/side-glass`
+found no changed regions.
+
+The review comparison at `e13247b3` and `b83cbf19` in `out/review-base`
+and `out/review-after` used 14 cars with the same options. All UPVH and
+VO3D entries still match. The Prius, Cuda and R8 GT changed 44, 34 and 16
+clear-glass bindings. The M5, A4 Avant, Challenger SRT8, Peugeot 905 and
+Corvette ZR1 #4 changed 26, 16, 36, 48 and 126 opaque bindings. The other
+six chunks are byte-identical. The A4 and Corvette shrank by 4 KiB each.
+The other sizes did not change. The five standard views in
+`out/rc/side-glass-review` had zero changed regions.
+
+At `--exterior-lod 2` (`out/review-lod2`), each M5 front window has all
+19 triangles on the front door (left pair 10/11, right 8/9). The Corvette
+has 33 and 16 clear triangles in two islands per side, joined by a black
+Lexan border. Both islands use the door (left 9/10, right 8/9), matching
+LODs 1, 3 and 4.
+
+Confirmed-runtime. VM runs `vm1-20261228-211215` and `vm1-20261228-211451`
+successfully applied `fullVisualDamage` then `forceOpenPanels` to IDs 2,
+4 and 1. In the matching side view the Jeep's diagonal cut through the
+fixed glass is gone (shot 03). The Prius rear quarter window is intact after
+the same hit (09 and 14). The RAV4's exterior was already consistent
+(16 and 21). Its full-model fix is visible in the packed triangle data.
+The VM used the initial fix. The Jeep and RAV4 still match those chunks.
+The Prius subsequently changed only at the front exterior windows.
+
+### Disconnected opaque side-window inserts (#1330)
+
+Confirmed-static. `#1326` (`src/dsfforza/convert/damage/side_glass.py`) only bound `black_glass` /
+`black_glass_breakable` triangles when they shared a packed DSF edge (4096 units/m) with a clear
+pane, leaving disconnected opaque-only components in named side-window sections with their raw
+per-triangle span/normal votes.
+
+- **Xbox roster audit (722 cached FH1 + FM4 cars, LODs 1–5):** Across all 722 sources (721 on
+  `ocean` + `fm4/LAM_MiuraP400_67` locally), there are **59** disconnected opaque-only side-window
+  components on 10 cars (`47` unanimous, **12 split** across door and chassis on 4 cars):
+  - **Solid rear-quarter blanking panels (8 split components on 3 cars, physically chassis `38`):**
+    `fh1/FER_599XX_10` LOD5 `glassRR` (`1/2` tris on door `32`, `cz = -1.029 m` vs door `32`
+    `[-0.869, +0.464] m`, `0.0 mm` to chassis body vs `339–777 mm` to door `32`); `fm4/AUD_8_TTR_04`
+    LOD1 & LOD2 `lexanLR` (`1/6` tris each on door `31`, `cz = -0.631 m` vs door `31`
+    `[-0.522, +0.738] m`, `1.0–1.4 mm` to chassis vs `97–349 mm` to door `31`);
+    `fm4/NIS_12_Skyline_03` LOD1 & LOD3 `lexanLR`/`lexanRR` (`3/18` and `1/6` per side) and LOD4
+    `lexanLR` (`1/4`, `cz = -0.740..-0.738 m` vs door `[-0.622, +0.704] m`, `0.0 mm` to chassis vs
+    median `280–399 mm` to door). All three are solid rear-quarter inserts bound to chassis `38` at
+    their other LODs.
+  - **Inner door-window surround (4 split components on 1 car, physically door `31`/`32`):**
+    `fm4/MAZ_55_787B_91` LOD1 `lexanLF` (`3/18` tris on chassis `38`) & `lexanRF` (`3/4` on `38`)
+    and LOD4 `lexanLF` (`10/20` on `38`) & `lexanRF` (`10/21` on `38`). Each is the inward-facing
+    back sheet (`1.0–1.7 mm` behind the outer clear+frit door window, sharing its exact Z perimeter
+    `[-0.080, +0.571] m`) whose steep roof-curved triangles fail `|nx| >= 0.5`. Because the outer
+    door window's ceramic border reaches `1.1–1.7 mm` past the painted door skin's rear Z bound
+    (`-0.0786 m` vs `-0.0803 m`), testing `crosses` against the door skin alone would misclassify
+    these door surrounds as overhanging chassis quarter lights.
+- **Rule (`side_glass._windows`, `side_glass.bind_panes`):**
+  - Yield every packed-edge connected component of clear + `black_glass`/`black_glass_breakable`
+    triangles. Components with clear triangles still vote strictly on their clear triangles;
+    opaque-only components vote on their own triangles via the same `_owner` rule.
+  - Only clear panes wholly inside a swinging door skin contribute to `supported[door]`, and each
+    door's carried Z-extent is the union of its unpadded skin box and those supported clear+frit
+    window assemblies. A split insert is forced to chassis by the overhanging-quarter-light rule
+    only when it extends beyond that carried Z-extent (leaving all 150 clear overhanging quarter
+    lights across the 722-car roster unchanged while keeping the 787B's inner door-window
+    surrounds on doors `31`/`32`).
+- **Full 722-car before/after replay (LODs 1–5):**
+  - Split opaque side-window components drop **`12 -> 0`**; split clear components stay **`0 -> 0`**.
+  - **4 / 722 cars** change (**38** `black_glass` triangles total; **0** clear triangles and **0**
+    other-material triangles change anywhere): `fh1/FER_599XX_10` LOD5 `glassRR` (`1` tri `32->38`),
+    `fm4/AUD_8_TTR_04` LOD1 & LOD2 `lexanLR` (`1` + `1` tri `31->38`), `fm4/MAZ_55_787B_91` LOD1
+    `lexanLF`/`lexanRF` (`3` `38->31`, `3` `38->32`) & LOD4 `lexanLF`/`lexanRF` (`10` `38->31`,
+    `10` `38->32`), `fm4/NIS_12_Skyline_03` LOD1 `lexanLR`/`lexanRR` (`3` `31->38`, `3` `32->38`),
+    LOD3 `lexanLR`/`lexanRR` (`1` `31->38`, `1` `32->38`), and LOD4 `lexanLR` (`1` `31->38`).
+- **Paired build + `render_compare diff` (`out/before`, `out/after`, `out/rc/opaque-side-glass-1330`):**
+  6 cars (`FER_599XX_10@fh1`, `AUD_8_TTR_04@fm4`, `MAZ_55_787B_91@fm4`, `NIS_12_Skyline_03@fm4`,
+  plus controls `NIS_370Z_10@fh1` and `MER_SLSAMG_11@fh1`) built with
+  `--vehicle-buffer --damage --no-forza-sound` pass `upvh lint` (`6/6 ok`). `UPVH` and `VO3D` are
+  byte-identical on all 6 cars; both controls have byte-identical `.chnk` outputs; packed `MODL`
+  part-0 `s9` transitions match the replay exactly (`FER_599XX_10` full m16: `1` `32->38`;
+  `AUD_8_TTR_04` ext m2: `1` `31->38`; `MAZ_55_787B_91` ext m2: `3` `38->31` + `3` `38->32`, full
+  m8: `10` `38->31` + `10` `38->32`; `NIS_12_Skyline_03` ext m2: `3` `31->38` + `3` `32->38`, full
+  m4: `1` `31->38` + `1` `32->38`, full m8: `1` `31->38`; `-4096 B` on Skyline, `0 B` delta on the
+  other 5). `render_compare diff` reports `4 changed (0 drawn differently, 4 alike), 2 unchanged`.
+
+### Non-glass trim and bezels inside Xbox side-glass sections (#1379)
+
+Confirmed-static. In `DamagePlan.assignment`, every triangle of an Xbox `_SIDE_SECTIONS` mesh
+(`glassLF`/`RF`/`LM`/`RM`/`LR`/`RR`, `lexan*`) — including non-glass trim, bezel, latch, scoop,
+seal, and badge subsections (`chrome`, `chrome_2`, `matte_colors`, `plastic2`, `rubber_trim`,
+`black`, `badge`, `liveryBadge`, `misc`, `body`) — is assigned individually by
+`abs(normal[0]) >= 0.5` and `within_span(c, span[d])`. Because `side_glass.bind_panes` previously
+processed only `fm.GLASS` and `black_glass` / `black_glass_breakable` subsections, curved trim rims
+(whose upper/lower faces fail `|nx| >= 0.5`) and trim extending past coarse-LOD `part_spans` split
+across shared edges between swinging doors and chassis `38`, or dropped unanimously onto chassis on
+coarse LODs while their glazing pane stayed on the door.
+
+- **Xbox roster audit (722 cached FH1 + FM4 cars, LODs 1–5, host-free and legacy donor `266`):**
+  - **80 / 722** cars contain non-glass trim subsections inside `_SIDE_SECTIONS`, totalling
+    **`1,686`** packed-edge connected trim components across LODs 1–5 (`237` split components across
+    `191` split subsections in host-free, `102` / `72` at LOD1; `186` split components across `162`
+    split subsections on donor `266`, `61` / `46` at LOD1).
+  - **Edge cases verified across all 80 cars:**
+    - *Fixed cowl/quarter trim inside the door Z-box:* `fm4/MER_SLRStirlingMoss_10` (`lexanLF/RF`
+      `chrome` cowl wind-deflector bezels touch chassis `38` glazing despite lying inside door
+      `31`/`32` Z-bounds); `fh1/FER_California_09` (`glassLR/RR` `plastic2` quarter weatherstrips)
+      and `fm4/POR_23_911GT3Cup_11` / `POR_54_911GT3Cup_11` (`lexanLR` `black` quarter ducts) sit
+      disconnected inside the door Z-box but project along X strictly onto chassis `38` clear
+      quarter glass.
+    - *Clear glazing before stray opaque strips:* `fm4/MAZ_55_787B_91` `lexanLF/RF` `matte_colors`
+      door window frames share edges with a 4/10-triangle roof-curved `black_glass` strip left on
+      chassis `38` while projecting along X directly onto the door's `has_clear` assembly (`31`/`32`).
+    - *Fasteners on edge-resolved bezels:* `fm4/MAZ_16_B09_09` / `10` `lexanLF/RF` `misc` bolts sit
+      disconnected on top of edge-resolved `matte_colors` bezels (`31`/`32`), including ahead of the
+      painted door skin's `hi.z`.
+    - *Glass-less side sections and placeholder cubes:* `fh1/DOD_ViperSRT10ACRX_12` `glassLF` holds
+      a driver window safety net (`body`/`grille2`) with no glazing (coarse LODs project onto
+      finest-LOD trim); `fh1/LAM_ReventonRoadster_09` `glassLR/RR` dummy cubes sit on `x = 0` and
+      unify on chassis `38`; `fm4/HOL_1_CommodoreVE_11` LOD2 `lexanLM` `liveryBadge` packs 11
+      disconnected body-side stickers spanning chassis and doors (every connected sticker unifies on
+      its own panel with `0` shared-edge tears).
+    - *Zero-area degenerate triangles:* `fh1/FER_FXX_05` `lexanLR/RR` `badge` (2 tris/side) and
+      `fh1/DOD_ViperSRT10ACRX_12` LOD1 `glassLF` `body` (1 tri) have `area == 0` and are skipped.
+- **Rule (`side_glass._bind_side_trim`, called from `bind_panes` after glazing panes resolve):**
+  1. Group non-glass trim triangles per side-window section by shared packed 4096-grid edge
+     (`_trim_components`), skipping zero-area components.
+  2. **Pass 1 (glazing-anchored):** Resolve each component against the already-resolved glazing in
+     order: (a) unique owner across shared packed edges with `has_clear` glazing in the same section
+     (rejecting legacy hinge-less swinging doors `pair in plan.swinging and pair not in boxes`),
+     (b) X-projection (`_projected_owner`) onto `has_clear` glazing (current LOD, then finest LOD,
+     accepting only `plan.chassis` or `boxes`), (c) unique shared-edge owner with `has_clear == False`
+     opaque-only glazing in the same section, (d) X-projection onto opaque-only glazing.
+  3. **Pass 2 (disconnected trim):** Project remaining components onto already-resolved trim in the
+     same section, then onto finest-LOD resolved trim when `lod != finest` (same `chassis`/`boxes`
+     guard). If still unresolved and split (`> 1` owner), resolve via `_owner` with the `#1323` /
+     `#1329` / `#1330` hinge-less door and overhanging-quarter-light guards. All rebindings go
+     through `_bind`, preserving `box_votes`.
+- **Full 722-car before/after replay (LODs 1–5; 0 errors):**
+  - **Host-free (`722` cars):**
+    - Pre-`#1364` (`9ee04f7d`): split nonzero-area trim components drop **`237 -> 0`** (LOD1:
+      **`102 -> 0`**); split non-degenerate trim subsections drop **`188 -> 1`** (LOD1: **`71 -> 0`**;
+      the sole remaining multi-owner subsection across all 722 cars × 5 LODs is
+      `fm4/HOL_1_CommodoreVE_11` LOD2 `lexanLM` `liveryBadge`'s 11 disconnected stickers).
+      **`53 / 722`** cars change (**`5,035`** trim triangles across LODs `{1: 41, 2: 40, 3: 21, 4: 16, 5: 8}`).
+    - Post-`#1364` (`450649f3`, adding `fm4/LOT_Eleven_56` `lexanRM` `chrome_2` LOD1–4 `47` tris
+      `38 -> 32`): split nonzero-area trim components drop **`241 -> 0`** (LOD1: **`103 -> 0`**);
+      split non-degenerate trim subsections drop **`194 -> 1`** (LOD1: **`72 -> 0`**); **`55 / 722`**
+      cars change (**`5,086`** trim triangles).
+    - **`0`** clear/opaque glass diffs, **`0`** non-side-section diffs, **`0`** opposite-side bindings,
+      **`0`** FH4 diffs (`bind_panes` runs only when `car.scene is None`).
+  - **Legacy donor `266` (`722` cars):** split trim components drop **`186 -> 0`** (LOD1:
+    **`61 -> 0`**); split non-degenerate trim subsections drop **`159 -> 1`** (LOD1: **`45 -> 0`**).
+    **`39 / 722`** cars change (**`3,596`** trim triangles across LODs `{1: 26, 2: 36, 3: 18, 4: 19, 5: 14}`),
+    **`0`** glass/other-section/opposite-side diffs.
+  - **7 additional legacy donors (`80` trim cars, LODs 1–5):** split trim components drop to **`0`**
+    on all 7 (`200`: `145 -> 0`, `281`: `199 -> 0`, `227`: `242 -> 0`, `239`: `189 -> 0`,
+    `198`: `115 -> 0`, `231`: `164 -> 0`, `271`: `155 -> 0`), with `0` glass/other/opposite-side
+    diffs and `0` promotions onto hinge-less doors.
+- **Paired `--host-free` build + `render_compare diff` (`out/before` at `9ee04f7d`, `out/after`, `out/rc/side-trim-1379`):**
+  7 cars (`MER_63_SauberC9_89@fm4`, `FER_365GTB4_68@fm4`, `SHE_Cobra427_65@fm4`,
+  `MAZ_55_787B_91@fm4`, `FER_FXX_05@fh1`, plus controls `AUD_S4_00@fm4` and `NIS_370Z_10@fh1`)
+  built with `--host-free --port "--vehicle-buffer --damage --no-forza-sound" --packages` pass
+  `upvh lint` (`7/7 ok`). Both controls have byte-identical `.chnk`, `UPVH`, and `VO3D`; `VO3D` is
+  byte-identical on all 7 cars and `UPVH` is byte-identical on 6/7 (`MER_63_SauberC9_89` door `32`
+  box shifts `-1.34 mm` when `assign.box_votes` triggers `_restore_lid_boxes` at mask 4). Packed
+  `MODL` part-0 shared-edge `s9` discontinuities on changed trim drop to **`0`** across every mask:
+  - `MER_63_SauberC9_89`: ext m2 `160` tris (`38->32: 125, 38->31: 35`, split edges **`116 -> 0`**),
+    full m4 `19` (`19 -> 0`), full m8 `19` (`19 -> 0`), full m16 `0` (`-8192 B` `.chnk`).
+  - `FER_365GTB4_68`: ext m2 `110` tris (`38->31: 55, 38->32: 55`, **`86 -> 0`**), full m4 `57`
+    (`45 -> 0`), full m8/m16 `0` (`0 B`).
+  - `SHE_Cobra427_65`: ext m2 `26` tris (`8 -> 0`), full m4 `34` (`8 -> 0`), full m8 `30` (`8 -> 0`),
+    full m16 `9` (`0 -> 0`, `-4096 B`).
+  - `MAZ_55_787B_91`: ext m2 `138` tris (`38->31: 69, 38->32: 69`, **`22 -> 0`**), full m4 `19`
+    (`8 -> 0`), full m8/m16 `0` (`-4096 B`).
+  - `FER_FXX_05`: ext m2 `32` tris (`38->31: 16, 38->32: 16`, **`36 -> 0`**), full m4/m8/m16 `0` (`0 B`).
+  - `render_compare diff` reports `5 changed (0 drawn differently, 5 alike), 2 unchanged`.
+
+## Visible trims keep their trim
+
+Confirmed-static and confirmed-runtime. Zone maps only tested geometry behind/below a cover or
+bumper, misclassifying externally visible recessed panels (e.g. mid-engined `FER_355Challenge_95`
+tail panel sitting below its `trunk` lip) into `bay`/`boot`/`front`/`rear` and stretching
+engine-bay textures over them.
+
+**Fix (`damage.split_exposed`, `_seen_zone_triangles`):**
+1. After zone voting, zone triangles (not `inner` undersides) first run through
+   `trim_art.seen_from_outside` (orthographic depth buffers of non-glass geometry at 2 cm pixels
+   from 8 level, 8 at 35°, and 1 top-down view).
+2. `seen_from_outside`'s 2 cm depth buffer and 3×3 hole fill alias fine slatted grilles (e.g.
+   `FM4:FER_512TR_91`'s 9.3 mm horizontal rear slats with 19.3 mm gaps) into solid walls, leaving
+   externally visible grille backings (`body/frame` at `z = 2.087`, normal `(0, 0, +1)` facing
+   straight rear under `trunk`'s overhang) tagged as `bay-z` (`_RADIATOR`), and zone maps also
+   assigned unoccluded trims behind fixed grilles or bumpers to `bay`/`boot`. Remaining
+   non-downward (`not -y`) zone triangles therefore run through exact front-facing ray-triangle
+   occlusion (`_ray_panel_visibility`: 7 interior barycentric probes per triangle across 33
+   upper-hemisphere directions — 8 azimuths at 0°/18°/35°/65° plus top-down — against all
+   non-glass/non-skip LOD triangles tagged with their covering panel). A triangle stays in its
+   zone only when the zone's removable panel actually occludes it (`best_panel_dot > 0`) and no
+   unobstructed intact view sees it more face-on (`best_miss_dot <= best_panel_dot`); if another
+   removable panel occludes it and covers it in `zone_maps` (e.g. behind-bumper structure under an
+   overhanging hood/trunk), it reassigns to that bumper zone, otherwise it returns to Forza trim.
+3. `ZONE_SKIP` (`bumper*`, `exhaust*`, `numplate*`, `numberplate*`) now applies to `bay` as well
+   as `boot`/`rear`/`front`: removable bumpers, bumper frames, exhausts and plates are not
+   chassis engine-bay structure (previously `bumperFa/frame` on `BMW_M5_12`, `bumperRa/frame` on
+   `FER_F40_87`, `bumperRa/matte_colors` on `FER_F50_95`, and `exhaust*` on `FER_355Challenge_95`
+   and `FER_512TR_91` took `bay` tags).
+
+**Roster survey (723 cached cars, disc + FM4 DLC, LOD 1; 0 errors):**
+- Initial depth-buffer pass (573 disc cars): returned 577,066 triangles to trim (median
+  3.7 m²/car, 34% of zone area).
+- Exact ray-visibility + panel-occlusion + `ZONE_SKIP` pass (723 cars, before vs after `5584252d`):
+  - 718 / 723 cars changed in at least one exposed zone (`644,343 -> 309,983` total exposed-zone
+    triangles).
+  - 675 / 723 cars return non-`-y` body/trim triangles to Forza trim (`97,736` tris / `2,100.2 m²`
+    -> `76,019` tris / `1,940.8 m²`: `21,717` triangles / `159.4 m²` restored to trim while
+    preserving `92.4%` of genuine cavity area; controls `BMW_M5_12` `4.19 -> 4.05 m²`,
+    `NIS_SkylineGTRVspec_95` `4.25 -> 4.25 m²`, `NIS_SkylineGTRVSpecII_02` `4.57 -> 4.51 m²`).
+  - 557 / 723 cars drop `bumper*`/`exhaust*`/`numplate*` from `bay` (`105,697 -> 0` triangles).
+  - Per-zone totals: `bay 453,769 -> 171,695`, `boot 131,072 -> 67,692`, `rear 42,619 -> 44,209`,
+    `front 16,883 -> 26,387` (behind-bumper structure reassigned out of `bay`/`boot`).
+- **Confirmed-runtime (VM):** paired runs `vm1-20261219-170313` (before, `5584252d`) and
+  `vm1-20261219-170602` (after) with `-Damage -DamagePanels -Views front` on `FER_512TR_91`,
+  `CAD_Eldorado_59`, `FER_F50_95`, and `BMW_M5_12`. The diagonal grey triangles behind
+  `FER_512TR_91`'s rear slats, the bright backing behind `CAD_Eldorado_59`'s rear grille, and
+  `FER_F50_95`'s grey taillight surround backing disappear intact, while `CAD_Eldorado_59`'s
+  detached hood bay / open boot tub, `BMW_M5_12`'s open boot, and `FER_512TR_91`'s detached
+  rear-bumper beam remain intact and properly textured.
+
+## Mirrors that hang beside the car (#187, #193, #269)
+
+Confirmed-static and confirmed-runtime. Vanilla hangs 253/277 mirror records (roles 40/41) under
+the door record; Forza mirrors frequently mount on the A-pillar sail or a held door, so the host
+door swinging ajar carried the mirror off into mid-air (Devon GTX, Lancer Evo X, DBR9 under
+bonnet).
+
+**Fix (`DamagePlan._remount_mirrors`, `DamagePlan.plan_mirrors`, `move_subtree`, `move_subtrees_renumber`, `_blockers`, `_move_in_turn`):**
+- Find the panel with the most mirror vertices within `MOUNT_TOUCH = 2 cm` (else nearest within
+  `MOUNT_REACH = 6 cm`) and target the record whose transform slot draws it (`bound`).
+- Move the mirror record and its marker (role 73/74) under that record (or under chassis if slot
+  ordering forbids the target). Every vanilla hierarchy orders part transform slots (`+0x34`),
+  panel-data indices (`+0x2A`), rigid bodies (`+0x1E`), and mirrors (`+0x27`) monotonically in
+  record preorder (confirmed across all 150 vanilla UPVHs); violating part slot/index order
+  crashes `forceOpenPanels`.
+- **UPVH tree fields (`_tree_fields`, `upvh.md`, #201):** `move_subtree` recomputes three
+  engine-checked fields (stale values crash `forceOpenPanels`/`fullVisualDamage` or drop child
+  transforms):
+  - `+0x0C` bit 0: record has a part child (all 10,959 vanilla records);
+  - `+0x18` (and `+0x16` on non-final leaves): count of hinged records among self + ancestors whose
+    subtree ends here (transform stack pop count; 10,956/10,959 vanilla records; 3 exceptions are
+    headlights on hosts 210/217). Verified by `damage check`.
+- **Door-glass blockers (#193):** On 8 hosts (129, 133, 146, 172, 175, 241, 258, 278; 22 roster
+  cars), an unused role-8 door-glass record follows the mirror inside the door subtree.
+  `_blockers`/`_move_in_turn` moves non-mirror, non-drawn sibling part subtrees after the mirror
+  to the chassis first (last-to-first), then moves the mirror in order.
+- **Cross-record renumbering (#269):** When Pass 1 (`_remount`) still leaves a mirror blocked
+  (`kept: host parent`), `DamagePlan.plan_mirrors` runs right after `DamagePlan` / `bind_panels`
+  (before `generated_lights`, `full_lod`, `exterior`, `interior_glass_skin`, `exhaust`, and
+  `calipers.add_parts`), calling `move_subtrees_renumber` via `upvh_writer.Tree`. It inserts each
+  blocked mirror subtree at the child position that minimizes crossed records (never splitting
+  shared-`model` siblings), renumbers part `slot` (`+0x34`) and `model` (`+0x2A`) in strict
+  preorder, reindexes `bodies` and `mirrors` (plus any carried `lights`/`attachments`) into strict
+  preorder while preserving `hinges`/`markers`/`seats`/`lod_links`/`wheels` table indices, keeps
+  PDL collision models in reverse record order, rebinds donor fields (`panel_binding.rebind_fields`),
+  and updates pre-`DamagePlan` bindings (`_remap_panel_bindings`: brake calipers, steering wheel,
+  section skins, active-aero bindings). When Pass 1 leaves no blocked mirrors, `plan_mirrors` is a
+  no-op.
+
+**Roster survey (723 cached FH1/FM4 cars including DLC, 0 errors):**
+- Before `#269`: 238 cars with mirror moves/kept (433 Pass 1 moved mirrors), **3 kept mirrors on
+  2 cars** (`BMW_15_LMR_99` host 232: `8,12 mirror -x` mounted on `0,0 chassis`; `RAD_SR8LM_10`
+  host 248: `5,9 mirror -x` and `8,12 mirror +x` mounted on `14,19 front bumper`).
+- After `#269`: **0 kept mirrors** across all 723 cars. Only those 2 cars change:
+  - `BMW_15_LMR_99`: `-x` mirror moves `bonnet -> chassis`, renumbering 2 records (`8,12 -> 9,13`,
+    `+x` mirror `9,13 -> 8,12`).
+  - `RAD_SR8LM_10`: both mirrors move `front structure -> front bumper`, renumbering 11 records
+    (`5,9 -> 13,18`, `8,12 -> 14,19`; front hubs `12,17 -> 10,15` and `13,18 -> 11,16`).
+- **Confirmed-runtime (VM):** Paired runs `vm2-20261221-075801` (before) and `vm2-20261221-080148`
+  (after) with `-Damage -DamagePanels -Views front,left,right,wheels,wheels+mph60` on
+  `BMW_15_LMR_99`, `RAD_SR8LM_10`, and control `AST_DB9_05`. Zero crashes in `fullVisualDamage`,
+  `forceOpenPanels`, and `removeAllPanels`; `BMW_15_LMR_99`'s `-x` mirror stays on the chassis
+  when the bonnet and `+x` mirror detach; `RAD_SR8LM_10`'s both mirrors detach cleanly with the
+  front bumper instead of floating in mid-air, and its front wheels and brake calipers on the
+  renumbered hubs spin normally at 60 mph. Earlier `#187`/`#193` remounts confirmed in game across
+  Devon GTX, Evo X, Civic, DBR9, DB9, Z4, 2-Eleven, Elise, Cougar.
+
+## Collision hull (#210)
+
+Confirmed-static and confirmed-runtime. The root PDL (5 boxes: bounding box flags 0 + lower body,
+cabin, two deck slopes) previously stayed at host dimensions, causing long/short ports to collide
+up to 1.5–2.65 m inside or outside their body (e.g. T440 on C5500, MC12 on Zonda).
+
+**Rule (`DamageOptions.hull`, on by default; `--damage panels` disables):**
+- Maps each root primitive centre and extents from host to Forza `trimmed_box` (`HULL_TRIM = 0.2%`
+  per axis end, filtering stray roof vertices like Spark's 8 vertices +0.4 m above roof and 23
+  race cars' 0.25–0.47 m outliers) and maps the chassis body/box like other panels.
+- `_floor_collision` clamps any primitive corner falling below the host hull's bottom back up to
+  the host bottom along its most vertical axis (preventing race cars like R8 LMS / Furai from
+  dropping to 5.1–6.7 cm ground clearance below vanilla's 8.2 cm minimum; raises 214 roster cars
+  by 2.6 cm median, up to 13.4 cm, giving >= 9.5 cm clearance, median 20 cm).
+
+**In-game contact test (`ramtest.lua`, car-to-car contacts at 4 m/s, measured (predicted) m):**
+
+| Car (host) | Front: host hull | Front: final | Rear: host hull | Rear: final |
+| --- | --- | --- | --- | --- |
+| MC12 (232) | 3.114 (3.171) | 3.472 (3.531) | 3.228 (3.234) | 3.623 (3.651) |
+| Elan Sprint (129) | 2.713 (2.773) | 2.279 (2.337) | 2.868 (2.905) | 2.425 (2.462) |
+| Spark (249) | 2.305 (2.366) | 2.675 (2.737) | 2.290 (2.333) | 2.441 (2.454) |
+| T440 (197) | 5.362 (5.368) | 6.630 (6.649) | 5.484 (5.494) | 6.628 (6.691) |
+| R10 (232) | 3.113 (3.171) | 3.126 (3.183) | 3.193 (3.234) | 3.286 (3.320) |
+
+Contacts register 1–6 cm short of prediction across all cars/hulls, confirming root PDL drives
+car-to-car contacts. Rest height (<= 0.2 mm), 0–60/braking handling, and 100 mph kerb crossing
+(Furai) are unaffected; `gameVehicle.height` follows hull top. Roster (573 cars): body protrusion
+> 0.25 m past hull drops from 73 front / 103 rear cars to 3 / 0.
+
+### The other readers of glass names (issue #439, updated 2026-12-16)
+
+`glass_name` moved to `forza_materials` (`damage.host` re-exports it). It is now
+also used by the bonnet camera (`vehicle_cameras.forza_windscreen`), the glass
+crack slots (`glass.slot_for`: the lookup goes through it, and groups keep the
+section's own name), the lamp-cover check (`dsf_materials.lamp_cover`,
+`WINDOW_SECTIONS`), the head lamp sections (`lights.HEAD_SECTION`), the
+side-glass door count (`host_select._carbin_doors_from_car`) and render_compare's
+window and lamp regions (`forza_render`).
+
+Full-roster audit on master `d99e5b4d` (721 cached cars: 573 disc + 148 FM4 DLC;
+**121 cars** have a `lexan*` section — 90 disc + 31 DLC):
+
+| | Before | After |
 | --- | --- | --- |
-| Paint seams, side scenarios: max separation per car | 12-475 mm (S5S Raptor 211, M5 173, Cuda 475, Mustang 444) | 0.4-3.5 mm (the vertices' own 3 mm offset) |
-| Paint seams, worst differential, max per car | 12-678 mm | 0.5-3.5 mm |
-| Paint seam positions opening > 1 cm (both side scenarios, all cars) | 15,394 | 0 |
-| All rigid seams at uniform damage, max per car | up to 551 mm (S5S Raptor 293) | 2-4 mm (Veyron 15 mm, trim) |
-| Trim seams, side scenarios | up to 514 mm | under 4 mm on 18 cars; on 22 cars 11-336 mm, all between a wing and the front structure (inner arches, under the bonnet; the host's own border moves 0.1-0.3 m there), plus the Express van's rear cargo-door trims (91 mm) |
-| Mean crush of rigid-panel vertices | | 72% of before (median), 41-100% |
-| Front 10% median dz/L | | unchanged on 33 cars; 250 GTO -0.045 to -0.019, Express -0.020 to -0.002, Mustang -0.106 to -0.079 (no bumper sections: the nose is wing/front-structure paint, now pinned at its seams) |
-
-Renders (shaded, magenta background, -x side, side scenario): built
-archives `out/seams/archive-before-after-side-x.png` (exterior),
-`archive-full-before-after-side-x.png` (full entry LOD 3),
-`archive-before-after-wing-x.png` (wing and door hit only: the arch flare
-no longer peels off the front structure).
-
-### Test build `out/seams/build` and in-game result (confirmed-runtime)
-
-`port_batch.py build --car SAL_S5SRaptor_10 --car BMW_M5_12 --car
-SUB_WRXSTi_11 --out out/seams/build` (IDs 1-3, hosts 163, 147, 136): lint
-and `damage.py check` pass on all three.
-
-New probe option `run-series.ps1 -DamageSide` (`clonetest.lua`
-`SIDE_COPY`): the chase camera sees only the car's back, so 2 ticks into
-the chase view the probe parks a copy of the model (`GameVehicleResource.create`,
-no occupants) 9 m ahead and 3 m to the left, turned a quarter turn so one
-side faces the camera, holds the player's car still, and calls
-`GameVehicleResource.applyDamage` (damage 1.0, `overridePlayerOnlyDamage`)
-on the copy at car-space (1.0, 0.4, 1.3), (1.0, 0.4, 0.2) and (1.0, 0.4,
--0.8) (front wing, door, rear quarter) at ticks 4, 8 and 12. Found on the
-way: `applyDamage`'s location is in car space (world points beside the copy,
-run `host-20261024-002829`, barely marked it); hitting the player's own car
-sent the game to the Shift view for most chase shots (`host-20261024-001258`,
-`-002016`); a car spawned in front of a moving one keeps rolling and the
-camera leaves the copy behind (`host-20261024-003745`).
-
-- Run `host-20261024-005404` (`-DamageSide`, probe `147,1,2,3`, 2 s shots;
-  sheet `out/seams/ingame-side8-sheet.png`, crops
-  `out/seams/ingame-side-copies.png`; also `host-20261024-003238`): the hits
-  crush each copy's near front corner, pop the bonnet, knock the front
-  bumper off and dent the doors and rear quarter, so the panels get
-  uneven damage, as in the user's crash. The S5S Raptor (observe-03, -04),
-  M5 (observe-10, -11) and WRX STI (observe-16, -17) copies show dented,
-  scratched doors with their shut lines closed: no jagged black slits in
-  front of or behind the doors, no hole along the S5S Raptor's intake. The
-  M5's rear quarter, crushed into the wheel, shows the darker shut line
-  behind the rear door.
-- Run `host-20261024-010046` (`-Damage`, uniform `fullVisualDamage`; sheet
-  `out/seams/ingame-full-sheet.png`, rear crops `ingame-full-rear.png`):
-  no crash, all phases ok; cockpit views clean. The WRX's boot lid crumples
-  and parts from the rear quarters (a swinging panel; not pinned, as
-  vanilla). In observe-03 a grey plate stands up through the S5S Raptor's
-  tail, not there in observe-02 (debris or a detached panel in flight;
-  not traced).
-- Host starts are flaky at present: two runs of this build and one of
-  another agent's (`out/steering/exp`) stopped at "Story world not ready"
-  (`host-20261023-235029`, `-235409`); the next starts worked.
-
-## Doors and wings swing; mirrors that hang in the air (testdrive9, 2026-10-24)
-
-User report on `out/testdrive9` (same cars as `out/testdrive10`): after real
-crashes the S5S Raptor (ID 22) showed a jagged black slit behind its door,
-from the window to the sill, and the 250 GTO (ID 25) tears across its nose
-and a slit through its door; the S2000 (ID 4) had a side mirror floating in
-the air above the bonnet and none on its doors. Scratch: `out/dmg5/`
-(`asurvey.py` survey of built archives, `crashview.py` renders,
-`sections.py`, `hostpanels.py`).
-
-### Doors and wings swing (cause confirmed-runtime)
-
-The seam fix above pins seams between rigid panels: both copies of a seam
-vertex get crush 0, so the seam stays shut for any damage amounts. That
-holds only while both panels share a transform. Doors (roles 31, 32, 54,
-55) and wings (33, 34) have their own transform slot (s9 byte 0) and a
-hinge with limit 0, and limit 0 does not lock them: `forceOpenPanels`
-opens vanilla doors wide (run `host-20261023-093807`: 227 observe-07, 266
-observe-16), and on converted cars it swings the door and wing patches out
-as thin arcs (run `host-20261023-101158`, RX-7 and Mustang; VM run
-`vm-20261024-061315`, S5S Raptor observe-10, 250 GTO observe-17). A crash
-knocks them ajar the same way. A converted door is a patch of the
-one-piece Forza skin cut along the host's panel layout, not the Forza shut
-line (the S5S Raptor's "door" runs into the rear quarter's intake), with
-nothing behind it (door cards are on the chassis). Swung by a few degrees,
-its border opens into exactly the user's slits; on the 250 GTO, which has
-no bumper sections, both wings meet in the middle of the nose, so a wing
-swinging about the A-pillar tears the nose apart. Every probe so far used
-`fullVisualDamage` or `applyDamage` hits, which crush without swinging, so
-the earlier seam survey (no transforms) could not see it.
-
-Fix (`DamagePlan.bound`): every rigid panel's vertices take the chassis'
-transform slot and keep their own panel-data index (s9 byte 1), so they
-still dent with their own damage amount but never swing or fly off. The
-interior's door glass follows (`forza2dsf.interior_glass_skin`), and
-`damage.py check` accepts the (chassis slot, panel) pairs. Swinging and
-detaching panels (bonnet, boot, bumpers, lamps, mirrors, exhausts) keep
-their own slots; their borders are Forza section borders, real shut lines.
-
-Survey (`asurvey.py`, exterior part 0 of the built cars; "swing" = every
-door and wing record turned 0.1 rad about its hinge through its slot, as
-the shader would draw it):
-
-| | testdrive10 | fix (`out/dmg5/all40`) |
-| --- | --- | --- |
-| Cars whose paint seams open > 1 cm with doors/wings ajar | 40 of 40 | 0 |
-| Max separation per car, swing | 44-187 mm (250 GTO 187, Skyline 183, S5S Raptor 160) | 0-3 mm (the vertices' own offsets) |
-| Paint seams between rigid panels, front, rear and side crush | 0.1-3.4 mm | unchanged |
-
-Seams between a rigid and a swinging panel (bonnet against wing, bumper
-against front structure) open under uneven crush by 0-340 mm per car,
-the same range as vanilla hosts (147: 205-267 mm; 163: 156-268 mm; 229: up
-to 494 mm, same survey on the vanilla archive): those are Forza section
-borders and vanilla shut lines, backed by the exposed-surface texturing
-above. Renders (crush as `side-x`/`front` plus the 0.1 rad swing, magenta
-= hole): `img/damage-swing-s5s-side.png` (S5S Raptor, testdrive10 top, fix
-bottom), `img/damage-swing-250gto-front.png` (250 GTO, testdrive10 left).
-
-### One panel for both mirrors (cause confirmed-runtime)
-
-Side sections (`mirror*`, `headlight*`, `exhaust*`) take the host record on
-their side, chosen among records with vertices in the host's full-entry
-part 0. Host 278 (Sports Car 07, the S2000's and RX-7's host) has a +x
-mirror record (slot 11, model 13, body at (0.83, 0.25, 0.03)) but no +x
-mirror vertices in its full entry (its exterior has them), so both Forza
-mirrors went onto the -x mirror panel. `patch_upvh` then mapped that
-panel's rigid body from the host's left mirror into the box of both Forza
-mirrors: (0.00, 0.25, 0.07), inside the cabin. When the panel comes off, both
-mirrors leave the doors as one body that starts inside the car and ends up
-on top of the hull: VM run `vm-20261024-061315` observe-03, after
-`forceOpenPanels`, shows the S2000's mirror hanging in the air ahead of the
-car and none on the doors, as in the user's screenshot. A single section
-spanning both sides (the Durango's and Express van's headlights, the WRX's,
-Fiat 500's and Range Rover's exhaust pipes) also went onto one side's
-record whole.
-
-Fix: a side section never goes on the other side's record. A record
-without vertices in an entry borrows its partner's (the other side's role)
-vertices mirrored in x, for its side test, its crush field and its UPVH box
-(`_source`, `_host_box`, `_disp`); a section with triangles on both sides
-splits per side; a centred record (278's twin exhaust) takes either side,
-and a side with neither its own record nor a centred one goes on the
-chassis. `patch_upvh` keeps a centred
-hinge or body centred only if the Forza panel spans the centre line too
-(the RX-7's one-sided pipe on 278's centred exhaust record left the body
-0.43 m from the pipe).
-
-In game (VM, `-Damage -DamagePanels`, testdrive10 against the fix build
-`out/dmg5/all40`, same IDs): with `forceOpenPanels` the S5S Raptor's and
-250 GTO's door and wing patches no longer swing out (runs
-`vm-20261024-061315` observe-10, -17 against `vm-20261024-062957`
-observe-11, -18; `img/damage-forceopen-s5s-250gto.jpg`), and the S2000 and
-RX-7 keep a mirror on each door where testdrive10 lost the left one (runs
-`vm-20261024-063859` observe-07, -20 against `vm-20261024-064047`
-observe-06, -19; `img/damage-forceopen-mirrors-s2000-rx7.jpg`). No crash in
-these runs; one start of the fix build crashed while the story world
-loaded, before any converted car was requested (`vm-20261024-061516`), and
-the same archive ran clean three times around it.
-
-Survey (detachable panels of the full entry: geometry on both sides where
-the host's isn't, or the rigid body more than 0.15 m from the panel's
-geometry): testdrive10 8 cars (RX-7 and S2000 mirrors, RX-7 exhaust body,
-WRX, Fiat 500, Range Rover exhausts, Durango and Express headlights), fix 1
-(the Mito: host 128's own -x headlight body sits 1.65 m from its lamp,
-mass 29 kg, the same on the vanilla car).
-
-## Doors and wings as Forza parts (2026-10-24, follow-up)
-
-PR #14 held every converted door and wing shut. Vanilla doors swing ajar in
-crashes and open wide with `forceOpenPanels`, so this round finds the doors
-and wings in the Forza mesh and lets those swing. Scratch: `out/dmg6/`
-(`islands.py`, `parts.py`, `panelrender.py`, `jambrender.py`).
-
-### What Forza has (confirmed-static)
-
-FH1 and FM4 carbins have no door or wing sections (all 40 testdrive cars:
-`body`, `hood*`, `trunk`, `bumper*`, `wing*` = spoiler, `skirt*`, lamps,
-glass, `mirror*`, `interior`; `out/dmg6/names.txt`). The per-vertex tail
-table carbin-garage calls "damage / LOD remap" holds packed 10:10:10
-vectors, not part ids (`tail.py`). But `body` is modelled in pieces: its
-vertices are not shared across the real shut lines. Joining triangles
-through shared vertex indices splits the M5's paint into front wing, front
-door, rear door, rear quarter, roof and pillars, exactly along the shut
-lines (`out/dmg6/m5-idx.png`); the S5S Raptor's door is one such component,
-while its wing, sill and rear quarter are one shell (`sal-idx.png`).
-
-### Rule (`part_components`, `part_stats`, `part_relabel`, `part_spans`, `part_trim`)
-
-- After the host vote and smoothing, each component of a `nearest`-rule
-  section (triangles joined through shared vertex indices, any material) is
-  scored by the panel labels on it (area-weighted).
-- A door or wing (`SWINGS`) is a Forza part when the components it wins
-  with at least `PART_SHARE` (60%) of their area add up to `PART_MIN_AREA`
-  (0.15 m2) and to at least 60% of the area the vote gave it, and its
-  partner on the other side qualifies too.
-- A part takes exactly those whole components; its other triangles go to
-  the best other panel of their component, and a component won by another
-  panel goes to that panel whole. Components on the part that lie mostly
-  outside the length of its largest component (the S5S Raptor's intake
-  surround behind the door) go to the chassis.
-- Side-window glass within a part door's length and facing sideways goes
-  with the door (the S5S Raptor's door and quarter windows are one Forza
-  section; sunroofs and T-tops stay); `interior` triangles on the door's
-  side, within its length and height, at most 0.2 m inward of its skin and
-  facing the cabin are its door card and go with it, as vanilla door cards
-  are skinned to the door records.
-- Parts keep their own transform slot (`DamagePlan.bound`): they swing and
-  come off like vanilla. Doors and wings that are not parts keep the PR #14
-  binding (chassis slot, own damage index) and stay shut.
-
-Behind an open door is what Forza models there: the door-opening trims
-(jambs and sills, shared trim) and the cabin, seats and dashboard of the
-`interior` section (`out/dmg6/jamb.png`, the M5 and S5S Raptor without
-their doors). The door shows its card on the inside.
-
-### Survey (40 testdrive cars, LOD 1; `out/dmg6/parts2-*.jsonl`)
-
-- Swinging doors on 37 cars, swinging wings on 25. No part found (doors and
-  wings held as in PR #14): BMW M3 E30 (host 205's door vote covers little
-  of the Forza door), 300 SL (gullwing doors, no side door component), 250
-  GTO (doors and wings in one shell with the nose). Wings held while the
-  doors swing: RX-7, S2000, Charger Daytona, Durango, Express, S5S Raptor,
-  Agera, LFA and Mustang; the Silvia's, 2000GT's and Huayra's hosts have no
-  wing records.
-- Length of panel border running through a Forza surface (two triangles
-  sharing an edge on different panels, one a door or wing that swings):
-  3.9 to 30.7 m per car with the host's panel layout (testdrive10, where
-  all of them swung), 0 now on every car.
-- Pinned rigid seams under front, rear and side crush, exposed-surface
-  counts and `damage.py check` are unchanged (`out/dmg6/after-all40.txt`).
-
-### In game (VM run `vm-20261024-080153`, `-Damage -DamagePanels`)
-
-S5S Raptor (ID 1), M5 (ID 2) and S2000 (ID 3) of the test build: with
-`forceOpenPanels` the doors open wide as solid doors with dark cards inside,
-along their shut lines, like vanilla 266 (`host-20261023-093807` observe-16);
-testdrive10's door patches swung as thin jagged arcs and master's (#14)
-stayed shut (`img/damage-doorparts-forceopen.jpg`). `removeAllPanels`
-removes them. No crash in the run; one start before it hit the known
-world-load crash (`vm-20261024-074707`, before any converted car spawned).
-
-Offline: `img/damage-doorparts-panels.png` (panels: swinging parts in
-colour, held door/wing patches blue, M5, S5S Raptor, Grand Cherokee, 250
-GTO), `img/damage-doorparts-ajar.png` (doors 0.15 rad ajar under a side
-crush, testdrive10 left).
-
-## Visible trims keep their trim (2026-10-26)
-
-User report on `out/final4` (FER_355Challenge_95, FH1, spool 353 on host 125):
-"a blurry panel on its back". In the chase view the black tail panel between
-the tail lamps (with the F355 lettering and the horse) showed blurred light
-shapes; in Forza (render of the vanilla sections with their atlases,
-`out/inv/frender.py`; FH1 thumbnail 339) it is flat black.
-
-### Cause (confirmed-static)
-
-The panel is Forza trim (`body`: `black`, `frame`, `matte_colors`, and the
-`bumperFrameR` frame below it). In the built exterior entry those triangles
-were on the shared trim material, but not on `TRIM_UV`: `split_exposed` had
-put them in the `bay` zone, and `DamagePlan` projected the shared chassis
-texture's engine-bay pictures onto them (`out/inv/dsf_view.py`: red = trim off
-`TRIM_UV`). The F355 is mid-engined, so its boot lid (`trunk`) is the engine
-cover and the bay is everything below the cover's map; the tail panel sits
-under the lid's rear edge (lid y 0.69 to 0.80, panel 0.50 to 0.69, both
-ending at z 2.0 to 2.07). A picture a few centimetres wide stretched over a
-0.5 m panel is the blur. The zones only test position against the panel's
-map (under the cover, or 2 cm to 0.6 m inward of a bumper skin); nothing
-asked whether the panel actually hides the triangle.
-
-### Fix (`damage.split_exposed`, `_seen_zone_triangles`)
-
-After the zone votes, the zone triangles of each LOD (not the panel
-undersides, `inner`) go through `trim_art.seen_from_outside`: orthographic
-depth buffers of the LOD's non-glass triangles from 8 directions level with
-the car, 8 from 35 degrees above and one from straight above (as for "Trim
-artwork" in `forza-materials.md`). A triangle that is seen keeps its trim, so
-it draws as Forza's flat trim; hidden ones keep their zone pictures for when
-the panel comes off. The build log counts them (`seen bay lod 1 357`).
-`split_exposed(visible=False)` is the old behaviour.
-
-### Survey (every roster car, `out/exp_survey.py`)
-
-Zone triangles the test returns to trim, LOD 1: 577,066 triangles on all 573
-cars, median 3.7 m2 a car (34% of the zone area; at most 9.2 m2, the SC430s,
-Zonda, Sesto Elemento: open or skeletal bodies). LODs 2 to 5 alike (median 3.2
-to 3.8 m2). What it is: grille backings and radiator faces seen through
-grilles (the Carlton's front grille), wheel-arch liners, the scuttle under the
-windscreen, the underbody seen from low, and recessed tail panels (the F355's,
-`body/black` and `matte_colors` facing back). The F355 at LOD 1: bay 894 to
-537 triangles, boot 1055 to 361, rear 264 to 39, front 88 to 43. The test
-adds about 6 s a car (18 s at most).
-
-`img/exposed-f355-before-after.png` (exterior entry from behind, red = trim on
-projected pictures): the tail panel and the diffuser go back to flat trim.
-
-### In game
-
-Headless VM, the same five cars built from master and from this change
-(`out/t/before`, `out/t/after`; ID 5 is the F355 Challenge, 1 the Carlton),
-`-Views wheels,rear -Palette 0 -ShotSeconds 3`: runs `vm1-20261027-045825`
-(before) and `vm2-20261027-050401` (after). From behind, the F355's tail panel
-between the lamps is flat black with the horse and the lettering, instead of
-the blurred grey bay pictures (`img/exposed-f355-ingame-before-after.jpg`).
-Damage (`-Damage -DamagePanels`, IDs 1 and 5, run `vm1-20261027-054158`): full
-visual damage, the F355's engine cover opened and swung off; the tail panel stays
-flat black, no crash (`img/exposed-f355-damage.png`). The bay pictures under the
-opened cover aren't readable in those shots.
-
-## Mirrors that hang beside the car (issue #187, 2026-10-29)
-
-User report on the 3ca28fd build: the Devon GTX (DEV_GTX_10, spool 328, host
-182) once damaged, both side mirrors hanging outward beside the body; a player
-reported the same on the Lancer Evo X (mit_lancerevoxgsr_08, host 136).
-Scratch: `out/m187/` (`mirrors.py`, `survey3.py`, `simulate.py`, `fields.py`).
-
-### Cause (confirmed-runtime)
-
-The mirror's own rigging was right: each side on the host's mirror record
-(roles 40/41), its rigid body, collision box and UPVH mirror-table point within
-0.1 m of the Forza mirror, no crush (as vanilla). What was wrong is its
-**parent record**. Vanilla mirrors are separate meshes on the door skin, and
-their record hangs under the door's (253 of 277 vanilla mirror records; the
-rest under the front structure, the chassis or the bonnet: 276, 167, 197, 246,
-232...), so a door knocked ajar carries its mirror (vanilla 182 and 136 under
-`fullVisualDamage`, run `vm1-20261029-011834`). Forza mirrors are often
-mounted on the A-pillar or the sail ahead of the window, which the converted
-car draws through the chassis (or on a door held shut, `DamagePlan.bound`):
-the Evo X's mirror touches the chassis (92 vertices within 2 cm) and is 30 mm
-from its door, the Devon's 18 mm from the chassis and 23 mm from its door.
-Under the host's door record the mirror swung out with the door while its
-mount stayed on the body. With `forceOpenPanels` the Devon's mirrors hang in
-the air beside the car exactly as in the report (run `vm1-20261029-024106`).
-On the DBR9 (host with both mirrors under the bonnet record) they went up with
-the bonnet.
-
-### Fix (`DamagePlan._remount_mirrors`, `move_subtree`)
-
-- The mirror's mount is the panel with the most mirror points within 2 cm
-  (`MOUNT_TOUCH`) at the finest full-entry LOD, else the nearest within 6 cm
-  (`MOUNT_REACH`); the record to hang under is the one whose transform slot
-  draws that panel (`bound`).
-- `move_subtree` moves the mirror record and its marker (role 73/74) under
-  it. Every vanilla hierarchy numbers its part records' transform slots
-  (+0x34) and panel-data indices (+0x2A) in record order, and vertices carry
-  those numbers, so the subtree goes only where that order holds, else the
-  move is refused. A mirror under a bonnet after it (ARX-01b, slots 9 and 11
-  under slot 17) crashed `forceOpenPanels` (run `vm2-20261029-030631`).
-  When the mount's record can't take it in order, the mirror goes under the
-  chassis: it then stays on the body when its mount (bonnet, door) swings,
-  instead of leaving with a panel it isn't on.
-- Three record fields follow the tree's shape (`_tree_fields`, `upvh.md`), and
-  `move_subtree` writes them again for the new tree on every record that
-  followed them before: +0x0C bit 0 (the record has a part child; all 10,959
-  vanilla records), and +0x18/+0x16, the number of hinged records among a
-  record and its ancestors whose subtree ends where its own does (on leaves
-  but the list's last, also +0x16), i.e. how many hinge transforms the engine
-  pops there (10,956 of 10,959; the rest are three headlights on hosts 210 and
-  217; recounted in `upvh.md`, #201). Moves that left them stale crashed: a door with bit 0 and no mirror
-  (Devon, `forceOpenPanels`, runs `vm1-20261029-024550`,
-  `vm2-20261029-025144`, `vm1-20261029-025513`); bit 0 right but the +x
-  mirror's old pop counts (ARX-01b under `forceOpenPanels`, run
-  `vm1-20261029-033943`; Devon under `fullVisualDamage` alone, run
-  `vm2-20261029-034112`). A door given a mirror without bit 0 didn't carry it
-  (DBR9, run `vm1-20261029-025726`). `damage check` checks all three.
-- Two mirrors under one record (DBR9's bonnet): the one with the higher slot
-  has to leave first, so the rest are retried until none moves.
-
-### In game (headless VMs; before = master, after = this fix, same IDs)
-
-Seven test cars: 1 Devon GTX, 2 Lancer Evo X, 3 Sentra (held doors), 4 Miata
-'94, 5 Civic Type R '04, 6 DBR9 '06 (both mirrors under its host's bonnet
-record), 7 ARX-01b (mirrors on the bonnet, under door records).
-
-- `-Damage -DamagePanels` (`forceOpenPanels`), IDs 7, 1, 2, 5, 6: before
-  `vm2-20261029-055515`, after `vm2-20261029-060831`, both clean. The Devon's
-  mirrors hang off the tips of its open doors before and stay on the body at
-  the A-pillars after (`img/damage-mirrors-devon-forceopen.jpg`); the DBR9's
-  ride up on the open bonnet before and stay on the body after
-  (`img/damage-mirrors-dbr9-forceopen.jpg`).
-- `-Damage` with left, right and rear views, IDs 1, 2, 3, 5, 6: before
-  `vm1-20261029-055544`, after `vm1-20261029-061037` (shots through every
-  car and view; the series hit the 30-minute background limit while it
-  collected the run, so that folder has no `result.json` or `Driver.log`).
-  No door swung ajar in these shots, before or after.
-- The first build of the fix, with the same mirror placement but stale
-  record fields (runs `vm2-20261029-020126` before, `vm2-20261029-021554`
-  after, `-Damage` and views): where the Evo X's and Civic's doors hung ajar,
-  their mirrors stood off the A-pillar sail before and sit on it after
-  (`img/damage-mirrors-evox-civic-ajar.jpg`); the Sentra's and DBR9's alike.
-
-### Survey (master build 3ca28fd, 566 built cars; `out/m187/sim-master.jsonl`)
-
-`simulate.py` runs `_remount_mirrors` on each built car's hierarchy and full
-entry. 469 mirrors on 266 cars move, all under the chassis in slot order:
-340 from a door with the mirror on the chassis, 39 on the front structure, 24
-on a held wing, 11 on a held door; 18 from a door with the mirror on the
-bonnet; 37 from the bonnet record (16 on the chassis, 19 on a door, 2 on the
-front structure). Left as before (issue #193): 40 mirrors on 24 cars. On 22 of them the
-host's door record has a door-glass record after the mirror (AST_DB9_05,
-BMW_Z4_11, MAZ_RX7_90, LOT_Elise111S_05...; on the Lotus 2-Eleven and the
-Cougar Eliminator the mirror is on its door, which is held shut), so no place
-under the chassis keeps both orders; the BMW V12 LMR's -x mirror can't leave
-its bonnet record in order either, and the Radical SR8's two sit on its front
-bumper but hang under the front structure ahead of its other parts. The other
-276 cars have their mirrors under the right record already, no mirror panel,
-or none within 6 cm of a panel. The 22 door-glass hosts are fixed since
-(#193, next section).
-
-### Door glass after the mirror (issue #193)
-
-On those 22 cars (8 hosts: 129, 133, 146, 172, 175, 241, 258, 278) the
-mirror's door record holds, after the mirror, a door-glass record (role 8):
-DB9 (host 133) door -x slot 8 / index 10, mirror 9 / 11, the door marker
-(role 67), glass with no slot / index 12, then door +x 10 / 13. Outside the
-door the mirror alone had no place that keeps both orders. The converted car
-draws nothing through these glass records: side windows go to their door's
-panel or the chassis (`section_rule`), and no build report lists geometry on
-a door-glass pair. The records hold a body and a collision box; on 172 each
-holds a second glass record, on 175 two follow the -x mirror; on 146 and 278
-(10 of the cars) they have a transform slot of their own, and on 278 a hinge
-and a marker child.
-
-Fix (`DamagePlan._blockers`, `_move_in_turn`): when the mirror can't go under
-the chassis alone, the part records after it among its siblings go there first,
-last one first, as long as none is a mirror, holds a record other than parts
-and markers, or draws a panel through its own transform slot (`drawn`, every
-pair given geometry in a LOD built so far). Each lands after the door's
-subtree, then the mirror between the door and them, all in order. Markers stay
-on the door. The report's mirror entry lists them under `"with"`.
-
-Roster simulation (`out/m193/simulate.py`: `_remount_mirrors` on each built
-car's vanilla host hierarchy with its build report's mounts, swinging panels
-and drawn panels; master's rule reproduces the master build's report exactly):
-292 cars with mirror entries, 473 mirrors moved and 40 kept before, 510 and 3
-after. 37 mirrors on the 22 cars change, all to the chassis, no other car
-changes, and every record's +0x0C bit 0, +0x16 and +0x18 follow the tree.
-Still kept: the BMW V12 LMR's -x mirror (under its bonnet, slot 7, ahead of
-the +x mirror that stays there) and the Radical SR8's two (on the front bumper,
-slot 14, but under the front structure ahead of its headlights and exhausts).
-Both need the mirror records renumbered (vertex s9 bytes 0 and 1 in every
-entry), issue #269.
-
-In game (headless VMs, `-Damage -DamagePanels`; before = master's rule, after =
-this fix, same 24-car builds `out/m193/before` and `out/m193/after`, all runs
-clean): IDs 1, 3, 7, 9, 11, 16 (DB9, Z4, Challenger, 2-Eleven, Elise, Cougar)
-with left and right views, before `vm2-20261029-174814`, after
-`vm2-20261029-175452`; IDs 1, 3, 7, 16 with a shot a second, before
-`vm1-20261029-180206`, after `vm1-20261029-180536`. Under `forceOpenPanels`
-the Z4's mirrors swing out with its open doors before and stay on the body
-after; the 2-Eleven's, on doors held shut, stand off the body before and sit
-on it after (`img/damage-mirrors-193-forceopen.jpg`); the DB9's stay at the
-A-pillars beside its open doors after (observe-02). `render_compare diff`
-(`out/rc/mirrors-193`): the 22 cars' data differ, none draws differently.
-
-## Side doors 52/53 (issue #209, 2026-10-29)
-
-`damage.py` called UPVH roles 52/53 "sill +x/-x" and held them like the
-chassis (`BODY`, drawn through the chassis transform). In the vanilla
-archive they are side doors with the doors' hinge (vertical axis, limit 0,
-`dsff damage panels <vanilla> --id 231/198`): the Vista Cruiser's rear
-doors (231: records 17/19, hinges at (+-0.93, 0.35, -0.22), just behind the
-front doors' at z 0.81; it has no 54/55), the GMC Savana's two right-side
-cargo doors (198: two role-53 records, hinges at (-0.97, 0.02, 0.37) and
-(-0.94, 0.02, -1.09), opening opposite ways; 54/55 are its rear doors), the
-Vandura's side door (200, no hinge) and the airport fire truck's lockers
-(186). Under `forceOpenPanels` vanilla 198's side door swings out like its
-other doors (run `vm1-20261029-113635`, observe-39/40).
-
-Fix: 52/53 are "side door +x/-x" and members of `DOORS` (so of `SWINGS` and
-`BODY` as before). They take part in the Forza-part test like the other
-doors (a side door that is a Forza part keeps its own transform slot and
-swings and comes off like vanilla; one that is not stays held), side-window
-glass and door cards can go with them, and `patch_upvh` moves their hinge,
-body and collision box as before. A Savana side door has no partner on the
-other side (`_partner` finds no role 52), so each qualifies alone. The
-mirror re-parenting (#187/#196) is unchanged: it hangs a mirror under the
-record that draws its mount, and no Forza mirror is mounted on a side door
-on these hosts (the Express's go under the chassis, from the front doors,
-as before).
-
-Roster: only CHE_Express2500Cargo_05 sits on such a host (198,
-`host-picks.tsv`, before and after #208). Its build (`port_batch`,
-default options) now has both right-side cargo doors as swinging Forza
-parts ("side door -x" 0.88 and 0.61 m2 of whole Forza components, report
-`shut_line_parts`; hinges moved 0.08 and 0.34 m onto the Forza doors), where
-before they were held on the chassis. To see the Vista Cruiser's rear doors
-on a converted car, AUD_A4Avant_04 was built on 231 (`--host 231`): both
-rear doors become swinging parts (0.75 m2 each), held before. `damage check`:
-0 problems on both.
-
-In game (headless VMs, `-Damage -DamagePanels`, before = master, after =
-this change, same builds otherwise), all runs clean:
-
-- Express (ID 1) and vanilla 198: before `vm1-20261029-113635`, after
-  `vm1-20261029-115305`. Under `forceOpenPanels` the after build's right-side
-  cargo doors swing out past the body (seen nearly edge-on from the chase
-  camera), as vanilla 198's do; before, nothing moved on that side
-  (`img/damage-side-doors-express.jpg`: before observe-26, after observe-30,
-  vanilla 198 observe-39).
-- A4 Avant on 231 (ID 1) and vanilla 231, with the `wheels` view (left side,
-  after `removeAllPanels`): before `vm2-20261029-132300`, after
-  `vm2-20261029-132540`. Before, the front door is gone and the rear door
-  stays on the body; after, both doors are gone, as on vanilla 231
-  (`img/damage-side-doors-a4on231.jpg`: observe-01, -01, -07).
-
-## Collision hull (issue #210, 2026-10-29)
-
-The root record's collision model (PDL, 5 boxes: a bounding box with flags 0,
-then the lower body, the cabin and the two deck slopes, tilted) follows the
-host's part-0 box closely (Desanne: hull z +-2.50, body +-2.56). Until #210 a
-port kept it, so it collided with its host's outline: the T440 truck
-(11.6 m on the 8.4 m GMC C5500) registered hits 1.5 m inside its nose and
-1.3 m inside its tail. `DamageOptions.hull` maps each primitive's centre by
-its relative position from the host's box to the Forza body's and scales
-its extents (`_map_collision`), and moves and scales the chassis record's
-body and box like the other panels'. It is on by default now: bare
-`--damage` (port_car, port_batch's default options) means `hull`;
-`--damage panels` keeps the host's hull.
-
-Both boxes leave out 0.2% of the vertices at each end per axis
-(`trimmed_box`, `HULL_TRIM`): 8 stray vertices 0.4 m above the Spark's roof
-(x 0, z -0.14) made its hull's top 1.64 m instead of 1.29. On the roster
-the untrimmed box's top is 0.25 m or more above the trimmed one on 23
-cars, most of them race cars (SC430, DBR9, Z4 GT3, R8 LMS: 0.44 to 0.47 m).
-
-The mapped hull ends no lower than the host's own (`_floor_collision`):
-every primitive whose lowest corner falls below the host hull's lowest
-corner is cut back to it along its most vertical axis, its top kept. The
-car is placed with its hubs at the host's hub height, so the hull clears
-the ground at least as much as the host's hull would on that car. Mapped
-onto low race cars' sills the hull's bottom came down to 5.1 cm above the
-ground (R8 LMS; HKS Evo 5.2, R8 race car 5.7, Furai 6.7), lower than any
-vanilla hull (8.2 cm), where a low car could catch on kerbs and crests.
-The report's `upvh.hull.bottom_raised` gives the cut (R8 LMS 7.3 cm,
-Furai 1.9 cm).
-
-Kerb at speed (`-Dyno -DynoKeep none -DynoKeys 'Up:12,Down:6'`: with no lane
-keeper the car drifts off the dyno straight; AUD_R8LMS_09 and MAZ_Furai_08,
-`--damage panels` against this change, before `vm1-20261029-201030`, after
-`vm1-20261029-201318`, both clean): the Furai leaves the road at about
-100 mph 19 m to the left, crosses the kerb onto the pavement and brakes to
-a stop there in both builds, with no step in its height or heading over
-3 cm or 0.02 rad between updates. The R8 LMS drifted 13 and 6.6 m and the
-shots don't show it reaching the kerb. Hill crests weren't driven.
-
-### In game (confirmed-runtime)
-
-Test cars (IDs 1-5): MAS_MC12_04 (long, 5.35 m on the 4.49 m Zonda, host
-232), LOT_ElanSprint_72 (shorter than its host, 129), CHE_Spark_11 (small
-car, longer than the Cygnet, 249), KEN_T440_12 (truck, 197) and
-AUD_2_R10_08 (prototype, 232). Builds `out/hull/before` (`--damage
-panels`), `out/hull/after` (the hull with untrimmed boxes) and
-`out/hull/final` (this change).
-
-Where contacts register: `tools/game/lua/dsfcars/ramtest.lua` (run with
-`-Dyno`, put in place of `dyno.lua` through `-LuaFiles` as its header
-says; the ordinary dyno runs follow) parks a copy of the car side-on 12 m
-ahead on the dyno straight, pushes the car into it at 4 m/s (velocity set
-every update), nose first, then tail first, and logs the distance between
-the two centres along the car when the copy first moves (1 cm). That gap is
-the car's hull extent ahead (or behind) plus the copy's half width,
-predicted offline from the archive's hull (scratch `out/hull/extent.py` in
-the #210 worktree). The car's speed is no use as the signal: `gameVehicle.velocity` reads change only at physics
-steps (every ~5 Lua updates), and the 232-host cars lose 0.6 m/s a step
-reversing (runs `vm2-20261029-185122`, `-190839`).
-
-| Car | front gap: host hull (predicted) | mapped, untrimmed | final | rear: host hull | mapped, untrimmed | final |
-| --- | --- | --- | --- | --- | --- | --- |
-| MC12 | 3.114 (3.171) | 3.458 (3.518) | 3.472 (3.531) | 3.228 (3.234) | 3.618 (3.645) | 3.623 (3.651) |
-| Elan Sprint | 2.713 (2.773) | 2.317 (2.371) | 2.279 (2.337) | 2.868 (2.905) | 2.466 (2.504) | 2.425 (2.462) |
-| Spark | 2.305 (2.366) | 2.683 (2.746) | 2.675 (2.737) | 2.290 (2.333) | 2.420 (2.441) | 2.441 (2.454) |
-| T440 | 5.362 (5.368) | 6.597 (6.617) | 6.630 (6.649) | 5.484 (5.494) | 6.689 (6.756) | 6.628 (6.691) |
-| R10 | 3.113 (3.171) | 3.087 (3.142) | 3.126 (3.183) | 3.193 (3.234) | 3.286 (3.310) | 3.286 (3.320) |
-
-(m, measured (predicted); the Forza body's own extents would give 3.665 /
-3.724 for the MC12 and 7.018 / 6.995 for the T440.)
-
-Runs (both archives in one series; all clean, no crash):
-`vm1-20261029-191736` (before) and `vm1-20261029-192419` (after), final
-`vm2-20261029-193826`. Contacts register 1 to 6 cm short of the prediction on every
-car and hull alike, so the root hull is what car-to-car contacts use, and
-mapped, it puts them at the Forza body's ends.
-
-No sinking or hovering: the rest height of each car on the straight is the
-same to 0.2 mm before and after (e.g. MC12 30.2759 / 30.2758, T440 30.1043
-/ 30.1044). `gameVehicle.height` follows the hull's top (MC12 1.076 ->
-1.087, Elan 0.971 -> 0.876, Spark 1.281 -> 1.404 (1.713 untrimmed), T440
-2.849 -> 3.054). Handling doesn't change: 0-30 and 0-60 mph within 0.05 s and
-braking within 0.1 g over three series (`vm2-20261029-185122`/`-185941`,
-`vm1-20261029-191736`/`-192419`, `vm2-20261029-193826`; the MC12's run in
-the last is spoilt, its start not found), as expected with mass,
-inertia and CoG from the handling parameters (`handling.md`), not the
-chassis record's body. `-Damage -DamagePanels -Traffic -DriveSeconds 10`
-(before `vm1-20261029-185304`, after `vm1-20261029-185925`):
-`fullVisualDamage`, `forceOpenPanels` and `removeAllPanels` ran on every
-car, no crash, the drives in traffic look as before. `render_compare diff
---before out/hull/before --after out/hull/final` (`out/rc/hull-210`): 5
-changed, 0 drawn differently (only the hierarchy differs).
-
-### Roster survey (master build of 2026-10-29, 573 cars; scratch `out/hull/survey.py`)
-
-Each car's host hull mapped from the host's part-0 box to the built car's
-(both trimmed), against the host hull:
-
-- The Forza body reaches more than 0.25 m past the host hull at the front
-  on 73 cars and at the rear on 103 (the tour bus 2.65 / 1.48 m, the T440
-  1.50 / 1.28 m, the Commodore VE race cars 0.85 m at the rear, the
-  Thunderbird 0.63 m); past the mapped hull on 3 and 0.
-- Hull extents change by more than 0.1 m at the front on 213 cars, at the
-  rear on 282, on top on 139, in half width on 35 and at the bottom on 19
-  (at most 0.17 m).
-- The hull's bottom above the ground (the hubs' height less the tyre
-  radius; scratch `out/hull/survey2.py`, the converter's own functions):
-  mapped alone, 5.1 cm at least and 12 cars under vanilla's 8.2 cm; with
-  the floor, 9.5 cm at least (the Furai, its host's own), 13 cm at the 5th
-  percentile, median 20 cm. The floor cuts 214 cars' hulls, by 2.6 cm
-  (median) to 13.4 cm.
-
-## Scratches above the waist (issue #298, 2026-10-30)
-
-User report (full-roster release candidate): after side damage, the black
-BMW X6 M (BMW_X6M_10, host 239) showed large bright scratch patches over its
-side and roof. Scratch: `out/d298/` (`scripts/sidearea.py` paint area per
-damage index, `uvdens.py` UV1 density, `degen.py` where the one-texel UV1
-sits, `survey.py` the roster survey below).
-
-### The report itself is vanilla (confirmed-runtime)
-
-The pixel shader (program 1, `Vehicles_Functions.hlsl` lines 191-256)
-samples the decal at UV1 and fades the paint toward the decal's green
-channel (bare metal) where the scratch mask's alpha plus the per-vertex
-scratch amount drops below 1. The scratch amount is per panel and linear in
-x, as the crush is (vertex shader `UnpackData_VS::fScratchOffset`). On a dark
-paint the bare metal is bright whatever the car. With every panel at full
-damage (`-Damage -Views left,wheels -Palette 0`, palette 0 is black on 239),
-vanilla 239 (run `vm1-20261030-025250` observe-06, -07) shows the same
-scrape marks on both doors and the rear quarter, the same size and
-brightness, as the X6 M (`vm1-20261030-024423` observe-06, -07). The bright
-"roof patches" in the user's shot are the sun's specular highlight on the
-C-pillar and roof.
-
-### What does differ: surfaces vanilla never scratches (cause confirmed-static)
-
-Vanilla UV1 puts everything above the waist (pillars, window frames, roof,
-spoiler, the tailgate band) and the hidden faces on one clean texel near
-(0.98, 0.01): on 239, all paint above 1.0 m, 71% of the chassis panel's
-side paint and 32-37% of each door's (`degen.py`, `uvdens.py`). `Uv1Field`
-used those one-texel triangles only as a last resort, so every converted
-surface took the nearest scratch tile instead; a vertex beyond the tile's
-triangles took the closest point on its edge, which squashes the tile into
-streaks. Survey of master's build (`survey.py`, full entry part 0 mask 4,
-paint triangles whose UV1 is not on one of the host's clean texels): the
-X6 M had 99% of its side paint on tiles (host 50%), 20% of it above the
-height under which 98% of the host's tile area lies; its chassis panel had
-2.9 m2 of side paint on tiles up to the roof (host 0.9 m2, all at 0.4-0.9 m).
-
-### Fix (`Uv1Field.__init__`)
-
-One-texel host triangles are candidates like the rest (same panel and
-material first, the normal-mismatch penalty as before); only tiled UV1
-(outside 0..1) stays a last resort. `_split_seams`, added after the
-last-resort rule, already puts a Forza triangle that spans a tile and the
-clean texel on one of them, which was the reason for keeping them back.
-
-| X6 M (full entry) | master | fix | host 239 |
-| --- | ---: | ---: | ---: |
-| side paint on tiles | 99% | 68% | 50% |
-| side paint on tiles above the host's line | 20% | 4% | 0% |
-| chassis panel side paint on tiles | 2.86 m2 | 0.85 m2 | 0.92 m2 |
-| lamp area on tiles (broken-lamp tile) | 0.380 m2 | 0.380 m2 | 0.246 m2 |
-
-The survey's simulation of the lookup on master's vertices matches the real
-builds (X6 M: simulated 100% / 20% for master, 69% / 4% for the fix,
-against 99% / 20% and 68% / 4% built).
-
-Roster survey (`survey.py`, all 573 cars of master's `out/build` against
-their hosts; paint triangles by facing, shares of area on scratch tiles;
-"above the line": side paint on tiles above the height under which 98% of
-the host's tile area lies; medians over the roster):
-
-| Full entry (exterior in brackets) | hosts | master | fix |
-| --- | ---: | ---: | ---: |
-| side paint on tiles | 59% (67%) | 96% (87%) | 80% (80%) |
-| side paint on tiles above the host's line | 0% (0%) | 8.7% (6.8%) | 1.7% (1.5%) |
-| roof-facing paint on tiles | 53% (51%) | 97% (82%) | 55% (54%) |
-| front- and rear-facing paint on tiles | 49% (47%) | 91% (77%) | 68% (65%) |
-| cars with > 5% of side paint above the line | | 463 (375) | 78 (73) |
-| cars with roof-facing tiles > host + 20 points | | 503 (388) | 33 (36) |
-
-Every car changes. The cars left with the most side paint above the line
-are low or open cars on taller hosts (250 Testa Rossa and GT40 on 248: 25%
-and 23%; DBR1 on 132, Elise on 129, Pantera on 161, Celica and tC on 258:
-14-18%); not looked into (hypothesis: an open or low body puts the
-host's line, a share of the box height, in the wrong place on it).
-
-### In game (headless VM, `-Damage -Views left,wheels -Palette 0`)
-
-Master's converter (`out/d298/set-before`, run `vm1-20261030-024423`)
-against the fix (`out/d298/set-after`, run `vm1-20261030-024752`), IDs 1
-X6 M, 2 Express 2500 Cargo, 3 TT RS, 4 Range Rover 2012: the 2012 Range
-Rover's tailgate band, spoiler and roof edge lose the grey scratch wash
-(observe-25), as vanilla 239's tailgate stays clean at full damage
-(`vm1-20261030-025250` observe-05). The doors, quarters and sills of all
-four look the same before and after (observe-06/07, -13/14, -19/20,
--25/26): those were already on the host's tiles. The side hits of
-`-DamageSide` (runs `vm1-20261030-023246`, `-023624`) mostly crush the
-near front corner and showed no scratch difference at that distance. No
-crash in any of the runs.
-
-## Lexan glazing (issue #411, 2026-10-31)
-
-User report (full-roster build of master 5fef56e): the Joss JT1 10
-(JOS_JT1_10, FM4, host 162 DriftCar 01) showed a triangular cut-out in its
-windscreen after a front hit. Scratch: `out/i411/` (`survey.py`, `summ2.py`,
-`hosts.py`, `glasscrush.py`, `glassrender.py`).
-
-### Cause (confirmed-static)
-
-Forza's race cars name their polycarbonate glazing `lexan<suffix>` with the
-suffixes of `glass<suffix>`: in the master build, lexanF on 76 cars, lexanR 44,
-lexanLF/RF 69/70, lexanLR/RR 42/41, lexanLM/RM 13, lexanLHL/RHL 65,
-lexanLTL/RTL 39, lexanT 1, on glass materials (the survey reads their
-subsections' techniques). `section_rule` knew only the `glass*` names, so
-every lexan section went per triangle to the nearest body panel ("nearest").
-The JT1's windscreen (lexanF, LOD 1) went 30 triangles to the chassis and 20 to
-the front structure (0, 13). Its exterior entry has 78 glass triangles on the
-front structure: the lower band of the windscreen, with a triangular tooth of
-chassis glass reaching into it (`glassrender.py`, top view). Two things follow
-for those triangles, neither of them vanilla:
-
-- They crush with the front structure, by up to 0.19 m, where the host's glass
-  record (0, 5) moves 1 mm. The seam with the chassis glass is pinned
-  (`_pin_map`), so the windscreen bends there rather than opening.
-- Glass draws the crack state of the record its vertices are bound to
-  (`g_v4PerPanelData[s9 byte 1].y`, "Hypotheses" 3 above), so that band
-  cracks on the front structure's damage, not the windscreen's. In state 3
-  the glass texture is mostly holes (`glass.py`). After two front hits the
-  band was shattered and the chassis glass next to it was still whole, with
-  the triangles' straight edges between them: the cut-out of the report
-  (confirmed-runtime, "In game" below).
-
-Host 162's damage records are not the cause. Its glass record (rec 21, pair
-0, 5, 53 vertices) is the windscreen (box z -0.17 to 0.79) and crushes
-0.001 m. The JT1 had no vertices on it.
-
-### Fix (`damage.host.glass_name`, `section_rule`)
-
-`section_rule` reads `lexan<suffix>` as `glass<suffix>`, so lexan sections
-take the glass rules: lexanF the host's front glass record, lexanR the rear
-one (or the hatch, boot lid or chassis by majority where the host has none),
-lexanLHL/RHL their side's headlight record, lexanLTL/RTL the tail-lamp
-majority vote, side windows their door or the chassis. The interior entry's
-glass binding (`forza2dsf.interior_glass_skin`) uses the same names, so the
-cockpit windscreen shows the exterior windscreen's crack state.
-
-### Survey (master build of 2026-10-31, 566 cars with a Forza cache; `out/i411/survey-master.jsonl`)
-
-Before: 430 lexan sections on 87 cars went to the nearest body panel. lexanF
-was split over two panels on 29 cars (the JT1, Speed 8, Apollo S, R390 GT1,
-S7, F430 GTs, Viper GTS-Rs, Commodores, SC430s, ...) and on 4 more it lay
-wholly on the front structure. lexanLHL/RHL were on the front structure on
-52 cars, and on a wing on 5. After: no lexan section is read as a body
-section. 75 of the 76 lexanF cars have a host with a front glass record. The
-other one (SHE_CobraDaytona_65, host 248, which has no front glass record)
-takes the majority of bonnet, front structure and chassis, as glassF would.
-Only 2 of the 44 lexanR cars have a host with a rear glass record; the rest
-go whole to the hatch, boot lid or chassis.
-
-Built before and after (`out/i411/before`, `out/i411/after`; IDs 1 JT1,
-2 Speed 8, 3 Apollo S), the windscreen glass's crush at fDamage 1:
-
-| Car (host) | Before: windscreen on, max crush | After |
-| --- | --- | --- |
-| JT1 (162) | chassis and front structure (0, 13), 0.19 m | glass (0, 5), 0.001 m |
-| Speed 8 (226) | chassis and front structure (0, 11), 0.29 m | glass (0, 3), 0.001 m |
-| Apollo S (163) | chassis and front structure (0, 13), 0.32 m | glass (0, 5), 0.001 m |
-
-The lamp covers now crush with their headlight record (0.16 to 0.32 m), as the
-lamps under them do.
-
-`render_compare diff` (`out/rc/i411`): the three cars' data changed, none
-draws differently intact (the change is in s9 and s12 only).
-
-### In game (headless VM, confirmed-runtime)
-
-`run-series.ps1 -Vm -Archives out\i411\before\dngvehicles.sp,out\i411\after\dngvehicles.sp
--ProbeIds '1,2,3,162' -Views 'front+hitfront,grille+hitfront,front,fq' -ShotSeconds 3
--WaitSeconds 600 -Palette 0`: two `applyDamage` 0.3 hits on the front bumper, then the
-windscreen from ahead. Runs `vm2-20261031-111156` (before) and `vm2-20261031-111806`
-(after), no crash.
-
-- Before: the JT1's lower windscreen band is shattered and its upper part
-  whole, with a sharp V between them (observe-07). The Apollo S looks the same
-  way with the bands the other way round (observe-28).
-- After: both windscreens shatter as one pane, with a shattered rim at the
-  pillars (observe-13, -36). Vanilla 162 (the JT1's host) does the same after
-  the same hits (observe-39 / -46).
-- The Speed 8's black cabin shows little difference in either run (observe-17 / -25).
+| Bonnet camera kept from the host (121 lexan cars; 90 disc) | 106 (82 disc) | 21 (17 disc) |
+| Interior glass window groups (cockpit LOD 0, post-#608, host placement) | 925 | 448, on 106 cars (isolated `donors.fresh(None)` geometry survey: 481 -> 335 donor-matched) |
+| Exterior glass triangles on another slot or UV (LOD 1, host placement) | | 23,442 of 70,566, on 103 cars |
+| Lamps (function, side, triangles) | | unchanged on all 121 |
+| Host pick from side-glass door count (`_carbin_doors_from_car`) | | 56 raw door hints changed (`None -> 2`); 1 effective host change (`HYU_VelosterRMR_11` DLC: host 127 -> 274; 0 of 90 disc) |
+
+- **Bonnet camera:** 86 cars (65 disc + 21 DLC) now place it on their own
+  windscreen (production host placement: median 0.174 m all / 0.197 m disc from
+  the host's spot; max 0.988 m on disc for `TOY_3_GT1_99`, and 1.427 m on DLC
+  `LOT_Eleven_56` whose asymmetric single-side aero screen touches `x = 0` at
+  the rear edge, #714). Two cars trip
+  `bonnet_position`'s blocked-ray guard (`above` within 2 m or `ahead` within
+  1.5 m) and keep the host's camera (`kept: blocked`): `FOR_19_FGFalcon_11`
+  (disc: `lexanF` holds all its glazing, hitting `above` 0.12 m and `ahead`
+  0.21 m) and `AUD_3_R18TDI_11` (DLC `glassF` car with `lexanLHL`/`RHL`, hitting
+  `body` `ahead` 0.29 m; the only `glassF` car of 614 across disc+DLC, 0 of 482
+  disc). Of the 19 other lexan cars staying on the host's camera, 15 are open
+  prototypes or small deflectors without a centre-line windscreen (12 disc +
+  3 DLC: `AUD_2_R15_11`, `POR_16_RSSpyder_08`, `POR_7_RSSpyder_08`) and 4 are
+  the GT-R GT500s whose `lexanF` has a 2 cm gap on `x = 0` (#450).
+- **Lamp-cover and head-lamp checks:** no lexan window section holds
+  `lights_glass`, and lexan head lamp covers hold no reflectors, so no car gains
+  or loses a lamp.
+- **Confirmed-runtime (VM):** paired runs `vm1-20261216-235616` (before) and
+  `vm1-20261217-000114` (after) on `TOY_3_GT1_99`, `JOS_JT1_10`, `KOE_CCGT_08`,
+  `HOL_88_CommodoreVE_11`, and `FOR_19_FGFalcon_11`. GT-One, JT1, CCGT, and
+  Commodore VE #88 bonnet views move out of the roof/cabin/wiper onto clear
+  forward views; FG Falcon #19 keeps host 189's camera unchanged; damaged lexan
+  windscreens crack/shatter as one pane (removing the CCGT's floating mid-glass
+  cockpit shards).
 
 ## Risks and open questions
 
-1. Crush, panel swing and removal (`-DamagePanels`), decals and seams have
-   run in game without a crash (runs above). If the engine expects
-   something else of the panel parts (for example that only some panels
-   have geometry), a converted car could still misdraw in a case not run.
-2. Body triangles are assigned whole, so door and wing borders follow the
-   Forza mesh's triangles (jagged at LOD 3 to 5), and they follow the
-   host's panel layout, not the Forza car's shut lines (the S5S Raptor's
-   "door" covers the rear quarter's intake). Converted doors and wings
-   swing only where they are Forza parts ("Doors and wings as Forza parts");
-   the rest are drawn through the chassis transform and stay shut;
-   seams between rigid panels on paint are pinned, so they don't
-   open, but a door dent stops short of the borders, and the crush near
-   them is lost (mean rigid-panel crush down by a median 28%, at most 59%). Trim seams the host
-   moves (wing against front structure on 163) still open with differing
-   damage amounts, as vanilla under-bonnet borders do. On a door that is a
-   Forza part, its card (`interior` triangles next to the skin) goes with
-   the door; on a held door the card stays on the chassis, while vanilla
-   door cards are on the door, so a deep door dent can push the skin
-   through the card.
-3. The crush field is the host's, mapped by box. A Forza car much longer or
-   shorter in the nose than its host crushes in the host's proportions.
-4. The interior entry's outer shell still has s12 = position and chassis
-   panels (cockpit work).
-5. Lamp light entries hang under the host's records (lights work,
-   `lights.md`); a lamp on a bumper that falls off may leave its light
-   behind (hypothesis; #146 tracks rear lamps on front light entries).
-6. The collision hull (default since #210) is the host's five boxes mapped
-   by relative position, so it keeps the host's shape (cabin box, deck
-   slopes) on the Forza car's box; a Forza car shaped very differently from
-   its host (a cab-over truck on a bonneted host) still collides with the
-   host's profile. Not run in game: car against a wall, and crests.
-7. Exposed geometry is found by geometry (under a cover, behind a bumper
-   skin, facing away from the panel's paint). Trims outside every panel's
-   map (walls above a cover's lowest edge, wheel-arch liners, the RX-7's
-   slam panel ahead of its short bonnet, the Agera's frunk walls), or
-   panels not named `hood*`/`trunk*`/`bumper*`, keep the dark texel. Forza
-   models the structure behind panels coarsely (the M5's "boot" is one
-   rear-facing wall 0.5 m behind the lid, no floor), so it catches less sun
-   than a vanilla tub and still reads darker than vanilla in game.
+1. **Panel-part assumptions:** Crush, swing, `removeAllPanels`, decals, and seams run clean in
+   game, but untested edge cases in detached panel rendering could still exist.
+2. **Rigid-panel compromises:** Non-part doors/wings stay on chassis slot 0 with pinned paint
+   seams (median rigid crush -28%, max -59%), and their door cards stay on chassis (deep door
+   dents can push skin into the card). Unpinned under-bonnet trim seams (wing/front structure)
+   can still open under uneven damage like vanilla.
+3. **Host-proportioned crush:** Crush fields map by bounding box, so cars with very different nose
+   or tail proportions crush in host proportions.
+4. **Interior outer shell:** Still uses `s12 = position` and chassis panels (`cockpit.md`).
+5. **Detaching lamp panels:** Some shared light entries still use donor parents
+   (`mixed-lights.md`, #146). The mesh assignment below is separate.
+6. **Hull profile:** Mapped hull keeps the host's 5-box silhouette (e.g. cab-over truck on a
+   bonneted host); wall impacts and hill crests untested.
+7. **Coarse Forza under-structure:** Trims outside cover/bumper zones (or cars without
+   `hood*`/`trunk*`/`bumper*`) keep `TRIM_UV`; single vertical Forza boot walls catch less sun
+   than vanilla horizontal boot floors.
+8. **Blocked mirror remounts (#269, resolved):** Resolved by `DamagePlan.plan_mirrors` /
+   `move_subtrees_renumber` (`3 -> 0` kept mirrors across all 723 cached cars; see "Mirrors that
+   hang beside the car").
+
+## Mixed lamp sections (#842)
+
+**Confirmed static.** On FH1 some sections hold both ends of the car.
+For example the Express has 34 front and 24 rear faces in one LOD 5
+`glassLHL` reverse draw. Its tail lenses at z = -2.614 m used to follow
+the headlight records on the front structure. All 596 vanilla lights
+directly under roles 50/51 have positive z.
+
+Survey all 721 bodies at each positive source LOD. For each triangle
+take the three DSF z coordinates (placement dz minus carbin z).
+Select a headlamp cover containing a tail emitter at any level, or a
+taillight housing containing a head emitter and its matching cover.
+Use the emitter technique table in `lights.py`. This also identifies the
+assembly on levels where the emitter is absent. The PT Cruiser loses
+the tail technique on coarse glass. A reflector alone, as on the 1982
+911 Turbo, gives no evidence for moving an assembly.
+
+* On 4 cars, 2,540 triangles in headlamp covers are wholly behind the
+  origin. These take the rear glass vote. Across all other headlamp
+  sections, the only wholly rear faces have placeholder, body or black
+  materials near the origin, including the SX4's coarse black geometry.
+* On 18 cars, including those four, 34,061 triangles in tail assemblies
+  are wholly forward. Use the normal left/right headlamp split for
+  them. Vote only the remaining faces with their rear counterparts,
+  using chassis when no host surface is in reach. Keep a face that
+  touches or spans z = 0 on its authored end (24 Kenworth marker faces).
+  Counts include all five source levels and are not per-frame costs.
+* The remaining rear majority can differ by LOD. Focus ZX4, Taurus SHO
+  and Beetle use mixed light plans after separating the two ends. The
+  F350's mirror markers, Kenworth cab lights and tour bus side lamps
+  still need a more specific mounting surface (#847). For instance the
+  centre cab marker straddles both headlamp slots but retains a single
+  chassis light entry. A complete split of the physical faces does not
+  establish an independent light switch for each.
+
+**Stock collision geometry.** Read the body centre as above and the
+bounding radius from +8 of its PDL model. On 287 of 288 headlamp
+records the whole bounding sphere is forward of the origin. The
+remaining stock body (host 128, role 51) has centre z = 0.069 m, radius
+2.015 m and a single box extending 1.949 m each way along z. Its visible
+lens spans only 1.674 to 2.023 m. Applying the lens transform to this
+body extrapolates past the opposite end of the lens. On the Prius the
+new centre would be -0.745 m. Keep the unmodified body, inertia and
+collision model when the headlight volume reaches behind the origin.
+This also avoids extrapolating the same stock volume on 22 other ports.
+
+**Confirmed runtime.** In the rear-only test at 1600 by 900
+(`vm1-20261220-222257`, `vm1-20261220-222901`), compare running lamps
+in 02b to the same state after a front hit in 03b. On the Express,
+Durango and PT Cruiser the rear lenses pulled away from the body before
+the split and stayed seated afterwards. Paint varies by spawn. The
+second bus view cropped the lower pair. The paired frames check
+displacement separately from the light-object tests in `mixed-lights.md`.
+
+## Host-free front crumple scaling and decal UV1 seam splitting (#1316, #1317)
+
+**Confirmed-static** across all 150 vanilla vehicles in
+`out/vanilla/Install/dngvehicles.sp`, strict held-out LOO validation on all 146
+non-266 crushable vanilla vehicles (`mesh_fields.run_loo()`), 722 cached Xbox
+FH1+FM4 cars, and paired host-free FH4/Xbox package builds.
+
+### 1. Front crumple scaling and under-hood engine-bay crush (#1316)
+
+Measuring per-car OLS crush amplitudes across all 147 crushable vanilla vehicles
+(140 with bonnets `role 4`, 139 with front bumpers `role 35`, 147 with front
+structure `role 37`, 110 with front wings `33/34`) shows that total vehicle
+length `L` and height `H` are **negatively** correlated with front crush
+amplitudes because tall vans, buses, and trucks have large `L`/`H` and short
+bonnets (`bL`), whereas panel length and front crumple depth
+(`front_depth = hi.z - bonnet.lo.z`) predict front crush directly:
+
+| Term | Old basis (`L` / `H`) | New basis (panel / `front_depth`) |
+| --- | --- | --- |
+| Bonnet `dy` (`role 4`, `N=140`) | `H`: `r = -0.268`, RMSE `143.5 mm` (`bL < 1.1 m`: `157.9 mm`, bias `+84.6 mm`) | `bL`: `r = +0.366`, RMSE **`90.8 mm`** (`bL < 1.1 m`: **`64.4 mm`**, bias `-24.5 mm`) |
+| Bonnet `dz` (`role 4`, `N=140`) | `L`: `r = -0.102`, RMSE `194.9 mm` (`bL < 1.1 m`: `226.2 mm`, bias `+138.9 mm`) | `bL`: `r = +0.601`, RMSE **`125.1 mm`** (`bL < 1.1 m`: **`83.6 mm`**, bias **`+4.1 mm`**) |
+| Front wings `dz` (`33/34`, `N=110`) | `L`: `r = +0.284`, RMSE `154.4 mm` | `wL`: `r = +0.699`, RMSE **`125.1 mm`** |
+| Front bumper `dz` (`35`, `N=132` w/ bonnet) | `L`: `r = -0.153`, RMSE `160.2 mm` (`bL < 1.0 m`: `115.9 mm`, bias `+85.2 mm`) | `front_depth`: `r = +0.535`, RMSE **`107.2 mm`** (`bL < 1.0 m`: **`51.2 mm`**, bias **`+8.1 mm`**) |
+| Front structure `dz` (`37`, `N=138` w/ bonnet) | `L`: `r = -0.211`, RMSE `197.9 mm` (`bL < 1.0 m`: `158.3 mm`, bias `+121.6 mm`) | `front_depth`: `r = +0.522`, RMSE **`136.1 mm`** (`bL < 1.0 m`: **`65.7 mm`**, bias `+21.6 mm`) |
+
+On vanilla short-hood vans and cab-overs (`sid=200 GMC_Vandura_1983` `bL=0.47 m`,
+`dz=-0.039 m`, bumper `-0.050 m`; `sid=249 Aston_Martin_Cygnet_2010` `bL=0.60 m`,
+`dz=-0.078 m`, bumper `-0.097 m`; `sid=259 VW_Camper_1965` `bL=0.10 m`, bumper
+`-0.006 m`; `sid=167 City_Transit_Bus_2010` `bL=0.02 m`, bumper `-0.066 m`;
+`sid=201 Tour_Bus_2003` `bL=0`, bumper `-0.124 m`), front deformation scales
+strictly with available crumple depth ahead of the cabin.
+
+**Under-hood `role 38` engine bay:** In vanilla DSF, front inner structure
+(radiator, core support, inner wings) sits on `role 37` (`146/147` cars; median
+`dz / front_depth` along bonnet-local `zf = (z - bonnet.lo.z) / front_depth` is
+`-0.007, -0.047, -0.111, -0.179, -0.228` across `zf` quintiles, uniform in `y`
+below bonnet height and `0.000` above `pn.y = 0.35`). Only `40/140` vanilla cars
+place `>= 5` `role 38` vertices inside the front 75% of the bonnet, almost all
+near the firewall (`zf = 0.25..0.35`, `dz = 0`), while the two vanilla cars
+putting nose/front-bay geometry on `role 38` (`sid=299 Nissan_370Z`, `270` verts
+`zf=[0.77, 1.12]`, `med_dz = -0.214 m`; `sid=208 Jeep_Wrangler_1988`, `40` verts
+`zf=[0.59, 1.19]`, `med_dz = -0.195 m`) crush `role 38` identically to `role 37`.
+Previously, fitting `chassis_front_z` on vanilla `role 38` alone yielded
+`-0.00301` (`-7 mm` on `fh4/GMC_Vandura_83`'s `28,121` Forzavista engine-bay
+vertices and `-2 mm` on `fh4/TAL_SunbeamLotus_79`'s `41,849` engine-bay
+vertices), causing the rigid engine bay to poke ~30 cm past the crushed grille.
+
+**Derived rule (`src/dsfforza/convert/damage/mesh_fields.py`, `plan.py`):**
+- `plan.py` exposes `host_free_layout.windscreen[0]` as `panel_boxes[8]`
+  (`GLASS_ROLE`). `_front_crumple_zone()` clamps every front crumple zone
+  strictly ahead of `cabin_z = max(mid_z, windscreen.hi.z)` (across 139
+  normal bonnett-ed vanilla cars, `windscreen.hi.z` sits median `+0.130 m`
+  forward of `bonnet.lo.z` because rear cowl ears along the A-pillars stay
+  rigid):
+  - Rear-mounted `role 4` engine lids (`bonnet.hi.z <= cabin_z + 1e-3`, e.g.
+    vanilla `sid=259 VW_Camper_1965`) are rejected for front crush (predicted
+    bumper crush `-864 -> -65.8 mm`, vs `-6 mm` measured).
+  - Extended/clamshell bonnet boxes (`POR_997GT3RS_07`, `ACU_66_ARX02a_09`,
+    `POR_550ASpyder_56`) clamp at `z_eff_min = max(bonnet.lo.z, cabin_z)`,
+    bounding both `front_depth` and `bonnet_len` strictly ahead of the rigid
+    windscreen (`0.0 mm` theoretical / `<= 0.98 mm` packed float16 ULP
+    body-vs-windscreen separation).
+  - Bonnet-less cab-overs use `max(windscreen.hi.z, door.hi.z)` whenever a
+    front windscreen exists (`windscreen.hi.z > mid_z`), preventing mid-body
+    passenger doors on buses (`BUS_TOUR_12`) from inflating `front_depth`;
+    otherwise `door.hi.z` (if `> mid_z`) or the 140-car vanilla fleet medians
+    (`_VANILLA_FRONT_DEPTH_FRAC = 0.3131`, `_VANILLA_BONNET_Y_REL = 0.653`).
+- `bonnet_y` and `bonnet_z` scale with `bonnet_len = z_max - z_eff_min`;
+  `wing_z` scales with `wing_len`; `front_z` (`35, 50, 51, 14`) scales with
+  `front_depth`; and `front_struct_z` governs **both** `role 37` and front-zone
+  `role 38` with
+  `front_depth * clip((z - z_fmin) / front_depth, 0, 1)^1.5 * clip((hi.y - y) / (hi.y - y_fmax), 0, 1)`
+  (reusing the existing `1.5` longitudinal crumple exponent from
+  `_BONNET_Z_EXP` / `_WING_Z_EXP` / `_CHASSIS_Z_EXP`, `research/host-free-mesh.md`
+  Part B.4, and removing the near-zero `chassis_front_z` term). Across all 146
+  non-266 strict LOO folds, all 10 `CrushParams` coefficients stay within
+  **`<= 1.81%`** of the full-fleet fit (`boot_z` `1.81%`, `wing_x` `1.79%`,
+  max min-to-max fold spread `3.58%` on `wing_x`).
+- **Strict held-out validation (`uv run python -m dsfforza.convert.damage.mesh_fields`):**
+  - 146 non-266 crushable vanilla cars (strict LOO): **`85.8 / 95.7 mm`**
+    median/mean 3D RMSE (improved from `90.1 / 114.4 mm`, `-18.7 mm` mean; vs
+    `114.7 / 142.4 mm` Desanne `266` role-NN, `-25.2%` median / `-32.8%` mean,
+    beats `266` on `111 / 146` cars).
+  - Strict LMFO: **`85.9 / 95.7 mm`** (146 cars) | **`78.5 / 89.8 mm`** (48 pairs).
+  - 48 vanilla/Forza pairs: strict LOO **`78.5 / 89.8 mm`** (beats `266` on
+    `37 / 48` pairs), strict family-disjoint holdout **`79.3 / 90.3 mm`**
+    (48-pair per-role LOO: `role 4` `93.5 mm`, `role 35` `112.6 mm`, `role 37`
+    `74.0 mm`, `role 38` `38.8 mm`, `33/34` `80.8 mm`).
+
+### 2. Per-triangle UV1 chart classification and seam splitting (#1317)
+
+Across all 150 vanilla vehicles (`kind 0` mask 4), only **`644 / 177,150`
+(`0.364%`)** all-`role 38` non-lit triangles (`s9.byte2 == 0` with in-unit
+`UV1` in `[-0.01, 1.01]`; **`674 / 177,302` (`0.380%`)** without the unit-range
+filter) have `UV1` span `> 0.20` (`0 / 1,405` on
+`sid=259 VW_Camper_1965`, `0 / 733` on `sid=201 Tour_Bus_2003`, `0 / 1,132` on
+`sid=227 Nissan_370Z_2009`, `16 / 1,290` on `sid=200 GMC_Vandura_1983`). Vanilla
+achieves this by duplicating vertices along every UV1 chart boundary
+(`split_seam_pos`: `108` on `sid=200 GMC_Vandura_1983`, `88` on `sid=198
+GMC_Savana_2005`, `62` on `sid=259 VW_Camper_1965`, `48` on `sid=266 Desanne`,
+`42` on `sid=227 370Z`), with upper van side walls (`tileY95 = 0.607` on
+`sid=200`) and door window frames (`60–68%` clean-corner share on `31/32/54/55`)
+placed cleanly on `DECAL_CLEAN_UV1 = (0.9836, 0.0119)`.
+
+Previously, `mesh_fields.synthesize_decal_uv1()` routed `role 38` vertices
+per-vertex (`y_rel <= 0.65 & |nx| > 0.4`) without splitting triangles across
+chart boundaries, and `finish.py` skipped seam splitting in host-free mode. On
+`fh4/GMC_Vandura_83`, large flat side-wall quads spanning `y_rel = 0.59..0.88`
+(e.g. `tri 675`, `0.775 m²`) stretched linearly from `(0.584, 0.826)` to
+`(0.983, 0.012)` — dragging `1,153 / 23,746` (`4.86%`, `12.07 m² = 23.4%` of
+painted area) straight across `v = 0.12..0.40` where `001251560b05e528` has
+`B = 255, G = 18..49` (solid scorch/burn) and producing sharp red/black cutouts.
+
+**Derived rule (`mesh_fields.synthesize_decal_uv1_triangles`, `plan_uv.py`, `finish.py`):**
+- Classify each 32-byte triangle as a whole face into one disjoint chart using
+  its geometric outward face normal `(p1 - p0) x (p2 - p0)` (positive dot with
+  stored outward normals on `22,255 / 22,258` paint tris on `GMC_Vandura_83`,
+  median `+0.990`), centroid `y_rel`, `roles`, `is_plate`, and `is_lit_lamp`:
+  - `role 38` with centroid `y_rel <= WAIST_Y_REL`: `CHART_CHASSIS_LEFT`
+    (`fn.x > 0.4`) or `CHART_CHASSIS_RIGHT` (`fn.x < -0.4`), else `CHART_CLEAN`.
+  - Door roles (`31, 32, 54, 55, 52, 53`) with centroid `y_rel > WAIST_Y_REL`:
+    `CHART_CLEAN` (matching vanilla's clean upper window frames).
+  - Lit lamps: only triangles with all 3 vertices `eligible_lit` enter
+    `CHART_LIT_BASE + q`, preserving `0` non-lit shatter-tile leaks (#916).
+- Duplicate vertices shared across multiple charts in `builder.buffers[32]`
+  after `_write_normal_deltas` (preserving identical smooth normals across UV1
+  seams and guarding `new - sub.base_vertex <= 0xFFFF`).
+
+### 3. Roster survey & paired verification
+
+- **1,505-car full-roster front-crush audit (`722` Xbox FH1+FM4 + `783` FH4,
+  evaluated via `mesh_fields.synthesize_crush`):**
+  - Front-crush body-vs-windscreen `s12.z` separation at windscreen vertices:
+    **`0.000 mm` on all `1,505 / 1,505` cars** (`0` windscreen tears, `0`
+    cabin crushes; `722 / 722` Xbox cars have `0.000 mm` total `ws_gap`, and
+    all `783` FH4 cars have `0.000 mm` front-crush `ws_gap` — the only non-zero
+    `s12.z` on coarse-LOD FH4 glass meshes comes from `chassis_rear_z` on
+    merged traffic/canopy `glassF|glassR` rear windows behind `mid_z`).
+  - Max `front_depth / L`: **`46.0%`** on Xbox (`fm4/MER_SLRStirlingMoss_10`)
+    and **`48.3%`** on FH4 (`CAT_R500_13`); max `bL / L`: **`42.7%`** on Xbox
+    (`fm4/MER_SLRStirlingMoss_10`) and **`43.9%`** on FH4 (`JAG_CType_53`).
+  - Xbox 722-car before-vs-after (LOD 1): bonnet over-crush (`|dz| / bL > 40%`)
+    drops **`26 -> 0`** cars (max `82.1%` on `fm4/GMC_Vandura_83` -> `30.8%`
+    cap by `|bonnet_z| = 0.30817`); `role 38` cross-chart UV1 jumps
+    (`dv > 0.20`) across `10,532,957` triangles drop
+    **`1,907,140 (18.106%) -> 0 (0.000%)`** (`722 / 722` cars improved; total
+    `span > 0.20` `18.162% -> 0.066%`, remaining triangles are wide single-chart
+    planar quads).
+- **Packed mask-4 verification on reviewer repro cars (`out/repro_after/dngvehicles.sp`,
+  `5/5` `upvh lint ok`) and rebuilt FH4 targets (`out/after_v2/packages/*.dsfcar`,
+  `2/2` `dsfcar.validate` ok, bit-identical intact `picture.dds`):**
+
+| Car | `bL` (m) | Bonnet `dy` (m) | Bonnet `dz` (m) | Bumper `dz` (m) | `role 38` front `dz` (m) | Front `ws_gap` (mm) | `role 38` `dv > 0.20` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BUS_TOUR_12@FH1` (cab-over bus) | `0.00` | `+0.000` | `+0.000` | `-0.047` | `-0.007` | **`0.24`** (was `1,859`) | `0 / 2,030` |
+| `POR_997GT3RS_07@FM4` (extended hood) | `3.24` (`1.19` eff) | **`+0.229`** (was `+0.503`) | `-0.368` | `-0.319` | `-0.382` | **`0.24`** (was `471`) | `0 / 2,704` |
+| `ACU_66_ARX02a_09@FM4` (clamshell) | `2.86` (`1.67` eff) | `+0.319` | `-0.513` | `+0.000` | `-0.121` | **`0.98`** | `0 / 2,060` |
+| `POR_550ASpyder_56@FM4` (clamshell) | `1.98` (`1.09` eff) | `+0.207` | `-0.337` | `+0.000` | `-0.407` | **`0.49`** | `0 / 2,357` |
+| `GMC_Vandura_83@FM4` | `0.45` | `+0.064` | `-0.139` | `-0.116` | `-0.159` | **`0.00`** | `0 / 3,915` |
+| `fh4/GMC_Vandura_83` | `0.45` | `+0.278 -> +0.085` | `-0.370 -> -0.137` | `-0.309 -> -0.112` | `-0.014 -> -0.142` | **`0.00`** | `973 -> 0 / 23,746` |
+| `fh4/TAL_SunbeamLotus_79` | `1.15` | `+0.189 -> +0.220` | `-0.281 -> -0.354` | `-0.235 -> -0.277` | `-0.011 -> -0.405` | **`0.00`** | `146 -> 0 / 5,413` |
+
+- **5-car paired Xbox `port_batch` + `render_compare diff` (`out/rc/host-free-crush-uv1`):**
+  `GMC_Vandura_83` (`FM4`), `CHE_Express2500Cargo_05` (`FH1`), `AST_Cygnet_11`
+  (`FM4`), `BUS_TOUR_12` (`FH1`), and `NIS_370Z_10` (`FH1`) all pass archive
+  merge & `upvh lint` (`5/5 ok`), and `render_compare diff` reports **`5 changed
+  (0 drawn differently, 5 alike)`** (`0.000` score delta across all 5 cars at
+  rest: `0 -> 0`, `1.936 -> 1.936`, `0.825 -> 0.825`, `3.679 -> 3.679`,
+  `2.119 -> 2.119`).
+
+## Coarse-LOD `part_spans` inheritance and single-proved rear doors (#1389)
+
+*December 2026, confirmed-static across all 1,481 cars (`759` stock FH4 + `722`
+cached Xbox FH1/FM4) and paired `--host-free` FH4 package builds.*
+
+### Cause
+
+`DamagePlan.assignment` decides which swinging doors and front wings qualify as
+Forza shut-line parts (`self.swinging`) once at the finest LOD (`lod == finest`),
+where the un-decimated mesh preserves shut lines and intact connected
+components. Previously, however, `part_spans` recomputed each `rem_swing`
+panel's bounding span from the single largest index-connected component at the
+**current** coarse LOD (`lod != finest`).
+
+Auditing all `1,481` cars across LODs `1–5` showed **`0` hijacks at LOD 1**
+(all `72` FH4 and `15` Xbox LOD 1 non-paint winners are genuinely unpainted
+carbon/trim/flare wings or doors dropping `0` paint triangles), while coarse
+LODs `2–5` suffered three systemic failure modes:
+
+1. **Oversized non-paint backing quads hijacking split coarse-LOD wings (`20`
+   FH4 cars, `245` Xbox cars):** On `fh4/HOL_CommodoreVK_85` (host-free), at
+   LODs `2–4` each painted front wing (`body_fh4`, `0.48 m²` intact at LOD 1,
+   `z = [0.812, 2.099]`) splits into multiple components (`0.242 + 0.120 +
+   0.055 m²`), so two root-owned `dsf_trim_art` inner door-backing quads
+   (`0.427 m²` each, `2` tris at `z = [0.178, 0.494]`, `0%` overlap with LOD 1)
+   win `part_spans` for roles `33`/`34` and cause `part_trim` to drop all
+   painted wing triangles to chassis `38` (`2/2` at L2/L3, `2/56` at L4). Same
+   pattern on `fh4/FOR_FocusRS_09` L2 `r=34` (`0.915 m²` `dsf_trim_art` at
+   `z = [-0.290, 0.928]` drops `127/127` wing paint tris), `fh4/TVR_TuscanS_01`
+   L2–L3 `r=33/34` (`dsf_trim_art` drops `88/89` and `71/77` paint tris), and
+   `fh4/FER_117_599FD_18` L5 `r=33` (`0.258 m²` `cockpit_badge` drops `27/27`).
+2. **Coarse-LOD component fragmentation & centroid shrinkage (`226` FH4 cars,
+   `691` Xbox cars):** In Xbox LOD 2 carbin meshes (and LODs 3–5), decimation
+   splits doors/wings into 1-triangle or narrow components, collapsing
+   `part_spans` to a point (`0.03–0.05 m²`) and causing `part_trim` to discard
+   up to `95%` of the door/wing skin (`fm4/FER_612_04` L2: `-1,725` paint tris;
+   `fm4/SUB_LegacyB4GT_05` L2: `-1,260`; `fm4/LAM_MiuraP400_67` L2: right door
+   collapsed to `6/139` paint tris; `fh4/MER_Unimog_17` L2–L4 wings).
+3. **Coarse-LOD wrong-panel hijacks & whole-side shut-line merges:** A leaked
+   front-door component hijacked rear door `55` on `fh4/AUD_RS6_09` L3–L4
+   (`z = [-0.079, 0.739]` vs LOD 1 `[-1.129, -0.086]`), and L4–L5 decimation
+   merged doors/wings into full-side shells (`z = [-2.09, +1.93]` on
+   `fh4/MER_190E_90` L5, `z = [-1.98, +0.87]` on `fh4/SUB_WRXSTi_11` L5,
+   `z = [-1.29, +1.53]` on `fm4/TOY_YarisS_08` L5) that previously set their own
+   oversized `part_spans` and escaped `part_trim`.
+
+### Derived rule (`parts.py`, `plan.py`)
+
+Zero fitted constants and zero per-car exceptions:
+
+- **`parts.part_spans(items, parts, *, ref=None)`, `DamagePlan._resolve_part_spans`,
+  and `assignment._assign_cache_{get,put}`:**
+  Measure each `rem_swing` panel's physical bounding span once at `lod == finest`,
+  keyed by `(_field_token(self.full_field), tuple(id(s) for s in sections))`,
+  persist it alongside the `dmg_assign` entry in `_host_cache` (inheriting its
+  `geo_sig` invalidation and syncing `_finest_spans` on cache hits), and copy it
+  across the fixed-section subset shortcut. At every coarser LOD (`lod != finest`),
+  every `rem_swing` panel present in `items` inherits its finest-LOD physical span
+  (`ref[lab]`) instead of recomputing from a decimated coarse component.
+- **`plan.py` majority side-glass overlap tie-break:** When a side-glass
+  triangle lies within `PART_MARGIN` of two adjacent doors at the B-pillar
+  (`len(inside) > 1`), prefer the section's own majority panel
+  (`pair if pair in inside else inside[0]`), preventing rear-door span overlap
+  from stealing `glassLF`/`glassRF` triangles (fixes `fh4/BMW_X5M_11` LOD 1
+  `12 -> 0` glass cross-role edges and keeps `fh4/BMW_M5E39_03` L3–L4 at `0`).
+- **`plan.py` single-proved door exemption:** Update `proved_doors` from
+  `fh4_doors.DOOR_ROLES` to `fh4_doors.ALL_DOOR_ROLES` so single-proved rear
+  doors (`54`/`55`) match `hierarchy_gen` (`#1388`) when an unproved UPVH
+  partner fails `found` (`0` diffs on the stock 759-car FH4 roster, verified on
+  `AUD_RS7_13` and synthetic unit tests).
+
+### Roster replay (`842f4034` vs after, 1,481 cars, LODs 1–5)
+
+`0` errors, `0` UPVH invariant failures, `0` `door_tears_m` increases, and `0`
+`swinging_roles` changes across all `1,481` cars (`759` FH4 + `721` Xbox on
+`ocean` + `fm4/LAM_MiuraP400_67` locally):
+
+- **FH4 (`759` stock cars):** `493` changed (`L1: 1`, `L2: 324`, `L3: 342`,
+  `L4: 325`, `L5: 301`), `266` completely unchanged across all LODs. Net
+  swinging paint triangles recovered: **`+15,039`** (`L2: +6,174`, `L3: +4,287`,
+  `L4: +3,023`, `L5: +1,555`). `HOL_CommodoreVK_85` wings `33`/`34` recover:
+  L1 unchanged (`2,747 / 2,377`), L2 `2/2 -> 227/166` (paint `0/0 -> 122/114`),
+  L3 `2/2 -> 166/108` (paint `0/0 -> 91/73`), L4 `2/56 -> 69/81` (paint
+  `0/44 -> 55/60`), L5 unchanged (`15/15`), `0.0 m` tears throughout.
+- **Xbox (`722` cached cars):** `712` changed (`L1: 0`, `L2: 704`, `L3: 562`,
+  `L4: 589`, `L5: 357`), `10` unchanged across all LODs. Net swinging paint
+  triangles recovered: **`+242,803`** (`L2: +237,890`, `L3: +3,186`,
+  `L4: +3,258`, `L5: -1,531` from trimming full-side merged L5 shells back to
+  chassis `38`). `0` LOD 1 changes and `0` packed side-glass cross-role edge
+  increases.
+- **Paired `--host-free` FH4 packages (`/tmp/fix1389/paired_{before,after}`,
+  `6` cars):** All `12` `.dsfcar` packages pass `dsfcar.validate` (`0` errors)
+  with `0` mixed-pair triangles across masks `2, 4, 8, 16`. Both controls
+  (`ACU_NSX_16`, `AUD_R8Plus_13`) have byte-identical `.chnk`, `car.sp`,
+  `UPVH`, and `VO3D`. `HOL_CommodoreVK_85` recovers full mask 4 (`33/34`:
+  `2/2 -> 175/108`) and full mask 8 (`2/56 -> 75/81`) with matching detached
+  parts; `TVR_TuscanS_01` recovers full mask 4 (`12/9 -> 93/94`), mask 8
+  (`4/6 -> 8/14`), and mask 16 (`4/4 -> 9/24`); `AUD_RS6_09` cleans rear door
+  `55` on full mask 4 (`52 -> 77`) and mask 8 (`48 -> 55`); `FOR_FocusRS_09`
+  recovers masks 4/8/16 (`134/138 -> 137/140`, `99/93 -> 102/95`,
+  `18/14 -> 22/18`). No in-game test.
+
+## Host-free crush geometry, tyre clearance, seams, front structure, and role-38 UV1
+
+*December 2026, confirmed-static across all 150 vanilla vehicles
+(`out/vanilla/Install/dngvehicles.sp`), strict held-out LOO on all 146 non-266
+crushable vanilla vehicles (`mesh_fields.run_loo()`), full-roster before/after
+replay across all `757` 4-wheel stock FH4 cars and `721` cached Xbox FH1/FM4
+cars, and paired `--host-free` FH4 package builds.*
+
+### 1. Decodable wheel-cylinder geometric tyre-clearance clamp (`mesh_fields.py`, `plan.py`)
+
+`plan.py` exposes the car's exact rigid tyre cylinders (`wheel_hubs` roles
+`27..30` with `front_tyre` / `rear_tyre` `(radius, width)`) as cylinder AABBs
+on `self._hf_panel_boxes`. In `mesh_fields._clamp_to_wheel_cylinders`, every
+moving non-exempt vertex (`WHEEL_CLAMP_EXEMPT_ROLES = {188, 189, 190, 191, 155,
+156, 27, 28, 29, 30}`) starting outside a tyre cylinder is clamped at the exact
+first ray-cylinder entry fraction `t_enter in [0, 1]` along the shader morph
+segment `p0 + f * (s12 - p0)` (`Vehicles_Functions.hlsl`). Stopping at
+`t_enter` preserves `0.0 mm` distortion on intact geometry (`disp == 0` or
+`p0` already inside a cylinder) and mathematically guarantees `0.0 mm` tyre
+penetration at every shader `fDamage in [0, 1]` and under any `seams.py`
+pinning scale `w in [0, 1]`.
+
+- **Full-roster tyre penetration (signed cylinder depth `min(hw - |x - hx|, r - r_yz)`):**
+  - **FH4 (`757` 4-wheel cars):** `683 / 757` (`>= 50 mm`, `707 >= 5 mm`, med
+    `203.2 mm`, max `398.7 mm`) -> **`0 / 757`** (`0.000 mm` med, `0.000 mm` max).
+  - **Xbox (`721` cars):** `693 / 721` (`>= 50 mm`, `711 >= 5 mm`, med
+    `221.7 mm`, max `341.7 mm`) -> **`0 / 721`** (`0.000 mm` med, `0.000 mm` max).
+
+### 2. LOO-validated `s12` crush upgrades (authored domain, `mesh_fields.py`)
+
+Three roster-wide basis upgrades fitted strictly by per-car median OLS
+(`_sample_basis_slopes` / `fit_crush_params`, solving overlapping same-axis
+supports via exact 2x2 OLS) and validated strictly held-out across all 146
+non-266 crushable vanilla vehicles (`run_loo()`):
+
+- **Bumper cheek `X`-tapering (`front_z`, `front_cheek_z`, `rear_z`,
+  `rear_cheek_z`):** Vanilla `role 35` and `role 36` taper `|dz|` across
+  `|x|/hw` quintiles `[1.005, 0.964, 0.864, 0.760, 0.606]` (front, med cheek/centre
+  `0.628`) and `[1.015, 0.951, 0.801, 0.696, 0.492]` (rear, med `0.522`).
+  Replacing uniform translation with `scale * (1 - xf^2)` (centre) +
+  `scale * xf^2` (cheek), `xf = clip(|pn.x|, 0, 1)`, gives
+  `front_z = -0.27472`, `front_cheek_z = -0.11394`, `rear_z = +0.03192`,
+  `rear_cheek_z = +0.00092`.
+- **Side-impact door inward denting (`door_x` on `31, 32, 54, 55, 52, 53`):**
+  Vanilla doors dent inward in the lower skin belly (`+25.8..+30.2 mm` mean at
+  mid-Z, 25–75% of lower door height) while keeping perimeter edges and window
+  frames near `0`. Basis `-sx * W * sin^3(pi * zf) * sin^2(pi * yf)` below
+  `WAIST_Y_REL = 0.65` vanishes identically with zero slope at hinge (`zf=1`),
+  rear jamb (`zf=0`), sill (`yf=0`), and beltline/glass (`y >= y_waist`);
+  `door_x = +0.01453` (`LOO = [+0.01449..+0.01457]`).
+- **Kinematic lid-tilt `boot_y` projection (`cos_tilt = bl / hypot(bl, bh)`):**
+  Scaling `boot_z` by `boot_len` degraded held-out LOO by `+4.06 mm`
+  (`85.8 -> 89.9 mm`) because vertical tailgates (`bl = 0.06..0.15 m`) still
+  crush forward in `+z` in vanilla (`+109..+329 mm`), so `boot_z` stays
+  length-scaled (`0.02827`). Conversely, upward buckling `boot_y` correlates
+  negatively with `H` (`r = -0.160`) and `bh` (`r = -0.269`); projecting
+  `boot_y` by the hinged lid's horizontal slope cosine `bl / hypot(bl, bh)`
+  strictly improves held-out LOO (`5 boot` `80.2 -> 77.4 mm` on 146,
+  `71.4 -> 70.3 mm` on 48; `boot_y = +0.05695`) and eliminates vertical
+  tailgate/van upward overshoot (`FOR_SVTRaptor_12` `85.0 -> 20.0 mm`,
+  `FOR_TransitSSV_11` `96.3 -> 16.9 mm`, `ARM_GurkhaFF_14` `104.7 -> 32.0 mm`).
+
+| Strict held-out metric (`mesh_fields.run_loo()`) | Baseline (`872a2f11`) | Upgraded `CrushParams` | Upgraded + Wheel Clamp |
+| --- | ---: | ---: | ---: |
+| 146 non-266 vanilla LOO med / mean | `85.8 / 95.7 mm` (`111/146` vs 266) | **`83.9 / 94.0 mm`** (`113/146` vs 266) | **`84.9 / 94.5 mm`** |
+| 146 non-266 vanilla LMFO med / mean | `85.9 / 95.7 mm` | **`84.1 / 94.0 mm`** | — |
+| 48 vanilla/Forza pairs LOO med / mean | `78.5 / 89.8 mm` (`37/48` vs 266) | **`75.6 / 87.8 mm`** (`37/48` vs 266) | **`76.5 / 88.5 mm`** |
+| 48-pair family-disjoint holdout med / mean | `79.3 / 90.3 mm` | **`76.6 / 88.4 mm`** | — |
+| `35` front bumper (146 / 48 med) | `117.1 / 112.6 mm` | **`107.0 / 98.0 mm`** | — |
+| `36` rear bumper (146 / 48 med) | `109.2 / 109.4 mm` | **`99.6 / 95.3 mm`** | — |
+| `5` boot (146 / 48 med) | `80.2 / 71.4 mm` | **`77.4 / 70.3 mm`** | — |
+| `31/32/54/55` doors (146 / 48 med) | `14.1 / 13.4 mm` | **`13.3 / 12.7 mm`** | — |
+| Non-lit `UV1` shatter-tile leaks | `0 / 749,540` | **`0 / 749,540`** | — |
+
+### 3. Host-free `seams.py` border-motion table, `role 37` split, and `role 38/37` front/rear `UV1`
+
+- **`seams.py` (`HOST_FREE_BORDER_MOTION`):** Measuring `_border_motion`
+  (`SEAM_BORDER = 0.015`, `BODY` roles) across all 147 crushable vanilla
+  vehicles in `out/vanilla/Install/dngvehicles.sp` (full mask 4; exterior mask
+  2 agrees on every `FREE` vs `PIN` decision) yields exactly three moving rigid
+  role pairs above `SEAM_STILL = 0.03 m`: `{33, 37}` (`0.1436 m`, `N=109`),
+  `{34, 37}` (`0.1140 m`, `N=109`), and `{54, 55}` (`0.0766 m`, `N=7`); all
+  other 19 measured rigid borders stay `<= 0.0290 m` (`PIN`). Returning
+  `HOST_FREE_BORDER_MOTION` instead of `{}` in host-free mode keeps every body
+  paint seam and still trim seam pinned while freeing under-bonnet
+  wing/front-structure trim seams (`295 / 757` FH4 cars, `26,700` seams;
+  `144 / 721` Xbox cars, `4,170` seams).
+- **`plan_fields.py` (`_split_front_structure_tris`):** Across the 147 vanilla
+  cars with `role 37`, `100.0%` (median and p25) of `role 37` vertices lie
+  below bonnet top `y_fmax` and `89.4%` ahead of `_front_crumple_zone`'s
+  `z_fmin`, giving `22.0%` mean (`16.7%` med) front-25% Z ownership on `role 37`
+  vs `3.6%` mean (`0.1%` med) on `role 38`. Splitting `layout.panel_tris[38]`
+  at `(cz >= z_fmin) & (cy <= y_fmax)` (preserving real per-triangle paint
+  flags, without touching `hierarchy_gen.py`) moves FH4 front-25% Z ownership
+  from `2.9% / 25.3%` (`37/38` mean) to **`24.8% / 3.2%`** (`18.8% / 0.1%` med)
+  and Xbox from `0.7% / 32.2%` to **`18.1% / 14.9%`**.
+- **`mesh_fields.py` (`role 38` & `role 37` front/rear `UV1`):** On vanilla
+  shared paint (`PAINT_MATERIALS`), `40.2%` of low rear-facing `role 38`
+  (`z_rel` p95 `0.064`) maps onto the rear bumper scratch tile (`36`) and
+  `41.0%` of low front-facing `role 37` (`z_rel` p5 `0.947`) maps onto the
+  front bumper scratch tile (`35`). Projecting low (`y_rel <= 0.65`,
+  `|nx| <= 0.4`) front-end (`nz > 0.4`, `z_rel >= 0.70`) and rear-end
+  (`nz < -0.4`, `z_rel <= 0.30`) `role 38/37` faces onto disjoint charts
+  `CHART_CHASSIS_FRONT` (`DECAL_ROLE_TILES[35]`) and `CHART_CHASSIS_REAR`
+  (`DECAL_ROLE_TILES[36]`, both `v <= 0.134 < 0.1963` shatter tile) raises low
+  front/rear scratch coverage from `0 / 743` (`0.0%`) to **`743 / 743`**
+  (`100.0%`) on FH4 and `0 / 714` to **`714 / 714`** on Xbox with **`0`**
+  non-lit lamp-shatter tile leaks across all `1,478` cars.
+
+### 4. Full-roster replay (`872a2f11` vs after, `757` FH4 + `721` Xbox, `0` errors)
+
+| Metric | FH4 Before | FH4 After | Xbox Before | Xbox After |
+| --- | ---: | ---: | ---: | ---: |
+| Tyre poke `>= 50 mm` (cylinder depth) | `683 / 757` (med `203.2`, max `398.7 mm`) | **`0 / 757` (`0.0 mm` max)** | `693 / 721` (med `221.7`, max `341.7 mm`) | **`0 / 721` (`0.0 mm` max)** |
+| Bumper `35` cheek tear (med / p90) | `203.2 / 314.1 mm` | **`121.2 / 212.0 mm`** (`-40.4%`) | `262.5 / 335.7 mm` | **`180.4 / 231.6 mm`** (`-31.3%`) |
+| Door `31/32/54/55` max inward dent (med / p90) | `0.0 / 0.0 mm` | **`26.0 / 30.7 mm`** | `0.0 / 0.0 mm` | **`25.5 / 29.2 mm`** |
+| Front-25% Z `role 37 / 38` mean | `2.9% / 25.3%` | **`24.8% / 3.2%`** | `0.7% / 32.2%` | **`18.1% / 14.9%`** |
+| Cars with unpinned wing/front-struct trim seams | `0 / 757` | **`295 / 757`** (`26,700` seams) | `0 / 721` | **`144 / 721`** (`4,170` seams) |
+| `role 38/37` low front/rear `UV1` covered | `0 / 743` (`0.0%`) | **`743 / 743`** (`100.0%`) | `0 / 714` (`0.0%`) | **`714 / 714`** (`100.0%`) |
+| `UV1` non-lit shatter-tile leaks / errors | `0` / `0` | **`0` / `0`** | `0` / `0` | **`0` / `0`** |
+
+### 5. Confirmed-runtime paired `--host-free` verification (`-Remote ocean`)
+
+Four paired `--host-free` FH4 packages (`ACU_RSXTypeS_02` [320], `for_gt_05`
+[321], `FOR_SVTRaptor_12` [322], `AUD_2_SportQuattro_86` [323]) built before
+(`872a2f11`) and after all pass `upvh lint` (`4/4` before, `4/4` after) and
+`dsfcar.validate` (`8/8`, `0` errors), with bit-identical intact `picture.dds`
+(`4/4`). Live `-Damage -DamageSide -Views front,left -Palette 0` runs on
+`ocean` (`stage=finished`, `crashed=False` on every run):
+
+- **`320` (`ACU_RSXTypeS_02`) & `321` (`for_gt_05`):**
+  `ocean-20261230-113215` (before) vs `ocean-20261230-113230` (after), plus
+  vanilla `227` baseline + `320` in `ocean-20261230-110249-r0` (before) vs
+  `ocean-20261230-110249` (after). Both cars show `0` front-tyre clipping
+  (previously front fenders/bumpers sliced straight into the front tyres in
+  `left` views), visibly tighter front bumper-fender cheek alignment, smooth
+  lower-door inward denting with intact hinge/jamb/beltline seams, and rear
+  `role 38` tail fascia scratches on `for_gt_05`.
+- **`322` (`FOR_SVTRaptor_12`) & `323` (`AUD_2_SportQuattro_86`):**
+  `ocean-20261230-113203` (before) vs `ocean-20261230-113149` (after).
+  `FOR_SVTRaptor_12`'s vertical tailgate sits flush with the pickup bed top rail
+  instead of shooting `85 mm` upward above the bed, with smooth lower-door denting
+  and clear front wheel arch. `AUD_2_SportQuattro_86` shows `0` front-tyre
+  penetration across its widebody front arch, lower-door inward denting, and
+  visible rear `role 38` scratches across its bumperless lower tail fascia and
+  rear corners.
+
+## FH4 `PrimaryLights` panel mapping, per-panel `SecondaryLights` splitting, and bumper bay exclusions (Car-Damage P0 #3)
+
+*December 2026, confirmed-static across all `1,480` cars (`759` stock FH4 + `721`
+cached Xbox FH1/FM4) and confirmed-runtime on `ocean` (`-Remote ocean -Damage
+-DamagePanels`).*
+
+### Cause
+
+Auditing all `759` stock player FH4 cars (`757` 4-wheel host-free + `2`
+6-wheelers) at base `872a2f11` exposed three systemic FH4 panel-assignment
+failures:
+
+1. **Unmapped `PrimaryLights` inner bulbs, lenses, and fog lights:**
+   `fh4/materials.py` (`PANELS`) mapped only `headlightl`/`headlightr` and
+   `glasslhl`/`glassrhl` to `headlightL`/`headlightR`, routing every other
+   `PrimaryLights` part (`headlightlbulbs` 566 cars, `headlightrbulbs` 559,
+   `lenslhl` 257, `lensrhl` 253, `foglightl`/`r` 249/242, `glasslfl`/`rfl`
+   216/212, `foglightlbulbs`/`rbulbs` 187/181, `lenslfl`/`rfl` 39/39, plus
+   other sided headlight stems) to `"body"` (`role 38` chassis or front wing
+   `33`/`34`). Across the roster, **`697 / 757` FH4 cars (`~1.20M` LOD 1
+   tris)** routed `PrimaryLights` into `"body"`, causing **`591 / 757`
+   (`78.1%`)** 4-wheel cars to fail single-panel light resolution in
+   `generated_lights.py` (`mixed: retained donor parents`) and leaving inner
+   headlight bulbs/reflectors floating in mid-air whenever `headlightL`/`R`
+   (`50`/`51`) or `bumperFa` (`35`) crushed or detached (confirmed live on
+   `ACU_RSXTypeS_02`).
+2. **Unsided monolithic `"taillight"` section:** `fh4/materials.py` routed all
+   `SecondaryLights` into one `"taillight"` section, which `damage/host.py`
+   assigned by a single global majority vote across `(5, 38, 36)`. Cars with
+   split taillights spanning `trunk` (`5`) + `chassis` (`38`) or `bumperRa`
+   (`36`) + `chassis` (`38`) (`AUD_RS7_13`, `BMW_M4_14`, `ACU_NSX_16`,
+   `FOR_MustangGT390_68`, `FOR_MustangGT_18`, `MCL_P1_13`, `QDA_VTech_77`) were
+   forced onto a single panel, detaching quarter lamps with the trunk or
+   leaving trunk-lid lamps floating in mid-air when the boot opened.
+3. **Stationary bays attached to detachable bumpers:** `fh4/materials.py`
+   excluded `part == "trunkbay"` only for `BumperR`, leaving `BumperF` frunk
+   tubs (`BumperF/trunkbay*`, `92` cars including `LAM_Countach_88`,
+   `BAC_Mono_14`, `ACU_NSX_16`) attached to `bumperFa` (`35`) and `BumperR`
+   storage/engine bays (`BumperR/storagerbay`, `BumperR/enginebay`, `8` cars
+   including `LAM_Countach_88`, `BMW_i8Roadster_19`, `HON_TrophyTruck_15`)
+   attached to `bumperRa` (`36`).
+
+### Derived rules (zero fitted constants, zero per-car exceptions)
+
+- **`fh4/materials.py`:**
+  - Add `headlightlbulbs`, `headlightrbulbs`, `lenslhl`, `lensrhl` to `PANELS`
+    and add `_primary_headlight_section(part, attachment_path)` for all sided
+    `PrimaryLights` headlight stems while keeping LEGO sticker labels
+    (`glassl_label|glassr_label`) on `"body"` and preserving `mesh.py`'s
+    pop-up headlight bone rules (`articulated=True` keeps `root`-bone headlight
+    draws on `"body"` so stationary lamps never ride rotating pods).
+  - Apply `_is_stationary_bay(part, attachment_path)` (`trunkbay`,
+    `storagerbay`, `enginebay`) to both `BumperF` and `BumperR`, routing all
+    `517` stationary bay entries across `511` cars to `"body"`.
+  - **Split lids (`hoodlf`/`hoodrf`, `hoodl`/`hoodr`, `storagelr`/`storagerr`)
+    intentionally kept out of `PANELS`:** Full 759-car census showed
+    `QUA_Regalia_23` / `QUA_RegaliaTypeD_23` (`hoodlf`/`hoodrf`,
+    `boneHoodLF`/`RF`) and `MOR_AeroGT_19` + 6 classics (`hoodl`/`hoodr`) are
+    Z-axis butterfly bonnets while `JEE_WillysMB_45` uses `Hood/hoodl`/`hoodr`
+    for hood latches; `GMC_Vandura_83`, `GMC_Vandura_Stories_83`, and
+    `HUM_H1Alpha_06` use `Trunk/storagelr`/`storagerr` (`boneStorageL`/`R`) for
+    vertically hinged barn doors carrying Vandura's rear glass, while
+    `MCL_F1_93`, `MCL_F1GT_97`, and `BAC_Mono_14` use `Platform/storagelr`/
+    `storagerr` for side lockers/badges. DSF has only single horizontal X-axis
+    `hood` (`4`) and `trunk` (`5`) records, so keeping these out of `PANELS`
+    avoids wrong-axis hinges, detached barn-door glass, and hijacked lockers.
+- **`fh4/parts.py` (`_LightPanelTracker`, bound after `root_lids.bind` and
+  `driver_meshes.sync_root_lids`):**
+  - Splits `SecondaryLights` into `taillight_trunk`, `taillight_bumperR`, and
+    `taillight_body` using Forza skeleton bones (`boneTrunk` / `trunk_bones` ->
+    `taillight_trunk` only when a `"trunk"` section exists, preventing
+    trunkless `MCL_P1_13` from mis-binding) and exact surface-area-weighted
+    strict-Voronoi Euclidean point-to-triangle distance (`damage/uv._closest`,
+    AABB-prefiltered over all assembly triangles with exact winning-point
+    median distance tie-breaking) across atomic lamp assemblies. Component
+    AABBs merge transitively across L/R naming buckets (`_secondary_merge_family`,
+    merging unmirrored bulbs like `AUD_RS7_13` `taillightRBulbs_a` inside
+    `taillightL` while keeping CHMSL, reverse, fog, and center lightbars
+    distinct) and check multi-character suffixes (`rtl`, `ctl`, `cfl`, `crl`,
+    `bctl`, `ltl`, `*bulbs`) before bare single-letter `l`/`r`/`c`. Finest-LOD
+    anchors (including direct `boneTrunk` anchors) propagate to coarse LODs by
+    max 3D AABB intersection volume.
+  - Routes auxiliary `PrimaryLights` (`foglight*`, `glass*fl`, `lens*fl`,
+    unsided `headlight`/`headlightcovers`) by Forza bone (`boneHood`/
+    `hood_bones` -> `hooda`, `boneBumperF*` -> `bumperFa`, `boneRoof` ->
+    `body`) and surface-area-weighted strict Voronoi proximity to `bumperFa`,
+    `headlightL`/`R` (excluded when `has_clips=True` so pop-up pods stay
+    clean), `hooda`, `frontlight_body_N` (ahead of wheelbase midpoint
+    `axle_mid_z` from `hubs`), or `body` (at/behind `axle_mid_z`, e.g.
+    `TG_TrackTor_18` rear work lights,
+    `EXO_ExocetOffRoad_18`/`MER_ProjectEAT_17`/`pol_rzr1000_15` roof bars).
+    Bilateral pipe-joined headlight sticker labels
+    (`LEG_F40_19` `glassL_label_a_LODS0|glassR_label_a_LODS0`) are skipped by
+    `_LightPanelTracker.record` so they stay on `"body"`. `BMW_M4_14`'s
+    misnamed inner headlight `lenslfl`/`lensrfl` (0.1–3 mm from
+    `headlightL`/`R` vs 43 mm from `bumperFa`) route naturally to `headlightL`/
+    `R` with zero special cases.
+- **`damage/host.py` (`section_rule`):**
+  - Map `taillight_trunk` -> `("fixed", (5, 124, 38))`, `taillight_bumperr` ->
+    `("fixed", (36, 38))`, `taillight_body` -> `("fixed", (38,))`, and
+    `frontlight_body*` -> `("fixed", (37, 38))`. Legacy/Xbox `taillight*`
+    rules remain untouched.
+- **`generated_lights.py` (`_rebind_coarse_panel_orphans`,
+  `_split_by_damage_panel`):**
+  - Runs strictly for FH4 (`damage.car.scene is not None`), leaving Xbox
+    unchanged. Rebinds coarse-LOD-only panel orphans (e.g. decimated LOD 3–5
+    CHMSL triangles drifting off `x = 0` onto a side taillight) to the nearest
+    compatible drawn lamp on their own panel, then splits genuine multi-panel
+    FH4 lamp clusters (e.g. inner trunk + outer quarter taillights) into
+    per-panel `Lamp` entries with exact per-panel centroids, areas, and
+    normals, guarded by `<= MAX_LIGHTS` (`31`) and `_coincident_flares` probed
+    after provisional `plan.set_daytime(...)` on copies (so split `HEAD` `0x01`
+    lamps promoted to `HEAD_DAYTIME` `0x1D` cannot collide).
+
+### Verification (`1,480`-car replay, `8`-car paired builds, `ocean` in-game)
+
+- **Full `1,480`-car BEFORE (`872a2f11`) vs AFTER replay on `ocean` (`nice -n 19`):**
+  - **Xbox (`721` cached FH1/FM4 cars):** **`0 / 721` diffs**, `0` errors
+    (byte-identical `DamagePlan`, `LampPlan`, and `generated_lights` outputs).
+  - **FH4 (`759` stock cars: `757` 4-wheel + `2` 6-wheel, `0` errors):**
+    - `generated_lights` `mixed` fallback: **`591 -> 14 / 757`** (`-97.6%`;
+      `clean`: **`144 -> 710`**, `preserved_front`: `24 -> 33`, **`0`
+      `clean -> non-clean` regressions**). All `14` remaining `mixed` cars have
+      a single LOD 1 panel role on their mixed lamp (`11` `body`-mesh front
+      indicators/headlights whose coarse LODs cross fender/wing/chassis seams,
+      `2` `MER_AMGGTR_17`/`MER_AMGGTR_RETAIL_17` coarse-LOD body indicator
+      triangles bundled into the rear indicator, and `1` `KOE_Jesko_20`
+      coarse-LOD reverse lamp crossing `taillight_trunk`/`taillight_bumperR`);
+      none exceed `MAX_LIGHTS = 31` (`max = 19`) or trigger flare collisions.
+    - `PrimaryLights` routed to `"body"` (`role 38`): **`697 -> 4 / 757` cars**
+      (`-99.4%`; **`~1.20M -> 27,252` LOD 1 tris**). All `4` remaining cars
+      are legitimate roof/rear bars (`EXO_ExocetOffRoad_18`,
+      `MER_ProjectEAT_17`, `TG_TrackTor_18`, `pol_rzr1000_15`), plus
+      `LEG_F40_19`'s `14`-tri bilateral `glassL_label|glassR_label` sticker
+      kept intentionally on `"body"`. Auxiliary `PrimaryLights` Voronoi moves
+      out of `body`: `bumperFa` `202` cars (`385,511` LOD 1 tris),
+      `frontlight_body_*` `81` cars (`209,464` tris), `hooda` `14` cars
+      (`41,660` tris), `headlightL`/`R` `16`/`12` cars (`5,112`/`5,384` tris
+      in addition to direct `materials.py` mappings).
+    - `SecondaryLights` splitting: BEFORE had `757 / 757` cars in one global
+      `taillight` section; AFTER splits into `taillight_body` (`617` cars),
+      `taillight_trunk` (`309` cars), and `taillight_bumperR` (`196` cars),
+      with **`333 / 757` cars** cleanly spanning `>= 2` distinct damage panels.
+    - Stationary bays on `bumperFa`/`bumperRa`: **`0` remaining** across all
+      `757` cars (`92` `BumperF` frunk tubs + `8` `BumperR` bays moved off
+      detachable bumpers; `517` entries across `511` cars safely on `body`).
+- **8-car paired `--host-free` builds on `ocean` (`ACU_RSXTypeS_02`,
+  `ACU_NSX_16`, `AUD_RS7_13`, `FOR_MustangGT390_68`, `FOR_MustangGT_18`,
+  `LAM_Countach_88`, plus controls `MAZ_MX5_16`, `BMW_M4_14`):**
+  - All `16 / 16` `.dsfcar` packages pass `dsfcar.validate == []`, `upvh lint`
+    (`0 problem(s)`), `0` `Lights` atlas overlaps, `8 / 8` bit-identical
+    `picture.dds`, and **`32 / 32` (`8 cars x {exterior, full} x {front,
+    rear}`) bit-exact `0 / 255` pixel diff (`max = 0, mean = 0.0000`) under
+    intact `DARK` lit-lamp rendering**.
+  - All `8 / 8` AFTER cars (plus `LEG_F40_19`) resolve
+    `light_generation.reason = None` with symmetric per-panel UPVH type-17
+    parents (`AUD_RS7_13`: `{5: 4, 35: 2, 38: 6, 50: 3, 51: 3}` with zero
+    phantom `role 36` bumper bulbs; `ACU_NSX_16`: `{5: 1, 38: 4, 50: 2, 51: 2}`
+    with symmetric outer taillights + center lightbar on `body` and diffuser
+    reflectors on `bumperR`; `MAZ_MX5_16`: `{35: 2, 36: 2, 38: 7, 50: 1, 51: 1}`
+    with symmetric taillights on `body` and lower reverse lamps on `bumperR`;
+    `BMW_M4_14`: `{5: 4, 38: 5, 50: 3, 51: 3}`; `FOR_MustangGT390_68`:
+    `{35: 2, 36: 4, 50: 1, 51: 1}`; `LAM_Countach_88` preserves pop-up pods
+    `{0: 2}` while routing bumper fogs to `35` and excluding both frunk
+    `trunkbay` and `storagerbay`).
+- **Confirmed-runtime (`-Remote ocean -Damage -DamagePanels`):**
+  - `ACU_RSXTypeS_02` (ID `318`): BEFORE `ocean-20261230-110746` vs AFTER
+    `ocean-20261230-112706` (`stage=finished crashed=False`). In BEFORE,
+    removing panels left the inner chrome/grey headlight bulbs floating behind
+    the missing headlights (`observe-48.png`) and the hatch CHMSL floating in
+    the rear window opening (`observe-58.png`). In AFTER (`observe-38.png`,
+    `observe-48.png`), both headlight bulb assemblies detach completely with
+    `headlightL`/`R` (`50`/`51`) and the hatch CHMSL detaches with `trunk` (`5`).
+  - `FOR_MustangGT390_68` (ID `319`): BEFORE `ocean-20261230-112943-r0` vs AFTER
+    `ocean-20261230-112943` (`stage=finished crashed=False`). In BEFORE,
+    removing panels left the two front grille fog lights floating in front of
+    the radiator after `bumperFa` detached (`observe-40.png`) and left all six
+    red taillight lenses floating on the black rear bulkhead while the detached
+    red rear valance (`bumperRa`) lay empty on the road (`observe-54.png`). In
+    AFTER (`observe-28.png`, `observe-42.png`), the front fog lights detach
+    with `bumperFa` (`35`) and the rear taillights detach cleanly inside the
+    rear valance (`36`), leaving both bays free of floating lamp geometry.
+
+## FH4 active-aero skeleton ancestry and exact license-plate damage-panel binding (Car-Damage P0 #2A)
+
+*December 2026, confirmed-static across all `759` stock player FH4 cars and `5`
+cached Xbox FH1/FM4 controls, plus `9`-car paired `--host-free` `.dsfcar`
+builds (`18 / 18` validated and `upvh lint == 0`).*
+
+### Cause
+
+1. **Active-aero `owner_role` inversions (`fh4_aero.py`):** `fh4_aero.groups`
+   delegated directly to `active_aero._wing_owner` -> `_mount_role`
+   (`MOUNT_TOUCH` vertex proximity), ignoring `_skeleton.gr2` bone ancestry and
+   inverting `owner_role` on **`8 / 45`** rigid FH4 active-aero cars:
+   - `5` `boneTrunk`-rigged active wings wrongly mounted on `chassis (38)`
+     (`AUD_TTS_15`, `KOE_Jesko_20`, `LAM_Urus_12`, `POR_718CaymanGTS_18`,
+     `POR_Cayenne_18`), causing wings to float when `trunk (5)` detached.
+   - `3` `root`-rigged active wings on boned/animated `boneTrunk` cars wrongly
+     mounted on `boot (5)` (`FER_LaFerrari_13`, `WM_LykanHyperSport_16`,
+     `fer_fxxk_16`), causing opening/detaching the engine cover to rip off a
+     chassis-mounted wing.
+2. **Depth-map `"body"` hits overwriting explicit plate locator bones
+   (`plates.py`):** `_locator_depth_and_surface` let a depth-map hit on `"body"`
+   (a `body`-routed bezel, mesh, or tailgate trim behind the plate) overwrite an
+   explicit non-root locator bone (`boneTrunk*` / `trunkSlaveTop` -> `"trunk"`,
+   `boneBumperR*` -> `"bumperRa"`, `boneBumperF*` -> `"bumperFa"`), misrouting
+   `9` `boneTrunk*` rear plates (`FER_F40_87`, `FOR_Bronco_75`,
+   `FOR_HooniganRS200_86`, `HOL_HSVGTSMaloo_16`, `HON_CivicGRC_H4_16`,
+   `LR_RangeRover_70`, `POR_996GT1_98`, `QUA_Regalia_23`,
+   `QUA_RegaliaTypeD_23`) onto `"body"`. Conversely, stationary root-prefixed
+   anchors (`root_boneTrunk` on `ALF_4C_14`) matched `"trunk" in low` in
+   `_bone_section`.
+3. **AABB `_box_dist2` tie-trap on `chassis (38)` (`damage/geometry.py`):**
+   `plate_panel` resolved `kind == "majority"` plates (`body_plate_rear` ->
+   `(36, 5, 38)`) by AABB `_box_dist2` against panel bounding boxes. Because
+   `chassis (38)` spans the full car AABB (`_box_dist2(38) == 0.0`) and precedes
+   `36`/`5` in UPVH order, `role 38` tied and beat `bumperRa (36)` and
+   `trunk (5)` on every rear plate inside the car box.
+
+### Derived rules (zero fitted constants, zero per-car exceptions)
+
+- **`fh4_aero.py` (`prepare`, `_skeleton_mount_role`, `_wing_owner`):**
+  Record `has_trunk_clip` (`Animations/trunk_open.gr2`) in `Fh4AeroPlan`. For
+  non-124 structural owners, inspect `plan.skeleton` ancestry before calling
+  `active_aero._mount_role`:
+  - Any drawn moving wing bone descending from `boneTrunk` (case-insensitive)
+    with a `trunk` section present -> `owner_role = 5` (if donor has role 5,
+    else `38`).
+  - Moving wing bones not descending from `boneTrunk` on a car whose trunk is
+    explicitly boned (`boneTrunk` in `plan.skeleton.bones`) or animated
+    (`has_trunk_clip`) -> `owner_role = 38`.
+  - Un-boned and un-animated trunk -> fall back to `active_aero._mount_role`
+    (`MOUNT_TOUCH`), keeping `POR_918Spyder_14` (`5`), `VW_Corrado_95` (`5`),
+    and trunkless `MCL_P1*` (`38`) unchanged.
+- **`plates.py` (`_bone_section`, `_locator_depth_and_surface`):**
+  Treat `root`-prefixed bones (`root`, `root_boneTrunk`) as `"body"` in
+  `_bone_section`. When backed within `OPENING`, if the depth-map hit is
+  `"body"` and `_bone_section(bone)` maps to a non-body panel section present in
+  the car's sections, keep that bone-proved surface while still snapping depth
+  to the body behind the plate. Specific non-body panel hits (`bumperRa` on
+  `ALF_4C_14`, `MCL_P1*`, `ROS_Q1_10`; `taillight_trunk` on `CHE_Corvette_53`)
+  and absent sections (`FOR_BroncoBJ_75`) are never overwritten.
+- **`damage/geometry.py` (`plate_panel`, `_assigned_panel_tris`,
+  `_field_panel_tris`, `_point_to_tris_d2`):**
+  Replace AABB `_box_dist2` tie-breaking with exact AABB-prefiltered Euclidean
+  point-to-triangle distance (`damage/uv._closest`) averaged over the plate's
+  centre and corners against each candidate panel's placed LOD-1 triangles from
+  `self.car.body` + `self.assignment` (covering `trunk` role 5 and bumpers
+  35/36, which host-free `HostField.tris` omits). Fall back to un-normalized
+  `HostField.tris` only when every candidate panel has triangles (never mixing
+  triangle distance against AABB `0.0`), and to `_box_dist2` when triangle
+  geometry is absent or mocked.
+
+### Verification (`759`-car FH4 + `5`-car Xbox replay and `9`-car paired builds)
+
+- **Full `759`-car FH4 BEFORE (`72acff05`) vs AFTER replay (`ocean`, `nice -n 19`):**
+  - **Rigid FH4 active aero (`45` cars):** exact `8` flips (`5` `38 -> 5`:
+    `AUD_TTS_15`, `KOE_Jesko_20`, `LAM_Urus_12`, `POR_718CaymanGTS_18`,
+    `POR_Cayenne_18`; `3` `5 -> 38`: `FER_LaFerrari_13`,
+    `WM_LykanHyperSport_16`, `fer_fxxk_16`); controls `POR_918Spyder_14` (`5`),
+    `VW_Corrado_95` (`5`), `MCL_P1_13` (`38`), `MCL_P1Owen_13` (`38`) unchanged.
+  - **FH4 plates (`759` cars, `706` with stock locators):** `9` locator-bone
+    reassignments (`body -> trunk`, `38 -> 5`) plus `30` exact triangle-distance
+    reassignments (`23` `38 -> 36`, `7` `38 -> 5`), totalling **`39`** rear
+    plates freed from `chassis (38)` (`23` -> `36`, `16` -> `5`) with **`0`**
+    front-plate regressions and **`0`** fixed-body plate regressions
+    (`AUD_2_SportQuattro_86` stays on `38`: plate `2.96 mm` from `body` vs
+    `65.53 mm` from `trunk`; `DOD_ViperGTSACR_99` stays on `38`; `ALF_4C_14`,
+    `FOR_SVTRaptor_12`, `ACU_RSXTypeS_02` stay on `36`).
+  - **Xbox controls (`5` cars: `fh1/BUG_VeyronSS_11`, `fh1/AUD_R8GT_11`,
+    `fh1/LAM_DiabloSV_97`, `fh1/NIS_370Z_10`, `fm4/POR_Panamera_10`):** **`0`**
+    active-aero or plate regressions (`5 / 5` identical).
+- **9-car paired `--host-free` `.dsfcar` builds (`AUD_TTS_15`,
+  `POR_718CaymanGTS_18`, `FER_LaFerrari_13`, `AUD_2_SportQuattro_86`,
+  `FER_F40_87`, `FOR_Bronco_75`, `ALF_4C_14`, `SHE_Cobra427_65`,
+  `LAM_LP6704SV_10`):** `18 / 18` pass `dsfcar.validate == []` and `upvh lint`
+  (`0 problem(s)`), `9 / 9` bit-identical `picture.dds`, with every active-aero
+  UPVH parent role (`AUD_TTS_15` `38 -> 5`, `POR_718CaymanGTS_18` `38 -> 5`,
+  `FER_LaFerrari_13` `5 -> 38`) and rear-plate `s9` panel role (`FER_F40_87`
+  `38 -> 5`, `FOR_Bronco_75` `38 -> 5`, `SHE_Cobra427_65` `38 -> 5`,
+  `LAM_LP6704SV_10` `38 -> 36`, `AUD_2_SportQuattro_86` `38`, `ALF_4C_14` `36`)
+  verified in the packaged `car.sp`.

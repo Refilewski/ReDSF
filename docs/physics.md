@@ -51,6 +51,13 @@ The wheels follow the path of the front (counter-steer p380) plus what the tyre 
 
 **Kerbs**: the face of a kerb has its own type of surface (29), and the wheel stays on the plane it was on.
 
+## Along a wall (2026-12-30)
+
+From two recorded drives of `wall.play` (433 blows; `rebase/code/wall.py`, GPT's analysis; not checked in our engine yet). The law of the blow is the same in ours, so only what goes into it can differ.
+- **On recordings:** `contact.change` 0x894600 lifts the point by about 0.306 m to the height of the centre of mass and lays the normal of the wall flat. The points lie at both ends of the car (2.5 m behind, 2.1 m ahead), up to three blows a beat, one after the other, most often rear, front, rear. Their turning is +3.4, -8.5 and +1.9 degrees/s (medians), together about -3.2.
+- **Read in the program:** before the blow the game takes min(25 x depth, 1.5) m/s off the speed at the point (0xBF16C0). Ours leaves that out.
+- **Refuted:** the height, the limit of the turning or that missing speed alone do not explain "8 in the game, 5 in ours". 8.5 is one blow, the whole beat is less, so perhaps two different things were compared. First measure ours in the same window.
+
 ## Measured in the game
 
 Challenger, full throttle, almost straight, corrected for slope, medians in m/s²:
@@ -109,3 +116,7 @@ Order and formulas from the shaders in `SfxMisc.fchunk`, values from `moods.lua`
 ## Log format
 
 Records one after another: `{u32 'DSFR', u16 type, u16 agreement, u32 size, u32 step, u64 QPC}`, then data. Types: 1 start (JSON), 2 the player's car (state and controls before and after the step), 3 another car, 4 specification, 5 event, 6 the player's object. Layout: `dsflog.py`. At most 2 GB for a session.
+
+## Bumps of soft ground (2026-12-30)
+
+0x8ABD00 lifts or lowers the point where the ray of a wheel hits, by one octave of the game's noise at half of x and z, times 0.8 and the height of the kind of ground (table at 0xE37564, 0x20 bytes a kind): 0.25 m for kind 2, 0.20 for 3, 8 and 11, 0.15 for 4, 0.10 for 21, 30 and 56, otherwise nothing; never below -0.15 or above 0.4 m. 0x8C2080 takes it off the distance. Ours: `surface_offset` in `vehicle.rs`; held against the running game with 558 contacts, at most 6 mm apart (`check sand`).

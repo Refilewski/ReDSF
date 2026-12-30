@@ -54,6 +54,10 @@ From others (worldlod), used and in agreement with the picture: placing of objec
 
 Confirmed (all 9 cells of the first version read to the last byte; `engine` reads the whole city):
 - **GEPM** (solids): header `{u32 region, u32 0x10, u64 uid}`, then a PDL block as in car collisions. Model `{u32 size, u32 n*0x60, f32 radius, u32 flags}`, solid 0x60: 4×4 matrix, `{u32 0x60, u32 type, 0, 0}`, half sizes. Positions are from the middle of the cell.
+  - **Several solids in one shape: the first one only encloses the others** and is not solid itself (2026-12-30, confirmed on all 33 746 shapes, 239 of them with several). The u32 after the radius is the number of solids; in shapes of one solid it is often another number.
+  - **Type** (its lower byte): 0 a box, **1 a cylinder along its own y: half its height, then its radius**, the third number 0. Confirmed: only so do the enclosing boxes fit. The upper byte is the material.
+- **JNR!** (which thing has which shape; 2026-12-30, confirmed on all cells, no pair without its thing): `{u32 2, u32 end, u32 where the tree begins, u32 pairs, ...}`, a tree of fields, then before `end - 8` the pairs `{u32 place, u32 number of the thing in GEBI}`, then FFFE. Bit 24 of the place: a shape of the cell's own GEPM, otherwise of the common one in GEGR (place + 0x20).
+  38 465 pairs lead to the common shapes; 3881 of them (2048 models) are things that cannot be knocked over: metal ramps, steps, containers, signs over the freeway. Until 2026-12-30 the engine did not know the block and drove through all of them. The running game answers the rays of the wheels with these shapes: `rebase/compare/plays/ramp.play`.
 - **GRTD** (surface): `{u32 size, u32 2000, u32 nodes, u32 rows, f32 min x, y, z, u32 24, 24, f32 21.33, 21.33}`, then u16 nodes and leaves of 64 B.
   - A grid of 24 × 24 fields of 21.33 m. `0x7fff` = empty. Bit `0x8000`: the field is halved, first in x, then in z and so on, children at `i + (v & 0x7fff)` and the next one. Any other value: the number of a leaf.
   - Leaf: byte 16 = size / 64, byte 17 = number of layers (1-6: the road under a flyover and the one on it), from byte 20 the starts of the layers (indices of 8 B).
@@ -62,7 +66,7 @@ Confirmed (all 9 cells of the first version read to the last byte; `engine` read
   - Type 5 road, 21 pavement, 29 face of a kerb, 64 wall of a building (ny = 0.1).
 - GEPM and GRTD complete each other. GEPM alone is not enough: many straight rows of houses have none.
 
-Guess: type 1 in GEPM is a cylinder; names of the other types.
+Guess: names of the other types.
 
 ## Effects: `Media/SfxParticles.fchunk` (read on 2026-12-28)
 
@@ -194,6 +198,9 @@ Confirmed on files, unless marked. The layout of the banks is from driversf-forz
 - **0x108 sets of lanes** (first, count), **0x110 lanes**, 16 bytes: left and right edge in metres to the right of the middle line, +8 kind: 1 cars along the road, 2 against it, 3 people, 0 the rest.
 - Which cars drive where: `../rebase/lib/driversf-forza/research/traffic.md`.
 **Which cars on which road** (AIEX, pairs from the same list; read from `Driver.exe` 0x916510 and 0x77DA40, confirmed on the file, 2026-12-28): 0x118 sets, 0x120 their lists of models; 0x88 edges of lanes, 0x24 each (u16 +4 road, +0x12 group); 0xE8 groups, 12 each (u16 +8 first record); 0x128 records, 0x14 each (byte +0xD + set = range); 0x158 ranges {start, count, total}; 0x160 pairs {model, weight}. Free driving is the set whose list equals the 14 models (21).
+
+**Outline of the roads** (AIEX, read from `Driver.exe` 0x916C30, 0x91F6D0, 0x91F770 and confirmed on the file, 2026-12-30; ours: `Outline` in `roads.rs`): +0x20 least corner (-4900, -5250), +0x30 greatest (3500, 4900), +0x40 list of cells (offset, size), +0x48 24 and +0x49 29 cells of 350 m, 417 of 696 filled. A cell: +0x20 corners, 16 bytes (x, z and the normal there); +0x24 roads, 0x20 bytes (+0 middle and radius, +0x10 edges, +0x14 numbers of related roads, u16, +0x1A its number, 0x8000 | n for a crossing, +0x1C how many edges, +0x1D how many related); +0x29 how many roads. An edge, 8 bytes: flags (0x18: between two roads, passed over), corner a, corner b. The way in is (dz, -dx).
+**Pavements** (AIEX, read from 0x56DCA0 and 0x56E1A0, compared piece by piece at five places, 2026-12-30): 0xA8 pavements (1758, 0x1C bytes): +0 edge in cm, signed, above 0 to the LEFT of the middle line, +4 road, +6 and +8 further edges in list 0x78, +0x0C and +0x0E further links in list 0xB0, +0x10[2] and +0x14[2] links at both ends. 0xB8 (2652, 4 bytes): a pavement and the one it goes on into (0x8000: its far end). A road has at +0x1A its first pavement, at +0x27 how many.
 
 **How a lane leads on** (AIEX; found by Astra, checked by us on the file, in the code and in the running game, 2026-12-28): a road has at +0x0C and +0x0E its first edge for each direction (0 along, 1 against) and at +0x22 and +0x23 how many; so each of the 8014 edges belongs to one road and one direction. An edge has either one direct link (+0x10 & 0x7F = 1; 4199) or one way over a crossing (+0x11 = 1; 3815). **0x90 direct links**, 4 bytes, first at +0x0C of the edge: low 15 bits the next edge, highest bit its direction. **0x98 ways over crossings**, 24 bytes, first at +0x0E: +0x14 the edge it comes from, +0x16 the one it goes to. The file has the two directions in byte +0x13 (bit 0: comes from direction 0, bit 1: goes to direction 1); the game moves these bits to the word +0x0E when it loads the file and writes a number of its own to +0x10, so the bytes +0x0E to +0x13 differ in memory. The engine does not use these links yet.
 
