@@ -191,7 +191,15 @@ impl Traffic {
             c.hold = if c.speed < 0.5 && gap < 6. { c.hold + BEAT } else { 0. }; if c.hold > 9. && who > 1 { a = 1.; } /* nobody waits for ever */ if who == 0 && gap < 1e8 && c.hold > 2.5 && (c.hold % 4.) < BEAT || who == 0 && block == Some(0) && a < -7. && c.speed > 4. { c.horn = true; }
             c.speed = (c.speed + a * BEAT).max(0.); c.brake = a < -0.6 || c.speed < 0.3; c.gas = clamp(a / most, 0., 1.) * 0.6; let go = c.speed * BEAT; let z = c.z; advance(roads, c, go); let (p, t) = place(roads, c, 0.); if !matches!(c.at, Where::Road { .. }) { c.slope *= 1. - (go / 4.).min(1.); } let k = c.slope * if let Where::Road { dir, .. } = c.at { dir } else { 1. }; let t = norm(add(t, right(t), k)); let bend = dot(sub(t, z), right(z)); c.steer += (clamp(-bend / go.max(0.02) * (c.size.front - c.size.rear), -0.6, 0.6) - c.steer) * 0.12; c.spin += go / c.size.wheel; if !stand(c, land, p, t, 2.5) { c.pos = p; }
         }
-        for i in 0..self.cars.len() { for j in 0..i { let (a, b) = self.cars.split_at_mut(i); let (a, b) = (&mut a[j], &mut b[0]); if !a.loose() && !b.loose() || len(sub(a.pos, b.pos)) > 7. { continue; } if let Some(o) = crate::collision::overlap(&a.hull(), &b.hull()) { let n = [o.n[0], 0., o.n[1]]; let v = dot(sub(a.vel(), b.vel()), n); if v < -0.8 { let k = -v / (1. / a.size.mass + 1. / b.size.mass) * 1.1; let at = [o.at[0], a.pos[1], o.at[1]]; let part = b.size.mass / (a.size.mass + b.size.mass); a.hurt(at, n, -v * part, true); b.hurt(at, mulk(n, -1.), -v * (1. - part), true); a.push(at, mulk(n, k)); b.push(at, mulk(n, -k)); } } } }
+        for i in 0..self.cars.len() { for j in 0..i { let (a, b) = self.cars.split_at_mut(i); let (a, b) = (&mut a[j], &mut b[0]); if !a.loose() && !b.loose() || len(sub(a.pos, b.pos)) > 7. { continue; } knock(a, b); } }
+    }
+}
+/// Two cars, one of them at least knocked off its way
+fn knock(a: &mut Other, b: &mut Other) {
+    if let Some(o) = crate::collision::overlap(&a.hull(), &b.hull()) { let n = [o.n[0], 0., o.n[1]]; let v = dot(sub(a.vel(), b.vel()), n); if v < -0.8 { let k = -v / (1. / a.size.mass + 1. / b.size.mass) * 1.1; let at = [o.at[0], a.pos[1], o.at[1]]; let part = b.size.mass / (a.size.mass + b.size.mass); a.hurt(at, n, -v * part, true); b.hurt(at, mulk(n, -1.), -v * (1. - part), true); a.push(at, mulk(n, k)); b.push(at, mulk(n, -k)); }
+        // Whoever slides slowly into another one also stops there, and what stands inside of the other comes out again: until 2026-12-30 cars that were knocked stood up to 1.6 m deep in each other
+        let (n, free) = ([o.n[0], 0., o.n[1]], [&*a, &*b].map(|c| c.loose() && !c.led)); let share = match free { [true, true] => b.size.mass / (a.size.mass + b.size.mass), [true, false] => 1., [false, true] => 0., _ => return };
+        let v = dot(sub(a.vel(), b.vel()), n).min(0.); let out = (o.depth - 0.01).clamp(0., 5. * BEAT); for (c, k) in [(a, share), (b, share - 1.)] { if k != 0. { c.vel = add(c.vel, n, -v * k); c.pos = add(c.pos, n, out * k); } }
     }
 }
 /// How long a car signals before it changes the lane, s
@@ -312,6 +320,13 @@ fn lane_under(roads: &Roads, pos: V3, z: V3) -> Option<(u32, f64, f64, f64)> {
             for _ in 0..900 { v.step(&land, crate::vehicle::Input { gas: 0.6, ..Default::default() }); high = high.max(v.pos[1] - y); if !hull([[-1.49, -7.61], [1.61, -7.61], [1.61, 4.03], [-1.49, 4.03]].to_vec()).is_empty() && overlap(&hull(v.under().iter().map(|p| [p[0], p[2]]).collect()), &hull([[-1.49, -7.61], [1.61, -7.61], [1.61, 4.03], [-1.49, 4.03]].to_vec())).is_some() && !deck.carries(&v.under()) { hit = true; break; } }
             println!("from {from:?} at {speed} m/s: {high:.1} m up, hit {hit}, now {:.1?}", v.pos); assert!(hit != up && (high > 2.) == up, "{from:?}: hit {hit}, {high:.1} m up");
         }
+    }
+    /// Cars that were knocked into each other come apart again, and slowly pushed ones do not slide into each other
+    #[test] fn come_apart() {
+        let size = Size { lo: [-1.06, 0., -2.64], hi: [1.06, 1.4, 2.64], front: 1.4, rear: -1.4, wheel: 0.35, mass: 1500. }; let roads = Roads::default();
+        let car = |id: u64, x: f64, speed: f64| { let (sin, cos, turn) = (1f64, 0f64, 0f64); let mut c = Other { led: false, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], parts: vec![], id, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos: [16., 0., 0.], x: [cos, 0., -sin], y: [0., 1., 0.], z: [sin, 0., cos], speed: 0., steer: 0., spin: 0., brake: false, gas: 0., vel: [speed, 0., speed * 0.3], turn, hold: 0., free: 99., own: 1., horn: false, size }; c.pos = [x, 0., 0.]; c.vel = [speed, 0., 0.]; c };
+        for (far, speed) in [(5.6, 0.7), (5.6, 3.), (3.6, 0.)] { let (mut a, mut b) = (car(2, -far, speed), car(3, 0., 0.)); let mut deep = 0f64;
+            for k in 0..120 { slide(&mut a, &roads, &Street); slide(&mut b, &roads, &Street); knock(&mut a, &mut b); if k > 60 || far > 5. { deep = deep.max(overlap(&a.hull(), &b.hull()).map_or(0., |o| o.depth)); } } assert!(deep < 0.12, "{far} m, {speed} m/s: {deep:.2} m deep"); }
     }
     /// However fast and at whatever angle a car is thrown at a wall, it stays on its side
     #[test] fn stays_out_of_walls() {
