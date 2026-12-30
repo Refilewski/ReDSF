@@ -167,8 +167,10 @@ vec3 carLight(Frame f, CarMaterial m, Skin s, vec3 n, vec3 E, float ao, float di
     float F=.04+.96*pow(1.-ne,5.); vec3 sun=dir*SUN*(90.*F*pow(RL,2600.)+1.2*F*pow(RL,140.));
     if(m.prog==1) return light*s.albedo+(env*min(F*1.35+.03,1.)+sun)*s.back;
     // The colour: half of it fine metal flakes, which mirror the light softly in the colour of the paint, half pigment. Seen flat the flakes get darker, so the shape of the body shows
-    float flakes=.55*s.back; vec3 deep=s.albedo*mix(vec3(1.),s.albedo/max(max(s.albedo.r,max(s.albedo.g,s.albedo.b)),1e-3),.85); F=.05+.95*pow(1.-ne,5.);
-    vec3 metal=deep*flakes*(dir*SUN*(.55*pow(RL,14.)+.5*pow(RL,60.))+.55*about+.45*env)*mix(.55,1.25,ne); return min(light*deep*(1.-F*smoothstep(0.,.3,s.gloss))*(1.-.45*flakes)+metal+(env*F+sun)*s.gloss,24.);
+    // They lie at all angles, so what they show of the surroundings is blurred: a sharp picture in them made grey cars look plated with chrome in the shade (until 2026-12-30, with three quarters of the sun's highlight there as well)
+    vec3 around=(f.mode&LACQUER)==0?env:about.r+about.g+about.b>0.?mix(about,min(env,about*1.5),.2):env*.6; bool dull=(f.mode&LACQUER)!=0; float flakes=(dull?.42:.55)*s.back; vec3 deep=s.albedo*mix(vec3(1.),s.albedo/max(max(s.albedo.r,max(s.albedo.g,s.albedo.b)),1e-3),.85); F=.05+.95*pow(1.-ne,5.);
+    if(dull){ F=.035+.50*pow(1.-ne,5.); env=mix(around,min(env,vec3(4.)),.75); sun*=.6; } // between real lacquer, which shone too much, and satin (.02+.20, half blurred, sun .3), which was too dull (naymapl, 2026-12-30)
+    vec3 metal=deep*flakes*(dir*SUN*(.55*pow(RL,14.)+.5*pow(RL,60.))+.55*about+.45*around)*mix(.55,1.25,ne); return min(light*deep*(1.-F*smoothstep(0.,.3,s.gloss))*(1.-.45*flakes)+metal+(env*F+sun)*s.gloss,24.);
   }
   if(m.prog==0){
     vec3 h=dir*CARSPEC*s.gloss*(pow(RL,1500.)+m.coat.x*pow(RL,m.coat.y)*s.back*s.albedo); float fr=max(.025,pow(1.-ne,m.paint.w)-.5);

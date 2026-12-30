@@ -127,6 +127,7 @@ Anti-aliasing | Anticrénelage | Kantenglättung | Antialiasing | Сглажив
 Auto ({}) | Auto ({}) | Auto ({}) | Auto ({}) | Авто ({}) | Auto ({}) | Auto ({})
 Auto takes what suits the mode and the quality | Auto choisit selon le mode et la qualité | Auto nimmt, was zu Modus und Qualität passt | Auto sceglie in base a modalità e qualità | «Авто» подбирает под режим и качество | Auto elige según el modo y la calidad | Auto dobiera do trybu i jakości
 Frame generation | Génération d'images | Bildgenerierung | Generazione frame | Генерация кадров | Generación de fotogramas | Generowanie klatek
+Off: cars shine like metal in the shade too, as before | Désactivé : les voitures brillent comme du métal même à l'ombre, comme avant | Aus: Autos glänzen auch im Schatten wie Metall, so wie früher | Disattivato: le auto brillano come metallo anche all'ombra, come prima | Выкл.: машины блестят как металл даже в тени, как раньше | Desactivado: los coches brillan como metal incluso a la sombra, como antes | Wył.: auta błyszczą jak metal także w cieniu, tak jak wcześniej
 A made up picture between two real ones, for one more of delay | Une image inventée entre deux vraies, avec une image de retard | Ein erfundenes Bild zwischen zwei echten, dafür ein Bild Verzögerung | Un'immagine creata tra due vere, con un'immagine di ritardo | Придуманный кадр между двумя настоящими ценой кадра задержки | Una imagen inventada entre dos reales, con una más de retraso | Dorobiona klatka między dwiema prawdziwymi, kosztem klatki opóźnienia
 Advanced | Avancé | Erweitert | Avanzate | Дополнительно | Avanzado | Zaawansowane
 Every setting on its own | Chaque réglage séparément | Jede Einstellung einzeln | Ogni impostazione separata | Каждая настройка отдельно | Cada ajuste por separado | Każde ustawienie osobno
@@ -173,6 +174,7 @@ Sharpening | Netteté | Schärfen | Nitidezza | Резкость | Nitidez | Wyo
 Dark frame | Cadre sombre | Dunkler Rahmen | Cornice scura | Тёмная рамка | Marco oscuro | Ciemna ramka
 Volumetric clouds | Nuages volumétriques | Volumetrische Wolken | Nuvole volumetriche | Объёмные облака | Nubes volumétricas | Chmury wolumetryczne
 Finer clouds | Nuages plus fins | Feinere Wolken | Nuvole più dettagliate | Более детальные облака | Nubes más detalladas | Dokładniejsze chmury
+Natural car paint | Peinture naturelle des voitures | Natürlicher Autolack | Vernice naturale delle auto | Естественная краска машин | Pintura natural de los coches | Naturalny lakier aut
 Depth of walls (parallax) | Relief des murs (parallaxe) | Tiefe der Wände (Parallaxe) | Profondità dei muri (parallasse) | Рельеф стен (параллакс) | Relieve de muros (paralaje) | Głębia ścian (paralaksa)
 Textures 4x larger | Textures 4x plus grandes | 4x größere Texturen | Texture 4x più grandi | Текстуры в 4 раза больше | Texturas 4x más grandes | Tekstury 4x większe
 Neural denoiser (FSR) | Débruitage neuronal (FSR) | Neuronaler Entrauscher (FSR) | Riduzione rumore neurale (FSR) | Нейросетевое шумоподавление (FSR) | Reductor de ruido neuronal (FSR) | Odszumianie neuronowe (FSR)

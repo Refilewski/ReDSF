@@ -29,7 +29,7 @@ The user's wish (2026-12-26): "a game that looks as it should in 2026", with rai
 | time of day | `sky.rs` | day, afternoon, golden, sunset, night (moon at 34°). A mood of the game changes it as much as it differs from the clear day |
 | night | `light.comp`, `common.glsl`, `glow.*` | stars, street lamps from the city's objects (`map.rs` `lamps()`) that throw shadows (below), headlights and tail lights (`own()`), lit windows (`room()`): only facade tiles that have real glass, 545 of 1024, chosen in `relief.rs` |
 | windows | `room()` in `common.glsl` | rooms behind the glass, with walls, lamps, furniture and people; from afar an even colour |
-| paint, road | `surface.glsl` | flakes and clear coat, chrome; used asphalt (`road()`: darker places, oil, cracks), dry |
+| paint, road | `surface.glsl` | flakes and clear coat ("Natural car paint" below), chrome; used asphalt (`road()`: darker places, oil, cracks), dry |
 | lamps in the air | `shaft.comp` | at night street lamps light up the haze and the rain |
 | rain | `rain.rs`, `rain.*`, `wet()` in `light.comp` | drops, a film of water under the open sky, puddles where the ground is flat and low, streaks of lamps. In slow motion of a film the drops and flakes get shorter with the pace (`slow`) |
 | storm | `Storm` in `render.rs`, `bolt()` | lightning with a direction and strength, wind, higher waves |
@@ -152,6 +152,8 @@ The error is against the true frame of the same moment, 1600x900, TAA. FSR is th
   0.8.2 is no faster than 0.7.1 with the same model. Optimized models make their weights at the first use (about 7 s; sometimes the helper ends and the second start works). With the user's own look settings small and small optimized differ by 0.8.
 - Version 0.8.2 is **in `nr/` since 2026-12-27** (the user's word), with the optimized small model. Sources, 588 MB, ask before downloading again: OptiScaler-0.8.2-opennr.zip (github.com/MatheusFerreiraS/OpenNR-OptiScaler, GPL-3.0) and, from huggingface.co/datasets/zmodelerlover/amd-nr, mochizuki-0.8.2-opennr.zip (MIT), and only for lmxxf native-game-tiled-assets.zip and lmxxf-weights-small-1.zip. The weights are made from NVIDIA's models: never into the repository or a release.
 - A copy of `nr/` for tests must not lie in the folder `TEMP` points to: OpenNR then takes the helper for a part of itself and does nothing.
+
+**Natural car paint** (2026-12-30, naymapl: grey, silver and the orange car look plated with chrome in the shade): two causes, both ours. `light.comp` gave paint three quarters of the sun's highlight in full shadow, and the metal flakes showed the sharp mirror picture. Now the highlight follows the shadow and the flakes show the light around, with a fifth of the mirror. Later that day in two steps by the user's eye: "should be more matte and reflect less" (the clear coat 2 to 22 % instead of 5 to 100, half of it blurred, the sun's glint 0.3, the flakes half), then "too matte, something in the middle", which is what stands now: 3.5 to 53.5 %, a quarter blurred, glint 0.6, flakes 0.42 instead of 0.55. Nine pictures of cars in sun and shade looked at; windows and chrome trim as before. Switch `lacquer` (Graphics, no matter of the level, on by itself); off is the picture as before (58 to 61 dB, as far apart as two runs). Seen beside the old one on six cars at three places; Original unchanged.
 
 **Parallax of the walls** (`city.frag` `wall()`, `relief.rs`): a ray through the height map, 22 cm deep, with its own shadow. A switch of its own since 2026-12-27 (`relief=0`, "Depth of walls" under every effect).
 

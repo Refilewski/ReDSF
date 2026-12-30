@@ -51,7 +51,7 @@ layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   // sunX, sunY: to the right and up as the sun sees it, sunZ: towards it, times and plus what makes the depth in its maps; sunAt: middle and half of the width of the two maps, near and far; sunMaps: the city, near and far, the cars the same (shadow.rs)
   // sunDir: where the sun is; the rest only for the original look: what the windows reflect (six sides of a cube in a row), how much each pane differs, spots on the ground, how far shadows are thrown from [m]
 };
-const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256, RAIN=512, STORM=1024, SNOW=2048, MAPS=4096, THRIFTY=8192, STEADY=16384; // mode, the same in render.rs
+const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256, RAIN=512, STORM=1024, SNOW=2048, MAPS=4096, THRIFTY=8192, STEADY=16384, LACQUER=32768; // mode, the same in render.rs
 
 #define CLOSED ((f.mode&(RAIN|SNOW))!=0) // clouds from one end of the sky to the other
 #define THRIFT ((f.mode&THRIFTY)!=0) // weak cards: half of the rays, simpler reflections, fewer steps
