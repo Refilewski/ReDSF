@@ -22,7 +22,7 @@ extern "C" {
     fn mt_bind(p: Obj); fn mt_push(v: *const c_void, n: usize); fn mt_dispatch(x: u32, y: u32, z: u32); fn mt_pass(colours: *const Obj, clear: *const bool, n: i32, depth: Obj, far: bool); fn mt_pass_end();
     fn mt_draw(first: u32, points: u32, times: u32); fn mt_draw_indexed(index: Obj, at: u64, count: u32, first: u32, base: u32); fn mt_draw_list(index: Obj, at: u64, list: Obj, from: u64, n: u32, stride: u32);
     fn mt_copy(from: Obj, a: u64, to: Obj, b: u64, n: u64); fn mt_fill_picture(from: Obj, at: u64, to: Obj, level: u32, x: u32, y: u32, w: u32, h: u32, d: u32); fn mt_pixel(p: Obj) -> i32; fn mt_read(from: Obj, to: Obj); fn mt_shrink(p: Obj); fn mt_stretch(from: Obj, part: *const f32, to: Obj) -> bool;
-    fn mt_show(layer: Obj, from: Obj, w: u32, h: u32, wait: bool, more: bool) -> bool;
+    fn mt_stood(longest: *mut f64) -> u32; fn mt_show(layer: Obj, from: Obj, w: u32, h: u32, wait: bool, more: bool) -> bool;
     fn mt_shapes(s: *const RawShape, n: i32, quick: bool, size: *mut u64, work: *mut u64); fn mt_stands(list: Obj, at: u64, n: i32, kinds: *const Obj, k: i32, size: *mut u64, work: *mut u64); fn mt_build(size: u64, work: Obj, at: u64) -> Obj; fn mt_world(a: Obj); fn mt_measure(a: Obj, to: Obj, at: u64); fn mt_press(a: Obj, size: u64) -> Obj;
     fn mt_fx_larger(w: u32, h: u32, to_w: u32, to_h: u32, colour: i32, depth: i32, motion: i32, out: i32) -> Obj; fn mt_fx_larger_go(p: Obj, v: *const View); fn mt_fx_between(larger: Obj, w: u32, h: u32, to_w: u32, to_h: u32, colour: i32, depth: i32, motion: i32) -> Obj; fn mt_fx_between_go(p: Obj, v: *const View);
 }
@@ -112,6 +112,8 @@ impl Gpu {
     /// There are no headsets for a Mac
     pub fn root(&self) -> (VkInstance, VkPhysicalDevice, u32) { Default::default() }
     pub fn over(&self, _: &Image, _: VkImage) {}
+    /// Since the last question: how many pictures stood much longer on the screen than usual, and the longest in ms
+    pub fn stood(&self) -> (u32, f64) { let mut l = 0.; let n = unsafe { mt_stood(&mut l) }; (n, l) }
     /// How long the parts of a finished frame took on the graphics card, in ms
     pub fn times(&self) -> Vec<(&'static str, f64)> { self.lock().times.clone() }
     /// Everything since the last mark counts as `name`

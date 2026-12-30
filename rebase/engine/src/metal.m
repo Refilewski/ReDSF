@@ -1,3 +1,4 @@
+#import <os/lock.h>
 #import <simd/simd.h>
 // The part of metal.rs that talks to Apple's frameworks: Metal, MetalFX and the layer of the window. Plain C functions, called from one thread.
 // Nothing is tracked by Metal itself: resources are found by address, so every encoder waits for one fence and passes it on, and inside a compute encoder
@@ -181,11 +182,15 @@ bool mt_stretch(void *from, const float *part, void *to) { @autoreleasepool {
 } }
 
 // ---- the window
+/// How evenly the screen really showed the pictures: how many stood much longer than usual, and the longest, in ms. Counted by the system's own times, which the processor's do not tell
+static os_unfair_lock evenly = OS_UNFAIR_LOCK_INIT; static double shown_, usual_, longest_; static uint32_t stood_;
+static void stood(double at) { os_unfair_lock_lock(&evenly); double d = at - shown_; if (at > 0) { if (shown_ > 0 && d > 0 && d < 1) { if (usual_ > 0 && d > usual_ * 1.6) { stood_++; longest_ = MAX(longest_, d); } usual_ = usual_ > 0 ? usual_ + (MIN(d, usual_ * 2) - usual_) * 0.05 : d; } shown_ = at; } os_unfair_lock_unlock(&evenly); }
+uint32_t mt_stood(double *longest) { os_unfair_lock_lock(&evenly); uint32_t n = stood_; *longest = longest_ * 1e3; stood_ = 0; longest_ = 0; os_unfair_lock_unlock(&evenly); return n; }
 /// Shows the picture with everything that is written so far. false: the window has no room for one now
 bool mt_show(void *layer, void *from, uint32_t w, uint32_t h, bool wait, bool more) { @autoreleasepool {
     CAMetalLayer *l = obj(layer); if (l.device != D) { l.device = D; l.pixelFormat = MTLPixelFormatBGRA8Unorm; l.framebufferOnly = YES; l.opaque = YES; l.allowsNextDrawableTimeout = YES; CGColorSpaceRef s = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); l.colorspace = s; CGColorSpaceRelease(s); }
     if (l.displaySyncEnabled != wait) l.displaySyncEnabled = wait; if (l.maximumDrawableCount != 3) l.maximumDrawableCount = 3; (void)more; if (l.drawableSize.width != w || l.drawableSize.height != h) l.drawableSize = CGSizeMake(w, h);
-    id<CAMetalDrawable> d = [l nextDrawable]; if (!d) return false; id<MTLTexture> t = obj(from); float all[4] = {0, 0, t.width, t.height}; if (!stretch(t, all, d.texture)) return false; [C presentDrawable:d]; return true;
+    id<CAMetalDrawable> d = [l nextDrawable]; if (!d) return false; id<MTLTexture> t = obj(from); float all[4] = {0, 0, t.width, t.height}; if (!stretch(t, all, d.texture)) return false; [d addPresentedHandler:^(id<MTLDrawable> q) { stood(q.presentedTime); }]; [C presentDrawable:d]; return true;
 } }
 
 // ---- ray tracing
