@@ -784,6 +784,7 @@ skill game+0x6ec
 0x866320 random.unit ; 0 to 1, a state of 17 words
 0x8D11C0 vehicle.setDamage? ; never above 1, or above the car's own limit at +0xc0 when bit 2 of +0xec is set; kind 3 passes it to the physics
 # GPT 2026-12-29 after xob0t's notes, read in our database, not measured
+0x7C4B10 shift.tellLevel ; tells the scripts which height was reached: zap.CallbackOnZapLevelReached(level, player)
 0x7C3390 shift.canTake ; may this car be taken: state, distance, damage below 1
 0x7BBC30 shift.isExcluded
 0x7BBC60 shift.isAllowed ; asked only when a mission limits the cars

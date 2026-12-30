@@ -145,7 +145,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 | Moods | 19 | all 19; outside the story only by hand |
 
 - [ ] An engine for the original missions (`rebase/missions/`; mission 1 runs to its end on stand-ins)
-- [ ] Mission 2 stops at `targetstyles.lua:1001`, the marker on the chased car: why was not looked into
+- [ ] Mission 2 runs to 127.5 s and stops at `world.lua:311`, a radius that is missing (`missions.md`)
 - [ ] Which version of a script the game loads when two packages hold different ones (13 of 92 paths, among them both first missions): look in the running game when a mission starts (`LUA-REVIEW.md`)
 - [ ] The order that costs least: dares (80, in free driving, small goals), then activities, challenges, the story. **How the game judges every kind of dare and pays activities was read on 2026-12-29** (`missions.md`, "Dares and activities"): ready to be built, first those that ours can count already (jump, drift, speed, near misses, distance)
 - [ ] The flashes of the minimap's frame (`minimap_flash_*`): in the game's scripts only the mission "Exposition takedown the getaway" (`iMinimap_flash` 2) and, for 4 s, the start of a chapter before Takedown is unlocked (4, until the map is unfolded) switch them on; an ordinary chase does not
@@ -222,6 +222,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 # Part 3: the project
 
+- [x] **Release 0.1.6** published on 2026-12-30 as the latest, all four systems, from 6182c03 (run 52767021789; Windows x64 built here): people, blows, ramps, Shift, "Beyond the original". Not tried on Linux, ARM64 or an NVIDIA card. Not announced in `#announcements`
 - [x] **Release 0.1.5** published on 2026-12-29 as the latest, all four systems (run 52618064364 from bd6740a; Windows x64 built here from the commit after it, which only changes the build script and documents): horn and sirens, hints, glass, people, props and films in cutscenes, scripts of mods. `rust shift` still fails, `kerb` is still worse than its saved numbers
 - [x] **Release 0.1.4** published on 2026-12-29 as the latest, from ce81a0e, all four systems (run 52554117850): updater, guard against the crash at night (not proven), film engine. `rust shift` still fails, named in the notes. The shaders are no longer compiled on a Mac but on Windows with the Vulkan SDK (the user). The README has players first, developers below (the user). Not announced in `#announcements`
 - [x] **Release 0.1.3** published on 2026-12-29 as the latest, from 49c8509, all four systems (run 52489872222): pull request 4 written anew, cars of mods, repair for GeForce (not proven). `rust shift` still fails, named in the notes. Not announced in `#announcements`

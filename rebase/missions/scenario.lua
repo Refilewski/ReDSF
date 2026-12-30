@@ -22,7 +22,7 @@ for _ = 1, seconds * 120 do
   if name and name ~= mission then
     mission, started = name, (started or 0) + 1
     world.say("== MISSION:", name, "(progress " .. tostring(pot) .. ")")
-    if started == 2 then break end -- the target was reached: the game went on to the next mission by itself
+    if started == 2 and arg[3] ~= "mission2" then break end -- the target was reached: the game went on to the next mission by itself
   end
   if next(failed) then break end
 end

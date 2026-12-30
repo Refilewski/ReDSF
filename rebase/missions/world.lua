@@ -343,6 +343,8 @@ end
 local zapLevel = 1
 lib("zapcontroller").zapFromIntoVehicle = function(localID, level, gv, force, returnMode)
   world.after(force and 0 or 0.5, function()
+    -- The game reports the level it has reached (0x7C4B10, zap.CallbackOnZapLevelReached). Only its part for the light trails is done here, with the condition of zapcore.lua: the whole call needs the camera
+    if level == 0 or level == 1 or (zapLevel == 1 and level == 3) then vehicleManager.lightTrailCallback(level) end
     zapLevel = level
     if level ~= 0 then return end
     world.say("PLAYER gets into car", tostring(gv.uid))

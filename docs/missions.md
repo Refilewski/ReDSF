@@ -34,7 +34,8 @@ The scripts go all the way from a new save to the end of the first mission ("Exp
 | drives the wrong way | not finished | 150 s (limit) |
 
 So the game's scripts decide, not the stand-ins. The whole simulation takes less than a second.
-Mission 2 starts but stops after a few frames (`targetstyles.lua:1001`, the marker on the chased car). Not looked into.
+Mission 2 (`lua32.exe host.lua 150 drives mission2`) runs from 63.1 to 127.5 s since 2026-12-30 and stops at `world.lua:311`: `withinSweptRadius` gets no radius from `goals.lua:521`. The game's own (0x650190) takes 0 for a missing number, compares with `<` (ours `<=`) and always returns the squared distance too (read in the program). Not built in yet.
+Before, it stopped at `targetstyles.lua:1001`: nobody told the scripts which height of Shift was reached (0x7C4B10), so `lightTrailZapState` stayed `false`. Found by a second AI (the user's ChatGPT), read and run again here.
 
 ## How many engine functions have to be written
 

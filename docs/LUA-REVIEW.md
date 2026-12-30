@@ -11,7 +11,7 @@
 | Do equal instructions hide other differences? | No: parameters, `...`, upvalues and the nesting agree in every function, and all constants bit by bit |
 | Scripts without names and lines | The list of instructions stopped with an error; repaired. The game has no such script |
 | Which version does the game load when two packages are active? | **Not checked**: needs a mission started in the game |
-| Why does mission 2 stop at `targetstyles.lua:1001`? | **Not checked** |
+| Why does mission 2 stop at `targetstyles.lua:1001`? | Answered on 2026-12-30: the scripts were never told the height of Shift (`missions.md`) |
 
 The questions as Astra asked them:
 
@@ -34,7 +34,6 @@ The local run of `python missions/luaread.py --check` found 9,996 matches out of
 | Can the reader produce an annotated listing for every unresolved function, including chunks without source line or upvalue names? | Try a local Lua fixture with debug metadata stripped. Check whether `listing()` can index `p.lines[i]` or `p.ups[b]` safely, and whether instruction offsets and register numbers suffice when names are missing. |
 | Can the compiler check distinguish all float32 constants by bit pattern? | Check whether the parser preserves their raw bytes. Test synthetic chunks with positive and negative zero and distinct NaN encodings, then compare the constants using raw bytes as well as `repr`. |
 | Can matching instructions and constants hide differences in function metadata? | Compare parameter count, vararg flags, upvalue count, and nested prototype structure separately. Check whether flattening the tree by traversal order can pair the wrong functions when the topology changes. |
-| Does the mission harness stop at the second mission’s marker because a native stand-in returns the wrong value or because a prerequisite was never initialized? | Reproduce the stop at `targetstyles.lua:1001`. Record the first unexpected value and trace it back to its producer. Run the existing first-mission controls after changing any stand-in. |
 
 ## Locations reported by the local check
 
