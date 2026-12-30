@@ -56,7 +56,7 @@ impl Game {
     /// Back into the own car. A wreck, or a car on its roof, is whole again
     pub fn home(&mut self) -> Res<()> {
         let Some(mut a) = self.above.take() else { return Ok(()) }; if a.shift.stage == Stage::Down { self.above = Some(a); return Ok(()); } self.above = Some(a); let from = self.seen_now(); a = self.above.take().unwrap();
-        if self.damage.total >= 1. || self.car.y[1] < 0.4 { self.flip(); } let car = self.car.pos; a.shift.down(from, car); let far = self.traffic.hub.is_none_or(|h| len(sub(h, car)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.above = Some(a); self.unhurt = 1.; self.look = Default::default(); if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } Ok(())
+        if self.damage.total >= 1. || self.car.y[1] < 0.4 { self.flip(); } let car = self.car.pos; a.shift.down(from, car); let far = self.traffic.hub.is_none_or(|h| len(sub(h, car)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.above = Some(a); self.unhurt = 1.; self.look.reset(); if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } Ok(())
     }
     /// Ends it at once, without a flight: before something else begins that moves the car or the camera
     pub fn ashore(&mut self) { if self.above.take().is_some() { self.screen.roll = 0.; let far = self.traffic.hub.is_none_or(|h| len(sub(h, self.car.pos)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.restart(); } }

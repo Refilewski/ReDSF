@@ -210,6 +210,8 @@ impl Look {
     pub fn narrow(&self) -> f64 { 1. - 0.4 * mix(self.near[0], self.near[1], clamp(self.owed / CAM_STEP, 0., 1.)) }
     /// The end of the last step, not a moment between two of them; for tests
     pub fn arrive(&mut self) { (self.yaw[0], self.near[0]) = (self.yaw[1], self.near[1]); }
+    /// Straight ahead again: another place, the menu, Shift. What the player has chosen stays (`free` was lost here in 0.1.6, so the free mouse never worked in the window: the program begins in the menu)
+    pub fn reset(&mut self) { *self = Look { free: self.free, ..Default::default() }; }
     pub fn set(&mut self, yaw: f64) { *self = Look { free: self.free, yaw: [yaw; 2], back: yaw.abs() > 3., ..Default::default() }; }
     /// Stick: right and up above 0. aside: how far the camera already looks beside the front of the car. True: the picture jumps
     pub fn step(&mut self, way: Way, stick: [f64; 2], button: bool, aside: f64, c: &Vehicle, dt: f64) -> bool {
@@ -338,7 +340,7 @@ fn fov(c: &Vehicle, x: f64) -> f64 {
         }
         let mut l = Look { free: true, ..Default::default() }; let go = |l: &mut Look, stick, n| for _ in 0..n { l.step(Way::Behind, stick, false, 0., &v, DT); }; go(&mut l, [0.; 2], 1); assert!(l.free); l.moved(0., 9e3, 0.5); assert_eq!(l.hand[1], HIGHEST); l.moved(0., -9e3, 0.5); assert_eq!(l.hand[1], LOWEST);
         l.moved(300., 0., 0.5); go(&mut l, [0.; 2], 9); assert!(l.over() < -0.19); go(&mut l, [1., 0.], 90); assert!((l.yaw() + PI / 2.).abs() < 0.01 && l.over().abs() < 1e-3, "a stick takes the camera from the mouse: {} {}", l.yaw(), l.over());
-        l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert!(l.over() > 0.1); l.free = false; go(&mut l, [0.; 2], 1); assert_eq!(l.over(), 0.); l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert_eq!(l.over(), 0.);
+        l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert!(l.over() > 0.1); l.reset(); assert!(l.free && l.over() == 0., "the menu switches the free mouse off"); go(&mut l, [0.; 2], 1); l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert!(l.over() > 0.1); l.free = false; go(&mut l, [0.; 2], 1); assert_eq!(l.over(), 0.); l.moved(0., 99., 0.5); go(&mut l, [0.; 2], 3); assert_eq!(l.over(), 0.);
     }
     struct NoLand; use crate::collision::*; impl Land for NoLand { fn ground(&self, _: f64, _: f64, _: f64) -> Option<Surface> { Some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
 }

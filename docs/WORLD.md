@@ -278,7 +278,7 @@ Things that the game of 2011 does not do and that somebody has made well (`beyon
 
 | Name | What it does | What the original does |
 |---|---|---|
-| `free-mouse` (pull request 7) | the mouse moves the camera up and down too (-0.2 to 0.8 rad), a quick move does not jump | only to the sides, measured (`CONTROLS.md`) |
+| `free-mouse` (pull request 7) | the mouse moves the camera up and down too (-0.2 to 0.8 rad), a quick move does not jump. In 0.1.6 the menu, another place and Shift switched it off without a word (`Look` was made anew); since 2026-12-30 `Look::reset` keeps it | only to the sides, measured (`CONTROLS.md`) |
 | `clear-panel` (6) | the panel of a film token says "Unlock a movie challenge" until the tenth, in French, Spanish and Polish | says in these three that it is open already |
 | `sunny-start` (3) | the window begins 40 m further down the street, "Back to start" too | not a thing of the original; without it the first place of the list. Until 2026-12-30 this was always on |
 | `heavy-things` (3) | things on the street take speed: a bollard 3 km/h, a lamp post 5 to 10 | none, measured (`compare/things.py`) |
