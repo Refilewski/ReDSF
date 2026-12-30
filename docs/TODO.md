@@ -42,7 +42,7 @@ Otherwise nothing half done. The new README and everything measured again went o
 
 ## 1.1 Mistakes against the original
 
-- [x] **Bug: the program crashed when switched to night** (GitHub issue 5, Radeon RX 6800S): the reporter wrote on 2026-12-30 that it works in 0.1.4 and 0.1.5. So the guard of 0.1.4 (a shader read data ahead) was enough. The issue is still open on GitHub
+- [x] **Bug: the program crashed when switched to night** (GitHub issue 5, Radeon RX 6800S): the reporter wrote on 2026-12-30 that it works in 0.1.4 and 0.1.5. So the guard of 0.1.4 (a shader read data ahead) was enough. The issue was closed on 2026-12-30
 - [~] **Bug: macOS, changing to full screen stops the program** (two reports in `#reports`, 0.1.3 on 2026-12-29, built by the player): PANIC in winit 0.30.13, `window_delegate.rs:1391`, from `set_fullscreen` (`win.rs`, `switch`). Likely repaired by naymapl (pull request 7, 2026-12-30): macOS lists modes that it refuses to set, only usable ones are offered now. Seen to work on their Mac, not tried here; ask the two reporters after the next release
 - [ ] **Sign of a film token: its inside** (measured 2026-12-30): half clear with splashes of paint, smears and specks in the original, flat black and white in ours. Find the shader of the material of 0x2D48F77060211210 first (`WORLD.md`, "Signs and panel"; pictures `compare/out/token-original-*.png`). Also compare the size (half its width 0.74 m) and whether it fades in the distance
 - [ ] **Shift: what is left** (2026-12-30, after the flight past houses was repaired, `compare.md`, "Shift"): the game lowers the eye under decks and bridges (rays, 0x7B56C0), ours does not; Shift from a car that stands far from every road (a park) and climbing down over a house were not measured
