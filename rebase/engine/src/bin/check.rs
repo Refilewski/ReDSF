@@ -853,5 +853,10 @@ fn crowd(game: &std::path::Path) -> Res {
     for (k, (n, pairs, on, peak, moved)) in totals.iter().enumerate() {
         println!("{} sites {}s: {n} people {pairs} pairs <0.6m, {on} on pavement, max {peak}/10m, {moved} displaced >10m", sites.len(), k*60);
     }
-    Ok(alike && sites.len() > 1 && totals.iter().all(|t| t.2 > 0 && t.1 == 0) && totals[1].4 > 0)
+    // Nobody trembles: steps that go against the one before, at 30 pictures a second (0.1.6: 3.6 of 100, people who made way for each other went back at once)
+    let (mut steps, mut back) = (0usize, 0usize); for me in sites.values().step_by(4) {
+        c.fill(&r, &world, *me); let mut last: std::collections::HashMap<u64, (V3, V3)> = Default::default();
+        for _ in 0..450 { c.step(&r, &world, *me, &[], &|_| false, 1. / 30.); last = c.all.iter().map(|w| { let (at, was) = last.get(&w.id).copied().unwrap_or((w.pos, [0.; 3])); let d = sub(w.pos, at); let d = [d[0], 0., d[2]]; steps += 1; back += (len(d) > 0.008 && len(was) > 0.008 && dot(d, was) < 0.) as usize; (w.id, (w.pos, d)) }).collect(); }
+    } let tremble = back as f64 * 100. / steps.max(1) as f64; println!("people going to and fro: {back} of {steps} steps, {tremble:.2} %");
+    Ok(alike && sites.len() > 1 && totals.iter().all(|t| t.2 > 0 && t.1 == 0) && totals[1].4 > 0 && steps > 10000 && tremble < 0.3)
 }
