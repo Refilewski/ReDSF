@@ -23,5 +23,5 @@ pub mod clouds; pub mod guard; pub mod script; pub mod mods; pub mod safe; pub m
 pub mod city; pub mod cull;
 pub mod carmodel;
 pub mod smoke; pub mod effects; pub mod debris; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod police; pub mod pilot; pub mod people; pub mod moves; pub mod props; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;
-pub mod hud; pub mod beyond; pub mod iris; pub mod progress; pub mod discord; pub mod telemetry; pub mod update;
+pub mod hud; pub mod beyond; pub mod iris; pub mod progress; pub mod discord; pub mod telemetry; pub mod update; pub mod drivers;
 pub mod take; pub mod film; pub mod cast; pub mod recipe; pub mod cutscene; pub mod follow;

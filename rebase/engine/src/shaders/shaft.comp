@@ -15,8 +15,8 @@ vec3 beam(vec3 at, vec3 z, vec3 d, float most, float u, bool own){
   return vec3(1.,.95,.86)*(e*way*(b-a)*(D*D+s*s)/D*exp(-t*.012));
 }
 vec3 beams_(vec3 d, float far, ivec2 h){
-  float most=min(far,120.); vec4 e=dots(f,h,21u); vec3 z=normalize(vec3(f.carFwd.x,f.carGo.w,f.carFwd.y)), c=vec3(0.); if(distance(f.carAt.xyz,f.eye)<120.) c+=beam(f.carAt.xyz+z*(f.carFwd.z+.05),z,d,most,e.x,true)*1.25;
-  for(uint i=0u;i<f.othersN;i++){ uint k=i*8u; vec3 q=vec3(word(f.others,k+4u),word(f.others,k+5u),word(f.others,k+6u)); c+=beam(vec3(word(f.others,k),word(f.others,k+1u),word(f.others,k+2u))+q*(word(f.others,k+3u)+.05),q,d,most,fract(e.y+float(i)*.618),false); }
+  float most=min(far,120.); vec4 e=dots(f,h,21u); vec3 z=normalize(vec3(f.carFwd.x,f.carGo.w,f.carFwd.y)), c=vec3(0.); if(f.carLamp.w>=0.&&distance(f.carAt.xyz,f.eye)<120.){ if(f.carLamp.w>0.){ vec3 x=normalize(vec3(z.z,0.,-z.x)), o=f.carLamp.xyz+z*.05; c+=(beam(o+x*f.carLamp.w,z,d,most,e.x,true)+beam(o-x*f.carLamp.w,z,d,most,fract(e.x+.5),true))*.625; } else c+=beam(f.carAt.xyz+z*(f.carFwd.z+.05),z,d,most,e.x,true)*1.25; } // one beam from each headlight
+  for(uint i=0u;i<f.othersN;i++){ uint k=i*9u; vec3 q=vec3(word(f.others,k+4u),word(f.others,k+5u),word(f.others,k+6u)), o=vec3(word(f.others,k),word(f.others,k+1u),word(f.others,k+2u))+q*(word(f.others,k+3u)+.05), x=normalize(vec3(q.z,0.,-q.x))*word(f.others,k+8u); float u=fract(e.y+float(i)*.618); c+=(beam(o+x,q,d,most,u,false)+beam(o-x,q,d,most,fract(u+.5),false))*.5; }
   return min(c*f.night*.55*(CLOSED?1.5:1.)*min(sqrt(max(f.fog,1.)),4.),3.);
 }
 void main(){

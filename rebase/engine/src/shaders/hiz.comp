@@ -4,10 +4,35 @@
 // The depth of what is drawn so far, smaller and smaller: every pixel keeps the farthest of the ones it stands for. For cull.comp
 layout(local_size_x=8,local_size_y=8) in;
 layout(set=0,binding=2,r32f) uniform readonly image2D before[];
-layout(push_constant,scalar) uniform Push { uint src, to, first; }; // first: from the depth itself, 4x4 pixels into one; else from the level before (a place for writing), 2x2
+layout(push_constant,scalar) uniform Push { uint src, first, levels, dst[4]; };
+shared float tile[64];
+float least(vec4 a){ return min(min(a.x,a.y),min(a.z,a.w)); }
 void main(){
-  ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,imageSize(img2[to])))) return; float d=1.; // 1: nothing there to be behind
-  if(first!=0){ ivec2 n=textureSize(tex2[src],0); for(int i=0;i<16;i++){ ivec2 c=p*4+ivec2(i&3,i>>2); if(all(lessThan(c,n))) d=min(d,texelFetch(tex2[src],c,0).r); } }
-  else { ivec2 n=imageSize(img2[src])-1; for(int i=0;i<4;i++) d=min(d,imageLoad(before[src],min(p*2+ivec2(i&1,i>>1),n)).r); }
-  imageStore(img2[to],p,vec4(d));
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy), size=imageSize(img2[dst[0]]);
+  uint j=gl_LocalInvocationIndex; float d=1.; // padding is neutral for the minimum, even on a 1 by N level
+  bool inside=all(lessThan(p,size));
+  if(inside){
+    if(first!=0){
+      ivec2 n=textureSize(tex2[src],0);
+      // Four gathers cover a 4 by 4 square. POINT clamps partial squares at the right and bottom.
+      if(all(lessThan(p*4,n))) for(int i=0;i<4;i++){
+        vec2 q=vec2(p*4+ivec2(i&1,i>>1)*2+1)/vec2(n);
+        d=min(d,least(textureGather(TEX(src,POINT),q)));
+      }
+    } else {
+      ivec2 n=imageSize(img2[src])-1;
+      for(int i=0;i<4;i++) d=min(d,imageLoad(before[src],min(p*2+ivec2(i&1,i>>1),n)).r);
+    }
+    imageStore(img2[dst[0]],p,vec4(d));
+  }
+  tile[j]=d;
+  for(uint level=1u;level<levels;level++){
+    barrier(); // every lane participates, including the padding
+    uint s=1u<<(level-1u);
+    if(inside && ((gl_LocalInvocationID.x|gl_LocalInvocationID.y)&(2u*s-1u))==0u){
+      d=least(vec4(d,tile[j+s],tile[j+8u*s],tile[j+9u*s]));
+      tile[j]=d;
+      imageStore(img2[dst[level]],p>>level,vec4(d));
+    }
+  }
 }

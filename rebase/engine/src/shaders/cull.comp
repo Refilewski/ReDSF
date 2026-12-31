@@ -3,7 +3,8 @@
 #include "common.glsl"
 // What has to be drawn at all, see cull.rs. Two rounds: first what was seen a frame ago; then, against the depth of that, what else can be seen. So nothing is ever missing
 layout(local_size_x=64) in;
-layout(constant_id=0) const int WHAT=0; // 0 chunks of the city, 1 cars and people
+layout(constant_id=0) const int WHAT=0; // 0 one piece of the city, 1 cars and people, 2 many pieces together
+layout(constant_id=1) const int COUNTED=0; // the device reads only the commands up to the count
 struct Chunk { vec3 lo; uint first; vec3 hi; uint count, draw, seen; };
 struct Body { vec3 lo; uint first; vec3 hi; uint count; }; // which of the commands are its own
 struct Cmd { uint count, many, first; int off; uint base; };
@@ -11,7 +12,9 @@ layout(buffer_reference,scalar,buffer_reference_align=4) buffer Chunks { Chunk c
 layout(buffer_reference,scalar,buffer_reference_align=4) readonly buffer Bodies { Body b[]; };
 layout(buffer_reference,scalar,buffer_reference_align=4) buffer Cmds { Cmd c[]; };
 layout(buffer_reference,scalar,buffer_reference_align=4) buffer Counts { uint c[]; };
-layout(push_constant,scalar) uniform Push { Frame f; uvec2 list, cmds; uint n, hiz; uvec2 counts; }; // hiz: the depth so far, NONE: the first round
+struct Group { uvec2 list, cmds, counts; uint n, pad; };
+layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Groups { Group g[]; };
+layout(push_constant,scalar) uniform Push { Frame f; uvec2 list_, cmds_; uint n_, hiz; uvec2 counts_; }; // hiz: the depth so far, NONE: the first round
 const uint ALL=NONE-1u; // one round for everything in sight: the maps of the sun
 // Is any of the box on the screen, and not behind what is drawn
 bool seen(vec3 lo, vec3 hi){
@@ -22,21 +25,39 @@ bool seen(vec3 lo, vec3 hi){
   }
   if(all!=0u) return false; if(hiz>=ALL||close) return true;
   vec2 top=f.size-1.; ivec2 l=ivec2(clamp((vec2(a.x,-b.y)*.5+.5)*f.size-1.,vec2(0.),top))>>2, h=ivec2(clamp((vec2(b.x,-a.y)*.5+.5)*f.size+1.,vec2(0.),top))>>2; int k=0; while(any(greaterThan((h>>k)-(l>>k),ivec2(3)))) k++;
-  float d=1.; for(int y=l.y>>k;y<=h.y>>k;y++) for(int x=l.x>>k;x<=h.x>>k;x++) d=min(d,texelFetch(tex2[hiz],ivec2(x,y),k).r);
+  float d=1.; for(int y=l.y>>k;y<=h.y>>k;y++) for(int x=l.x>>k;x<=h.x>>k;x++) d=min(d,texelFetch(tex2[HELD(hiz)],ivec2(x,y),k).r);
   return z*1.02>=d; // some things are drawn 1 % closer than they are
 }
 // The chunks of one group: what each is a part of (NONE: not to be drawn), where its triangles begin and how many
-shared uint part[64], from[64], many[64];
-bool begins(uint j){ return part[j]!=NONE&&(j==0||part[j-1]!=part[j]); }
+shared uint part[64], many[64], starts[2];
 void main(){
-  uint i=gl_GlobalInvocationID.x, own=gl_LocalInvocationID.x; if(WHAT==1&&i>=n) return; Cmds o=Cmds(cmds);
+  uint own=gl_LocalInvocationID.x, group=gl_WorkGroupID.x;
+  uvec2 list=list_, cmds=cmds_, counts=counts_; uint n=n_;
+  if(WHAT==2){
+    Group b=Groups(list_).g[group]; list=b.list; cmds=b.cmds; counts=b.counts; n=b.n; group=0u;
+  }
+  uint i=group*64u+own; if(WHAT==1&&i>=n) return; Cmds o=Cmds(cmds);
   if(WHAT==1){ Body b=Bodies(list).b[i]; if(!seen(b.lo,b.hi)) for(uint k=0;k<b.count;k++) o.c[b.first+k].many=0; return; }
-  part[own]=NONE; if(i<n){
-    Chunks l=Chunks(list); Chunk c=l.c[i]; bool on=c.count>0&&seen(c.lo,c.hi); if(hiz==ALL){} else if(hiz!=NONE){ l.c[i].seen=uint(on); on=on&&c.seen==0; } else on=on&&c.seen!=0;
-    if(on) part[own]=c.draw; from[own]=c.first; many[own]=c.count;
+  if(own<2u) starts[own]=0u;
+  uint first=0u; part[own]=NONE; if(i<n){
+    Chunks l=Chunks(list); Chunk c=l.c[i];
+    bool on=c.count>0 && (hiz!=NONE || c.seen!=0) && seen(c.lo,c.hi);
+    if(hiz<ALL){ l.c[i].seen=uint(on); on=on&&c.seen==0; }
+    if(on) part[own]=c.draw; first=c.first; many[own]=c.count;
   }
   barrier();
-  // Neighbours of the same draw become one command, and the commands of a group stand at its beginning in their old order: a command that draws nothing costs a phone time too (Adreno 730: 2 of 22 ms, 2026-12-31)
-  Cmd r=Cmd(0,0,0,0,0); uint k=0; for(uint j=0;j<64;j++) if(begins(j)){ if(k==own) for(uint q=j;q<64&&part[q]==part[j];q++) r=Cmd(r.count+many[q],1,from[j],0,part[j]); k++; }
-  if(i<n) o.c[i]=r; if(own==0) Counts(counts).c[gl_WorkGroupID.x]=k;
+  // A bit for the first chunk of each run. Its rank keeps the old draw order on any subgroup size.
+  bool head=part[own]!=NONE && (own==0u || part[own-1u]!=part[own]);
+  uint word_=own>>5u, bit=1u<<(own&31u);
+  if(head) atomicOr(starts[word_],bit);
+  barrier();
+  uint left=uint(bitCount(starts[0])), count=left+uint(bitCount(starts[1]));
+  if(head){
+    uint slot=(word_==0u?0u:left)+uint(bitCount(starts[word_]&(bit-1u))), total=many[own];
+    for(uint j=own+1u;j<64u && part[j]==part[own];j++) total+=many[j];
+    o.c[i-own+slot]=Cmd(total,1,first,0,part[own]);
+  }
+  // Without a count the driver consumes the whole list, including any old tail.
+  if(COUNTED==0){ if(i<n && own>=count) o.c[i]=Cmd(0,0,0,0,0); }
+  else if(own==0u) Counts(counts).c[group]=count;
 }

@@ -19,28 +19,28 @@ void photo(ivec2 p, vec2 q, ivec2 c, ivec2 top){
 }
 // Blur of what moves. The idea is McGuire and others 2012 and J. Jimenez 2014: a pixel looks along the fastest movement near it, so a fast car is smeared over the road beside it too, and what stands still in front of something fast keeps its sharp edge
 float tile(){ return ceil(f.full.y/28.); } // pixels of the window; render.rs makes the pictures for them
-vec2 way(ivec2 s){ vec2 v=moved(f,s,texelFetch(tex2[f.depth],s,0).r)*vec2(1.,-1.)*open*f.full; float l=length(v), most=2.*tile(); return l>most?v*(most/l):v; }
+vec2 way(ivec2 s, float z){ vec2 v=moved(f,s,z)*vec2(1.,-1.)*open*f.full; float l=length(v), most=2.*tile(); return l>most?v*(most/l):v; }
 float cone(float d, float l){ return clamp(1.-d/max(l,.5),0.,1.); }
 float disc(float d, float l){ return 1.-smoothstep(.95*l,1.05*l+.5,d); }
-vec3 smear(ivec2 p, vec2 q, ivec2 c, ivec2 top, vec3 here){
+vec3 smear(ivec2 p, vec2 q, ivec2 c, ivec2 top, vec3 here, float z){
   vec4 e=dots(f,p,9u); ivec2 t=clamp(ivec2((vec2(p)+(e.yz-.5)*tile()*.5)/tile()),ivec2(0),textureSize(tex2[tiles],0)-1); vec2 fast=texelFetch(tex2[tiles],t,0).xy; float l=length(fast); if(l<1.) return here;
-  vec2 own=way(c); float lc=length(own)*.5, far=away(c); bool goes=lc>=.5; int n=THRIFT?clamp(int(l/6.),4,10):clamp(int(l/3.),10,32); if(goes) n=(n+1)/2;
+  vec2 own=way(c,z); float lc=length(own)*.5, far=z>0.?f.near/z:4000.; bool goes=lc>=.5; int n=THRIFT?clamp(int(l/6.),4,10):clamp(int(l/3.),10,32); if(goes) n=(n+1)/2;
   for(int k=goes?0:1;k<2;k++){ // first along its own movement, then what flies over it from around: that lies over the first result
     vec3 sum=vec3(0.); float all=0.; vec2 dir=k==0?own:fast;
     for(int i=0;i<n;i++){
-      vec2 o=dir*((float(i)+(k==0?e.x:e.w))/float(n)-.5), u=q+o/f.full; if(any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.)))) continue; ivec2 s=clamp(ivec2(u*f.size),ivec2(0),top); float d=length(o), ls=length(way(s))*.5, there=away(s), soft_=.1+.03*min(far,there);
-      float w=clamp(1.+(far-there)/soft_,0.,1.)*cone(d,ls)+2.*disc(d,ls)*disc(d,lc); if(k==0) w+=clamp(1.+(there-far)/soft_,0.,1.)*cone(d,lc); w=min(w,1.); sum+=textureLod(TEX(src,SMOOTH),u,0.).rgb*w; all+=w;
+      vec2 o=dir*((float(i)+(k==0?e.x:e.w))/float(n)-.5), u=q+o/f.full; if(any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.)))) continue; ivec2 s=clamp(ivec2(u*f.size),ivec2(0),top); float depth=texelFetch(tex2[f.depth],s,0).r, d=length(o), ls=length(way(s,depth))*.5, there=depth>0.?f.near/depth:4000., soft_=.1+.03*min(far,there);
+      float w=clamp(1.+(far-there)/soft_,0.,1.)*cone(d,ls)+2.*disc(d,ls)*disc(d,lc); if(k==0) w+=clamp(1.+(there-far)/soft_,0.,1.)*cone(d,lc); if(w>0.){ w=min(w,1.); sum+=textureLod(TEX(src,SMOOTH),u,0.).rgb*w; all+=w; }
     }
     here=(sum+here*(float(n)-all))/float(n); // where nothing covers this pixel it stays as it is
   }
   return here;
 }
 void main(){
-  if(WHAT==1){ ivec2 h=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(h,imageSize(img2[to])))) return; ivec2 a=ivec2(vec2(h)*tile()/f.full*f.size), b=min(ivec2(vec2(h+1)*tile()/f.full*f.size),ivec2(f.size)); vec2 best=vec2(0.); for(int y=a.y;y<b.y;y+=2) for(int x=a.x;x<b.x;x+=2){ vec2 v=way(ivec2(x,y)); if(dot(v,v)>dot(best,best)) best=v; } imageStore(img2[to],h,vec4(best,0.,0.)); return; }
+  if(WHAT==1){ ivec2 h=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(h,imageSize(img2[to])))) return; ivec2 a=ivec2(vec2(h)*tile()/f.full*f.size), b=min(ivec2(vec2(h+1)*tile()/f.full*f.size),ivec2(f.size)); vec2 best=vec2(0.); for(int y=a.y;y<b.y;y+=2) for(int x=a.x;x<b.x;x+=2){ vec2 v=way(ivec2(x,y),texelFetch(tex2[f.depth],ivec2(x,y),0).r); if(dot(v,v)>dot(best,best)) best=v; } imageStore(img2[to],h,vec4(best,0.,0.)); return; }
   if(WHAT==2){ ivec2 h=ivec2(gl_GlobalInvocationID.xy), s=imageSize(img2[to]); if(any(greaterThanEqual(h,s))) return; vec2 best=vec2(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 v=texelFetch(tex2[src],clamp(h+ivec2(x,y),ivec2(0),s-1),0).xy; if(dot(v,v)>dot(best,best)) best=v; } imageStore(img2[to],h,vec4(best,0.,0.)); return; }
   ivec2 p=ivec2(gl_GlobalInvocationID.xy), top=ivec2(f.size)-1; if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full; ivec2 c=min(ivec2(q*f.size),top);
   if(wide>0.){ photo(p,q,c,top); return; }
-  float z=texelFetch(tex2[f.depth],c,0).r, r=soft(z); if(r<=.4){ vec3 here=textureLod(TEX(src,SMOOTH),q,0.).rgb; imageStore(img2[to],p,vec4(open>0.?smear(p,q,c,top,here):here,1.)); return; }
+  float z=texelFetch(tex2[f.depth],c,0).r, r=soft(z); if(r<=.4){ vec3 here=textureLod(TEX(src,SMOOTH),q,0.).rgb; imageStore(img2[to],p,vec4(open>0.?smear(p,q,c,top,here,z):here,1.)); return; }
   float e=dots(f,p,9u).x; vec2 v=moved(f,c,z)*open; v.y=-v.y; v*=min(1.,.04/max(length(v),1e-5)); bool own=car(c); vec4 o=vec4(textureLod(TEX(src,SMOOTH),q,0.).rgb,1.);
   if(length(v*f.full)>1. || r>.4) for(int i=0;i<12;i++){
     float k=(float(i)+e)/12., a=float(i)*2.39996+e*6.2832; vec2 u=q+v*(k-.5)+vec2(cos(a),sin(a))*sqrt(k)*r/f.full; ivec2 s=clamp(ivec2(u*f.size),ivec2(0),top); if(car(s)!=own) continue; // the car must not leave a trail on the road

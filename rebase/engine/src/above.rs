@@ -56,7 +56,7 @@ impl Game {
     /// Back into the own car. A wreck, or a car on its roof, is whole again
     pub fn home(&mut self) -> Res<()> {
         let Some(mut a) = self.above.take() else { return Ok(()) }; if a.shift.stage == Stage::Down { self.above = Some(a); return Ok(()); } self.above = Some(a); let from = self.seen_now(); a = self.above.take().unwrap();
-        if self.damage.total >= 1. || self.car.y[1] < 0.4 { self.flip(); } let car = self.car.pos; a.shift.down(from, car); let far = self.traffic.hub.is_none_or(|h| len(sub(h, car)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.above = Some(a); self.unhurt = 1.; self.look = Default::default(); if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } Ok(())
+        if self.damage.total >= 1. || self.car.y[1] < 0.4 { self.flip(); } let car = self.car.pos; a.shift.down(from, car); let far = self.traffic.hub.is_none_or(|h| len(sub(h, car)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.above = Some(a); self.unhurt = 1.; self.look.reset(); if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } Ok(())
     }
     /// Ends it at once, without a flight: before something else begins that moves the car or the camera
     pub fn ashore(&mut self) { if self.above.take().is_some() { self.screen.roll = 0.; let far = self.traffic.hub.is_none_or(|h| len(sub(h, self.car.pos)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.restart(); } }
@@ -69,7 +69,7 @@ impl Game {
         // everything of the player's car changes hands
         let wail = self.wail.take(); let old = (std::mem::replace(&mut self.model, model), std::mem::replace(&mut self.car, next), std::mem::replace(&mut self.damage, damage), std::mem::replace(&mut self.drive, drive), std::mem::replace(&mut self.id, car), std::mem::replace(&mut self.body, body), std::mem::replace(&mut self.seat, seat));
         self.finer = finer; self.stand_down(); self.hub_at(None); self.leave(old, wail); self.wail = o.siren.filter(|_| !o.led); self.city.set_car(&self.model.entries()); self.begin(); self.was = self.car.pos; self.past.forget(); (self.blink, self.ram, self.look, self.unhurt, self.brake) = ((0, 0., 0.), Ram::default(), Default::default(), 1., 0.);
-        let to = self.car.pos; if let Some(a) = &mut self.above { a.shift.down(from, to); a.hands = Hands::default(); a.auto = Input { gas: 0.3, ..Default::default() }; } if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } self.toast = (self.name(), 2.5); Ok(())
+        self.car.player(); let to = self.car.pos; if let Some(a) = &mut self.above { a.shift.down(from, to); a.hands = Hands::default(); a.auto = Input { gas: 0.3, ..Default::default() }; } if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } self.toast = (self.name(), 2.5); Ok(())
     }
     /// A car of the traffic as one that is really driven: the same place, direction, speed and turn
     pub fn seated(&self, d: &Drive, o: &Other) -> Vehicle {

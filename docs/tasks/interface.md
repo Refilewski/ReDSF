@@ -10,6 +10,6 @@ Old chapter: 1.6. Facts: ../FORMATS.md (Interface).
 - [ ] Signs of activities, challenges and dares in Shift and on the map: blue to do, white done. Their 166 places are in the game's scripts (`progression/data/`). Only when they can be played
 - [ ] The full map in the pause menu with legend and filters (`map.png`, `pause-map.png`), dirt roads brown on the maps, the slanted panel with the points of a chase (`boost.png`), the garage's shop with upgrades (`garage-*.png`), statistics, the look of the menus
 - [ ] The rest of the game's interface
-- [ ] The flashes of the minimap's frame: 1.10
+- [ ] The flashes of the minimap's frame: waits for 1.10 (looked at 2026-12-31). Only a mission ("Exposition takedown the getaway") and the start of a chapter switch them on (`iMinimap_flash`, see the item there, `../WORLD.md`), and the engine has neither yet; free driving and chases never flash, so ours already matches there. Their look and timing are the game's scenes `minimap_flash_*`, for `scenes.rs` to play when a mission calls them, not to be drawn by hand
 
 - [ ] HINT: shining also in missions and dares when they exist, its way out (`focus_outro`); it should shine when the instruments come back after the camera of the chase

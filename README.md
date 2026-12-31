@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.6-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.6" /></a>
+  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.1.7-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.1.7" /></a>
   <a href="https://discord.gg/GfZVqTF85T"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://youtu.be/LpmWz4ZcPQc"><img src="https://img.shields.io/badge/Film-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="Film on YouTube" /></a>
   <a href="https://ko-fi.com/refilewski"><img src="https://img.shields.io/badge/Ko--fi-2A6674?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi" /></a>
@@ -33,9 +33,9 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 ## ✦ Download and start
 
-You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.3; Modern also needs ray tracing. The engine only reads the game's folder.
+You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.2 or newer; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.6) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.7; Linux: 0.1.6) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -47,7 +47,7 @@ From 0.1.4 on ReDSF asks GitHub at a start whether there is a newer version, and
 |---|---|---|---|
 | **Linux x64**, laptop | **Intel HD Graphics 630, integrated** | **25 fps** in Original, quality Potato, 1920 × 1080, 2 minutes | 0.1.3 |
 | Windows x64 | GeForce RTX 4080 | 90 fps in Modern with ray tracing, 2560 × 1440, 18 minutes | 0.1.3 |
-| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.6 |
+| Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.7 |
 
 Windows and Linux on ARM64 are in the downloads too, but only passed the tests that need no game. **macOS has no download**: GitHub, where the other systems are built, had no free Mac. You can build it from the source.
 
@@ -72,8 +72,10 @@ Pads work with the game's own buttons, tried so far only with a PlayStation 4 pa
 | System | Windows 10, 64-bit | Windows 11 |
 | Processor | 4 cores | 6 to 8 newer cores |
 | Memory | 8 GB | 16 GB |
-| Graphics card | Vulkan 1.3 and 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc, or the one inside a newer processor | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better |
+| Graphics card | Vulkan 1.2 or newer and 2 GB: GeForce GTX 900, Radeon RX 400, Intel Arc, or the one inside a newer processor | ray tracing and 8 GB: Radeon RX 6700 XT, GeForce RTX 3070 or better |
 | Disk | 11 GB for the game's files, 80 MB for the engine (59 MB of it is NVIDIA's DLSS) | the same |
+
+Not supported: Windows 7 and 8, 32-bit Windows, cards without Vulkan 1.2 (on Windows GeForce GTX 600 and 700 and Radeon HD are likely too old), phones with a Mali or PowerVR chip. ReDSF says at the start when the driver is too old, and why a card cannot run it. A new driver from the maker is the first thing to try.
 
 Only two cards were measured, both in one computer with a Ryzen 7 9800X3D and Windows 11; everything else in the table is an estimate.
 
@@ -140,7 +142,7 @@ Not checked:
 - **Linux beyond one laptop.** It runs on the laptop with integrated Intel graphics; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. Two crash reports say that changing to full screen stops the program.
-- **Long drives.** What is new in 0.1.6 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
+- **Long drives.** What is new in 0.1.7 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - The picture in motion: all comparisons of pictures were made standing still.
 
@@ -235,7 +237,7 @@ Things found on the way, in the files, in `Driver.exe` and in the running game. 
 
 | Folder | What is in it |
 |---|---|
-| [rebase/engine](rebase/engine/) | the engine: Rust, Vulkan 1.3, GLSL. The window, questions of the system, pads and (outside Windows) sound go through other people's libraries, the rest is its own ([how it works](docs/engine.md)) |
+| [rebase/engine](rebase/engine/) | the engine: Rust, Vulkan, GLSL. The window, questions of the system, pads and (outside Windows) sound go through other people's libraries, the rest is its own ([how it works](docs/engine.md)) |
 | [rebase/compare](rebase/compare/) | runs the game and the engine side by side and measures the difference ([compare.md](docs/compare.md)) |
 | [rebase/code](rebase/code/) | how the game's program does it: names for its functions ([code.md](docs/code.md)) |
 | [rebase/physics](rebase/physics/) | records the forces of the running game ([physics.md](docs/physics.md)) |

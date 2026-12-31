@@ -130,7 +130,7 @@ pub fn back() -> Result<(), String> {
 pub fn start() -> Result<(), String> { Command::new(program().ok_or("the program does not know where it is")?).spawn().map(|_| ()).map_err(|e| e.to_string()) }
 /// The page of the new version, in the player's browser
 pub fn open() {
-    let url = version().map_or(PAGES.into(), |v| format!("{PAGES}/tag/v{v}")); let _ = Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(url).spawn();
+    let url = version().map_or(PAGES.into(), |v| format!("{PAGES}/tag/v{v}")); crate::system::browse(&url);
 }
 
 /// ReDSF.exe --update [look | back]: the same without the window

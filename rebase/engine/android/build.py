@@ -19,8 +19,6 @@ PARTS = ["libvulkan_freedreno.so", "libadrenotools.so", "libhook_impl.so", "libm
 GAME = ["Driver.exe", "gameconfig.txt", "Install/san_francisco.dngc", "Install/MegaMesh.sp", "Install/dngvehicles.sp", "Install/skies.sp", "Install/character_global.fchunk", "Install/Challenges.sp", "Install/cutscenes.sp", "Install/WWiseAmbient.sp",
         *(f"media/{n}.fchunk" for n in ("Fonts", "GUI_SinglePlayer", "GUI_FrontEnd", "GUI_Permanent", "ScriptsLuaScripts", "SfxMisc", "SfxParticles", "san_franciscoAI", "WWiseCollisions", "NonCityGadgets")), "media/InputControlSet1.txt", "media/InputControlSet2.txt",
         *(f"Locale/{n}/global.fchunk" for n in ("English", "French", "German", "Italian", "Spanish", "Polish")), "media/WWiseDefault.pck"]
-# How a phone begins; afterwards the menu decides
-OWN = {"graphics.txt": "look=original\n[original]\nlevel=potato\n[console]\nlevel=potato\n[modern2]\nlevel=potato\n"}
 
 
 def run(*a, **k):
@@ -84,7 +82,6 @@ def main():
             run(BIN / ("llvm-strip" + (".exe" if sys.platform == "win32" else "")), "--strip-debug", "-o", slim, HERE / f"target/{cpu}-linux-android/release/libredsf.so"); libs = [("libredsf.so", slim), ("libc++_shared.so", BIN.parent / f"sysroot/usr/lib/{cpu}-linux-android/libc++_shared.so")]
             if kind == "arm64-v8a" and a.extra: libs += [(n, a.extra / n) for n in PARTS]
             for n, f in libs: z.add(f"lib/{kind}/{n}", f.read_bytes(), small=True)
-        for n, text in OWN.items(): z.add(f"assets/game/own/{n}", text.encode())
         for f in sorted((ENGINE / "target/release").glob("car-colours-*.png")): z.add(f"assets/game/own/{f.name}", f)
         for n, f in files: z.add(f"assets/game/{n}", f, 4096)
         z.close(); key = Path.home() / ".android/redsf.keystore"; word = "android"  # only so that it is no empty one: a key for the user's own phone protects nothing

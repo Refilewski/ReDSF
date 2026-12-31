@@ -57,6 +57,7 @@ pub const VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT: i32 = 8;
 pub const VK_EXT_DEBUG_UTILS_EXTENSION_NAME: &CStr = c"VK_EXT_debug_utils";
 pub const VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME: &CStr = c"VK_EXT_full_screen_exclusive";
 pub const VK_EXT_METAL_SURFACE_EXTENSION_NAME: &CStr = c"VK_EXT_metal_surface";
+pub const VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME: &CStr = c"VK_EXT_shader_demote_to_helper_invocation";
 pub const VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME: &CStr = c"VK_EXT_swapchain_colorspace";
 pub const VK_FILTER_LINEAR: i32 = 1;
 pub const VK_FILTER_NEAREST: i32 = 0;
@@ -147,6 +148,7 @@ pub const VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR: i32 = 1;
 pub const VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME: &CStr = c"VK_KHR_acceleration_structure";
 pub const VK_KHR_ANDROID_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_android_surface";
 pub const VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME: &CStr = c"VK_KHR_deferred_host_operations";
+pub const VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME: &CStr = c"VK_KHR_dynamic_rendering";
 pub const VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME: &CStr = c"VK_KHR_external_memory_win32";
 pub const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME: &CStr = c"VK_KHR_external_semaphore_win32";
 pub const VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME: &CStr = c"VK_KHR_get_surface_capabilities2";
@@ -154,6 +156,7 @@ pub const VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME: &CStr = c"VK_KHR_portab
 pub const VK_KHR_RAY_QUERY_EXTENSION_NAME: &CStr = c"VK_KHR_ray_query";
 pub const VK_KHR_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_surface";
 pub const VK_KHR_SWAPCHAIN_EXTENSION_NAME: &CStr = c"VK_KHR_swapchain";
+pub const VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME: &CStr = c"VK_KHR_synchronization2";
 pub const VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_wayland_surface";
 pub const VK_KHR_WIN32_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_win32_surface";
 pub const VK_KHR_XCB_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_xcb_surface";
@@ -237,9 +240,12 @@ pub const VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR: i32 = 1000073002
 pub const VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT: i32 = 1000217000;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR: i32 = 1000150013;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ANTI_LAG_FEATURES_AMD: i32 = 1000476000;
+pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES: i32 = 1000044003;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: i32 = 1000059000;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2: i32 = 1000059001;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR: i32 = 1000348013;
+pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES: i32 = 1000276000;
+pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES: i32 = 1000314007;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: i32 = 49;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES: i32 = 50;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: i32 = 51;
@@ -583,6 +589,8 @@ impl Default for VkOffset3D { fn default() -> Self { unsafe { std::mem::zeroed()
 impl Default for VkPhysicalDeviceAccelerationStructureFeaturesKHR { fn default() -> Self { VkPhysicalDeviceAccelerationStructureFeaturesKHR { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceAntiLagFeaturesAMD { pub sType: VkStructureType, pub pNext: *mut c_void, pub antiLag: u32 }
 impl Default for VkPhysicalDeviceAntiLagFeaturesAMD { fn default() -> Self { VkPhysicalDeviceAntiLagFeaturesAMD { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ANTI_LAG_FEATURES_AMD, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceDynamicRenderingFeatures { pub sType: VkStructureType, pub pNext: *mut c_void, pub dynamicRendering: u32 }
+impl Default for VkPhysicalDeviceDynamicRenderingFeatures { fn default() -> Self { VkPhysicalDeviceDynamicRenderingFeatures { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceFeatures { pub robustBufferAccess: u32, pub fullDrawIndexUint32: u32, pub imageCubeArray: u32, pub independentBlend: u32, pub geometryShader: u32, pub tessellationShader: u32, pub sampleRateShading: u32, pub dualSrcBlend: u32, pub logicOp: u32, pub multiDrawIndirect: u32, pub drawIndirectFirstInstance: u32, pub depthClamp: u32, pub depthBiasClamp: u32, pub fillModeNonSolid: u32, pub depthBounds: u32, pub wideLines: u32, pub largePoints: u32, pub alphaToOne: u32, pub multiViewport: u32, pub samplerAnisotropy: u32, pub textureCompressionETC2: u32, pub textureCompressionASTC_LDR: u32, pub textureCompressionBC: u32, pub occlusionQueryPrecise: u32, pub pipelineStatisticsQuery: u32, pub vertexPipelineStoresAndAtomics: u32, pub fragmentStoresAndAtomics: u32, pub shaderTessellationAndGeometryPointSize: u32, pub shaderImageGatherExtended: u32, pub shaderStorageImageExtendedFormats: u32, pub shaderStorageImageMultisample: u32, pub shaderStorageImageReadWithoutFormat: u32, pub shaderStorageImageWriteWithoutFormat: u32, pub shaderUniformBufferArrayDynamicIndexing: u32, pub shaderSampledImageArrayDynamicIndexing: u32, pub shaderStorageBufferArrayDynamicIndexing: u32, pub shaderStorageImageArrayDynamicIndexing: u32, pub shaderClipDistance: u32, pub shaderCullDistance: u32, pub shaderFloat64: u32, pub shaderInt64: u32, pub shaderInt16: u32, pub shaderResourceResidency: u32, pub shaderResourceMinLod: u32, pub sparseBinding: u32, pub sparseResidencyBuffer: u32, pub sparseResidencyImage2D: u32, pub sparseResidencyImage3D: u32, pub sparseResidency2Samples: u32, pub sparseResidency4Samples: u32, pub sparseResidency8Samples: u32, pub sparseResidency16Samples: u32, pub sparseResidencyAliased: u32, pub variableMultisampleRate: u32, pub inheritedQueries: u32 }
 impl Default for VkPhysicalDeviceFeatures { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceFeatures2 { pub sType: VkStructureType, pub pNext: *mut c_void, pub features: VkPhysicalDeviceFeatures }
@@ -597,8 +605,12 @@ impl Default for VkPhysicalDeviceProperties { fn default() -> Self { unsafe { st
 impl Default for VkPhysicalDeviceProperties2 { fn default() -> Self { VkPhysicalDeviceProperties2 { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceRayQueryFeaturesKHR { pub sType: VkStructureType, pub pNext: *mut c_void, pub rayQuery: u32 }
 impl Default for VkPhysicalDeviceRayQueryFeaturesKHR { fn default() -> Self { VkPhysicalDeviceRayQueryFeaturesKHR { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR, ..unsafe { std::mem::zeroed() } } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures { pub sType: VkStructureType, pub pNext: *mut c_void, pub shaderDemoteToHelperInvocation: u32 }
+impl Default for VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures { fn default() -> Self { VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceSparseProperties { pub residencyStandard2DBlockShape: u32, pub residencyStandard2DMultisampleBlockShape: u32, pub residencyStandard3DBlockShape: u32, pub residencyAlignedMipSize: u32, pub residencyNonResidentStrict: u32 }
 impl Default for VkPhysicalDeviceSparseProperties { fn default() -> Self { unsafe { std::mem::zeroed() } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceSynchronization2Features { pub sType: VkStructureType, pub pNext: *mut c_void, pub synchronization2: u32 }
+impl Default for VkPhysicalDeviceSynchronization2Features { fn default() -> Self { VkPhysicalDeviceSynchronization2Features { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan11Features { pub sType: VkStructureType, pub pNext: *mut c_void, pub storageBuffer16BitAccess: u32, pub uniformAndStorageBuffer16BitAccess: u32, pub storagePushConstant16: u32, pub storageInputOutput16: u32, pub multiview: u32, pub multiviewGeometryShader: u32, pub multiviewTessellationShader: u32, pub variablePointersStorageBuffer: u32, pub variablePointers: u32, pub protectedMemory: u32, pub samplerYcbcrConversion: u32, pub shaderDrawParameters: u32 }
 impl Default for VkPhysicalDeviceVulkan11Features { fn default() -> Self { VkPhysicalDeviceVulkan11Features { sType: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkPhysicalDeviceVulkan11Properties { pub sType: VkStructureType, pub pNext: *mut c_void, pub deviceUUID: [u8; 16], pub driverUUID: [u8; 16], pub deviceLUID: [u8; 8], pub deviceNodeMask: u32, pub deviceLUIDValid: u32, pub subgroupSize: u32, pub subgroupSupportedStages: VkShaderStageFlags, pub subgroupSupportedOperations: VkSubgroupFeatureFlags, pub subgroupQuadOperationsInAllStages: u32, pub pointClippingBehavior: VkPointClippingBehavior, pub maxMultiviewViewCount: u32, pub maxMultiviewInstanceIndex: u32, pub protectedNoFault: u32, pub maxPerSetDescriptors: u32, pub maxMemoryAllocationSize: u64 }

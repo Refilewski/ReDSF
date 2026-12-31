@@ -16,6 +16,44 @@ pub fn begin(app: AndroidApp) {
     let last = std::fs::read_dir(home().join("logs")).into_iter().flatten().flatten().map(|e| e.path()).max(); if last.and_then(|f| std::fs::read(f).ok()).is_some_and(|b| b.windows(6).any(|w| w == b"CRASH:")) { say("The last time ReDSF stopped by itself. Its log says where: the button on the left shares it.", false); }
 }
 pub fn app() -> AndroidApp { APP.get().expect("the app").clone() }
+
+// winit does not report a refresh rate here. Android can change it even while driving.
+use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
+static PERIOD: AtomicI64 = AtomicI64::new(0);
+type Changed = extern "C" fn(i64, *mut c_void);
+#[link(name = "android")] extern "C" {
+    fn AChoreographer_getInstance() -> *mut c_void;
+    fn AChoreographer_registerRefreshRateCallback(c: *mut c_void, callback: Changed, data: *mut c_void);
+    fn AChoreographer_unregisterRefreshRateCallback(c: *mut c_void, callback: Changed, data: *mut c_void);
+}
+#[link(name = "nativewindow")] extern "C" { fn ANativeWindow_setFrameRate(window: *mut c_void, rate: f32, compatibility: i8) -> i32; }
+extern "C" fn changed(ns: i64, _: *mut c_void) { PERIOD.store(ns, Relaxed); }
+pub struct Display(*mut c_void);
+impl Display {
+    pub fn watch() -> Self {
+        // SAFETY: android_main runs on the activity's looper. The callback holds no reference to the activity or its window.
+        unsafe {
+            let c = AChoreographer_getInstance();
+            if !c.is_null() { AChoreographer_registerRefreshRateCallback(c, changed, null_mut()); }
+            Self(c)
+        }
+    }
+}
+impl Drop for Display {
+    fn drop(&mut self) {
+        // SAFETY: the same looper, callback and data as in watch, before android_main returns.
+        if !self.0.is_null() { unsafe { AChoreographer_unregisterRefreshRateCallback(self.0, changed, null_mut()); } }
+        PERIOD.store(0, Relaxed);
+    }
+}
+pub fn beat() -> f64 { PERIOD.load(Relaxed).max(0) as f64 * 1e-9 }
+/// A preference for the game's own window. Zero clears it. Android decides whether it can switch seamlessly.
+pub fn prefer_sixty(on: bool) {
+    let Some(w) = app().native_window() else { return };
+    // SAFETY: w owns a reference through the call. 0 is ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT.
+    let r = unsafe { ANativeWindow_setFrameRate(w.ptr().as_ptr().cast(), if on { 60. } else { 0. }, 0) };
+    if r != 0 { crate::log::note(&format!("the window declined the refresh hint ({r})")); }
+}
 /// Settings, logs, progress: Android/data/<the app>/files, which a computer on the cable can read too
 pub fn home() -> PathBuf { let a = app(); a.external_data_path().filter(|d| std::fs::create_dir_all(d).is_ok()).or_else(|| a.internal_data_path()).unwrap_or_default() }
 

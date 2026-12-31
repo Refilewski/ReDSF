@@ -1,5 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef WHOLE
+#define ORIGINAL_LIGHT
+#endif
 #include "common.glsl"
 layout(push_constant,scalar) uniform Push { Frame f; uint piece; };
 #include "surface.glsl"
@@ -51,16 +54,20 @@ float real(Material m, vec3 P, vec3 g, inout vec3 n){
 }
 #endif
 void main(){
+  Piece p=Pieces(f.pieces).p[piece];
 #ifdef WHOLE
+  uint id=D;
   is=f.vp*vec4(P-f.eye,1.); was=f.old*vec4(P-f.eyeOld,1.);
+#else
+  uint id=p.draws.d[D].material;
 #endif
-  Piece p=Pieces(f.pieces).p[piece]; uint id=p.draws.d[D].material; Material m=Materials(f.materials).m[id]; Cell c=Cells(f.cells).c[p.cell];
+  Material m=Materials(f.materials).m[id]; Cell c=Cells(f.cells).c[p.cell];
   gx_=dFdx(T.xy); gy_=dFdy(T.xy); vec4 T_=T;
 #ifndef WHOLE // a wall without holes, seen from the front, near: nothing to leave out, so the card can skip early what is behind another wall. City::sifted chooses
   if(PLAIN&&!gl_FrontFacing&&(m.flags&LEAF)==0) discard; // the game never draws the back of anything in the city, fences have a sheet for each side
 #endif
 #ifndef FORWARD
-  bool deep=m.height!=NONE&&f.relief>0.; Wall w; if(deep){ w=wall(m,P-f.eye,normalize(N),distance(P,f.eye)); T_.xy=w.at; }
+  bool deep=!PLAIN&&m.height!=NONE&&f.relief>0.; Wall w; if(deep){ w=wall(m,P-f.eye,normalize(N),distance(P,f.eye)); T_.xy=w.at; }
 #endif
 #ifndef WHOLE
   if(!PLAIN&&(m.flags&WATER)!=0&&abs(P.y)<.7&&distance(P.xz,f.eye.xz)<SEA_FAR*.985) discard; // there the sea has waves, see sea.vert

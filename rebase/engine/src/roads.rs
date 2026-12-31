@@ -18,7 +18,7 @@ pub struct Link { pub line: Vec<V3>, pub ends: [(u32, u8, f64); 2] }
 pub struct Slab { pub a: V3, pub b: V3, pub on: On, /* the roads it belongs to */ pub of: [u32; 2] }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum On { Road { r: u32, s: [f64; 2], x: f64 }, Link { k: usize, part: usize } }
 /// corner: for each end of each road the number of the crossing and which of its two directions it belongs to; none: no lights
-#[derive(Default)] pub struct Roads { pub roads: Vec<Road>, sets: Vec<Vec<Lane>>, corner: HashMap<(u32, u8), (u32, u8)>, /* the crossings with lights: number, middle, first direction */ signs: Vec<(u32, V3, V3)>, near: HashMap<(i32, i32), Vec<(u32, f32)>>, /* which cars drive on a road: for each road a table of model and weight */ fast: Vec<f64>, mix: Vec<u8>, odds: Vec<Vec<(u32, f64)>>, outline: Outline, walks: Vec<Walk>, pub links: Vec<Link>, /* all pavements in pieces, as the game counts them */ pub slabs: Vec<Slab> }
+#[derive(Default)] pub struct Roads { pub roads: Vec<Road>, sets: Vec<Vec<Lane>>, corner: HashMap<(u32, u8), (u32, u8)>, /* the times of each crossing with lights, by its number: lengths of the four phases, where in the round it begins */ clock: Vec<([f64; 4], f64)>, /* the crossings with lights: number, middle, first direction */ signs: Vec<(u32, V3, V3)>, near: HashMap<(i32, i32), Vec<(u32, f32)>>, /* which cars drive on a road: for each road a table of model and weight */ fast: Vec<f64>, mix: Vec<u8>, odds: Vec<Vec<(u32, f64)>>, outline: Outline, walks: Vec<Walk>, pub links: Vec<Link>, /* all pavements in pieces, as the game counts them */ pub slabs: Vec<Slab> }
 const FIELD: f64 = 60.;
 /// The outline of all roads, as the game keeps it for Shift and people: a grid of CELL metres; in each field the roads that touch it (crossings have numbers from 0x8000 on), their edges and the roads whose edges count with them
 #[derive(Default)] pub struct Outline { from: [f64; 2], size: [usize; 2], cells: Vec<HashMap<u16, Side>> }
@@ -56,6 +56,9 @@ impl Roads {
         let s = Pack::open(file)?; let r = root(&s)?; let d = r.iter().find(|e| e.is("AIRT")).ok_or("no roads")?.down(&s, &["NONR", "AIEX"])?.read(&s)?; let d = &d[..]; let list = |slot: usize| (u32_(d, slot) as usize, u32_(d, slot + 4) as usize);
         let (n, at) = list(0x50); let (_, segs) = list(0x58); let (_, curves) = list(0x60); let (_, points) = list(0x68); let (_, along) = list(0x70); let (n_sets, sets) = list(0x108); let (_, lanes) = list(0x110); let (_, names) = list(0x178); let (_, plain) = list(0xC0); let (_, met) = list(0xC8);
         let v = |o: usize| [0, 4, 8].map(|k| f32_(d, o + k) as f64);
+        // the lights (0x100, 64 bytes each; 0x90B650 adds up the phases): one for each end of a road that has one, the end at +0x34 (a connection), the four phases at +0x20, where its round begins at +0x30.
+        // In the file all 1908 have 10, 3, 10, 3 s; +0x30 is 0 or -13, and the ends of one crossing mix both: it is the direction, not a delay of the crossing (2026-12-31)
+        let lights: HashMap<(u32, u8), ([f64; 4], f64)> = { let (n, at) = list(0x100); (0..n).map(|i| { let o = at + i * 64; let c = u16_(d, o + 0x34); (((c & 0x7FFF) as u32, (c >> 15) as u8), ([0, 4, 8, 12].map(|k| f32_(d, o + 0x20 + k) as f64), f32_(d, o + 0x30) as f64)) }).collect() };
         let sets: Vec<Vec<Lane>> = (0..n_sets).map(|i| { let o = sets + i * 8; (0..u16_(d, o + 2) as usize).map(|k| { let o = lanes + (u16_(d, o) as usize + k) * 16; let (a, b) = (f32_(d, o) as f64, f32_(d, o + 4) as f64); Lane { mid: (a + b) / 2., wide: b - a, way: d[o + 8] } }).collect() }).collect();
         let mut roads = vec![];
         for i in 0..n {
@@ -76,7 +79,7 @@ impl Roads {
         let fast = quick.iter().map(|v| v.iter().max_by_key(|q| q.1).map_or(15., |q| *q.0 as f64)).collect();
         let mut used: Vec<u8> = vec![]; let mix: Vec<u8> = votes.iter().map(|v| { let best = v.iter().max_by_key(|q| q.1).map_or_else(|| used.first().copied().unwrap_or(0), |q| *q.0); used.iter().position(|u| *u == best).unwrap_or_else(|| { used.push(best); used.len() - 1 }) as u8 }).collect();
         let odds = used.iter().map(|k| { let o = ranges + *k as usize * 12; let first = u32_(d, o) as usize; (0..u32_(d, o + 4) as usize).map(|j| pairs + (first + j) * 8).map(|o| (u32_(d, o), f32_(d, o + 4) as f64)).filter(|q| q.1 > 0.).collect() }).collect();
-        let mut r = Roads { roads, sets, corner: HashMap::new(), signs: vec![], near: HashMap::new(), mix, odds, fast, outline: Outline::read(d), walks: vec![], links: vec![], slabs: vec![] }; r.pavements(d); r.crossings(); for i in 0..n { let mut s = 0.; while s < r.roads[i].long { let p = r.at(i as u32, s).0; r.near.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((i as u32, s as f32)); s += 12.; } } Ok(r)
+        let mut r = Roads { roads, sets, corner: HashMap::new(), clock: vec![], signs: vec![], near: HashMap::new(), mix, odds, fast, outline: Outline::read(d), walks: vec![], links: vec![], slabs: vec![] }; r.pavements(d); r.crossings(&lights); for i in 0..n { let mut s = 0.; while s < r.roads[i].long { let p = r.at(i as u32, s).0; r.near.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((i as u32, s as f32)); s += 12.; } } Ok(r)
     }
     /// The game's own list of pavements (0xA8: 0x1C bytes: +0 the edge towards the road [cm], to the left of its middle line above 0, +4 road, +6 and +8 further edges in 0x78, +0x10 and +0x14 links at both ends) and of how they go on (0xB8: a pavement and the one it goes on into, each with 0x8000 for its far end)
     fn pavements(&mut self, d: &[u8]) {
@@ -99,11 +102,13 @@ impl Roads {
     /// Where the pavement on this side of a road goes on behind its end: which link, and whether it is walked from its last point to its first
     pub fn onward(&self, r: u32, e: u8, x: f64) -> Option<(usize, bool)> { let k = self.walks.iter().find(|w| w.road == r && (w.x[0] > 0.) == (x > 0.))?.link[e as usize]?; let l = &self.links[k]; let same = |q: &(u32, u8, f64)| q.0 == r && q.1 == e && (q.2 > 0.) == (x > 0.); if same(&l.ends[0]) { Some((k, false)) } else { same(&l.ends[1]).then_some((k, true)) } }
     /// Ends of roads that know of one another make a crossing. With three or more it gets lights: those that lie along the first one, and the rest
-    fn crossings(&mut self) {
+    fn crossings(&mut self, lights: &HashMap<(u32, u8), ([f64; 4], f64)>) {
         let n = self.roads.len(); let mut group: Vec<usize> = (0..2 * n).collect(); fn top(g: &mut [usize], mut i: usize) -> usize { while g[i] != i { g[i] = g[g[i]]; i = g[i]; } i }
         for (i, r) in self.roads.iter().enumerate() { for e in 0..2 { for q in &r.met[e] { let (a, b) = (top(&mut group, 2 * i + e), top(&mut group, 2 * q.0 as usize + q.1 as usize)); group[a] = b; } } }
         let mut all: HashMap<usize, Vec<usize>> = HashMap::new(); for i in 0..2 * n { if !self.roads[i / 2].met[i % 2].is_empty() { all.entry(top(&mut group, i)).or_default().push(i); } }
-        for (k, ends) in all { let ends: Vec<usize> = ends.into_iter().filter(|e| self.drives(*e as u32 / 2)).collect(); if ends.len() < 3 { continue; } let way = |e: usize| { let r = (e / 2) as u32; let t = self.at(r, if e % 2 == 0 { 0. } else { self.roads[e / 2].long }).1; norm([t[0], 0., t[2]]) }; let first = way(ends[0]); let mid = mulk(ends.iter().map(|e| self.at((e / 2) as u32, if e % 2 == 0 { 0. } else { self.roads[e / 2].long }).0).fold([0.; 3], |a, p| add(a, p, 1.)), 1. / ends.len() as f64); let sides: Vec<u8> = ends.iter().map(|e| (dot(way(*e), first).abs() < 0.7) as u8).collect(); self.signs.push((k as u32, mid, first)); for (e, s) in ends.iter().zip(sides) { self.corner.insert(((e / 2) as u32, (e % 2) as u8), (k as u32, s)); } }
+        for (_, ends) in all { let ends: Vec<usize> = ends.into_iter().filter(|e| self.drives(*e as u32 / 2)).collect(); let key = |e: usize| ((e / 2) as u32, (e % 2) as u8); let lit: Vec<usize> = ends.iter().copied().filter(|e| lights.contains_key(&key(*e))).collect(); if lit.is_empty() { continue; } // lights where the game has them
+            let way = |e: usize| { let r = (e / 2) as u32; let t = self.at(r, if e % 2 == 0 { 0. } else { self.roads[e / 2].long }).1; norm([t[0], 0., t[2]]) }; let side = |e: usize| (lights[&key(e)].1 != 0.) as u8; let first = way(lit.iter().copied().find(|e| side(*e) == 0).unwrap_or(lit[0])); let mid = mulk(ends.iter().map(|e| self.at((e / 2) as u32, if e % 2 == 0 { 0. } else { self.roads[e / 2].long }).0).fold([0.; 3], |a, p| add(a, p, 1.)), 1. / ends.len() as f64);
+            let k = self.clock.len() as u32; self.clock.push((lights[&key(lit[0])].0, 0.)); self.signs.push((k, mid, first)); for e in lit { self.corner.insert(key(e), (k, side(e))); } }
     }
     /// Which models drive on a road, and how often each
     pub fn odds(&self, r: u32) -> &[(u32, f64)] { self.mix.get(r as usize).and_then(|k| self.odds.get(*k as usize)).map_or(&[], |v| v) }
@@ -122,12 +127,14 @@ impl Roads {
     pub fn lane(&self, r: u32, s: f64, way: u8, x: f64) -> Option<Lane> { self.lanes(r, s).iter().filter(|l| l.way == way && l.wide > 1.2).min_by(|a, b| (a.mid - x).abs().total_cmp(&(b.mid - x).abs())).copied() }
     /// What cars may do at the end of a road: every next road with a lane that leads away
     pub fn ways(&self, r: u32, end: u8) -> Vec<Next> { let q = &self.roads[r as usize]; q.plain[end as usize].iter().chain(&q.met[end as usize]).copied().filter(|n| self.lane(n.0, if n.1 == 0 { 1. } else { self.roads[n.0 as usize].long - 1. }, if n.1 == 0 { 1 } else { 2 }, 0.).is_some()).collect() }
-    /// What the light shows to one of the two directions: 0 red, 1 green, 2 yellow. They take turns, with a moment for clearing between them
-    fn shows(k: u32, side: u8, time: f64) -> u32 { let t = (time + (k % 97) as f64 * 0.7 - side as f64 * 13.).rem_euclid(26.); if t < 10. { 1 } else if t < 12. { 2 } else { 0 } }
+    /// What the light shows to one of the two directions: 0 red, 1 green, 2 yellow. Phase 0 green and 1 yellow for the first direction, 2 and 3 for the other (the game's times, `clock`)
+    fn shows(&self, k: u32, side: u8, time: f64) -> u32 { let (p, from) = self.clock[k as usize]; let t = (time - from).rem_euclid(p.iter().sum::<f64>().max(1.)) - if side == 1 { p[0] + p[1] } else { 0. }; if (0. ..p[side as usize * 2]).contains(&t) { 1 } else if (0. ..p[side as usize * 2] + p[side as usize * 2 + 1]).contains(&t) { 2 } else { 0 } }
     /// Green for this end of a road?
-    pub fn green(&self, r: u32, end: u8, time: f64) -> bool { self.corner.get(&(r, end)).is_none_or(|(k, side)| Roads::shows(*k, *side, time) == 1) }
+    pub fn green(&self, r: u32, end: u8, time: f64) -> bool { self.corner.get(&(r, end)).is_none_or(|(k, side)| self.shows(*k, *side, time) == 1) }
     /// The crossings around a place for the shaders: x, z, the first direction, what it shows and what the other one shows
-    pub fn signs(&self, at: V3, time: f64) -> Vec<f32> { let mut near: Vec<_> = self.signs.iter().map(|s| (len(sub(s.1, at)), s)).filter(|s| s.0 < 420.).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0)); near.iter().take(24).flat_map(|(_, (k, p, d))| [p[0] as f32, p[2] as f32, d[0] as f32, d[2] as f32, Roads::shows(*k, 0, time) as f32, Roads::shows(*k, 1, time) as f32]).collect() }
+    pub fn signs(&self, at: V3, time: f64) -> Vec<f32> { let mut near: Vec<_> = self.signs.iter().map(|s| (len(sub(s.1, at)), s)).filter(|s| s.0 < 420.).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0)); near.iter().take(24).flat_map(|(_, (k, p, d))| [p[0] as f32, p[2] as f32, d[0] as f32, d[2] as f32, self.shows(*k, 0, time) as f32, self.shows(*k, 1, time) as f32]).collect() }
+    /// Seconds of green left for this end of a road: 0 while it is closed, infinite without lights
+    pub fn open(&self, r: u32, end: u8, time: f64) -> f64 { let Some((k, side)) = self.corner.get(&(r, end)) else { return f64::INFINITY }; let (p, from) = self.clock[*k as usize]; let t = (time - from).rem_euclid(p.iter().sum::<f64>().max(1.)) - if *side == 1 { p[0] + p[1] } else { 0. }; if (0. ..p[*side as usize * 2]).contains(&t) { p[*side as usize * 2] - t } else { 0. } }
     pub fn lights(&self, r: u32, end: u8) -> bool { self.corner.contains_key(&(r, end)) }
     /// Points of roads around a place
     pub fn around(&self, x: f64, z: f64, reach: f64) -> Vec<(u32, f64)> { let c = |v: f64| (v / FIELD).floor() as i32; let mut all = vec![]; for i in c(x - reach)..=c(x + reach) { for j in c(z - reach)..=c(z + reach) { if let Some(l) = self.near.get(&(i, j)) { all.extend(l.iter().map(|q| (q.0, q.1 as f64))); } } } all }
@@ -181,3 +188,22 @@ impl Bow {
         assert!(r.corner(a, (7, [20., 0., 10.])).is_none() && r.sight(a, (7, [20., 0., 10.])).is_none(), "nothing between"); let out = (7, [60., 0., -10.]); assert!(r.corner(a, out).is_none(), "one straight edge"); near(r.sight(a, out).unwrap().1, [0., 1.]);
     }
 }
+
+#[cfg(test)]
+mod lights {
+    use super::*; use std::collections::HashSet;
+    /// The game's phases: 10 s green and 3 s yellow for one direction, then the same for the other; a crossing that begins at -13 is half a round further
+    #[test] fn phases_take_turns() {
+        let mut r = Roads::default(); r.clock = vec![([10., 3., 10., 3.], 0.), ([10., 3., 10., 3.], -13.)];
+        let at = |k, side, t| r.shows(k, side, t); assert_eq!([at(0, 0, 0.), at(0, 0, 9.9), at(0, 0, 10.), at(0, 0, 12.9), at(0, 0, 13.), at(0, 0, 25.9)], [1, 1, 2, 2, 0, 0]);
+        assert_eq!([at(0, 1, 0.), at(0, 1, 13.), at(0, 1, 22.9), at(0, 1, 23.), at(0, 1, 25.9), at(0, 1, 26.)], [0, 1, 1, 2, 2, 0]);
+        assert_eq!((at(1, 0, 0.), at(1, 1, 0.)), (0, 1), "begun 13 s earlier, the other direction has green");
+        r.corner.insert((0, 1), (0, 1)); assert_eq!([r.open(0, 1, 13.), r.open(0, 1, 20.), r.open(0, 1, 23.), r.open(0, 1, 0.)], [10., 3., 0., 0.], "green left"); assert!(r.open(5, 0, 0.).is_infinite());
+    }
+    /// The lights stand where the game has them, and most crossings have both directions. Needs the game
+    #[test] fn lights_where_the_game_has_them() {
+        let Ok(game) = crate::data::need_game() else { return }; let r = Roads::read(&game).unwrap(); let both = (0..r.clock.len() as u32).filter(|k| { let s: HashSet<u8> = r.corner.values().filter(|c| c.0 == *k).map(|c| c.1).collect(); s.len() == 2 }).count();
+        println!("{} crossings with lights, {} ends, {both} with both directions", r.clock.len(), r.corner.len()); assert!(r.corner.len() == 1362 && both * 10 > r.clock.len() * 7, "{} ends, {both} of {}", r.corner.len(), r.clock.len()); // 1362 of the 1908 are on roads for cars; each sits exactly on its end (checked 2026-12-31); the rest are on roads ours does not drive
+    }
+}
+

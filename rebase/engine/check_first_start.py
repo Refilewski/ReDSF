@@ -55,12 +55,27 @@ def point(pid, folder):
 mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True) as tmp:
     tmp = Path(tmp); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "wrong").mkdir()
-    env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_ASIDE": "1", "ProgramFiles(x86)": str(tmp)}; p = subprocess.Popen([exe], env=env, cwd=tmp)  # no shops here, so it has to ask
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_") or k in ("DSF_GPU", "DSF_TIMES")} | {"DSF_ASIDE": "1", "ProgramFiles(x86)": str(tmp)}; p = subprocess.Popen([exe], env=env, cwd=tmp)  # no shops here, so it has to ask
     try:
         point(p.pid, tmp / "wrong"); h = dialog(p.pid, "is not there"); check("a wrong folder: says which file is missing", h); h and answer(h, 6)
         point(p.pid, GAME); h = wait(lambda: next((h for h in windows(p.pid, "dsf") if "fps" in text(h)), None), 30); check("the right folder: starts and draws", h); note = tmp / "game-folder.txt"; check("remembers the folder", note.is_file() and Path(note.read_text("utf8")) == GAME, note.is_file())
         if h: user.PostMessageW(h, 0x10, 0, 0); p.wait(10)
         p = subprocess.Popen([exe], env=env, cwd=tmp); check("the second start does not ask", wait(lambda: any("fps" in text(h) for h in windows(p.pid, "dsf")), 30))
+        p.kill(); p.wait(); shown = lambda: next((h for h in windows(p.pid, "dsf") if "fps" in text(h)), None); mine = tmp / "graphics.txt"; asked = tmp / "driver-asked.txt"
+        def logged(): return max((tmp / "logs").glob("*_window_*.log")).read_text("utf8", "replace")
+        # an old driver: asked once, No starts the game. Then the settings for this computer, and Done keeps them
+        for f in (mine, asked): f.unlink(missing_ok=True)
+        first = env | {"DSF_SETUP": "1", "DSF_DRIVER": "old"}; p = subprocess.Popen([exe], env=first, cwd=tmp); h = dialog(p.pid, "?"); said = " ".join(text(c) for c in inside(h)) if h else ""; check("an old driver is asked about", h and "http" not in said, said); h and answer(h, 7)
+        h = wait(shown, 30); check("No: the game starts", h); check("the driver is remembered", asked.is_file())
+        if h:
+            time.sleep(float(os.environ.get("DSF_WAIT", 6))); kept = lambda: mine.read_text("utf8") if mine.is_file() else ""
+            def go(*codes): [(user.PostMessageW(h, m, 0, l), time.sleep(.06)) for c in codes for m, l in ((0x100, c << 16 | 0x1000001), (0x101, c << 16 | 0xC1000001))]; time.sleep(.3)
+            up, left, right, down = 0x48, 0x4B, 0x4D, 0x50; check("the mode is left alone, dynamic resolution is on", kept().startswith("look=modern") and "hold=60" in kept(), kept()[:200])
+            go(down, down, down, left, left); check("dynamic resolution can be switched off", "hold=0\n" in kept() and "hold=60" not in kept(), kept()[-300:])
+            go(up, up, right); check("and stays off in another mode", not kept().startswith("look=modern") and "hold=60" not in kept(), kept()[:200]); go(up)
+            [(user.PostMessageW(h, m, 0x26, l), time.sleep(.1)) for m, l in ((0x100, 0x1480001), (0x101, 0xC1480001))]; time.sleep(.3)  # up from the first row: the last one, Done
+            [(user.PostMessageW(h, m, 0x0D, l), time.sleep(.1)) for m, l in ((0x100, 0x1C0001), (0x101, 0xC01C0001))]; check("Done keeps the settings", wait(lambda: "a key: Settled" in logged() and mine.is_file(), 5), logged()[-600:]); print("       ", next((l for l in logged().splitlines() if "loaded; " in l), "")[:40].strip(), "|", *[l.strip() for l in logged().splitlines() if "instead" in l or "graphics card: " in l or " fps" in l])
+        p.kill(); p.wait(); p = subprocess.Popen([exe], env=first, cwd=tmp); check("the second start asks nothing", wait(shown, 30) and not windows(p.pid, "#32770")); time.sleep(1); check("and has no first settings", "First settings" not in logged() and "Settled" not in logged())
     finally:
         if p.poll() is None: p.kill(); p.wait()
 print("OK" if not bad else f"{len(bad)} wrong"); sys.exit(bool(bad))

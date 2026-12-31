@@ -7,6 +7,7 @@ fn metal() -> bool { env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" && env:
 /// Some files are built in a few versions: the end of the name and what is defined for it
 fn kinds(file: &str) -> &'static [(&'static str, &'static [&'static str])] {
     match file {
+        "still.comp" => &[("", &[]), (".tiled", &["-DTILED"])],
         "city.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".whole", &["-DWHOLE"])], "car.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".rays", &["-DFORWARD", "-DTRACE"])],
         "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"]), (".day", &["-DDAY"]), (".map", &["-DMAP"]), (".map.day", &["-DMAP", "-DDAY"])], "between.comp" => &[("", &[]), (".mend", &["-DMEND"])], "city.vert" => &[("", &[]), (".whole", &["-DWHOLE"])], "cast.vert" => &[("", &[]), (".body", &["-DBODY"])], "cast.frag" => &[("", &[]), (".solid", &["-DSOLID"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.vert" => &[("", &[]), (".veil", &["-DVEIL"])], "sprite.frag" => &[("", &[]), (".chart", &["-DCHART"]), (".veil", &["-DVEIL"])], _ => &[("", &[])],
     }
@@ -23,7 +24,7 @@ fn shaders(root: &Path) {
     for f in all.iter().filter(|p| kind(p, &["vert", "frag", "comp"])) {
         let name = f.file_name().unwrap().to_str().unwrap(); for (end, defined) in kinds(name) {
             let out = to.join(format!("{name}{end}.spv")); if when(&out) > shared.max(when(f)) { continue; }
-            match Command::new(&glslc).args(["--target-env=vulkan1.3", "-O"]).args(*defined).args(mac.then_some("-DMETAL")).arg(f).arg("-o").arg(&out).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() { Ok(c) => running.push(c), Err(e) => panic!("The shader {name} has to be compiled, but there is no glslc ({}: {e}). Install the Vulkan SDK (vulkan.lunarg.com) or the package glslc or shaderc.", glslc.display()) }
+            match Command::new(&glslc).args(["--target-env=vulkan1.2", "-O", "-Ddiscard=demote"]).args(*defined).args(mac.then_some("-DMETAL")).arg(f).arg("-o").arg(&out).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() { Ok(c) => running.push(c), Err(e) => panic!("The shader {name} has to be compiled, but there is no glslc ({}: {e}). Install the Vulkan SDK (vulkan.lunarg.com) or the package glslc or shaderc.", glslc.display()) }
         }
     }
     for c in running { let o = c.wait_with_output().unwrap(); if !o.status.success() { bad.push(String::from_utf8_lossy(&o.stderr).into_owned()); } } if !bad.is_empty() { panic!("A mistake in the shaders:\n{}", bad.join("\n")); }

@@ -20,7 +20,7 @@ Most of the code was written by an AI (Claude) that I direct. Without it this wo
 
 ### What computer do I need?
 
-A newer graphics card than the original: Vulkan 1.3 with an up-to-date driver and about 2 GB of memory, on paper from GeForce GTX 900 or Radeon RX 400 on. The Modern look also needs ray tracing. Windows 10 or 11 in 64 bits, or Linux. It was measured only on a Radeon RX 9070 and the small Radeon inside a Ryzen; the rest is an estimate. The whole table: https://github.com/Refilewski/ReDSF#-download-and-start
+A newer graphics card than the original: Vulkan 1.2 or newer with an up-to-date driver and about 2 GB of memory, on paper from GeForce GTX 900 or Radeon RX 400 on. The Modern look also needs ray tracing. Windows 10 or 11 in 64 bits, or Linux. It was measured only on a Radeon RX 9070 and the small Radeon inside a Ryzen; the rest is an estimate. The whole table: https://github.com/Refilewski/ReDSF#-download-and-start
 
 ### Does it run on NVIDIA or Intel cards?
 

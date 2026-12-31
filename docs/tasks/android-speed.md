@@ -36,3 +36,8 @@ Steps 1-3 are done: 215 tests pass, 0 Vulkan errors, the APK is on the phone and
 5. An even beat: ask Android for 60 Hz (Game.java, `preferredDisplayModeId`), use `pace.even` on Android with the real rate (winit says none).
 6. Look for the flicker again after that; ask the user what flickers (the whole screen or single things).
 7. `android/check.py` on the emulator, then the new APK to `drvr/ReDSF-telefon/ReDSF.apk`.
+
+## ChatGPT's changes of 2026-12-31, brought in
+
+From `ReDSF-android-review.patch`: groups of the culling in one dispatch, no second set of leaves without rays, the beat of Android (`Pace::phone`, Choreographer, 60 Hz). Merged by hand with ours in `main.rs` and `pace.rs`. The 17 pictures are unchanged. On a PC card the groups give nothing (0.05 ms), so they stay with phones.
+Since the same day a phone has no `graphics.txt` in the APK: it begins with "First settings" (Original, Potato, dynamic resolution for 60). **Not tried on the phone yet**: the new APK, the page with fingers, whether changing the drawn size jerks there.

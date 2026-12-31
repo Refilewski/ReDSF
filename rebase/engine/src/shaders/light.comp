@@ -1,5 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifndef TRACE
+// Screen::light uses TRACE for Modern. NEAR casts rays for original shadows only.
+#define ORIGINAL_LIGHT
+#endif
 #include "common.glsl"
 // Puts the light on everything solid. Without rays: the light of the original game; with NEAR its sharp shadows on the ground close to the camera too. With rays (TRACE): the shadow, the light from around and the reflections come from them
 layout(local_size_x=8,local_size_y=8) in;
@@ -30,7 +34,7 @@ vec2 slope(vec2 q){ vec2 i=floor(q), r=q-i, u=r*r*r*(r*(r*6.-15.)+10.), d=30.*r*
 // The car's own lamps at night: two white ones ahead with a sharp upper edge, red ones behind, brighter with the brake
 vec3 own(vec3 P, vec3 n, vec3 g, bool car){
   vec3 z=normalize(vec3(f.carFwd.x,f.carGo.w,f.carFwd.y)), x=normalize(vec3(z.z,0.,-z.x)), y=cross(z,x), c=vec3(0.); if(car) return c; vec3 L=P-f.carAt.xyz; if(dot(L,L)>150.*150.) return c; float fwd=dot(L,z);
-  if(fwd>f.carFwd.z*.8){ vec3 lit=vec3(0.), from=f.carAt.xyz+z*(f.carFwd.z+.05)+y*.02; for(int i=0;i<2;i++){ vec3 d=P-(from+x*(i==0?.62:-.62)); float l2=dot(d,d), l=sqrt(l2); d/=l; float h=dot(d,x)/max(dot(d,z),.05)+(i==0?-.03:.03), v=dot(d,y)/max(dot(d,z),.05); lit+=max(dot(n,-d),0.)*(exp(-h*h*9.)*.55+exp(-h*h*60.))*exp(-max(-v-.03,0.)*9.)*mix(.05,1.,smoothstep(.012,-.012,v))*620./(l2+9.)*smoothstep(150.,60.,l); }
+  if(fwd>f.carFwd.z*.8&&f.carLamp.w>=0.){ vec3 lit=vec3(0.), from=f.carLamp.w>0.?f.carLamp.xyz+z*.05:f.carAt.xyz+z*(f.carFwd.z+.05)+y*.02; float side=f.carLamp.w>0.?f.carLamp.w:.62; for(int i=0;i<2;i++){ vec3 d=P-(from+x*(i==0?side:-side)); float l2=dot(d,d), l=sqrt(l2); d/=l; float h=dot(d,x)/max(dot(d,z),.05)+(i==0?-.03:.03), v=dot(d,y)/max(dot(d,z),.05); lit+=max(dot(n,-d),0.)*(exp(-h*h*9.)*.55+exp(-h*h*60.))*exp(-max(-v-.03,0.)*9.)*mix(.05,1.,smoothstep(.012,-.012,v))*620./(l2+9.)*smoothstep(150.,60.,l); }
     if(luma(lit)>.004){ vec3 d=from+y*.1-P; float l=length(d);
 #ifdef RAYED
       if(blocked(P+g*(.004+l*.0004),d/l,.01,l-.1,CITY)<0.)
@@ -191,7 +195,7 @@ void main(){
     CarMaterial m=CarMaterials(f.carMaterials).m[id&0x7FFFu]; Skin s; s.albedo=a.rgb; s.gloss=a.a; s.back=k.a; s.alpha=1.; float ao=m.lamp!=0?k.z:k.x, dir=k.y;
 #ifdef TRACE
     ao=mix(1.,k.z,.5); /* the rays know the rest */ dir=(1.+.66*(ao-1.))*sun; vec3 env=vec3(0.); if(m.prog==0||m.reflect_.x*s.back>.01) { float k=bent(p,n,id); vec3 r=reflect(-E,n); vec2 e=dots(f,p,7u).xy-.5; mat3 b=around(r); env=mirror(P,g,normalize(r+(b[0]*e.x+b[1]*e.y)*min(k,.05)),far,k,CITY|CAR); } // spread over the pixel, the next frames smooth it
-    c=carLight(f,m,s,n,E,m.prog==0?1.:ao,m.prog==0?mix(.75,1.,dir):dir,ao*about+max(dot(n,SUNDIR),0.)*SUN*dir+extra,env,about)+(m.prog<2?shine*.05*s.gloss:vec3(0.));
+    c=carLight(f,m,s,n,E,m.prog==0?1.:ao,m.prog==0&&(f.mode&LACQUER)==0?mix(.75,1.,dir):dir,ao*about+max(dot(n,SUNDIR),0.)*SUN*dir+extra,env,about)+(m.prog<2?shine*.05*s.gloss:vec3(0.));
     if(m.prog==4&&far<60.){ float skin=flesh(s.albedo)*smoothstep(60.,35.,far); if(skin>.02) c+=skin*s.albedo*under(P,E,n,g,sun,cloudy,dots(f,p,23u).x); }
     if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),24.); // from the game: see lamp
 #else
@@ -244,5 +248,6 @@ void main(){
   }
 #endif
   if(f.pick.w>0.) c+=halo(P,E,n,a.rgb,car);
+  if(any(isnan(c))||any(isinf(c))) c=vec3(0.); // see still.comp
   imageStore(img2[to],p,vec4(c,1.));
 }

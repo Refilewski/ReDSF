@@ -61,7 +61,7 @@ impl Game {
         }
         self.wear(&take, t); let (a, b, k) = take.at(t); self.damage.total = a.total; self.damage.show(&a.parts, on); let burst = self.damage.bursts(&dsf::damage::Body::of(&self.car)); self.panes(burst, self.car.vel); self.model.dust = a.dust; self.rest = 0.; let mut pose = Game::pose_at(&take, t, part); if shot.take.is_none() { troupe::doors(&f.cues, dsf::cast::CAR, &self.damage, t, &mut pose); let (side, long) = dsf::cast::blink(&f.cues, dsf::cast::CAR, t); self.blink = (side, long * 1.45, 0.); }
         if self.stage.post.is_none() || !same { let (g, w) = (&*self, &self.world); self.stage.post = if shot.cam.kind == Kind::Stand { Some(shot.post(&seen, asp < 1., &|p| w.ground(p[0], p[2], p[1]).map(|g| g.h), &|b, d, far| g.free(b, d, far))) } else { None }; }
-        self.camera = match shot.cam.kind { Kind::Bonnet => 1, Kind::Bumper => 2, _ => 0 }; self.view = None; self.around = None; self.look = Default::default(); self.pose = None;
+        self.camera = match shot.cam.kind { Kind::Bonnet => 1, Kind::Bumper => 2, _ => 0 }; self.view = None; self.around = None; self.look.reset(); self.pose = None;
         self.stage.movie = if f.movies && !self.stage.mute && shot.cam.kind == Kind::Game && self.fly.is_none() { reel::on(scene.as_ref().and_then(|s| s.movie()), t) } else { None }; let lens = scene.filter(|_| shot.cam.kind == Kind::Game).and_then(|s| s.view(clamp(shot.time(at), shot.from, shot.to - 1e-4), asp, &|id| s.stands(id, t)));
         let view = if let Some(f) = &self.fly { (f.eye, add(f.eye, f.dir(), 1.), f.fov) } else if let Some(v) = lens { (v.eye, v.look, v.fov) } else if matches!(shot.cam.kind, Kind::Chase | Kind::Bonnet | Kind::Bumper | Kind::Game) { let (e, l, fov) = self.watch(&pose); (e, l, if asp < 1. { 2. * ((fov * RAD / 2.).tan() * 1.6).atan() / RAD } else { fov }) } else { shot.eye(&seen, at, s, asp, self.stage.post, &|b, d, far| self.free(b, d, far)) }; self.view = Some(view); let mut o = if self.fly.is_some() { Default::default() } else { shot.optics(&seen, at, view.0, view.1, view.2) }; if let (Some(v), None) = (lens, &self.fly) { o.roll += v.roll; } self.screen.wide = o.wide as f32; self.stage.optics = Some(o);
         // a car of the traffic with the camera inside it would fill the whole picture
@@ -128,7 +128,7 @@ pub fn part(out: &Path) -> &'static str { if Coded::of(out, 1) == Coded::Master 
 /// Seconds from the last sample to this one, and how much of that way the shutter was open. The first of a picture comes after the time it was shut
 pub fn gap(j: usize, n: usize, shutter: f64, fps: f64) -> (f64, Option<f32>) { if n < 2 { return (1. / fps, None); } let each = shutter / 360. / fps / n as f64; let gap = if j == 0 { 1. / fps - each * (n - 1) as f64 } else { each }; (gap, Some((each / gap) as f32)) }
 /// How far the city is drawn in full detail
-pub fn reach(s: &Style) -> f64 { if s.detail > 3 { 1800. } else { dsf::city::REACH } }
+pub fn reach(s: &Style) -> f64 { if s.detail > 3 { 1800. } else { render::FAR[s.view] } }
 
 /// Takes pictures one after another, fps of them a second (with samples: fps of the film), and writes what `mix` makes of them.
 /// Blending and ffmpeg have a thread of their own, so the next picture is drawn meanwhile; at most three wait

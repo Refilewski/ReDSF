@@ -5,6 +5,8 @@
 layout(local_size_x=8,local_size_y=8) in;
 layout(push_constant,scalar) uniform Push { Frame f; uint src, past, to; float fresh; };
 vec3 ycc(vec3 c){ return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25))); } vec3 rgb(vec3 c){ float t=c.x-c.z; return vec3(t+c.y,c.x+c.z,t-c.y); }
+// A number that is none would stay in the past for ever and take its neighbours with it, until the whole screen is one colour. What max() makes of it is up to the driver
+vec3 sound(vec3 c){ return any(isnan(c))||any(isinf(c))?vec3(0.):max(c,0.); }
 bool car(uint t, ivec2 p){ return (texelFetch(texu[t],clamp(p,ivec2(0),ivec2(f.size)-1),0).r&0x8000u)!=0; }
 // Was something else here in the last frame: the car, or a thing closer to the camera. Its colour must not stay on what has just come out from behind it
 bool hidden(ivec2 n, float z, vec2 o){
@@ -12,17 +14,48 @@ bool hidden(ivec2 n, float z, vec2 o){
   if(!now) for(int i=0;i<4;i++) if(car(f.idOld,ivec2(floor(at-.5))+ivec2(i&1,i>>1))) return true; if(now) return !car(f.idOld,u);
   float then=texelFetch(tex2[f.depthOld],u,0).r; if(z<=0.) return then>0.; vec4 w=f.old*vec4(place(f,n,z)+f.eye-f.eyeOld,1.); return then>f.near/max(w.w,f.near)*1.15; // depth is near / distance
 }
+#ifdef TILED
+// The same source colour and depth occur up to nine times in neighbouring filters,
+// more when enlarging. Convert each source pixel only once per group.
+shared vec4 tile[11*11];
+vec4 sample_(ivec2 u){ return vec4(ycc(fold(sound(texelFetch(tex2[src],u,0).rgb))),texelFetch(tex2[f.depth],u,0).r); }
+vec2 source(vec2 q){ return q*f.size+vec2(f.jitter.x,-f.jitter.y)*.5*f.size; }
+#endif
 void main(){
+#ifdef TILED
+  // Only for scales up to one. Seven steps span at most eight source pixels after
+  // rounding, plus the centre and the one-pixel border on each side.
+  ivec2 top=ivec2(f.size)-1;
+  vec2 first=vec2(gl_WorkGroupID.xy*8u)+.5;
+  ivec2 base=ivec2(source(first/f.full))-1, span=ivec2(source((first+7.)/f.full))-base+2;
+  for(int y=int(gl_LocalInvocationID.y);y<span.y;y+=8)
+    for(int x=int(gl_LocalInvocationID.x);x<span.x;x+=8)
+      tile[y*11+x]=sample_(clamp(base+ivec2(x,y),ivec2(0),top));
+  barrier();
+#endif
   ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,ivec2(f.full)))) return; vec2 q=(vec2(p)+.5)/f.full, at=q*f.size+vec2(f.jitter.x,-f.jitter.y)*.5*f.size; ivec2 c=ivec2(at); // where this place is in the small picture
   vec3 m1=vec3(0.), m2=vec3(0.), sum=vec3(0.), lo=vec3(1e9), hi=vec3(-1e9); float tot=0., near=-1., best=0.; ivec2 n=c;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
-    ivec2 u=clamp(c+ivec2(x,y),ivec2(0),ivec2(f.size)-1); vec3 v=ycc(fold(max(texelFetch(tex2[src],u,0).rgb,0.))); vec2 d=vec2(u)+.5-at; float k2=min(f.full.x/f.size.x,1.6), l=min(dot(d,d)*mix(1.,k2,.6),4.), a=.4*l-1., b=.25*l-1., w=exp(-2.3*dot(d,d)*k2), z=texelFetch(tex2[f.depth],u,0).r; if(k2>1.02) w=mix(w,(25./16.*a*a-9./16.)*b*b,.45); // a smaller picture: half of it a sharper sum (Lanczos)
+    ivec2 u=clamp(c+ivec2(x,y),ivec2(0),ivec2(f.size)-1);
+#ifdef TILED
+    ivec2 j=c+ivec2(x,y)-base;
+    vec4 value=tile[j.y*11+j.x]; vec3 v=value.rgb;
+#else
+    vec3 v=ycc(fold(sound(texelFetch(tex2[src],u,0).rgb)));
+#endif
+    vec2 d=vec2(u)+.5-at; float k2=min(f.full.x/f.size.x,1.6), l=min(dot(d,d)*mix(1.,k2,.6),4.), a=.4*l-1., b=.25*l-1., w=exp(-2.3*dot(d,d)*k2);
+#ifdef TILED
+    float z=value.a;
+#else
+    float z=texelFetch(tex2[f.depth],u,0).r;
+#endif
+    if(k2>1.02) w=mix(w,(25./16.*a*a-9./16.)*b*b,.45); // a smaller picture: half of it a sharper sum (Lanczos)
     sum+=w*v; tot+=w; best=max(best,w); m1+=v; m2+=v*v; lo=min(lo,v); hi=max(hi,v); if(z>near){ near=z; n=u; }
   }
   vec3 now=clamp(sum/max(tot,1e-3),lo,hi); vec2 m=moved(f,n,near);
   vec2 o=q-vec2(m.x,-m.y); vec3 r=now; float age=0.; // age: how many frames are in the picture here
   if(fresh<1. && all(greaterThan(o,vec2(0.))) && all(lessThan(o,vec2(1.))) && !hidden(n,near,o)){
-    m1/=9.; vec3 s=sqrt(max(m2/9.-m1*m1,0.)); float fast=length(m*f.full); vec3 a=max(m1-s*1.25,lo), b=min(m1+s*1.25,hi), h=ycc(fold(crisp(past,o,f.full))), mid=(a+b)*.5, half_=(b-a)*.5+1e-4, e=abs((h-mid)/half_); float far=max(e.x,max(e.y,e.z)); if(far>1.) h=mid+(h-mid)/far;
+    m1/=9.; vec3 s=sqrt(max(m2/9.-m1*m1,0.)); float fast=length(m*f.full); vec3 a=max(m1-s*1.25,lo), b=min(m1+s*1.25,hi), h=ycc(fold(sound(crisp(past,o,f.full)))), mid=(a+b)*.5, half_=(b-a)*.5+1e-4, e=abs((h-mid)/half_); float far=max(e.x,max(e.y,e.z)); if(far>1.) h=mid+(h-mid)/far;
     age=textureLod(TEX(past,SMOOTH),o,0.).a; float k=max(fresh*best*1.5,.03); k=max(mix(k,.25,clamp(fast/60.,0.,1.)*.5),1./(age+1.)); r=mix(h,now,clamp(k,0.,1.));
   }
   imageStore(img2[to],p,vec4(unfold(rgb(r)),min(age+1.,32.)));

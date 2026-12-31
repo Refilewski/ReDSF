@@ -84,6 +84,9 @@ The frame between costs 5.5 to 6.5 ms at 2560x1440 and 12 at 3840x2160. On a scr
     | the same, whole picture at 112 km/h | 0.75 % (32.1 dB) | 0.75 % (34.0 dB) |
 
   - `pace.rs`: where the screen waits for its beat, the game moves by whole beats and not by the time measured by the processor. Steps within 2 ms of 33.3: 88 to 96 %. macOS only.
+    - **In a drift** (naymapl, 2026-12-30: "above all when going into a bend fast"): the screen was even, the game was not. The loop has a round of 49 ms and soon after one of 22 (22 of each in 40 s, up to 26 in 16 s of drifting); the queue before the screen takes that up, but the pace paid it back within a few pictures with steps up to 3.1 ms too long, seen where the camera turns by 2.7° a picture. Now 2 % of it a picture (`BACK`). The same rounds of a drift: steps more than 1 ms off 8.5 to 0 %, the largest 3.1 to 0.3 ms. Measured in a window beside the screen, 2560x1440, High, 77 %, frames in between; naymapl then drove it on the full screen: "definitely better".
+    - Looked at and not the reason: the card's time in a drift (25.3 ms as straight ahead, without a window), the camera (turns evenly), the frame in between (stands where the true one does), the rule for smoke in `between.comp` (3.2 to 3.0 % of the pixels), the forces 25 times a second as in the game (about a pixel).
+    - A trap: the time of a part in a window contains the wait for the screen ("glass and smoke" 10 ms instead of 0.3), so parts are compared without a window. A program outside of the .app reads its settings beside itself, not from Application Support.
   - The card is still at its limit there: 33 ms on average of the 33.3 there are. What each thing costs of 29.4 ms at place 1: scale 77 to 67 % 3.4, to 59 % 5.6, motion blur 1.9, sun shafts 0.8, relief 0.8, flare, sharpening and frame together 0.3, the picture in between 6.7.
   - A trap: a self-driving `Pilot` in the loop takes 60 ms every sixth frame, which looked like a stutter of the game.
 - **Pictures that no shader writes into** (`Image::drawn`) are packed by the card, all others are not: 5 to 10 % of a frame.
@@ -183,7 +186,7 @@ The reports count every device ever sent in, old ones too: they show what is mis
 - Honest expectation: the weakest card measured here needs 20.9 ms at 720p; a strong Snapdragon may reach 30 fps (*a guess*), old phones will not.
 
 **Old computers.** *From memory, check:* GeForce from the GTX 750 and 900 on, Radeon from the RX 400 on, Intel inside processors from the 6th generation on have Vulkan 1.3 on Windows; older Radeons (GCN) have it on Linux through Mesa. GeForce 600 and 700 (Kepler) stop at 1.2.
-Going down to Vulkan 1.2 with extensions would be a second way through `gpu.rs`: only when testers show that somebody needs it. No Windows 7 and 8 (Rust itself needs 10), no 32-bit systems. For those the original game remains.
+Since 2026-12-31 Vulkan 1.2 is enough when the driver has synchronization2, dynamic_rendering and shader_demote_to_helper_invocation (`gpu.rs`, `before`); without ray tracing, FSR 4 and DLSS there. Tried only with `DSF_VULKAN=1.2`. A card without them is named in the message at the start (`drivers.rs`). No Windows 7 and 8 (Rust itself needs 10), no 32-bit systems. For those the original game remains.
 
 ## ReDSF as an app for Android
 

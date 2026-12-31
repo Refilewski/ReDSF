@@ -6,6 +6,8 @@ use std::{ffi::{c_char, c_void, CStr, OsStr}, fs::File, io, os::windows::{ffi::O
 type H = *mut c_void;
 #[repr(C)] #[derive(Default, Clone, Copy)] struct RECT { l: i32, t: i32, r: i32, b: i32 }
 #[repr(C)] struct MONITORINFO { size: u32, all: RECT, work: RECT, flags: u32, /* MONITORINFOEXW */ name: [u16; 32] }
+/// DISPLAY_DEVICEW
+#[repr(C)] struct DEVICE { size: u32, name: [u16; 32], text: [u16; 128], flags: u32, id: [u16; 128], key: [u16; 128] }
 /// DEVMODEW, 220 bytes; only the part about a screen is named
 #[repr(C)] #[derive(Clone, Copy)] struct DEVMODE { name: [u16; 32], spec: u16, driver: u16, size: u16, extra: u16, fields: u32, a: [u32; 4], b: [i16; 5], form: [u16; 32], log: u16, bits: u32, w: u32, h: u32, flags: u32, rate: u32, c: [u32; 8] }
 #[repr(C)] #[derive(Default)] struct GLYPHMETRICS { w: u32, h: u32, x: i32, y: i32, step: i16, stepy: i16 }
@@ -13,7 +15,7 @@ type H = *mut c_void;
 #[link(name = "user32")] extern "system" {
     fn MonitorFromWindow(h: H, f: u32) -> H; fn GetMonitorInfoW(m: H, i: *mut MONITORINFO) -> i32;
     fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, z: i32, f: u32) -> i32; fn GetForegroundWindow() -> H;
-    fn EnumDisplaySettingsW(name: *const u16, i: u32, m: *mut DEVMODE) -> i32; fn ChangeDisplaySettingsExW(name: *const u16, m: *const DEVMODE, h: H, f: u32, p: *mut c_void) -> i32;
+    fn EnumDisplayDevicesW(of: *const u16, i: u32, d: *mut DEVICE, f: u32) -> i32; fn EnumDisplaySettingsW(name: *const u16, i: u32, m: *mut DEVMODE) -> i32; fn ChangeDisplaySettingsExW(name: *const u16, m: *const DEVMODE, h: H, f: u32, p: *mut c_void) -> i32;
 }
 #[link(name = "gdi32", kind = "raw-dylib")] extern "system" {
     fn CreateCompatibleDC(d: H) -> H; fn DeleteDC(d: H) -> i32; fn SelectObject(d: H, o: H) -> H; fn DeleteObject(o: H) -> i32;
@@ -29,6 +31,10 @@ pub(super) fn load(name: &OsStr, from: Reach) -> H {
     let w: Vec<u16> = name.encode_wide().chain([0]).collect(); unsafe { match from { Reach::Any => LoadLibraryW(w.as_ptr()), Reach::System => LoadLibraryExW(w.as_ptr(), null_mut(), 0x800), Reach::Beside => LoadLibraryExW(w.as_ptr(), null_mut(), 0x1100) } }
 }
 pub(super) fn find(l: H, name: &CStr) -> *const c_void { unsafe { GetProcAddress(l, name.as_ptr()) } }
+/// The names of the graphics cards, each once. One card stands there once for every screen it could have
+pub(super) fn cards() -> Vec<String> {
+    let mut all: Vec<String> = vec![]; for i in 0..64 { let mut d: DEVICE = unsafe { std::mem::zeroed() }; d.size = size_of::<DEVICE>() as u32; if unsafe { EnumDisplayDevicesW(null(), i, &mut d, 0) } == 0 { break; } let t = String::from_utf16_lossy(&d.text[..d.text.iter().position(|c| *c == 0).unwrap_or(128)]); if !t.trim().is_empty() && !all.contains(&t) { all.push(t); } } all
+}
 /// Wine says so itself
 pub(super) fn wine() -> bool { unsafe { let m = GetModuleHandleW(wide("ntdll.dll").as_ptr()); !m.is_null() && !GetProcAddress(m, c"wine_get_version".as_ptr()).is_null() } }
 

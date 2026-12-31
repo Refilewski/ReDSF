@@ -14,8 +14,9 @@ invariant gl_Position; // what lies on a wall is drawn by the other version of t
 layout(location=0) out vec3 P; layout(location=1) out vec3 N; layout(location=2) out vec4 T; layout(location=3) out vec2 T3; layout(location=4) out vec4 L; layout(location=6) flat out uint D; layout(location=9) out float deep_;
 #ifdef WHOLE
 void main(){
-  D=gl_InstanceIndex; float push=Materials(f.materials).m[draws.d[D].material].push; Vertex v=point(verts,gl_VertexIndex,false); P=v.pos; T=v.uv; T3=v.uv3; N=v.nrm; L=v.light;
-  vec4 is=f.vp*vec4(P-f.eye,1.); deep_=max(is.w,0.); gl_Position=is; gl_Position.xy+=f.jitter*is.w; gl_Position.z+=push>0.?is.z*.0101:0.; // the game: 1 % closer
+  // The draw already knows the depth bias. Pass the material itself to the pixel instead of having it follow the draw again.
+  Draw d=draws.d[gl_InstanceIndex]; D=d.material; Vertex v=point(verts,gl_VertexIndex,false); P=v.pos; T=v.uv; T3=v.uv3; N=v.nrm; L=v.light;
+  vec4 is=f.vp*vec4(P-f.eye,1.); deep_=max(is.w,0.); gl_Position=is; gl_Position.xy+=f.jitter*is.w; gl_Position.z+=d.move!=0u?is.z*.0101:0.; // the game: 1 % closer
 }
 #else
 layout(location=5) out float H; layout(location=7) out vec4 was; layout(location=8) out vec4 is;

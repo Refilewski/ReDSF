@@ -261,6 +261,9 @@ vehicle +0x544 kind ; 3: it has physics
 0x8DAFF0 vehicle.physics.getCar ; (out). 0x8DB290 does the same
 vehicle +0x574 pair ; two cars that belong together (a trailer ?): +0 the first, +4 the second
 
+# The ram charge limits the full velocity by an opposing impulse (0x7ABA83)
+0x8CFAD0 vehicle.displayTopSpeed ; vehicle field +0x2EF0 in mph, converted to m/s
+
 # The body in the physics: what ram.step gets
 body +0x20 forward
 body +0x40 impulse
@@ -287,7 +290,13 @@ physicsCar +0x1228 attached ; the other car, see physicsCar.attach
 car 0x8BEE70 in vehicle+53c*+8*+1150*
 0x8C0DF0 car.step this=car a1=specification a2=controls ; 25 times a second
 0x8C3CF0 car.engine
-0x8C2F00 car.gears
+0x8C2F00 car.gears ; the gas counts less by p518 x acceleration (+0x40 of the gearbox), 0 in all 150 cars
+# The next ones: found in ChatGPT's notes of 2026-12-31, each read again in the code
+0x8C2A30 car.bestGear ; for a speed: the gear with the largest torque / ratio, revs above idle and below red x p +0x3C
+0x8BBD60 car.wheel ; slot 0-7, 0x164 bytes each from car+0x1AC; the byte car+0xCF4+slot says whether it is used
+0xBF1140 contact.fresh ; a contact from two bodies: frame, arms, speeds
+0x6A4F10 lod.reset ; one threshold back to the default: table 0xF104E8, 10 kinds x 5 levels, 20 bytes each
+0x6A4E10 lod.level ; the bit of a level to its place in the table
 0x8BC3F0 car.drivenWheels
 0x8BCBB0 car.brakes
 0x8BC6E0 car.pedals

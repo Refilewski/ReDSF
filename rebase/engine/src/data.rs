@@ -51,7 +51,6 @@ pub fn keep_keys(text: &str) -> Result<(), String> { let f = own("keys.txt").ok_
 pub fn keep_hands(v: [f64; 4]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 /// The level of the boost's bar, 0-3 (boost.rs)
 pub fn bar() -> usize { crate::system::program().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
-pub fn keep_bar(level: usize) { if let Ok(e) = crate::system::program() { let _ = fs::write(e.with_file_name("boost.txt"), level.to_string()); } }
 pub fn keep_loudness(v: [f64; 7]) { if let Some(f) = own("sound.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one

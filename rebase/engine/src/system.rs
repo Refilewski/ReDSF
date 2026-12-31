@@ -66,6 +66,13 @@ fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let
 /// Can the libraries of AMD and NVIDIA that need Direct3D 12 work here? They are made for Windows on x64; under Wine and Proton there is no way to share pictures with them
 pub fn direct3d() -> bool { cfg!(all(windows, target_arch = "x86_64")) && !own::wine() }
 
+/// A page of ours or of a maker of cards, in the player's browser
+pub fn browse(url: &str) { let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(url).spawn(); }
+/// Windows made by Wine or Proton
+pub fn wine() -> bool { cfg!(windows) && own::wine() }
+/// The names of the graphics cards, as the system knows them without any Vulkan. Only Windows is asked
+pub fn cards() -> Vec<String> { #[cfg(windows)] { own::cards() } #[cfg(not(windows))] { vec![] } }
+
 /// The program has no console of its own on Windows. For what is asked for in one (--mod) it writes into the one it was started from; output that goes to a file stays there
 pub fn console() { #[cfg(windows)] { use std::os::windows::io::AsRawHandle; if !std::io::stdout().as_raw_handle().is_null() { return; } /* attaching would take the file away */ let Ok(k) = Library::open(OsStr::new("kernel32.dll"), Reach::System) else { return }; let f = k.get(c"AttachConsole"); if !f.is_null() { unsafe { std::mem::transmute::<*const c_void, extern "system" fn(u32) -> i32>(f)(u32::MAX); } } } }
 

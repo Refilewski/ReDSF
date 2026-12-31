@@ -1,0 +1,12 @@
+# The RS6 at full throttle up to its top speed: its drag and the limiter, on the plate
+size 320x180
+style look=original
+people 0
+traffic 0
+at -3045,-978.7,172.5
+plate 1000
+car 255
+0 bar 3
+long 26
+0.5 gas 1
+25 want speed > 200

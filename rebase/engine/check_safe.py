@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True)
         crash(); before = own.read_text(); p = start(); q = question(20); q and user.PostMessageW(q, 0x111, 6, 0); h = drawn(); t = log()  # Yes
         check("Yes: safe options are on, and the title says so", q and h and "Safe options" in title(h) and kept.exists() and "safe options: true" in t, h and title(h)); check("the user's own settings are not touched", own.read_text() == before, own.read_text()[:80]); print("      " + " | ".join(l.strip() for l in t.splitlines() if "ray" in l.lower())[:400]); close(h, p)
         p = start(); h = drawn(); check("they stay on without a question", h and "Safe options" in title(h) and "unstable the last time" not in log())
-        press(h, ENTER); time.sleep(.5); menu(h, "About"); press(h, DOWN, ENTER); again = until(lambda: next((w for w in windows(exe, "dsf") if w != h and "fps" in title(w)), None), 40)
+        press(h, ENTER); time.sleep(.5); menu(h, "About"); press(h, DOWN, DOWN, ENTER); again = until(lambda: next((w for w in windows(exe, "dsf") if w != h and "fps" in title(w)), None), 40)
         check("switched off under About: starts again with the user's own settings", again and "Safe options" not in title(again) and not kept.exists(), (again and title(again), log()[-300:])); again and user.PostMessageW(again, 0x10, 0, 0); until(lambda: not windows(exe, "dsf"), 15)
     finally:
         if p and p.poll() is None: p.kill()

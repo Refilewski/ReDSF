@@ -1,4 +1,5 @@
 // Shared by all shaders: every picture in one list, buffers by address, the frame's numbers, the sky.
+#extension GL_EXT_demote_to_helper_invocation : require // build.rs turns every "discard" into "demote", as Vulkan 1.3 does by itself: so one set of shaders fits 1.2 too
 #extension GL_EXT_buffer_reference2 : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -47,16 +48,20 @@ layout(buffer_reference,scalar,buffer_reference_align=8) readonly buffer Frame {
   Air air; Veil veil[2]; float veilMix;                            // clouds a moment ago and now
   uint scene;                                                      // the last picture before the picture effects, small; NONE: there is none
   uint cube, panes, stains; float reach; vec3 sunDir;
-  vec4 flash, sea, carAt, carFwd, carGo; float night; uint wet, seaId, lampsAt; Words lamps; uint rooms, idOld, lit; Words others, signs; uint othersN, signsN; vec4 pick; float ring; vec4 sunX, sunY, sunZ, sunAt[2]; uvec4 sunMaps; /* Shift: the car that is meant, where and how bright (0: not shown); ring: how far its light reaches [m]. others: cars near the camera with their lamps on, 8 numbers each: middle, half its length, direction, brake. signs: crossings with lights, 6 each: x, z, the first direction (x, z), what it shows, what the other one shows (0 red, 1 green, 2 yellow) */ // the modern look. rooms: which facade tiles have windows; flash: where a lightning is, how bright; sea: time, how rough, a floating car (0: none, 1: it leans far, 2: upright), its speed; carAt: middle of the car, a number of the storm; carFwd: its heading (x, z), half of its length and width; carGo: its way since the last frame; night: 0-1; wet: map of the sea; lamps: the street lamps in squares of 32 m
+  vec4 flash, sea, carAt, carFwd, carGo; float night; uint wet, seaId, lampsAt; Words lamps; uint rooms, idOld, lit; Words others, signs; uint othersN, signsN; vec4 pick; float ring; vec4 sunX, sunY, sunZ, sunAt[2]; uvec4 sunMaps; vec4 carLamp; /* Shift: the car that is meant, where and how bright (0: not shown); ring: how far its light reaches [m]. others: cars near the camera with their lamps on, 9 numbers each: middle, half its length, direction, brake, how far each headlight is from the middle. signs: crossings with lights, 6 each: x, z, the first direction (x, z), what it shows, what the other one shows (0 red, 1 green, 2 yellow) */ // the modern look. rooms: which facade tiles have windows; flash: where a lightning is, how bright; sea: time, how rough, a floating car (0: none, 1: it leans far, 2: upright), its speed; carAt: middle of the car, a number of the storm; carFwd: its heading (x, z), half of its length and width; carGo: its way since the last frame; night: 0-1; wet: map of the sea; lamps: the street lamps in squares of 32 m
   // sunX, sunY: to the right and up as the sun sees it, sunZ: towards it, times and plus what makes the depth in its maps; sunAt: middle and half of the width of the two maps, near and far; sunMaps: the city, near and far, the cars the same (shadow.rs)
   // sunDir: where the sun is; the rest only for the original look: what the windows reflect (six sides of a cube in a row), how much each pane differs, spots on the ground, how far shadows are thrown from [m]
 };
-const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256, RAIN=512, STORM=1024, SNOW=2048, MAPS=4096, THRIFTY=8192, STEADY=16384; // mode, the same in render.rs
+const uint RAYS=1, SHAFTS=2, PATHS=4, FLARE=8, FRINGE=16, FOCUS=32, SHARP=64, FXAA=128, CLOUDS=256, RAIN=512, STORM=1024, SNOW=2048, MAPS=4096, THRIFTY=8192, STEADY=16384, LACQUER=32768; // mode, the same in render.rs
 
 #define CLOSED ((f.mode&(RAIN|SNOW))!=0) // clouds from one end of the sky to the other
 #define THRIFT ((f.mode&THRIFTY)!=0) // weak cards: half of the rays, simpler reflections, fewer steps
 #define SKIPPED(p) (THRIFT&&(((p).x+(p).y+int(f.frame))&1)!=0) // then every frame has rays only for every second pixel, like a chessboard; calm.comp fills in the others
+#ifdef ORIGINAL_LIGHT
+#define PLAIN true
+#else
 #define PLAIN ((f.mode&RAYS)==0) // the light of the original game
+#endif
 #define SUN f.air.sun
 #define SPEC f.air.spec
 #define CARSPEC f.air.carSpec
@@ -121,8 +126,8 @@ vec3 oneLamp(Frame f, vec3 P, vec3 n, bool air, float u, out vec3 to){
 vec3 beams(Frame f, vec3 P, vec3 n, out vec3 to, out vec3 best){
   vec3 sum=vec3(0.); best=vec3(0.); to=vec3(0.); float top=0.;
   for(uint i=0u;i<f.othersN;i++){
-    uint k=i*8u; vec3 at=vec3(word(f.others,k),word(f.others,k+1u),word(f.others,k+2u)), L=P-at; float l2=dot(L,L); if(l2>4200.) continue; float half_=word(f.others,k+3u), brake=word(f.others,k+7u); vec3 z=vec3(word(f.others,k+4u),word(f.others,k+5u),word(f.others,k+6u)); float fwd=dot(L,z); vec3 c=vec3(0.), from;
-    if(fwd>half_*.85){ from=at+z*(half_+.05); vec3 d=P-from; float e2=dot(d,d), e=sqrt(e2); d/=max(e,1e-3); vec3 x=normalize(vec3(z.z,0.,-z.x)), y=cross(z,x); float a=max(dot(d,z),.05), h=dot(d,x)/a, v=dot(d,y)/a; c=vec3(1.,.95,.86)*(max(dot(n,-d),0.)*(exp(-h*h*6.)*.7+exp(-h*h*40.)*.6)*exp(-max(-v-.03,0.)*7.)*mix(.05,1.,smoothstep(.015,-.015,v))*560./(e2+12.)*smoothstep(62.,35.,e)); }
+    uint k=i*9u; vec3 at=vec3(word(f.others,k),word(f.others,k+1u),word(f.others,k+2u)), L=P-at; float l2=dot(L,L); if(l2>4200.) continue; float half_=word(f.others,k+3u), brake=word(f.others,k+7u); vec3 z=vec3(word(f.others,k+4u),word(f.others,k+5u),word(f.others,k+6u)); float fwd=dot(L,z); vec3 c=vec3(0.), from;
+    if(fwd>half_*.85){ vec3 x=normalize(vec3(z.z,0.,-z.x)), y=cross(z,x); from=at+z*(half_+.05); float side=word(f.others,k+8u); for(int j=0;j<2;j++){ vec3 d=P-(from+x*(j==0?side:-side)); float e2=dot(d,d), e=sqrt(e2); d/=max(e,1e-3); float a=max(dot(d,z),.05), h=dot(d,x)/a, v=dot(d,y)/a; c+=vec3(1.,.95,.86)*(max(dot(n,-d),0.)*(exp(-h*h*6.)*.7+exp(-h*h*40.)*.6)*exp(-max(-v-.03,0.)*7.)*mix(.05,1.,smoothstep(.015,-.015,v))*280./(e2+12.)*smoothstep(62.,35.,e)); } } // one light from each headlight, half as strong
     else if(fwd<0.&&l2<64.){ from=at-z*(half_+.05); vec3 d=from-P; float e2=dot(d,d); c=vec3(1.,.035,.02)*((.35+1.4*brake)*max(dot(n,d)/sqrt(e2),0.)*.8/(e2+1.1)*smoothstep(.55,1.25,-fwd/half_)); } else continue;
     sum+=c; float m=luma(c); if(m>top){ top=m; best=c; to=from-P; }
   } return sum*f.night;

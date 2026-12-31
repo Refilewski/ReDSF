@@ -2,7 +2,6 @@
 
 Old chapter: 1.9 and 2.3. Facts: ../PICTURE.md, ../GRAPHICS.md.
 
-- [ ] Smoke of the tyres ends in a hard straight line in Original and Console (repaired in Modern)
 - [ ] What is left in Original: leaves, edges (the game uses MLAA, ours FXAA), far wires and billboards, the driver's hands (`../compare.md`, "State")
 - [ ] The game's shaders for blur by depth and by speed: when are they used? The `_NV` moods: when?
 

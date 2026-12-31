@@ -1,0 +1,17 @@
+# The RS6 charges its ram above the limit of its own speed, on the plate
+size 320x180
+style look=original
+people 0
+traffic 0
+at -3045,-978.7,172.5
+plate 1000
+car 255
+0 bar 3
+long 26
+0.5 gas 1
+20 ram 1
+21.5 ram 0
+21 want ram = 1
+21.4 want speed < 250
+21.4 want speed > 235
+23 want ram = 0

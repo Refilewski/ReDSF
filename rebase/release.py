@@ -29,8 +29,8 @@ When something is wrong: the folder "logs" beside the program has a file for eve
 STEPS = """1. Put all files in a folder of their own, for example {place}. ReDSF keeps its settings there.
 2. Start {name}. If it does not find the game, choose the folder with Driver.exe{by}. ReDSF only reads it and changes nothing in it.
 3. Enter: drive. Esc: menu (style, quality, cars, places, keys)."""
-WINDOWS = "Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.3 and a new driver. The Modern style also needs ray tracing.{more}\nWindows may warn that it does not know the program: it is not signed."
-LINUX = "Needs a system from 2022 or later (glibc 2.35) and a graphics driver with Vulkan 1.3 and libxkbcommon (X11: also libxkbcommon-x11). The Modern style also needs ray tracing. Pads and sound need SDL3 (libsdl3), the window for choosing a folder needs a desktop portal."
+WINDOWS = "Needs Windows 10 or 11 (64-bit) and a graphics card with Vulkan 1.2 or newer and a new driver. The Modern style also needs ray tracing.{more}\nWindows may warn that it does not know the program: it is not signed."
+LINUX = "Needs a system from 2022 or later (glibc 2.35) and a graphics driver with Vulkan 1.2 or newer and libxkbcommon (X11: also libxkbcommon-x11). The Modern style also needs ray tracing. Pads and sound need SDL3 (libsdl3), the window for choosing a folder needs a desktop portal."
 SYSTEMS = { # folder of GitHub: system, Rust's name of it, what is known, how to start, what it needs
     "windows-x64": ("Windows x64", "x86_64-pc-windows-msvc", "It was made and tried on a Radeon RX 9070; 0.1.3 also ran on a GeForce RTX 4080.", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="""
 

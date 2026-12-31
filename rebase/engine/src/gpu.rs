@@ -45,12 +45,28 @@ unsafe extern "system" fn told(_: i32, _: u32, d: *const VkDebugUtilsMessengerCa
 }
 fn text(b: &[c_char]) -> String { b.iter().take_while(|c| **c != 0).map(|c| *c as u8 as char).collect() }
 
+/// The numbers of Vulkan 1.2 and 1.3, as a card says them
+const V12: u32 = 2 << 12 | 1 << 22; const V13: u32 = 3 << 12 | 1 << 22;
+/// DSF_VULKAN=1.2: every card is treated as one whose driver has only that, to try the second way below here
+fn before() -> bool { std::env::var("DSF_VULKAN").is_ok_and(|v| v == "1.2") }
+/// What the engine takes from Vulkan 1.3. Drivers that stop at 1.2 (GeForce 600 and 700, older ones for newer cards) have the same as extensions, and their functions end in KHR
+const LATER: [&CStr; 3] = [VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME];
+/// The switches of these three, one structure hanging on the other
+struct Later { sync: VkPhysicalDeviceSynchronization2Features, draw: VkPhysicalDeviceDynamicRenderingFeatures, drop: VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures }
+impl Later {
+    fn new(on: u32) -> Box<Later> { Box::new(Later { sync: VkPhysicalDeviceSynchronization2Features { synchronization2: on, ..Default::default() }, draw: VkPhysicalDeviceDynamicRenderingFeatures { dynamicRendering: on, ..Default::default() }, drop: VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures { shaderDemoteToHelperInvocation: on, ..Default::default() } }) }
+    /// The first of the chain; next comes behind the last. Holds as long as the box does
+    fn chain(&mut self, next: *mut c_void) -> *mut c_void { self.drop.pNext = next; self.draw.pNext = (&raw mut self.drop).cast(); self.sync.pNext = (&raw mut self.draw).cast(); (&raw mut self.sync).cast() }
+}
+const NO_DRIVER: VkResult = -9; // VK_ERROR_INCOMPATIBLE_DRIVER
+const LATER_CALLS: [&CStr; 5] = [c"vkQueueSubmit2", c"vkCmdPipelineBarrier2", c"vkCmdWriteTimestamp2", c"vkCmdBeginRendering", c"vkCmdEndRendering"];
 /// What a card has to be able to do besides Vulkan 1.3, and does not. Every name is one of the specification, so that it can be looked up
-fn lacks(i: &Instance, p: VkPhysicalDevice) -> Vec<&'static str> {
-    let mut v13 = VkPhysicalDeviceVulkan13Features::default(); let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut v13).cast(), ..Default::default() }; let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), ..Default::default() }; let mut f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(p, &mut f); let f = f.features;
+fn lacks(i: &Instance, p: VkPhysicalDevice, old: bool) -> Vec<&'static str> {
+    let mut v13 = VkPhysicalDeviceVulkan13Features::default(); let mut later = Later::new(0); let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: if old { later.chain(null_mut()) } else { (&raw mut v13).cast() }, ..Default::default() }; let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), ..Default::default() }; let mut f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(p, &mut f); let f = f.features;
     let mut l = VkPhysicalDeviceVulkan12Properties::default(); let mut a = VkPhysicalDeviceProperties2 { pNext: (&raw mut l).cast(), ..Default::default() }; i.vkGetPhysicalDeviceProperties2(p, &mut a);
+    if old { (v13.synchronization2, v13.dynamicRendering, v13.shaderDemoteToHelperInvocation) = (later.sync.synchronization2, later.draw.dynamicRendering, later.drop.shaderDemoteToHelperInvocation); }
     macro_rules! no { ($($of:ident: $($n:ident)*;)*) => { vec![$($((stringify!($n), $of.$n > 0)),*),*] } }
-    let mut all = no! { f: samplerAnisotropy textureCompressionBC independentBlend shaderStorageImageWriteWithoutFormat shaderStorageImageExtendedFormats fragmentStoresAndAtomics; v11: shaderDrawParameters; v13: synchronization2 dynamicRendering maintenance4 shaderDemoteToHelperInvocation;
+    let mut all = no! { f: samplerAnisotropy textureCompressionBC independentBlend shaderStorageImageWriteWithoutFormat shaderStorageImageExtendedFormats fragmentStoresAndAtomics; v11: shaderDrawParameters; v13: synchronization2 dynamicRendering shaderDemoteToHelperInvocation;
         v12: bufferDeviceAddress timelineSemaphore descriptorIndexing runtimeDescriptorArray scalarBlockLayout shaderSampledImageArrayNonUniformIndexing shaderStorageImageArrayNonUniformIndexing descriptorBindingPartiallyBound descriptorBindingSampledImageUpdateAfterBind descriptorBindingStorageImageUpdateAfterBind descriptorBindingUpdateUnusedWhilePending; };
     all.push(("16384 pictures at once", l.maxPerStageDescriptorUpdateAfterBindSampledImages.min(l.maxDescriptorSetUpdateAfterBindSampledImages) >= TEXTURES)); all.push(("512 pictures to write at once", l.maxPerStageDescriptorUpdateAfterBindStorageImages.min(l.maxDescriptorSetUpdateAfterBindStorageImages) >= STORES)); all.push(("so many pictures in one step", l.maxPerStageUpdateAfterBindResources >= TEXTURES + STORES));
     all.into_iter().filter(|a| !a.1).map(|a| a.0).collect()
@@ -63,11 +79,11 @@ fn kind_of(window: RawDisplayHandle) -> Result<&'static CStr, String> {
 /// window: of which kind it is; None: pictures are only kept or sent on, so this also works without any screen
 pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let check = std::env::var_os("DSF_CHECK").is_some(); if check { crate::system::modest(); }
-    let get = if crate::blank::on() { crate::blank::get as *const c_void } else { crate::system::vulkan() }; if get.is_null() { return Err(if cfg!(target_os = "macos") { "This Mac has no Vulkan. Install the Vulkan SDK (vulkan.lunarg.com), or put libMoltenVK.dylib next to the program." } else { "This computer has no Vulkan. Install the newest driver of the graphics card." }.into()); }
+    let get = if crate::blank::on() { crate::blank::get as *const c_void } else { crate::system::vulkan() }; if get.is_null() { return Err(if cfg!(target_os = "macos") { "This Mac has no Vulkan. Install the Vulkan SDK (vulkan.lunarg.com), or put libMoltenVK.dylib next to the program." } else { return Err(crate::drivers::stopped(&[])) }.into()); }
     // SAFETY: the signature is the one of the specification; every structure lives until the end of the call it is passed to
     let get: unsafe extern "system" fn(VkInstance, *const c_char) -> *const c_void = unsafe { std::mem::transmute(get) };
     let create: unsafe extern "system" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult = unsafe { std::mem::transmute(get(0, c"vkCreateInstance".as_ptr())) };
-    let app = VkApplicationInfo { pApplicationName: c"dsf".as_ptr(), apiVersion: 3 << 12 | 1 << 22, ..Default::default() };
+    let app = VkApplicationInfo { pApplicationName: c"dsf".as_ptr(), apiVersion: if before() { V12 } else { V13 }, ..Default::default() };
     let mut ext = vec![]; if let Some(w) = window { ext.extend([VK_KHR_SURFACE_EXTENSION_NAME.as_ptr(), kind_of(w)?.as_ptr()]); } let mut layers = vec![]; if check { ext.push(VK_EXT_DEBUG_UTILS_EXTENSION_NAME.as_ptr()); layers.push(c"VK_LAYER_KHRONOS_validation".as_ptr()); }
     { // overlays and recorders sit between the program and the driver (RivaTuner, OBS, Steam); some crashes are theirs
         #[repr(C)] #[derive(Clone, Copy)] struct Layer { name: [c_char; 256], spec: u32, made: u32, about: [c_char; 256] } let all: unsafe extern "system" fn(*mut u32, *mut Layer) -> VkResult = unsafe { std::mem::transmute(get(0, c"vkEnumerateInstanceLayerProperties".as_ptr())) };
@@ -78,7 +94,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let foreign = offers(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME); if foreign { ext.push(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME.as_ptr()); } // a Mac: Vulkan on top of Metal shows itself only to who asks for it
     let head = if crate::blank::on() { None } else { crate::xr::here() }; let [for_all, for_card] = head.map_or([vec![], vec![]], |h| h.wants()); ext.extend(for_all.iter().map(|e| e.as_ptr())); // what a headset needs
     let info = VkInstanceCreateInfo { flags: if foreign { VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR as u32 } else { 0 }, pApplicationInfo: &app, enabledLayerCount: layers.len() as u32, ppEnabledLayerNames: layers.as_ptr(), enabledExtensionCount: ext.len() as u32, ppEnabledExtensionNames: ext.as_ptr(), ..Default::default() };
-    let mut vk = 0; ok(unsafe { create(&info, null(), &mut vk) }, "starting")?;
+    let mut vk = 0; let r = unsafe { create(&info, null(), &mut vk) }; if r == NO_DRIVER { return Err(crate::drivers::stopped(&[])); } ok(r, "starting")?;
     let i = Instance::load(&|n| unsafe { let f = get(vk, n.as_ptr()); if f.is_null() && (n == c"vkCreateDebugUtilsMessengerEXT" || n.to_bytes().windows(7).any(|w| w == b"Surface")) { 1 as *const c_void } else { f } })?;
     if check { let m = VkDebugUtilsMessengerCreateInfoEXT { messageSeverity: VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT as u32 | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT as u32, messageType: VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT as u32, pfnUserCallback: told as *const c_void, ..Default::default() }; let mut h = 0; i.vkCreateDebugUtilsMessengerEXT(vk, &m, null(), &mut h); }
 
@@ -88,36 +104,36 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let has = |p| { let mut n = 0; i.vkEnumerateDeviceExtensionProperties(p, null(), &mut n, null_mut()); let mut l = vec![VkExtensionProperties::default(); n as usize]; i.vkEnumerateDeviceExtensionProperties(p, null(), &mut n, l.as_mut_ptr()); l.iter().map(|e| text(&e.extensionName)).collect::<Vec<_>>() };
     let ray = [VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME]; let rays = |p| { let e = has(p); ray.iter().all(|r| e.iter().any(|e| e.as_bytes() == r.to_bytes())) && { // the name alone is not enough: older cards may have it switched off
         let mut q = VkPhysicalDeviceRayQueryFeaturesKHR::default(); let mut a = VkPhysicalDeviceAccelerationStructureFeaturesKHR { pNext: (&raw mut q).cast(), ..Default::default() }; let mut f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut a).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(p, &mut f); q.rayQuery & a.accelerationStructure == 1 } };
-    let fits = |p: VkPhysicalDevice| props(p).apiVersion >= 3 << 12 | 1 << 22; let room = |p| { let mut m = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(p, &mut m); m.memoryHeaps[..m.memoryHeapCount as usize].iter().filter(|h| h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT as u32 != 0).map(|h| h.size).max() }; let asked = std::env::var("DSF_GPU").unwrap_or_default().to_lowercase();
+    let old = |p: VkPhysicalDevice| before() || props(p).apiVersion < V13; let fits = |p: VkPhysicalDevice| !old(p) || props(p).apiVersion >= V12 && { let e = has(p); LATER.iter().all(|l| e.iter().any(|e| e.as_bytes() == l.to_bytes())) }; let room = |p| { let mut m = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(p, &mut m); m.memoryHeaps[..m.memoryHeapCount as usize].iter().filter(|h| h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT as u32 != 0).map(|h| h.size).max() }; let asked = std::env::var("DSF_GPU").unwrap_or_default().to_lowercase();
     for a in all.iter().map(|&p| props(p)) { crate::log::note(&format!("a card: {}, Vulkan {}.{}.{}", text(&a.deviceName), a.apiVersion >> 22, a.apiVersion >> 12 & 0x3FF, a.apiVersion & 0xFFF)); }
-    let phys = all.into_iter().rev().filter(|&p| fits(p)).max_by_key(|&p| { let a = props(p); (!asked.is_empty() && text(&a.deviceName).to_lowercase().contains(&asked), lacks(&i, p).is_empty(), a.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, rays(p), room(p)) }).ok_or("No graphics card with Vulkan 1.3. Install the newest driver of the graphics card")?; let phys = head.and_then(|h| h.card(vk)).filter(|p| fits(*p)).unwrap_or(phys); // the headset hangs on one card
-    let no = lacks(&i, phys); if !no.is_empty() { return Err(format!("{} or its driver cannot do what ReDSF needs: {}. A newer driver may help.", text(&props(phys).deviceName), no.join(", "))); }
-    let (p, exts) = (props(phys), has(phys));
-    let have = |n: &CStr| exts.iter().any(|e| e.as_bytes() == n.to_bytes()); let safe = crate::safe::on(); let can = rays(phys) && !safe && std::env::var_os("DSF_NO_RAYS").is_none(); let lag = have(VK_AMD_ANTI_LAG_EXTENSION_NAME) && !safe && std::env::var_os("DSF_NO_AMD").is_none(); let other = [VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME];
+    let card = |p| { let a = props(p); crate::drivers::Card { name: text(&a.deviceName), vendor: a.vendorID, api: a.apiVersion, driver: driver(a.vendorID, a.driverVersion), kind: a.deviceType, rays: rays(p), room: room(p).unwrap_or(0) >> 20 } }; let them: Vec<_> = all.iter().map(|&p| card(p)).collect(); let phys = all.into_iter().rev().filter(|&p| fits(p)).max_by_key(|&p| { let a = props(p); (!asked.is_empty() && text(&a.deviceName).to_lowercase().contains(&asked), lacks(&i, p, old(p)).is_empty(), !old(p), a.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, rays(p), room(p)) }).ok_or_else(|| crate::drivers::stopped(&them))?; let phys = head.and_then(|h| h.card(vk)).filter(|p| fits(*p)).unwrap_or(phys); // the headset hangs on one card
+    let old = old(phys); let no = lacks(&i, phys, old); if !no.is_empty() { return Err(format!("{} or its driver cannot do what ReDSF needs: {}. A newer driver may help.", text(&props(phys).deviceName), no.join(", "))); }
+    crate::drivers::seen(card(phys)); let (p, exts) = (props(phys), has(phys));
+    let have = |n: &CStr| exts.iter().any(|e| e.as_bytes() == n.to_bytes()); let safe = crate::safe::on() || old; /* the extras of the makers want 1.3 */ let can = rays(phys) && !safe && std::env::var_os("DSF_NO_RAYS").is_none(); let lag = have(VK_AMD_ANTI_LAG_EXTENSION_NAME) && !safe && std::env::var_os("DSF_NO_AMD").is_none(); let other = [VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME];
     let mut v = VkPhysicalDeviceVulkan11Properties::default(); let mut a = VkPhysicalDeviceProperties2 { pNext: (&raw mut v).cast(), ..Default::default() }; i.vkGetPhysicalDeviceProperties2(phys, &mut a); let (share, luid) = (!safe && v.deviceLUIDValid != 0 && other.iter().all(|e| have(e)), v.deviceLUID); // pictures shared with another program, see nr.rs
     let mut n = 0; i.vkGetPhysicalDeviceQueueFamilyProperties(phys, &mut n, null_mut()); let mut q = vec![VkQueueFamilyProperties::default(); n as usize]; i.vkGetPhysicalDeviceQueueFamilyProperties(phys, &mut n, q.as_mut_ptr());
     let family = q.iter().position(|q| q.queueFlags & 3 == 3).ok_or("The graphics card has no queue for drawing")? as u32; let clock = match q[family as usize].timestampValidBits { 64.. => !0, b => (1u64 << b) - 1 }; // Intel counts in 36 bits; 0: not at all
 
     let mut anti = VkPhysicalDeviceAntiLagFeaturesAMD { antiLag: 1, ..Default::default() }; let mut query = VkPhysicalDeviceRayQueryFeaturesKHR { rayQuery: 1, ..Default::default() }; let mut accel = VkPhysicalDeviceAccelerationStructureFeaturesKHR { accelerationStructure: 1, pNext: (&raw mut query).cast(), ..Default::default() };
-    let mut v13 = VkPhysicalDeviceVulkan13Features { synchronization2: 1, dynamicRendering: 1, maintenance4: 1, shaderDemoteToHelperInvocation: 1, ..Default::default() };
+    let mut v13 = VkPhysicalDeviceVulkan13Features { synchronization2: 1, dynamicRendering: 1, shaderDemoteToHelperInvocation: 1, ..Default::default() }; let mut later = Later::new(1);
     if can { v13.pNext = (&raw mut accel).cast(); } if lag { anti.pNext = v13.pNext; v13.pNext = (&raw mut anti).cast(); }
-    let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut v13).cast(), bufferDeviceAddress: 1, timelineSemaphore: 1, descriptorIndexing: 1, runtimeDescriptorArray: 1, scalarBlockLayout: 1, shaderSampledImageArrayNonUniformIndexing: 1, shaderStorageImageArrayNonUniformIndexing: 1, descriptorBindingPartiallyBound: 1,
+    let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: if old { later.chain(null_mut()) } else { (&raw mut v13).cast() }, bufferDeviceAddress: 1, timelineSemaphore: 1, descriptorIndexing: 1, runtimeDescriptorArray: 1, scalarBlockLayout: 1, shaderSampledImageArrayNonUniformIndexing: 1, shaderStorageImageArrayNonUniformIndexing: 1, descriptorBindingPartiallyBound: 1,
         descriptorBindingSampledImageUpdateAfterBind: 1, descriptorBindingStorageImageUpdateAfterBind: 1, descriptorBindingUpdateUnusedWhilePending: 1, ..Default::default() };
     let many = { let mut a = VkPhysicalDeviceFeatures2::default(); i.vkGetPhysicalDeviceFeatures2(phys, &mut a); a.features.multiDrawIndirect & a.features.drawIndirectFirstInstance };
     let counted = { let mut c = VkPhysicalDeviceVulkan12Features::default(); let mut a = VkPhysicalDeviceFeatures2 { pNext: (&raw mut c).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(phys, &mut a); c.drawIndirectCount & many }; v12.drawIndirectCount = counted;
     let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), shaderDrawParameters: 1, ..Default::default() };
     let f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), features: VkPhysicalDeviceFeatures { samplerAnisotropy: 1, textureCompressionBC: 1, independentBlend: 1, shaderStorageImageWriteWithoutFormat: 1, shaderStorageImageExtendedFormats: 1, fragmentStoresAndAtomics: 1, multiDrawIndirect: many, drawIndirectFirstInstance: many, ..Default::default() }, ..Default::default() };
-    let mut ext = vec![]; if window.is_some() { ext.push(VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()); } if have(c"VK_KHR_portability_subset") { ext.push(c"VK_KHR_portability_subset".as_ptr()); } if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); } if share { ext.extend(other.iter().map(|e| e.as_ptr())); } let whole = more && !safe && have(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME); if whole { ext.push(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME.as_ptr()); }
+    let mut ext = vec![]; if window.is_some() { ext.push(VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()); } if old { ext.extend(LATER.map(|e| e.as_ptr())); } if have(c"VK_KHR_portability_subset") { ext.push(c"VK_KHR_portability_subset".as_ptr()); } if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); } if share { ext.extend(other.iter().map(|e| e.as_ptr())); } let whole = more && !safe && have(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME); if whole { ext.push(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME.as_ptr()); }
     let mut fault = Fault { on: 1, ..Fault::default() }; let tells = have(FAULT) && { let mut q = Fault::default(); let mut a = VkPhysicalDeviceFeatures2 { pNext: (&raw mut q).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(phys, &mut a); q.on == 1 }; if tells { ext.push(FAULT.as_ptr()); fault.next = f.pNext; }
     let f = VkPhysicalDeviceFeatures2 { pNext: if tells { (&raw mut fault).cast() } else { f.pNext }, ..f };
-    let for_dlss: Vec<_> = crate::dlss::wants(vk, phys, p.vendorID).into_iter().filter(|e| have(e)).collect(); for e in for_card.iter().chain(&for_dlss) { if !ext.iter().any(|x| unsafe { CStr::from_ptr(*x) } == e.as_c_str()) { ext.push(e.as_ptr()); } }
+    let for_dlss: Vec<_> = if old { vec![] } else { crate::dlss::wants(vk, phys, p.vendorID).into_iter().filter(|e| have(e)).collect() }; for e in for_card.iter().chain(&for_dlss) { if !ext.iter().any(|x| unsafe { CStr::from_ptr(*x) } == e.as_c_str()) { ext.push(e.as_ptr()); } }
     let q = VkDeviceQueueCreateInfo { queueFamilyIndex: family, queueCount: 1, pQueuePriorities: &1., ..Default::default() };
     let info = VkDeviceCreateInfo { pNext: (&raw const f).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &q, enabledExtensionCount: ext.len() as u32, ppEnabledExtensionNames: ext.as_ptr(), ..Default::default() }; let mut dev = 0;
     crate::safe::detail(|| { let mut m = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(phys, &mut m); let l = &p.limits; let names = |l: &[*const c_char]| l.iter().map(|e| unsafe { CStr::from_ptr(*e) }.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
         format!("the card: {}, driver {}, Vulkan {}.{}.{}; ray tracing: {}, used: {can}\nmemory: {}\nlimits: a buffer of {} MB, alignment {}, {} allocations, clock of {} bits and {} ns\nswitched on: {}\nit offers: {}", text(&p.deviceName), driver(p.vendorID, p.driverVersion), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, rays(phys), m.memoryHeaps[..m.memoryHeapCount as usize].iter().map(|h| format!("{} MB{}", h.size >> 20, if h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT as u32 != 0 { " of the card" } else { "" })).collect::<Vec<_>>().join(", "), l.maxStorageBufferRange >> 20, l.minStorageBufferOffsetAlignment, l.maxMemoryAllocationCount, clock.count_ones(), l.timestampPeriod, names(&ext), exts.join(" ")) });
     ok(i.vkCreateDevice(phys, &info, null(), &mut dev), "opening the graphics card")?;
     let proc: unsafe extern "system" fn(VkDevice, *const c_char) -> *const c_void = unsafe { std::mem::transmute(get(vk, c"vkGetDeviceProcAddr".as_ptr())) };
-    let d = Device::load(&|n| unsafe { let f = proc(dev, n.as_ptr()); if f.is_null() && (n.to_bytes().windows(12).any(|w| w == b"Acceleration") || n.to_bytes().windows(5).any(|w| w == b"Win32") || n.to_bytes().windows(9).any(|w| w == b"Swapchain") || [c"vkAntiLagUpdateAMD", c"vkAcquireNextImageKHR", c"vkQueuePresentKHR"].contains(&n)) { 1 as *const c_void } else { f } })?;
+    let d = Device::load(&|n| unsafe { let mut f = proc(dev, n.as_ptr()); if old && (f.is_null() || LATER_CALLS.contains(&n)) { let named = [n.to_bytes(), b"KHR\0"].concat(); let own = proc(dev, named.as_ptr().cast()); if !own.is_null() { f = own; } } if f.is_null() && (n.to_bytes().windows(12).any(|w| w == b"Acceleration") || n.to_bytes().windows(5).any(|w| w == b"Win32") || n.to_bytes().windows(9).any(|w| w == b"Swapchain") || [c"vkAntiLagUpdateAMD", c"vkAcquireNextImageKHR", c"vkQueuePresentKHR"].contains(&n)) { 1 as *const c_void } else { f } })?;
     let mut queue = 0; d.vkGetDeviceQueue(dev, family, 0, &mut queue); let mut types = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(phys, &mut types);
 
     // the one set of descriptors: samplers, pictures to read, pictures to write
@@ -146,7 +162,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
         g.d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut f.fence); f.ready = [g.semaphore(), g.semaphore()]; let info = VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_TIMESTAMP, queryCount: MARKS, ..Default::default() }; g.d.vkCreateQueryPool(dev, &info, null(), &mut f.queries);
         let a = Buffer::host(ARENA)?; f.arena = (a.buf, a.at, a.map); std::mem::forget(a); g.lock().frames.push(f);
     }
-    g.begin(); Ok(())
+    g.begin()
 }
 
 // ---- shaders made ready by the driver, kept for the next start: without them the first start of a new version takes 8 s instead of 1
@@ -173,13 +189,21 @@ impl Default for Fault { fn default() -> Self { Fault { kind: 1_000_341_000, nex
 #[repr(C)] struct FaultInfo { kind: VkStructureType, next: *mut c_void, text: [c_char; 256], places: *mut FaultPlace, makers: *mut FaultMaker, bytes: *mut c_void }
 
 impl Gpu {
+    // Never reset a fence, reuse a command pool or free a frame's images after a failed wait.
+    fn completed(&self, l: &Inner, r: VkResult, what: &str) -> Result<(), String> {
+        if r == 0 { return Ok(()); }
+        if r < 0 { self.lost(l, r); }
+        Err(format!("Vulkan: {what} failed ({r})"))
+    }
     /// The card does not answer any more: writes down once which part of a picture it did not finish, and what the driver says about it
-    fn lost(&self, l: &Inner) {
+    fn lost(&self, l: &Inner, result: VkResult) {
         if TOLD.swap(true, Relaxed) { return; } let note = |t: String| crate::log::note(&t);
         for (i, f) in l.frames.iter().enumerate().filter(|f| self.clock > 0 && !f.1.marks.is_empty()) {
             let n = f.marks.len(); let mut t = vec![[0u64; 2]; n]; self.d.vkGetQueryPoolResults(self.dev, f.queries, 0, n as u32, n * 16, t.as_mut_ptr().cast(), 16, (VK_QUERY_RESULT_64_BIT as u32) | 4); // 4: with whether each is there
             let done = t.iter().take_while(|t| t[1] != 0).count(); note(format!("the graphics card stopped; frame {i}: {}", match (done, f.marks.get(done)) { (_, None) => "finished".into(), (0, Some(m)) => format!("nothing finished, before the end of \"{m}\""), (k, Some(m)) => format!("finished up to \"{}\", stopped in \"{m}\"", f.marks[k - 1]) }));
         }
+        // vkGetDeviceFaultInfoEXT is valid only after VK_ERROR_DEVICE_LOST.
+        if result != -4 { return; }
         let Some(ask) = ASK.get() else { note("the driver cannot say why (no VK_EXT_device_fault)".into()); return }; let mut n = FaultCounts { kind: 1_000_341_001, next: null_mut(), places: 0, makers: 0, bytes: 0 }; if unsafe { ask(self.dev, &mut n, null_mut()) } < 0 { note("the driver does not say why".into()); return; }
         let mut places = vec![FaultPlace::default(); n.places as usize]; let mut makers = vec![FaultMaker { text: [0; 256], code: 0, data: 0 }; n.makers as usize]; n.bytes = 0; let mut info = FaultInfo { kind: 1_000_341_002, next: null_mut(), text: [0; 256], places: places.as_mut_ptr(), makers: makers.as_mut_ptr(), bytes: null_mut() }; if unsafe { ask(self.dev, &mut n, &mut info) } < 0 { note("the driver does not say why".into()); return; }
         note(format!("the driver says: {}", text(&info.text))); for p in places.iter().take(n.places as usize) { note(format!("  {} at {:#x}, within {} bytes", ["nothing", "wrong read", "wrong write", "wrong execution", "instruction unknown", "instruction not valid", "instruction with a fault"].get(p.kind as usize).unwrap_or(&"something"), p.at, p.exact)); for l in whose(p.at, p.exact) { note(format!("    {l}")); } } for m in makers.iter().take(n.makers as usize) { note(format!("  {} ({:#x}, {:#x})", text(&m.text), m.code, m.data)); }
@@ -230,15 +254,23 @@ impl Gpu {
 
     // ---- frames
     /// Starts writing commands. Waits for the frame before the last one
-    pub fn begin(&self) {
-        let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.sent { let r = self.d.vkWaitForFences(self.dev, 1, &f.fence, 1, !0); if r < 0 { self.lost(&l); } let f = &mut l.frames[now]; self.d.vkResetFences(self.dev, 1, &f.fence); f.sent = false; } let f = &mut l.frames[now];
+    fn begin(&self) -> Result<(), String> {
+        let mut l = self.lock(); let now = l.now;
+        if l.frames[now].sent {
+            let fence = l.frames[now].fence;
+            self.completed(&l, self.d.vkWaitForFences(self.dev, 1, &fence, 1, !0), "waiting for a frame")?;
+            ok(self.d.vkResetFences(self.dev, 1, &fence), "resetting a frame fence")?;
+            l.frames[now].sent = false;
+        }
+        let f = &mut l.frames[now];
         let mut times = vec![]; let n = if self.clock > 0 { f.marks.len() } else { 0 }; let mut t = vec![0u64; n]; if n > 1 && self.d.vkGetQueryPoolResults(self.dev, f.queries, 0, n as u32, n * 8, t.as_mut_ptr().cast(), 8, VK_QUERY_RESULT_64_BIT as u32) == 0 { /* else some of them are missing, and the difference would be nonsense */ times = (1..n).map(|i| (f.marks[i], (t[i].wrapping_sub(t[i - 1]) & self.clock) as f64 * self.tick / 1e6)).collect(); }
         f.marks.clear(); f.used = 0; let trash = std::mem::take(&mut f.trash); f.part = 0; let (pool, queries) = (f.pool, f.queries); if !times.is_empty() { l.times = times; if crate::safe::detailed() && l.listed < 5 { l.listed += 1; let t = format!("picture {} on the card, ms: {}", l.listed, l.times.iter().map(|t| format!("{} {:.2}", t.0, t.1)).collect::<Vec<_>>().join(", ")); crate::log::note(&t); } }
         for t in trash { match t {
             Trash::Buffer(b, p) => { self.d.vkDestroyBuffer(self.dev, b, null()); Self::give(&mut l, p); } Trash::Accel(a) => self.d.vkDestroyAccelerationStructureKHR(self.dev, a, null()), Trash::Pipe(p) => self.d.vkDestroyPipeline(self.dev, p, null()),
             Trash::Image(i, views, p, tex, store) => { for v in views { self.d.vkDestroyImageView(self.dev, v, null()); } self.d.vkDestroyImage(self.dev, i, null()); Self::give(&mut l, p); if tex != !0 { l.slots[0].1.push(tex); } l.slots[1].1.extend(store); }
         } }
-        drop(l); self.d.vkResetCommandPool(self.dev, pool, 0); self.open(); self.d.vkCmdResetQueryPool(self.cmd(), queries, 0, MARKS);
+        drop(l); ok(self.d.vkResetCommandPool(self.dev, pool, 0), "resetting the command pool")?;
+        self.open(); self.d.vkCmdResetQueryPool(self.cmd(), queries, 0, MARKS); Ok(())
     }
     fn open(&self) {
         let cmd = self.cmd(); let b = VkCommandBufferBeginInfo { flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32, ..Default::default() }; self.d.vkBeginCommandBuffer(cmd, &b);
@@ -248,10 +280,17 @@ impl Gpu {
     fn submit(&self, wait: Option<VkSemaphore>, tell: Option<(VkSemaphore, u64)>, last: bool) -> Result<(), String> {
         let mut l = self.lock(); let gate = std::mem::take(&mut l.gate); let now = l.now; let f = &mut l.frames[now]; let cmd = f.cmds[f.part]; self.d.vkEndCommandBuffer(cmd); let c = VkCommandBufferSubmitInfo { commandBuffer: cmd, ..Default::default() }; let s = |(s, value)| VkSemaphoreSubmitInfo { semaphore: s, value, stageMask: ALL, ..Default::default() }; let (w, t): (Vec<_>, Vec<_>) = (wait.map(|w| (w, 0)).into_iter().chain(gate).map(s).collect(), tell.into_iter().map(s).collect());
         let info = VkSubmitInfo2 { waitSemaphoreInfoCount: w.len() as u32, pWaitSemaphoreInfos: w.as_ptr(), commandBufferInfoCount: 1, pCommandBufferInfos: &c, signalSemaphoreInfoCount: t.len() as u32, pSignalSemaphoreInfos: t.as_ptr(), ..Default::default() };
-        let r = self.d.vkQueueSubmit2(self.queue, 1, &info, if last { f.fence } else { 0 }); if r < 0 { self.lost(&l); } let f = &mut l.frames[now]; ok(r, "drawing (the graphics driver stopped)")?; if last { f.sent = true; } else { f.part += 1; if f.part == f.cmds.len() { self.more(f)?; } drop(l); self.open(); } Ok(())
+        let r = self.d.vkQueueSubmit2(self.queue, 1, &info, if last { f.fence } else { 0 });
+        self.completed(&l, r, "drawing (the graphics driver stopped)")?;
+        let f = &mut l.frames[now]; if last { f.sent = true; } else { f.part += 1; if f.part == f.cmds.len() { self.more(f)?; } drop(l); self.open(); } Ok(())
     }
     /// Sends what is written so far and waits until it is done
-    pub fn flush(&self) -> Result<(), String> { self.submit(None, None, true)?; let r = self.d.vkQueueWaitIdle(self.queue); { let mut l = self.lock(); if r < 0 { self.lost(&l); } let n = l.now; l.frames[n].marks.clear(); } self.begin(); Ok(()) }
+    pub fn flush(&self) -> Result<(), String> {
+        self.submit(None, None, true)?;
+        let r = self.d.vkQueueWaitIdle(self.queue);
+        { let mut l = self.lock(); self.completed(&l, r, "waiting for the graphics queue")?; let n = l.now; l.frames[n].marks.clear(); }
+        self.begin()
+    }
     /// For loading: `flush`, but only when a lot waits to be sent
     pub fn breathe(&self) -> Result<(), String> { let full = { let l = self.lock(); l.frames[l.now].used > ARENA / 2 }; if full { self.flush() } else { Ok(()) } }
     /// The window that `end` shows pictures in
@@ -281,7 +320,7 @@ impl Gpu {
     pub fn end(&self, show: Option<(&Image, Option<&Image>)>) -> Result<(), String> {
         self.second(); if let Some(e) = self.lock().fault.take() { return Err(e); } let flat = |i: &Image| Flat { image: i.image, w: i.w, h: i.h, tex: i.tex };
         match show { None => self.submit(None, None, true)?, Some((i, None)) => self.show(flat(i), true)?, Some((i, Some(between))) => { self.show(flat(between), true)?; let mut l = self.lock(); l.late = Some(flat(i)); let t = Instant::now(); if let Some(s) = l.shown.replace(t) { let d = (t - s).min(Duration::from_millis(200)); l.every = if l.every.is_zero() { d } else { (l.every * 7 + d) / 8 }; } } }
-        { let mut l = self.lock(); l.now = (l.now + 1) % FRAMES; } self.begin(); crate::log::alive(); Ok(())
+        { let mut l = self.lock(); l.now = (l.now + 1) % FRAMES; } self.begin()?; crate::log::alive(); Ok(())
     }
     /// Radeon Anti-Lag 2: the driver waits a little before the keys are read, so that they are as fresh as possible. input: just before reading the keys, else just before showing the picture
     pub fn fresh(&self, on: bool, input: bool, frame: u64) {
@@ -629,6 +668,7 @@ impl Surface {
     }
     pub fn sized(mut self, room: (u32, u32)) -> Surface { self.room = room; self }
     fn make(&mut self) -> Result<bool, String> {
+        #[cfg(target_os = "android")] crate::system::phone::prefer_sixty(self.sync.0 == Sync::Screen && !self.sync.1);
         let g = gpu(); let mut c = VkSurfaceCapabilitiesKHR::default(); ok(g.i.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, self.s, &mut c), "the window")?; let mut e = c.currentExtent; if e.width == u32::MAX { let (a, b) = (c.minImageExtent, c.maxImageExtent); self.free = true; e = VkExtent2D { width: self.room.0.clamp(a.width, b.width), height: self.room.1.clamp(a.height, b.height) }; } /* Wayland: the picture decides how large the window is */ if PHONE { self.free = true; } /* nobody says when the size is another one, so it is compared */ if self.room.0 == 0 || e.width == 0 || e.height == 0 { return Ok(false); }
         let mut n = 0; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, null_mut()); let mut modes = vec![0; n as usize]; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, modes.as_mut_ptr());
         let want = match self.sync.0 { Sync::Screen => VK_PRESENT_MODE_FIFO_KHR, Sync::Newest => VK_PRESENT_MODE_MAILBOX_KHR, Sync::Now => VK_PRESENT_MODE_IMMEDIATE_KHR }; let mode = if modes.contains(&want) { want } else { VK_PRESENT_MODE_FIFO_KHR };
@@ -654,11 +694,15 @@ impl Surface {
     /// Where there is a card: it starts, takes the shaders of the rays, draws nothing for a few frames, and the note about a card that stopped can be written
     #[test] fn a_card_that_is_there() {
         if let Err(e) = start(None) { println!("no card here: {e}"); return; } let g = gpu(); println!("{}, says why it stops: {}", g.about, ASK.get().is_some());
+        crate::cull::check_on_card();
         if g.ray { for code in [spv!("bounce.comp"), spv!("light.comp.trace"), spv!("shade.comp")] { g.compute(code, &[0]).unwrap(); } }
         for _ in 0..4 { for m in ["one", "two", "three"] { g.mark(m); g.wait(); } g.end(None).unwrap(); } assert!(g.times().iter().all(|t| (0. ..1e5).contains(&t.1)), "{:?}", g.times()); if g.clock > 0 { assert_eq!(g.times().len(), 2); }
         // the detailed log knows each shader by its name
         let p = g.compute(spv!("calm.comp"), &[0, 0, 0]).unwrap(); crate::safe::DETAIL.store(true, Relaxed); for _ in 0..4 { g.mark("one"); g.bind(&p); g.dispatch(0, 0, 0); g.mark("two"); g.end(None).unwrap(); } crate::safe::DETAIL.store(false, Relaxed); if g.clock > 0 { assert_eq!(g.times().iter().map(|t| t.0).collect::<Vec<_>>(), ["calm.comp", "two"]); }
-        g.mark("sent"); g.d.vkEndCommandBuffer(g.cmd()); g.lost(&g.lock()); assert!(TOLD.load(Relaxed));
+        g.mark("sent"); g.d.vkEndCommandBuffer(g.cmd());
+        assert!(g.completed(&g.lock(), 2, "wait").is_err()); // timeout
+        assert_eq!(g.completed(&g.lock(), -1, "wait").unwrap_err(), "Vulkan: wait failed (-1)");
+        assert!(TOLD.load(Relaxed)); assert_eq!(mistakes(), 0);
     }
     /// A file of shaders that is whole is taken, one that is cut short, changed, empty or from something else is not
     #[test] fn only_a_whole_file() {
