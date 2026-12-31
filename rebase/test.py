@@ -133,6 +133,7 @@ def tests():
         rust("leap", str(RAMP), "-2498.5", "38", "62", good=r"^[1-9]\d* starts, on the average", data=[RAMP, *maps]),
         rust("calls", str(CALLS), good=r"^contact\.solve: [1-9]\d* calls .* 0 further apart than 0\.1 %", data=[CALLS]),
         Test("compare", "bridge and MCP", "compare", [py, "build.py"], r"^OK\s*\Z", data=[EXE, *maps]),
+        Test("compare", "list of a frame", "compare", [py, "check_draws.py"], r"^OK\s*\Z", data=[EXE]),
         Test("logger", "build", "physics", [py, "build.py"], r"^Built and tested\.", cost, [EXE]), Test("logger", "MCP", "physics", [py, "check_mcp.py"], r"^OK\s*\Z", data=[EXE]), Test("logger", "record", "physics", [py, "check_record.py"], r"^OK\s*\Z", data=[EXE]),
     ]
 

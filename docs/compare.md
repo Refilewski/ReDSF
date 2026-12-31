@@ -148,6 +148,17 @@ The horn (2026-12-29): bit 8 of the last number of a plan presses it (`press` in
 
 **Straight into the save** (the user's wish, 2026-12-29): `rebase/original.bat` starts the original with sound, passes the first page and the menu and loads the last save ("Story"); the saves are copied first. Measured, 47 s: 0-24 s until Ubisoft Connect starts the game proper, 24-44 s its film (`ubisoft.bik`, 12 s), the legal screen (a wait of 5 s, 0x799B70) and loading, 44-47 s menu and city. Since that evening the film is left out and the legal screen shortened, 28 s: "One script in both".
 
+## Every draw of the original (`draws.py`, 2026-12-31)
+
+`python draws.py record NAME` starts the game, goes into the city and keeps every Direct3D call, with the shaders, their constants and the textures (apitrace 15.0.1, MIT; about 300 MB, `out/draws`, never in git). `show NAME [FRAME]` lists a frame: each target with its draws, triangles, shaders and textures. `picture NAME [FRAME]` draws the frame again without the game (19 s), `after NAME CALL...` shows the target after single draws: the city before the effects, the clouds, the interface. `calls NAME FROM TO` prints the calls with all numbers.
+
+- First recording: 2097 frames, 11 million calls. A frame above the city: 1058 draws with 419 166 triangles into the main target, then 20 or so steps of the picture's effects, one draw each, then 128 draws of the interface.
+- The game's folder stays as it is. The game starts itself a second time through Ubisoft's launcher, so its second process is held at the first instruction until apitrace is in it.
+- A killed start leaves `UbisoftGameLauncher.exe` behind, and then the game does not start again: close that one.
+- The game's film writes into textures it locked long before. apitrace's player does not know those addresses and falls, with every driver, DXVK 3.2.1 too. `draws.py` leaves these writes out (189 in the first recording), then all 1917 frames play; only the film is missing. DXVK is not needed: 13 pictures compared with Windows' own Direct3D 9, 12 the same, one differs by 16 of 255 at most.
+- In the list, state blocks also set shaders and textures, which the list does not follow.
+- Test: `check_draws.py`.
+
 ## How it works
 
 - `src/bridge.cpp` (`dsf_bridge.dll`) sits in the memory of the game: it runs Lua, saves any drawing pass, puts in the controls and skips the menu. It talks through the pipe `\\.\pipe\dsf-bridge` and writes nothing to the game's folder.
