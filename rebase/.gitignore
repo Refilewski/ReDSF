@@ -9,4 +9,5 @@ missions/out/
 physics/bin/
 physics/logs/
 engine/target/
+engine/android/target/
 engine/hd/

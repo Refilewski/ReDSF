@@ -1,10 +1,11 @@
 //! The window, keys and mouse, through winit (Apache-2.0), the same on every system; starts Vulkan. Nothing here knows about the game.
 //! winit wants to call the program; here it is the other way round (`pump_app_events`): `Window::events` asks for what has happened since the last picture.
+//! On a phone the window goes away when the player looks at another app, and the surface for Vulkan with it: `events` waits there until it is back. Fingers become a pad in touch.rs.
 //! The screen in another resolution: on Windows by system/windows.rs, elsewhere by winit. Wayland does not let a program do that, so only the desktop's own is offered there.
-use crate::{controls::MOUSE, gpu, system};
+use crate::{controls::{Action, MOUSE}, gpu, system, touch::{Mode, Touch}};
 use std::{cell::RefCell, time::Duration};
 #[cfg(not(windows))] use winit::monitor::{MonitorHandle, VideoModeHandle};
-use winit::{application::ApplicationHandler, dpi::{PhysicalPosition, PhysicalSize}, event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder}, keyboard::{KeyCode, NativeKeyCode, PhysicalKey}, platform::pump_events::EventLoopExtPumpEvents,
+use winit::{application::ApplicationHandler, dpi::{PhysicalPosition, PhysicalSize}, event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder}, keyboard::{KeyCode, NativeKeyCode, PhysicalKey}, platform::pump_events::EventLoopExtPumpEvents,
     raw_window_handle::{HasDisplayHandle, HasWindowHandle}, window::{CursorGrabMode, Fullscreen, Window as Own, WindowAttributes, WindowId, WindowLevel}};
 
 /// Keys by their place on the keyboard, so other layouts work the same. The numbers are the scan codes of a PC keyboard (+256: extended) on every system
@@ -24,7 +25,7 @@ fn place(k: PhysicalKey) -> Option<u16> {
             F1 => 0x3B, F2 => 0x3C, F3 => 0x3D, F4 => 0x3E, F5 => 0x3F, F6 => 0x40, F7 => 0x41, F8 => 0x42, F9 => 0x43, F10 => 0x44, F11 => 0x57, F12 => 0x58, Pause => 0x45, ScrollLock => 0x46, NumLock => 0x145, PrintScreen => 0x137,
             Numpad7 => 0x47, Numpad8 => 0x48, Numpad9 => 0x49, NumpadSubtract => 0x4A, Numpad4 => 0x4B, Numpad5 => 0x4C, Numpad6 => 0x4D, NumpadAdd => 0x4E, Numpad1 => 0x4F, Numpad2 => 0x50, Numpad3 => 0x51, Numpad0 => 0x52, NumpadDecimal => 0x53, IntlBackslash => 0x56,
             NumpadEnter => 0x11C, ControlRight => 0x11D, NumpadDivide => 0x135, AltRight => 0x138, Home => 0x147, ArrowUp => 0x148, PageUp => 0x149, ArrowLeft => 0x14B, ArrowRight => 0x14D, End => 0x14F, ArrowDown => 0x150, PageDown => 0x151, Insert => 0x152, Delete => 0x153, SuperLeft => 0x15B, SuperRight => 0x15C, ContextMenu => 0x15D, _ => return None },
-        PhysicalKey::Unidentified(NativeKeyCode::Windows(c)) => c & 0xFF | ((c >> 8 == 0xE0) as u16) << 8, _ => return None })
+        PhysicalKey::Unidentified(NativeKeyCode::Android(4)) => 0x01, /* the way back */ PhysicalKey::Unidentified(NativeKeyCode::Windows(c)) => c & 0xFF | ((c >> 8 == 0xE0) as u16) << 8, _ => return None })
 }
 /// Again: a key held down repeats itself; Grab: the left button of the mouse, Move: how far it went while held, Point: where it is, held or not, Wheel: notches, up is positive
 pub enum Event { Down(u16), Again(u16), Up(u16), Lost, Grab(bool, i32, i32), Move(i32, i32), Point(i32, i32), Wheel(i32), Close }
@@ -32,7 +33,7 @@ pub enum Event { Down(u16), Again(u16), Up(u16), Lost, Grab(bool, i32, i32), Mov
 /// The mouse while driving. Led: hidden, and led back to the middle of the window after every move; Locked: the system holds it and tells how far the hand went
 #[derive(Clone, Copy, PartialEq)] enum Held { No, Led, Locked }
 /// What winit calls. at: where the mouse is; pressed: is its left button down; rest: parts of a pixel and of a notch that were too small to count yet
-struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, rest: [f64; 3] }
+struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, rest: [f64; 3], touch: Touch, /* the window is gone, for now; it is there again but Vulkan does not know it yet */ away: bool, back: bool }
 fn middle(w: &Own) -> (i32, i32) { let s = w.inner_size(); (s.width as i32 / 2, s.height as i32 / 2) }
 fn lead_back(w: &Own) { let (x, y) = middle(w); let _ = w.set_cursor_position(PhysicalPosition::new(x, y)); }
 /// The whole part of a sum that grows by little; what is left waits
@@ -49,7 +50,11 @@ impl Ears {
 impl ApplicationHandler for Ears {
     /// macOS ends a program by itself: Cmd+Q, its menu, shutting the computer down. Nobody reads the events after this, so what `main` does last is done here
     fn exiting(&mut self, _: &ActiveEventLoop) { if cfg!(target_os = "macos") { crate::log::note("the system ends the program"); crate::log::rest(); crate::telemetry::ended(); crate::log::note("ended"); } else { self.all.push(Event::Close); } }
-    fn resumed(&mut self, l: &ActiveEventLoop) { if self.own.is_none() { match l.create_window(looks(self.icon)) { Ok(w) => self.own = Some(w), Err(e) => self.bad = format!("Cannot open a window: {e}") } } }
+    fn resumed(&mut self, l: &ActiveEventLoop) { if self.own.is_none() { match l.create_window(looks(self.icon)) { Ok(w) => self.own = Some(w), Err(e) => self.bad = format!("Cannot open a window: {e}") } } else if self.away { (self.away, self.back) = (false, true); } }
+    /// A question before the window was there has heard of it instead (system::phone::say)
+    #[cfg(target_os = "android")] fn about_to_wait(&mut self, l: &ActiveEventLoop) { if self.own.is_none() && self.bad.is_empty() && system::phone::app().native_window().is_some() { self.resumed(l); } }
+    /// Only phones say this. When it returns, the window does not exist any more
+    fn suspended(&mut self, _: &ActiveEventLoop) { if cfg!(target_os = "android") { crate::log::note("the window is gone"); gpu::gpu().shut(); self.away = true; self.touch.clear(); self.all.push(Event::Lost); } }
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         match e {
             // a key that was already down when the window came to the front does not count
@@ -57,6 +62,7 @@ impl ApplicationHandler for Ears {
             WindowEvent::MouseInput { state, button, .. } => { let on = state == ElementState::Pressed; match button { MouseButton::Left if on => { self.pressed = true; self.all.push(Event::Grab(true, self.at.0, self.at.1)); } MouseButton::Left => self.up(), MouseButton::Right | MouseButton::Middle => { let k = MOUSE + if button == MouseButton::Right { 2 } else { 3 }; self.all.push(if on { Event::Down(k) } else { Event::Up(k) }); } _ => {} } }
             WindowEvent::CursorMoved { position: p, .. } => self.moved((p.x as i32, p.y as i32)),
             WindowEvent::MouseWheel { delta, .. } => { let n = match delta { MouseScrollDelta::LineDelta(_, y) => y as f64, MouseScrollDelta::PixelDelta(p) => p.y / 40. }; let n = whole(&mut self.rest[2], n); if n != 0 { self.all.push(Event::Wheel(n)); } }
+            WindowEvent::Touch(t) => { let at = (t.location.x, t.location.y); let l = match t.phase { TouchPhase::Started => self.touch.down(t.id, at), TouchPhase::Moved => self.touch.moved(t.id, at), TouchPhase::Ended => { let mut l = self.touch.moved(t.id, at); l.extend(self.touch.up(t.id, false)); l } TouchPhase::Cancelled => self.touch.up(t.id, true) }; self.all.extend(l); }
             WindowEvent::Focused(on) => { if !on { self.up(); self.all.push(Event::Lost); } }
             WindowEvent::CloseRequested => self.all.push(Event::Close), _ => {}
         }
@@ -73,7 +79,7 @@ fn looks(icon: bool) -> WindowAttributes {
 /// The icon for systems that do not take it out of the program itself
 #[cfg(target_os = "linux")] fn picture() -> Option<winit::window::Icon> { let p = crate::png::read(include_bytes!("../../../docs/icon.png")).ok()?; winit::window::Icon::from_rgba(p.px, p.w as u32, p.h as u32).ok() }
 fn listening() -> Result<EventLoop<()>, String> {
-    let mut b: EventLoopBuilder<()> = EventLoop::builder();
+    #[allow(unused_mut)] let mut b: EventLoopBuilder<()> = EventLoop::builder(); #[cfg(target_os = "android")] { use winit::platform::android::EventLoopBuilderExtAndroid; b.with_android_app(system::phone::app()); }
     // GNOME gives programs on Wayland no frame around the window; through X11 it does
     #[cfg(target_os = "linux")] { use winit::platform::x11::EventLoopBuilderExtX11; if std::env::var_os("DISPLAY").is_some() && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("GNOME")) { b.with_x11(); } }
     b.build().map_err(|e| format!("Cannot open a window: {e}"))
@@ -100,13 +106,13 @@ pub struct Window { turn: RefCell<EventLoop<()>>, ears: RefCell<Ears>, pub now: 
 impl Window {
     /// The window appears only after `show`
     pub fn new(title: &str) -> Result<Window, String> {
-        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, rest: [0.; 3] };
-        for _ in 0..50 { turn.pump_app_events(Some(Duration::ZERO), &mut ears); if ears.own.is_some() { break; } if !ears.bad.is_empty() { return Err(ears.bad); } std::thread::sleep(Duration::from_millis(2)); } let Some(own) = &ears.own else { return Err("Cannot open a window".into()) }; own.set_title(title);
+        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, rest: [0.; 3], touch: Touch::default(), away: false, back: false };
+        for _ in 0..if cfg!(target_os = "android") { 10_000 } else { 50 } { turn.pump_app_events(Some(Duration::ZERO), &mut ears); if ears.own.is_some() { break; } if !ears.bad.is_empty() { return Err(ears.bad); } std::thread::sleep(Duration::from_millis(2)); } let Some(own) = &ears.own else { return Err("Cannot open a window".into()) }; own.set_title(title);
         gpu::start(Some(own.display_handle().map_err(|e| e.to_string())?.as_raw()))?;
         Ok(Window { turn: RefCell::new(turn), ears: RefCell::new(ears), now: Show::default(), last: [Show { way: Way::Borderless, size: None }, Show::default()], #[cfg(windows)] screen: Default::default() })
     }
     fn own<T>(&self, f: impl FnOnce(&Own) -> T) -> T { f(self.ears.borrow().own.as_ref().expect("the window")) }
-    pub fn surface(&self) -> Result<gpu::Surface, String> { self.own(|w| gpu::Surface::new(w.display_handle().map_err(|e| e.to_string())?.as_raw(), w.window_handle().map_err(|e| e.to_string())?.as_raw(), w.scale_factor())).map(|s| s.sized(self.room())) }
+    pub fn surface(&self) -> Result<gpu::Surface, String> { #[cfg(target_os = "android")] system::phone::LOST.store(false, std::sync::atomic::Ordering::Relaxed); self.own(|w| gpu::Surface::new(w.display_handle().map_err(|e| e.to_string())?.as_raw(), w.window_handle().map_err(|e| e.to_string())?.as_raw(), w.scale_factor())).map(|s| s.sized(self.room())) }
     /// For the first time. DSF_ASIDE: beside the screen and without taking the keyboard, for check_window.py
     pub fn show(&mut self, s: Show) { if !aside() { self.own(|w| w.set_maximized(true)); } self.stand(s); self.own(|w| w.set_visible(true)); }
     pub fn size(&self) -> (i32, i32) { let s = self.own(|w| w.inner_size()); (s.width as i32, s.height as i32) }
@@ -114,8 +120,16 @@ impl Window {
     pub fn say(&self, title: &str, text: &str) { self.own(|w| system::say(w, title, text)); }
     pub fn events(&self) -> Vec<Event> {
         #[cfg(windows)] if self.screen.borrow_mut().lend(self.handle()) { self.own(|w| w.set_minimized(true)); }
-        self.turn.borrow_mut().pump_app_events(Some(Duration::ZERO), &mut *self.ears.borrow_mut()); let (w, h) = self.room(); gpu::gpu().room(w, h); std::mem::take(&mut self.ears.borrow_mut().all)
+        self.turn.borrow_mut().pump_app_events(Some(Duration::ZERO), &mut *self.ears.borrow_mut()); if cfg!(target_os = "android") { self.come_back(); } let (w, h) = self.room(); gpu::gpu().room(w, h); std::mem::take(&mut self.ears.borrow_mut().all)
     }
+    /// A phone: the game stands still while its window is not there
+    fn come_back(&self) {
+        #[cfg(target_os = "android")] if system::phone::ASKED.swap(false, std::sync::atomic::Ordering::Relaxed) { let mut e = self.ears.borrow_mut(); e.away |= system::phone::LOST.swap(false, std::sync::atomic::Ordering::Relaxed); e.touch.clear(); e.all.push(Event::Lost); }
+        while self.ears.borrow().away { #[cfg(target_os = "android")] { system::phone::AWAY.store(true, std::sync::atomic::Ordering::Relaxed); if system::phone::app().native_window().is_some() { let mut e = self.ears.borrow_mut(); (e.away, e.back) = (false, true); break; } } crate::log::beat(); self.turn.borrow_mut().pump_app_events(Some(Duration::from_millis(250)), &mut *self.ears.borrow_mut()); }
+        if !std::mem::take(&mut self.ears.borrow_mut().back) { return; } match self.surface() { Ok(s) => { gpu::gpu().window(s); crate::log::note("the window is back"); } Err(e) => crate::log::note(&format!("the window is back, but {e}")) } #[cfg(target_os = "android")] system::phone::AWAY.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// Fingers as a pad, after `events`: what they hold and how deep, where the stick is. mode: what they do from now on
+    pub fn fingers(&self, mode: Mode) -> (Vec<(Action, f64)>, Option<[(f64, f64); 2]>) { let size = self.size(); let t = &mut self.ears.borrow_mut().touch; t.stand(mode, size); (t.held(), t.thumb()) }
     fn room(&self) -> (u32, u32) { self.own(|w| w.inner_size()).into() }
     /// on: every move of the mouse is an `Event::Move`, nobody has to hold a button. Only while the window is in front, and never beside the screen, where the tests run
     pub fn hold(&self, on: bool) {

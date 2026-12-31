@@ -71,7 +71,7 @@ fn pieces(s: &Spot, i: u32, at: V3, vel: V3, d: V3, now: Option<(V3, [V3; 3])>) 
 /// Where in the file of the program that lies which the running game has at an address
 fn place(exe: &[u8], a: u32) -> Option<usize> { let pe = u32_(exe, 0x3C) as usize; let first = pe + 24 + u16_(exe, pe + 20) as usize; let base = u32_(exe, pe + 52); (0..u16_(exe, pe + 6) as usize).find_map(|i| { let o = first + 40 * i; let d = a.checked_sub(base)?.checked_sub(u32_(exe, o + 12))?; (d < u32_(exe, o + 16)).then(|| (u32_(exe, o + 20) + d) as usize) }) }
 /// A table out of the player's own Driver.exe, by its address in the running game (version 1.04)
-pub fn table(game: &Path, a: u32, n: usize) -> Res<Vec<u8>> { let exe = std::fs::read(crate::system::real(&game.join("Driver.exe"))).map_err(|e| format!("Driver.exe: {e}"))?; if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err("Driver.exe is not a program for Windows".into()); } guarded("Driver.exe", || { let at = place(&exe, a).ok_or("Driver.exe has no such table")?; Ok(exe.get(at..at + n).ok_or("Driver.exe is too short")?.to_vec()) }) }
+pub fn table(game: &Path, a: u32, n: usize) -> Res<Vec<u8>> { let exe = crate::bundle::read(&game.join("Driver.exe")).map_err(|e| format!("Driver.exe: {e}"))?; if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err("Driver.exe is not a program for Windows".into()); } guarded("Driver.exe", || { let at = place(&exe, a).ok_or("Driver.exe has no such table")?; Ok(exe.get(at..at + n).ok_or("Driver.exe is too short")?.to_vec()) }) }
 /// The numbers of models that cutscenes use for their things: 178 keys and beside them the models (0xF33960 and 0xF333D0, 0x82C380), read from the player's own Driver.exe
 fn models(exe: &[u8]) -> Res<HashMap<u32, Uid>> {
     const MANY: usize = 178; let bad = || "Driver.exe is not the version 1.04 whose list of things we know".to_string(); if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err(bad()); }
@@ -87,7 +87,7 @@ pub struct Set { spots: Vec<Spot>, all: Vec<Thing> }
 impl Set {
     /// lost: hears of the tracks whose model the city does not have
     pub fn new(game: &Path, map: &Map, tracks: &[Track], lost: &mut dyn FnMut(i32, u32)) -> Res<Set> {
-        let (mut all, mut want) = (vec![], vec![]); if tracks.is_empty() { return Ok(Set { spots: vec![], all }); } let list = models(&std::fs::read(crate::system::real(&game.join("Driver.exe"))).map_err(|e| format!("Driver.exe: {e}"))?)?;
+        let (mut all, mut want) = (vec![], vec![]); if tracks.is_empty() { return Ok(Set { spots: vec![], all }); } let list = models(&crate::bundle::read(&game.join("Driver.exe")).map_err(|e| format!("Driver.exe: {e}"))?)?;
         for t in tracks { let (key, blow) = t.thing(); let Some((at, a)) = t.comes().and_then(|s| t.put(s)) else { continue }; let Some(m) = list.get(&key) else { lost(t.id, key); continue }; want.push((*m, [a[0], a[1], a[2], at])); all.push(Thing { track: t.clone(), blow, shown: None, since: None, beats: 0, bits: vec![] }); }
         let mut spots = vec![]; let all = all.into_iter().zip(map.dressing(&want)).filter_map(|(t, s)| { let Some(s) = s else { lost(t.track.id, t.track.thing().0); return None }; spots.push(s); Some(t) }).collect(); Ok(Set { spots, all })
     }

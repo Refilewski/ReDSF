@@ -26,10 +26,10 @@ static STATE: Mutex<State> = Mutex::new(State { step: Step::Nothing, news: None,
 fn state() -> std::sync::MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// Where the program is. Asked once: on Linux the system follows a file that was moved, so after a change it would name the old one
-pub fn program() -> Option<&'static Path> { static P: OnceLock<Option<PathBuf>> = OnceLock::new(); P.get_or_init(|| env::current_exe().ok()).as_deref() }
+pub fn program() -> Option<&'static Path> { static P: OnceLock<Option<PathBuf>> = OnceLock::new(); P.get_or_init(|| crate::system::program().ok()).as_deref() }
 fn home() -> Result<&'static Path, String> { program().and_then(Path::parent).ok_or("the program does not know where it is".into()) }
 fn other() -> Option<String> { env::var("DSF_UPDATE").ok().filter(|s| !s.is_empty()) }
-fn from() -> Option<String> { other().or_else(|| env::var_os("DSF_ASIDE").is_none().then(|| FROM.into())) }
+fn from() -> Option<String> { if cfg!(target_os = "android") { return None; } /* an app cannot replace itself */ other().or_else(|| env::var_os("DSF_ASIDE").is_none().then(|| FROM.into())) }
 fn note() -> Option<PathBuf> { crate::data::own("updates.txt") }
 /// May it look for new versions at a start
 pub fn on() -> bool { !note().and_then(|n| fs::read_to_string(n).ok()).is_some_and(|t| t.trim() == "never") }

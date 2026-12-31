@@ -11,7 +11,19 @@ impl Pace {
         let back = if off.abs() > beat / 2. { 0.2 } else { 0.1 }; self.owed = off * (1. - back); whole + off * back // a part at a time: the screen's beat is never quite what it says
     }
 }
+/// How long the pictures of the last while took, for the log: a rate of 60 says nothing about one that took 50 ms
+#[derive(Default)] pub struct Tally(Vec<f32>);
+impl Tally {
+    /// took: seconds
+    pub fn add(&mut self, took: f64) { if self.0.len() < 100_000 { self.0.push(took as f32 * 1e3); } }
+    /// late: how many took more than half as long again as the usual one. Begins anew
+    pub fn text(&mut self) -> String {
+        let mut v = std::mem::take(&mut self.0); if v.is_empty() { return "no pictures".into(); } v.sort_by(f32::total_cmp); let at = |k: f32| v[((v.len() - 1) as f32 * k) as usize]; let usual = at(0.5);
+        format!("{} pictures, ms: usual {usual:.1}, 95 % under {:.1}, longest {:.1}, late {}", v.len(), at(0.95), at(1.), v.iter().filter(|x| **x > usual * 1.5).count())
+    }
+}
 #[cfg(test)] mod tests { use super::*;
+    #[test] fn a_late_picture_is_counted() { let mut t = Tally::default(); for i in 0..100 { t.add(if i % 25 == 7 { 0.05 } else { 0.0167 }); } assert_eq!(t.text(), "100 pictures, ms: usual 16.7, 95 % under 16.7, longest 50.0, late 4"); assert_eq!(t.text(), "no pictures"); }
     #[test] fn pictures_move_evenly() {
         let run = |beat: f64, all: &mut dyn FnMut(usize) -> f64, n: usize| { let mut p = Pace::default(); let (mut real, mut game) = (0., 0.); let mut out = vec![]; for i in 0..n { let t = all(i); real += t; let d = p.even(t, beat); game += d; assert!((real - game).abs() < 0.03, "{i}: the game is {} s behind", real - game); out.push(d); } out };
         let far = |v: &[f64]| { let m = v.iter().sum::<f64>() / v.len() as f64; v.iter().map(|x| (x - m).abs()).fold(0., f64::max) / m }; const B: f64 = 1. / 60.;

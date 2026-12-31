@@ -2,7 +2,8 @@
 //! What the game tells its sounds, and with which formulas, is read from Driver.exe: 0x8B2370 (engine speed, slip), 0x552920 (load, backfires), 0x553AF0 (tyres), 0x5519A0 and 0x54FD50 (bumps), 0x48E930 (hits). Files: docs/FORMATS.md, "Sounds".
 //! Played by winmm.dll of Windows, elsewhere by SDL3; without a sound card nothing happens. The window only says what happens (`Scene`); a thread of its own turns it into sound.
 use crate::{cars::Garage, damage::Damage, math::{add, dot, len, norm, cross, sub, V3}, pack::{f32_, u32_, u64_, Pack, Res, Source as _}, smoke::Random, system, vehicle::Vehicle, vorbis::Books, wwise::{self, *}};
-use std::{collections::{HashMap, HashSet}, ffi::c_void, path::{Path, PathBuf}, sync::{atomic::{AtomicU32, Ordering::Relaxed}, mpsc::{sync_channel, Receiver, SyncSender, TrySendError}, Arc, Mutex}};
+#[cfg(not(target_os = "android"))] use std::ffi::c_void;
+use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::{atomic::{AtomicU32, Ordering::Relaxed}, mpsc::{sync_channel, Receiver, SyncSender, TrySendError}, Arc, Mutex}};
 
 #[cfg(windows)] #[repr(C)] struct Format { tag: u16, channels: u16, rate: u32, bytes: u32, block: u16, bits: u16, extra: u16 }
 #[cfg(windows)] #[repr(C)] struct Header { data: *mut i16, size: u32, got: u32, user: usize, flags: u32, loops: u32, next: *mut c_void, spare: usize }
@@ -170,7 +171,7 @@ fn package(file: &Path, want: &[u32]) -> Res<Vec<Bank>> {
 }
 /// Everything that does not belong to one car. A file that is not there only takes its own sounds away; the text says what is missing
 fn shared(game: &Path) -> (Vec<(usize, Arc<Bank>)>, Vec<Pair>, Vec<Quarter>, String) {
-    let (mut out, mut pairs, mut news) = (vec![], vec![], vec![]); let file = |f: &str| -> PathBuf { crate::system::real(&game.join(f)) }; let books = std::fs::read(file("Driver.exe")).map_err(|e| e.to_string()).and_then(Books::read); if let Err(e) = &books { news.push(format!("Driver.exe: {e}")); } let books = books.ok();
+    let (mut out, mut pairs, mut news) = (vec![], vec![], vec![]); let file = |f: &str| -> PathBuf { crate::system::real(&game.join(f)) }; let books = crate::bundle::read(&file("Driver.exe")).map_err(|e| e.to_string()).and_then(Books::read); if let Err(e) = &books { news.push(format!("Driver.exe: {e}")); } let books = books.ok();
     match Garage::common_voice(&file("Install/dngvehicles.sp")).and_then(|b| Bank::read(&b)) { Ok(mut b) => { b.ready(None, None); out.push((1, Arc::new(b))); } Err(e) => news.push(e) }
     match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let mut want = vec![AMBIENCE, MOVE, SELECT, BACK, GRAIN[0], GRAIN[1]]; want.extend(SINGLE); want.extend(WAILS.into_iter().flatten()); want.extend([ALOFT[1], FLIGHT[0], COUNT[1], NOTE[2]]); let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
     match hits(&file("media/WWiseCollisions.fchunk")) { Ok((mut b, p)) => { b.ready(None, books.as_ref()); out.push((3, Arc::new(b))); pairs = p; } Err(e) => news.push(e) }
@@ -192,7 +193,7 @@ fn songs(file: &Path) -> Res<Vec<Song>> {
 }
 /// The song of the main menu, unpacked: about 65 MB, only while the first screen is there
 pub fn theme(game: &Path) -> Res<Vec<i16>> {
-    let file = |f: &str| system::real(&game.join(f)); let books = Books::read(std::fs::read(file("Driver.exe")).map_err(|e| e.to_string())?)?; let s = Pack::open(&file("media/WWiseDefault.pck"))?; let h = s.get(0, 24)?; let t = s.get(24 + u32_(&h, 12) as u64 + u32_(&h, 16) as u64, u32_(&h, 20) as usize)?;
+    let file = |f: &str| system::real(&game.join(f)); let books = Books::read(crate::bundle::read(&file("Driver.exe")).map_err(|e| e.to_string())?)?; let s = Pack::open(&file("media/WWiseDefault.pck"))?; let h = s.get(0, 24)?; let t = s.get(24 + u32_(&h, 12) as u64 + u32_(&h, 16) as u64, u32_(&h, 20) as usize)?;
     let e = t[4..].chunks_exact(24).find(|e| u32_(e, 0) == THEME).ok_or("not in the package")?; match wwise::whole(&s.get(u32_(e, 16) as u64 * u32_(e, 4) as u64, u32_(e, 8) as usize)?, &books)? { (rate, 2, d) if rate == RATE && !d.is_empty() => Ok(d), (rate, ch, _) => Err(format!("{ch} channels, {rate} samples a second")) }
 }
 /// Reads the song a third of a second at a time and goes on to the next one at its end
@@ -220,7 +221,7 @@ fn reel(s: &Shared, file: &Path, send: SyncSender<(u32, Vec<i16>)>) {
 }
 
 /// Everywhere else SDL3 plays it (SDL_audio.h of 3.x): it is given sound as long as less than the same six pieces wait
-#[cfg(not(windows))] fn play(s: &Shared, tape: Receiver<(u32, Vec<i16>)>) {
+#[cfg(not(any(windows, target_os = "android")))] fn play(s: &Shared, tape: Receiver<(u32, Vec<i16>)>) {
     let Some(lib) = system::sdl() else { crate::log!("no SDL3: no sound"); return }; let get = [c"SDL_InitSubSystem", c"SDL_OpenAudioDeviceStream", c"SDL_ResumeAudioStreamDevice", c"SDL_GetAudioStreamQueued", c"SDL_PutAudioStreamData", c"SDL_DestroyAudioStream"].map(|n| lib.get(n)); if get.iter().any(|f| f.is_null()) { crate::log!("this SDL3 is too old: no sound"); return; }
     // SAFETY: the signatures and SDL_AudioSpec are those of SDL_init.h and SDL_audio.h
     unsafe {
@@ -228,6 +229,16 @@ fn reel(s: &Shared, file: &Path, send: SyncSender<(u32, Vec<i16>)>) {
         if !{ let _one = system::SDL_STARTS.lock().unwrap_or_else(|e| e.into_inner()); begin(0x10) } { crate::log!("SDL: no sound"); return; } let form = [if cfg!(target_endian = "big") { 0x9010 } else { 0x8010 }, 2, RATE as i32]; let h = open(!0, &form, std::ptr::null(), std::ptr::null()); if h.is_null() || !go(h) { crate::log!("SDL: no sound card"); return; } // 16 bits, two sides; the usual output of the system
         let mut data = vec![0i16; BLOCK * PIECE * 2]; let size = data.len() as i32 * 2; let mut mix = Mix::new(); mix.tape = Some(tape);
         while s.off.load(Relaxed) == 0 { while (0..size * 5).contains(&waits(h)) { mix.hear(s); for out in data.chunks_exact_mut(BLOCK * 2) { mix.fill(out, s.rain.load(Relaxed) as f64 / 1000., s.loud.load(Relaxed) as f32 / 1000.); } if !give(h, data.as_ptr(), size) { break; } } std::thread::sleep(std::time::Duration::from_millis(3)); } close(h);
+    }
+}
+
+/// On a phone AAudio plays it. While another app is on the screen nothing is worked out and nothing is heard; pulled out headphones: it is opened again
+#[cfg(target_os = "android")] fn play(s: &Shared, tape: Receiver<(u32, Vec<i16>)>) {
+    use system::phone::{Out, AWAY}; let mut data = vec![0i16; BLOCK * PIECE * 2]; let mut mix = Mix::new(); mix.tape = Some(tape); let mut out: Option<Out> = None; let mut told = false; let nap = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    while s.off.load(Relaxed) == 0 {
+        let Some(o) = &out else { match Out::open(RATE as i32, (BLOCK * PIECE * 6) as i32) { Ok(o) => { out = Some(o); told = false; } Err(e) => { if !std::mem::replace(&mut told, true) { crate::log!("AAudio: no sound ({e})"); } nap(500); } } continue };
+        if AWAY.load(Relaxed) { o.rest(); while AWAY.load(Relaxed) && s.off.load(Relaxed) == 0 { nap(50); } o.go_on(); }
+        mix.hear(s); for b in data.chunks_exact_mut(BLOCK * 2) { mix.fill(b, s.rain.load(Relaxed) as f64 / 1000., s.loud.load(Relaxed) as f32 / 1000.); } if let Err(e) = o.write(&data) { crate::log::note(&format!("AAudio: opened again ({e})")); out = None; }
     }
 }
 

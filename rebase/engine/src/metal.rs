@@ -37,7 +37,7 @@ enum Trash { Resource(u64), Buffer(u64, u64), Image(Vec<u64>, u32, Vec<u32>), Ot
 #[derive(Default)] struct Inner { frames: Vec<Frame>, now: usize, slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, scratch: Option<Buffer>, scratch_used: u64, late: Option<Flat>, fault: Option<String>, shown: Option<Instant>, every: Duration, index: (u64, u64), /* buffers by address, for what takes no addresses */ places: BTreeMap<u64, (u64, u64)>, press: [Option<Buffer>; 2] }
 #[derive(Clone, Copy)] struct Flat { image: u64 }
 /// Fields that Metal has no use for are there for the code shared with gpu.rs
-pub struct Gpu { pub about: String, pub vendor: u32, pub ray: bool, pub many: bool, pub lag: bool, pub share: bool, pub luid: [u8; 8], pub dev: VkDevice, /* MetalFX can make pictures larger */ pub fx: bool, lists: [(u64, usize); 2], inner: Mutex<Inner>, window: Mutex<Option<Surface>> }
+pub struct Gpu { pub about: String, pub vendor: u32, pub ray: bool, pub many: bool, pub counted: bool, pub lag: bool, pub share: bool, pub luid: [u8; 8], pub dev: VkDevice, /* MetalFX can make pictures larger */ pub fx: bool, lists: [(u64, usize); 2], inner: Mutex<Inner>, window: Mutex<Option<Surface>> }
 static GPU: OnceLock<Gpu> = OnceLock::new();
 pub fn mistakes() -> usize { 0 }
 /// The card in words, once there is one
@@ -50,7 +50,7 @@ pub fn start(_: Option<RawDisplayHandle>) -> Result<(), String> {
     let list = |n: u32| { let b = unsafe { mt_buffer(n as u64 * 8) }; (b.obj as u64, b.map as usize) }; let lists = [list(TEXTURES), list(STORES)]; if lists.iter().any(|l| l.0 == 0) { return Err("no memory".into()); } unsafe { mt_lists(lists[0].0 as Obj, lists[1].0 as Obj); }
     // only from the M3 on the card has parts made for rays; before, they take so long that Modern is better without. DSF_RAYS=1: all the same
     let ray = std::env::var_os("DSF_NO_RAYS").is_none() && (rays == 2 || rays == 1 && std::env::var_os("DSF_RAYS").is_some()); let name = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned();
-    let about = format!("{name}, Metal{}, {:.1} GB", if ray { ", ray tracing" } else { "" }, memory as f64 / 1e9); let _ = GPU.set(Gpu { about, vendor: 0x106B, ray, many: true, lag: false, share: false, luid: [0; 8], dev: Default::default(), fx, lists, inner: Mutex::default(), window: Mutex::default() });
+    let about = format!("{name}, Metal{}, {:.1} GB", if ray { ", ray tracing" } else { "" }, memory as f64 / 1e9); let _ = GPU.set(Gpu { about, vendor: 0x106B, ray, many: true, counted: false, lag: false, share: false, luid: [0; 8], dev: Default::default(), fx, lists, inner: Mutex::default(), window: Mutex::default() });
     let g = gpu(); for _ in 0..FRAMES { let a = Buffer::host(ARENA)?; let arena = (a.buf, a.at, a.map); std::mem::forget(a); g.lock().frames.push(Frame { arena, ..Default::default() }); } g.begin(); Ok(())
 }
 
@@ -152,6 +152,8 @@ impl Gpu {
     /// base: what the shader sees as the number of the instance
     pub fn draw_indexed(&self, count: u32, first: u32, base: u32) { let (b, at) = self.lock().index; unsafe { mt_draw_indexed(b as Obj, at, count, first, base); } }
     /// n draws from a buffer, `stride` bytes apart
+    /// Not here (`counted`): the commands behind the last one draw nothing, so all of them may be taken
+    pub fn draw_counted(&self, from: VkBuffer, at: u64, _: u64, n: u32, stride: u32) { self.draw_list(from, at, n, stride); }
     pub fn draw_list(&self, from: VkBuffer, start: u64, n: u32, stride: u32) { let (b, at) = self.lock().index; unsafe { mt_draw_list(b as Obj, at, from as Obj, start, n, stride); } }
     pub fn dispatch(&self, x: u32, y: u32, z: u32) { if x * y * z > 0 { unsafe { mt_dispatch(x, y, z); } } }
     /// A compute pass over so many pixels, in groups of 8x8, with a barrier after it

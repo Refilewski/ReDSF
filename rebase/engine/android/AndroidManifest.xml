@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.redsf" android:installLocation="auto">
+    <!-- 34, not the newest: from 35 on the bars of the system lie over the picture, from 36 on the way back is no key any more -->
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="34" />
+    <uses-feature android:name="android.hardware.vulkan.level" android:version="1" android:required="true" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- extractNativeLibs: libadrenotools finds its parts and the driver only as files -->
+    <application android:label="ReDSF" android:icon="@drawable/icon" android:theme="@style/Whole" android:hasCode="true" android:extractNativeLibs="true" android:isGame="true" android:appCategory="game"
+        android:allowBackup="false" android:largeHeap="true">
+        <activity android:name="io.github.redsf.Game" android:exported="true" android:launchMode="singleInstance" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|touchscreen|colorMode">
+            <meta-data android:name="android.app.lib_name" android:value="redsf" />
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+    </application>
+</manifest>

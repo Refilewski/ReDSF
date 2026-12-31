@@ -1,0 +1,28 @@
+# The program for Android: the same src/main.rs as ReDSF.exe, but built as a library, which is what Android starts. Made into an APK by build.py; it holds the game's files, so it is only for the one who has the game.
+[package]
+name = "redsf-android"
+version = "0.1.6"
+edition = "2021"
+publish = false
+
+[lib]
+name = "redsf"
+path = "../src/main.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+dsf = { path = ".." }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "android-native-activity"] }
+
+# `metal` is set by build.rs of the engine, for a Mac
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(metal)"] }
+
+[lints.clippy]
+approx_constant = "allow"
+
+[profile.release]
+debug = 1
+panic = "unwind"
+
+[workspace]

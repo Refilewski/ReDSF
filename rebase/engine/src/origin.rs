@@ -64,7 +64,7 @@ pub fn tell(game: &Path) {
     let (on, all) = (crate::mods::on(), crate::mods::all()); let names = |l: &[crate::mods::Mod]| l.iter().map(|m| m.key.clone()).collect::<Vec<_>>().join(", ");
     crate::log::note(&format!("mods: {}; there but off: {}; larger textures (hd): {}", if on.is_empty() { "none on".into() } else { format!("{} ON: {}", on.len(), names(on)) }, all.len().saturating_sub(on.len()), if crate::hd::folder().is_some() { "yes" } else { "no" }));
     let game = game.to_path_buf(); let _ = std::thread::Builder::new().name("origin".into()).spawn(move || {
-        if let Some(b) = std::env::current_exe().ok().and_then(|e| std::fs::read(e).ok()) { crate::log::note(&format!("this program: {} bytes, SHA-256 {}", b.len(), sha256(&b))); }
+        if let Some(b) = crate::system::program().ok().and_then(|e| std::fs::read(e).ok()) { crate::log::note(&format!("this program: {} bytes, SHA-256 {}", b.len(), sha256(&b))); }
         if crate::bundle::whole() { return; } crate::log::note(&files(&game)); let l = beside(&game); if !l.is_empty() { crate::log::note(&format!("beside the game, not used by ReDSF: {}", l.join(", "))); }
     });
 }

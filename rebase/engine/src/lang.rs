@@ -17,7 +17,8 @@ pub fn keep() -> Result<(), String> { let Some(f) = crate::data::own("language.t
 #[cfg(windows)] fn system() -> Option<usize> { #[link(name = "kernel32")] unsafe extern "system" { fn GetUserDefaultUILanguage() -> u16; } let n = unsafe { GetUserDefaultUILanguage() } & 0x3FF; ALL.iter().position(|l| l.3 == n) }
 /// The first language of the system settings; what is set in a terminal is only its own
 #[cfg(target_os = "macos")] fn system() -> Option<usize> { let o = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"]).output().ok()?; let t = String::from_utf8_lossy(&o.stdout).into_owned(); coded(t.split(|c: char| !c.is_alphanumeric() && c != '-').find(|w| !w.is_empty())?) }
-#[cfg(not(any(windows, target_os = "macos")))] fn system() -> Option<usize> { coded(&["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|n| std::env::var(n).ok()).find(|v| !v.is_empty())?) }
+#[cfg(target_os = "android")] fn system() -> Option<usize> { coded(&crate::system::phone::app().config().language()?) }
+#[cfg(not(any(windows, target_os = "macos", target_os = "android")))] fn system() -> Option<usize> { coded(&["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|n| std::env::var(n).ok()).find(|v| !v.is_empty())?) }
 
 /// A place in a text for something else; true: only for a number
 type Holes = Vec<bool>;

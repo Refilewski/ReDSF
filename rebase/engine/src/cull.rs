@@ -9,7 +9,9 @@ use crate::{gpu::*, spv, vk::*};
 /// VkDrawIndexedIndirectCommand
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct Cmd { pub count: u32, pub many: u32, pub first: u32, pub off: i32, pub base: u32 }
 pub const CHUNK: u64 = size_of::<Chunk>() as u64; pub const CMD: u64 = size_of::<Cmd>() as u64;
-#[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, list: u64, cmds: u64, n: u32, hiz: u32 }
+#[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, list: u64, cmds: u64, n: u32, hiz: u32, counts: u64 }
+/// So many chunks are looked at together; the commands of each group are packed, and one number says how many there are
+pub const GROUP: usize = 64;
 
 /// Instead of the smaller depth: one round for everything in sight
 pub const ALL: u32 = !1;
@@ -21,10 +23,10 @@ impl Cull {
     /// Room for the smaller and smaller depth of a picture of this size
     pub fn room(w: u32, h: u32) -> Result<Image, String> { let (w, h) = (w.div_ceil(4).next_power_of_two(), h.div_ceil(4).next_power_of_two()); Image::target(w, h, w.max(h).ilog2() + 1, VK_FORMAT_R32_SFLOAT) }
     pub fn shrink(&self, depth: &Image, to: &Image) { for (i, s) in to.store.iter().enumerate() { gpu().run(&self.hiz, &[if i == 0 { depth.tex } else { to.store[i - 1] }, *s, (i == 0) as u32], (to.w >> i).max(1), (to.h >> i).max(1)); } }
-    fn go(&self, p: &Pipe, all: impl Iterator<Item = (u64, u64, usize)>, f: u64, hiz: u32) { let g = gpu(); g.bind(p); for (list, cmds, n) in all { g.push(&Push { f, list, cmds, n: n as u32, hiz }); g.dispatch((n as u32).div_ceil(64), 1, 1); } }
-    /// (address of the chunks, of the commands, how many). hiz: !0 in the first round. A barrier has to follow
-    pub fn chunks(&self, all: impl Iterator<Item = (u64, u64, usize)>, f: u64, hiz: u32) { self.go(&self.chunks, all, f, hiz) }
-    pub fn bodies(&self, list: u64, cmds: u64, n: usize, f: u64, hiz: u32) { self.go(&self.bodies, [(list, cmds, n)].into_iter(), f, hiz) }
+    fn go(&self, p: &Pipe, all: impl Iterator<Item = (u64, u64, u64, usize)>, f: u64, hiz: u32) { let g = gpu(); g.bind(p); for (list, cmds, counts, n) in all { g.push(&Push { f, list, cmds, n: n as u32, hiz, counts }); g.dispatch(n.div_ceil(GROUP) as u32, 1, 1); } }
+    /// (address of the chunks, of the commands, of how many each group has, how many chunks). hiz: !0 in the first round. A barrier has to follow
+    pub fn chunks(&self, all: impl Iterator<Item = (u64, u64, u64, usize)>, f: u64, hiz: u32) { self.go(&self.chunks, all, f, hiz) }
+    pub fn bodies(&self, list: u64, cmds: u64, n: usize, f: u64, hiz: u32) { self.go(&self.bodies, [(list, cmds, 0, n)].into_iter(), f, hiz) }
 }
 
 /// Most triangles in a chunk, and how small it may be with more of them [m]
@@ -43,6 +45,8 @@ pub fn cut(t: Vec<Tri>, draw: u32, base: u32, index: &mut Vec<u32>, out: &mut Ve
     }
     emit(t, lo, hi, draw, base, index, out)
 }
+/// Empty chunks until a new group begins: a group has only draws with holes or only ones without
+pub fn fill(out: &mut Vec<Chunk>) { out.resize(out.len().next_multiple_of(GROUP), Chunk::default()); }
 fn emit(t: Vec<Tri>, lo: [f32; 3], hi: [f32; 3], draw: u32, base: u32, index: &mut Vec<u32>, out: &mut Vec<Chunk>) { out.push(Chunk { lo, hi, first: base + index.len() as u32, count: t.len() as u32 * 3, draw, seen: 0 }); index.extend(t.iter().flat_map(|t| t.at)); }
 
 #[cfg(test)] mod tests {

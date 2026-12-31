@@ -145,6 +145,7 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 
 ## Releases and other finished things
 
+- **An APK for Android, 2026-12-31**: the engine as an app with the game's files inside, for the owner of the copy only: fingers, sound, home and back, a question after a crash with the log to share. Tried only on the virtual phone with Android 16: 60 fps there says nothing about a real one (`SYSTEMS.md`, "ReDSF as an app for Android")
 - **Bug: the program crashed when switched to night** (GitHub issue 5, Radeon RX 6800S): the reporter wrote on 2026-12-30 that it works in 0.1.4 and 0.1.5. So the guard of 0.1.4 (a shader read data ahead) was enough. The issue was closed on 2026-12-30
 - **Release 0.1.6** published on 2026-12-30 as the latest, all four systems, from 6182c03 (run 52767021789; Windows x64 built here): people, blows, ramps, Shift, "Beyond the original". Not tried on Linux, ARM64 or an NVIDIA card. Not announced in `#announcements`
 - **Release 0.1.5** published on 2026-12-29 as the latest, all four systems (run 52618064364 from bd6740a; Windows x64 built here from the commit after it, which only changes the build script and documents): horn and sirens, hints, glass, people, props and films in cutscenes, scripts of mods. `rust shift` still fails, `kerb` is still worse than its saved numbers

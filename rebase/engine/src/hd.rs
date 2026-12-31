@@ -3,7 +3,7 @@ use crate::{gpu::*, bundle, pack::{Dds, Pack, Res, Uid}};
 use std::{env, path::{Path, PathBuf}};
 
 /// DSF_HD_DIR, the program itself (bundle.rs) or a folder "hd" next to the program or above it
-pub fn folder() -> Option<PathBuf> { env::var_os("DSF_HD_DIR").map(PathBuf::from).or_else(|| bundle::folder("hd")).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("hd")).find(|d| d.is_dir())) }
+pub fn folder() -> Option<PathBuf> { env::var_os("DSF_HD_DIR").map(PathBuf::from).or_else(|| bundle::folder("hd")).or_else(|| crate::system::program().ok()?.ancestors().skip(1).map(|d| d.join("hd")).find(|d| d.is_dir())) }
 pub fn read(dir: &Path, u: Uid) -> Option<Dds> { let bytes = Pack::open(&dir.join(format!("{u:016x}.dds"))).ok()?.whole().ok()?; (bytes.len() > 128 && bytes.starts_with(b"DDS ")).then_some(Dds { bytes }) }
 
 /// A texture that goes to the graphics card a bit in every frame

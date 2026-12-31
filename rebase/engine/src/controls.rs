@@ -114,7 +114,7 @@ pub struct Controls { keys: Vec<Vec<u16>>, was: Vec<Vec<u16>>, pads: Vec<Vec<u16
 impl Default for Controls { fn default() -> Controls { let keys: Vec<Vec<u16>> = TABLE.iter().map(|l| l.3.to_vec()).collect(); Controls { was: keys.clone(), keys, pads: PADS.iter().map(|l| l.1.to_vec()).collect(), pad: None } } }
 impl Controls {
     /// The user's own files, read where the game keeps them. Without them: the original's defaults
-    pub fn load(game: &Path) -> Controls { let text = |n: &str| std::fs::read(crate::system::real(&game.join(n))).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); let mut c = Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")); if let Some(t) = crate::data::keys() { c.own(&t); } c }
+    pub fn load(game: &Path) -> Controls { let text = |n: &str| crate::bundle::read(&game.join(n)).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()); let mut c = Controls::read(&text("media/InputControlSet1.txt"), &text("media/InputControlSet2.txt")); if let Some(t) = crate::data::keys() { c.own(&t); } c }
     /// ACTION name, BUTTON or AXIS, one or two controls, END. An action the file leaves out, or gives a key we do not know, keeps its defaults; NULL takes the key away
     pub fn read(keys: &str, pads: &str) -> Controls {
         let mut c = Controls::default(); fill(keys, c.keys.iter_mut().zip(TABLE.iter().map(|l| l.2)), &|k| k < PAD); fill(pads, c.pads.iter_mut().zip(PADS.iter().map(|l| l.0)), &|k| k >= PAD);

@@ -176,7 +176,7 @@ The reports count every device ever sent in, old ones too: they show what is mis
 - **Testing without a device:** GitHub's ARM64 machines, see "State". No real graphics card there, so nothing about speed or picture.
 
 **Android through GameNative and Winlator**
-- Both run the *Windows* program: Wine, with Box64 or FEX translating the processor. We need no Android app, only a Windows program that asks for little. GameNative takes games from outside the shops too ("custom games"). It is GPL-3.0 and Winlator LGPL-2.1: read, copy nothing.
+- Both run the *Windows* program: Wine, with Box64 or FEX translating the processor. They need no Android app, only a Windows program that asks for little (our own app is the next chapter). GameNative takes games from outside the shops too ("custom games"). It is GPL-3.0 and Winlator LGPL-2.1: read, copy nothing.
 - **Snapdragon (Adreno) first:** BC textures in hardware, and the free driver Turnip has Vulkan 1.3 on the 600 series and 1.4 on the 700 series. **Mali, Xclipse, PowerVR second:** no BC textures; the two table rows above decide it, although some wrappers unpack them by themselves.
 - What we can do: a profile for them (Original, Potato, half the size with our own scaling, no rays, fewer cars and people, smaller textures, at most about 1 GB on the card), start without questions, find the game beside the program, big letters in the menu, everything playable with a pad (their controls on the screen become a pad or keys). The bridges to DirectX 12 stay silent under Wine, as for Proton.
 - Then a page of settings that work, and a request to testers: phone, chip, driver, the log. The game's 11 GB have to be copied to the device by its owner.
@@ -184,6 +184,30 @@ The reports count every device ever sent in, old ones too: they show what is mis
 
 **Old computers.** *From memory, check:* GeForce from the GTX 750 and 900 on, Radeon from the RX 400 on, Intel inside processors from the 6th generation on have Vulkan 1.3 on Windows; older Radeons (GCN) have it on Linux through Mesa. GeForce 600 and 700 (Kepler) stop at 1.2.
 Going down to Vulkan 1.2 with extensions would be a second way through `gpu.rs`: only when testers show that somebody needs it. No Windows 7 and 8 (Rust itself needs 10), no 32-bit systems. For those the original game remains.
+
+## ReDSF as an app for Android
+
+Written on 2026-12-31 at the user's word, for their own phone. **Tried only on the virtual phone** (Android 16, x86_64, with the PC's RX 9070 behind it; the ARM build runs there through a translator). Never on a real phone, so Turnip, heat, memory and the real speed are not known.
+
+`python rebase/engine/android/check.py [NEW.apk]` tries it on the virtual phone. `python rebase/engine/android/build.py OUT.apk --extra FOLDER` (about 80 s) makes one signed APK of 2.4 GB for arm64 and x86_64. **It holds the game's files, so it is for the owner of the copy only**: it is never published, and the script refuses to write it into the repository.
+
+| What | How |
+|---|---|
+| Program | the same `main.rs` as a library (`android/Cargo.toml`), started by winit's `android_main`; `Game.java` (in `rebase/engine/android/java`) hides the bars, asks questions, shares the log |
+| Files of the game | read out of the APK where they lie, not compressed (`bundle.rs`). Python's `zipfile` turns to ZIP64 above 2 GB, which Android does not read, so `build.py` writes the ZIP itself; 4 GB is the limit |
+| Android | 13 or newer. `targetSdkVersion` stays 34: from 35 on the bars lie over the picture, from 36 on the way back is no key |
+| Vulkan 1.3 | on Adreno from Turnip, the open driver of Mesa, which comes along and is loaded by libadrenotools (`system/android.rs`). The word `system` in `driver.txt` in the app's folder takes the phone's own driver. Other cards (Mali, Xclipse) use their own and need BC textures, see the table above |
+| Fingers | `touch.rs` (where, tested without a phone), `fingers.rs` (drawn): a stick under the left thumb, buttons on the right, the rest turns the camera. `DSF_TOUCH=1` shows them on a PC |
+| Sound | AAudio; it rests while the app is not on the screen |
+| Settings, logs | `Android/data/io.github.redsf/files`, seen by a computer on the cable. After a crash the next start offers to share the log |
+| Picture | begins with Original, Potato (50 %); safe options mean the same there |
+
+**Traps**
+- Android stops the app at every step until the thread of the game has heard of it. Whoever waits for an answer there without listening never sees the question (the app hung at the start after a crash). `phone::say` listens meanwhile, also to fingers: one that nobody takes for 5 s counts as a hang.
+- An APK signed with another key does not install over the old one. The key is `~/.android/redsf.keystore`, made at the first build.
+- After a large install `adb` is away for a moment, and `adb shell` fails without a word: look at its answer.
+
+**The parts of `--extra`** (made on 2026-12-31 in `C:\Android`, not in the repository): `libvulkan_freedreno.so` from Mesa 26.3.3 (MIT; NDK 30, `meson setup --cross-file` with `-Dplatforms=android -Dplatform-sdk-version=34 -Dandroid-stub=true -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dgallium-drivers= -Dllvm=disabled`, needs winflexbison and glslang), `libadrenotools.so`, `libhook_impl.so` and `libmain_hook.so` from libadrenotools 8fae8ce (BSD-2-Clause).
 
 ## Order
 

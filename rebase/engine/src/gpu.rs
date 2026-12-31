@@ -29,7 +29,7 @@ pub fn about() -> String { ABOUT.get().cloned().unwrap_or_default() }
 fn driver(vendor: u32, v: u32) -> String { match vendor { 0x10DE => format!("{}.{:02}", v >> 22, v >> 14 & 0xFF), 0x8086 if cfg!(windows) => format!("{}.{}", v >> 14, v & 0x3FFF), _ => format!("{}.{}.{}", v >> 22, v >> 12 & 0x3FF, v & 0xFFF) } }
 
 pub struct Gpu {
-    pub i: Instance, pub d: Device, pub vk: VkInstance, pub phys: VkPhysicalDevice, /* who made the card */ pub vendor: u32, pub dev: VkDevice, pub queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, /* the card can take many draws at once from a buffer (cull.rs) */ pub many: bool, pub lag: bool, pub share: bool, /* can a window have the screen alone */ whole: bool, pub luid: [u8; 8], /* which bits of its clock count */ clock: u64, /* pictures and buffers may not lie in the same block of memory */ apart: bool, tick: f64, align: u64, /* sizes of ray structures, see Accel::measure */ press: [VkQueryPool; 2],
+    pub i: Instance, pub d: Device, pub vk: VkInstance, pub phys: VkPhysicalDevice, /* who made the card */ pub vendor: u32, pub dev: VkDevice, pub queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, /* the card can take many draws at once from a buffer (cull.rs) */ pub many: bool, /* and how many from there too */ pub counted: bool, pub lag: bool, pub share: bool, /* can a window have the screen alone */ whole: bool, pub luid: [u8; 8], /* which bits of its clock count */ clock: u64, /* pictures and buffers may not lie in the same block of memory */ apart: bool, tick: f64, align: u64, /* sizes of ray structures, see Accel::measure */ press: [VkQueryPool; 2],
     pub layout: VkPipelineLayout, set: VkDescriptorSet, ready: (VkPipelineCache, AtomicUsize), inner: Mutex<Inner>, window: Mutex<Option<Surface>>,
 }
 static GPU: OnceLock<Gpu> = OnceLock::new();
@@ -38,6 +38,7 @@ static WRONG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 pub fn mistakes() -> usize { WRONG.load(std::sync::atomic::Ordering::Relaxed) }
 /// Panics when used before `start`
 pub fn gpu() -> &'static Gpu { GPU.get().expect("Vulkan is not started") }
+#[cfg(target_os = "android")] pub fn started() -> Option<&'static Gpu> { GPU.get() }
 
 unsafe extern "system" fn told(_: i32, _: u32, d: *const VkDebugUtilsMessengerCallbackDataEXT, _: *mut c_void) -> u32 {
     if WRONG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 { crate::log!("Vulkan: {}\n", CStr::from_ptr((*d).pMessage).to_string_lossy()); } 0
@@ -56,7 +57,7 @@ fn lacks(i: &Instance, p: VkPhysicalDevice) -> Vec<&'static str> {
 }
 /// Which extension of Vulkan draws into a window of this kind
 fn kind_of(window: RawDisplayHandle) -> Result<&'static CStr, String> {
-    Ok(match window { RawDisplayHandle::Windows(_) => VK_KHR_WIN32_SURFACE_EXTENSION_NAME, RawDisplayHandle::Wayland(_) => VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME, RawDisplayHandle::Xlib(_) => VK_KHR_XLIB_SURFACE_EXTENSION_NAME, RawDisplayHandle::Xcb(_) => VK_KHR_XCB_SURFACE_EXTENSION_NAME, RawDisplayHandle::AppKit(_) => VK_EXT_METAL_SURFACE_EXTENSION_NAME, w => return Err(format!("Vulkan cannot draw into such a window: {w:?}")) })
+    Ok(match window { RawDisplayHandle::Windows(_) => VK_KHR_WIN32_SURFACE_EXTENSION_NAME, RawDisplayHandle::Wayland(_) => VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME, RawDisplayHandle::Xlib(_) => VK_KHR_XLIB_SURFACE_EXTENSION_NAME, RawDisplayHandle::Xcb(_) => VK_KHR_XCB_SURFACE_EXTENSION_NAME, RawDisplayHandle::AppKit(_) => VK_EXT_METAL_SURFACE_EXTENSION_NAME, RawDisplayHandle::Android(_) => VK_KHR_ANDROID_SURFACE_EXTENSION_NAME, w => return Err(format!("Vulkan cannot draw into such a window: {w:?}")) })
 }
 
 /// window: of which kind it is; None: pictures are only kept or sent on, so this also works without any screen
@@ -88,6 +89,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let ray = [VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME]; let rays = |p| { let e = has(p); ray.iter().all(|r| e.iter().any(|e| e.as_bytes() == r.to_bytes())) && { // the name alone is not enough: older cards may have it switched off
         let mut q = VkPhysicalDeviceRayQueryFeaturesKHR::default(); let mut a = VkPhysicalDeviceAccelerationStructureFeaturesKHR { pNext: (&raw mut q).cast(), ..Default::default() }; let mut f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut a).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(p, &mut f); q.rayQuery & a.accelerationStructure == 1 } };
     let fits = |p: VkPhysicalDevice| props(p).apiVersion >= 3 << 12 | 1 << 22; let room = |p| { let mut m = VkPhysicalDeviceMemoryProperties::default(); i.vkGetPhysicalDeviceMemoryProperties(p, &mut m); m.memoryHeaps[..m.memoryHeapCount as usize].iter().filter(|h| h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT as u32 != 0).map(|h| h.size).max() }; let asked = std::env::var("DSF_GPU").unwrap_or_default().to_lowercase();
+    for a in all.iter().map(|&p| props(p)) { crate::log::note(&format!("a card: {}, Vulkan {}.{}.{}", text(&a.deviceName), a.apiVersion >> 22, a.apiVersion >> 12 & 0x3FF, a.apiVersion & 0xFFF)); }
     let phys = all.into_iter().rev().filter(|&p| fits(p)).max_by_key(|&p| { let a = props(p); (!asked.is_empty() && text(&a.deviceName).to_lowercase().contains(&asked), lacks(&i, p).is_empty(), a.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, rays(p), room(p)) }).ok_or("No graphics card with Vulkan 1.3. Install the newest driver of the graphics card")?; let phys = head.and_then(|h| h.card(vk)).filter(|p| fits(*p)).unwrap_or(phys); // the headset hangs on one card
     let no = lacks(&i, phys); if !no.is_empty() { return Err(format!("{} or its driver cannot do what ReDSF needs: {}. A newer driver may help.", text(&props(phys).deviceName), no.join(", "))); }
     let (p, exts) = (props(phys), has(phys));
@@ -102,6 +104,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let mut v12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut v13).cast(), bufferDeviceAddress: 1, timelineSemaphore: 1, descriptorIndexing: 1, runtimeDescriptorArray: 1, scalarBlockLayout: 1, shaderSampledImageArrayNonUniformIndexing: 1, shaderStorageImageArrayNonUniformIndexing: 1, descriptorBindingPartiallyBound: 1,
         descriptorBindingSampledImageUpdateAfterBind: 1, descriptorBindingStorageImageUpdateAfterBind: 1, descriptorBindingUpdateUnusedWhilePending: 1, ..Default::default() };
     let many = { let mut a = VkPhysicalDeviceFeatures2::default(); i.vkGetPhysicalDeviceFeatures2(phys, &mut a); a.features.multiDrawIndirect & a.features.drawIndirectFirstInstance };
+    let counted = { let mut c = VkPhysicalDeviceVulkan12Features::default(); let mut a = VkPhysicalDeviceFeatures2 { pNext: (&raw mut c).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(phys, &mut a); c.drawIndirectCount & many }; v12.drawIndirectCount = counted;
     let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), shaderDrawParameters: 1, ..Default::default() };
     let f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), features: VkPhysicalDeviceFeatures { samplerAnisotropy: 1, textureCompressionBC: 1, independentBlend: 1, shaderStorageImageWriteWithoutFormat: 1, shaderStorageImageExtendedFormats: 1, fragmentStoresAndAtomics: 1, multiDrawIndirect: many, drawIndirectFirstInstance: many, ..Default::default() }, ..Default::default() };
     let mut ext = vec![]; if window.is_some() { ext.push(VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()); } if have(c"VK_KHR_portability_subset") { ext.push(c"VK_KHR_portability_subset".as_ptr()); } if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); } if share { ext.extend(other.iter().map(|e| e.as_ptr())); } let whole = more && !safe && have(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME); if whole { ext.push(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME.as_ptr()); }
@@ -134,7 +137,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let ready = ready(&d, dev); let v = p.driverVersion; let about = format!("{}, Vulkan {}.{}.{}{}", text(&p.deviceName), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, if can { ", ray tracing" } else { "" }) + &format!(", driver {}", driver(p.vendorID, v)); let _ = ABOUT.set(about.clone());
     let press = [0; 2].map(|_: u64| { let mut q = 0; if can { d.vkCreateQueryPool(dev, &VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, queryCount: Accel::PRESS as u32, ..Default::default() }, null(), &mut q); } q });
     if !clock > 0 && clock > 0 || p.limits.bufferImageGranularity > NEAR { crate::log::note(&format!("the card: clock of {} bits, pictures and buffers {} bytes apart", clock.count_ones(), p.limits.bufferImageGranularity)); }
-    let g = Gpu { clock, apart: p.limits.bufferImageGranularity > NEAR, press, i, d, vk, phys, dev, queue, family, types, about, vendor: p.vendorID, ray: can, many: many > 0, lag, share, whole, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, ready, inner: Mutex::default(), window: Mutex::default() };
+    let g = Gpu { clock, apart: p.limits.bufferImageGranularity > NEAR, press, i, d, vk, phys, dev, queue, family, types, about, vendor: p.vendorID, ray: can, many: many > 0, counted: counted > 0, lag, share, whole, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, ready, inner: Mutex::default(), window: Mutex::default() };
     if tells { let p = unsafe { proc(dev, c"vkGetDeviceFaultInfoEXT".as_ptr()) }; if !p.is_null() { let _ = ASK.set(unsafe { std::mem::transmute::<*const c_void, AskFault>(p) }); } }
     let _ = GPU.set(g); let g = gpu();
     for _ in 0..FRAMES {
@@ -149,7 +152,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
 // ---- shaders made ready by the driver, kept for the next start: without them the first start of a new version takes 8 s instead of 1
 const MOST: usize = 96 << 20; // a file larger than this is full of old versions
 /// Next to the program (DSF_CACHE: another folder; "0": nothing is kept)
-fn kept() -> Option<PathBuf> { match std::env::var_os("DSF_CACHE") { Some(d) if d == "0" => None, Some(d) => Some(PathBuf::from(d)), None => Some(std::env::current_exe().ok()?.with_file_name("cache")) }.map(|d| d.join("shaders.bin")) }
+fn kept() -> Option<PathBuf> { match std::env::var_os("DSF_CACHE") { Some(d) if d == "0" => None, Some(d) => Some(PathBuf::from(d)), None => Some(crate::system::program().ok()?.with_file_name("cache")) }.map(|d| d.join("shaders.bin")) }
 /// So that a file cut short or changed never reaches the driver. Whether it fits the card and the driver, Vulkan sees by itself
 fn seal(b: &[u8]) -> [u8; 16] { let mut h = 0xcbf2_9ce4_8422_2325u64; for c in b.chunks(8) { let mut w = [0; 8]; w[..c.len()].copy_from_slice(c); h = (h ^ u64::from_le_bytes(w)).wrapping_mul(0x0100_0000_01b3).rotate_left(29); } let mut s = [0; 16]; s[..8].copy_from_slice(b"ReDSF 1\0"); s[8..].copy_from_slice(&(h ^ b.len() as u64).to_le_bytes()); s }
 fn unseal(b: &[u8]) -> Option<&[u8]> { let (s, b) = b.split_at_checked(16)?; (b.len() <= MOST && seal(b) == s).then_some(b) }
@@ -264,7 +267,7 @@ impl Gpu {
     /// Sends what is written so far together with a picture for the window
     fn show(&self, i: Flat, last: bool) -> Result<(), String> {
         let ready = { let l = self.lock(); l.frames[l.now].ready[last as usize] }; let mut w = self.window.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = w.as_mut() { if let Some(n) = s.next(ready)? { s.copy(n, i)?; self.submit(Some(ready), Some((s.done[n as usize], 0)), last)?; return s.present(n); } } self.submit(None, None, last)
+        if let Some(s) = w.as_mut() { if let Some(n) = s.next(ready)? { s.copy(n, i)?; self.stamp("to the window"); self.submit(Some(ready), Some((s.done[n as usize], 0)), last)?; return s.present(n); } } self.submit(None, None, last)
     }
     /// Shows the picture that waits for its turn. What the graphics card has to do is cut in two there, so the picture appears between the two halves
     pub fn second(&self) { let late = self.lock().late.take(); if let Some(i) = late { self.mark("until the real picture"); if let Err(e) = self.submit(None, None, false).and_then(|_| self.show(i, false)) { self.lock().fault = Some(e); } } }
@@ -350,6 +353,8 @@ impl Gpu {
     pub fn draw_indexed(&self, count: u32, first: u32, base: u32) { self.d.vkCmdDrawIndexed(self.cmd(), count, 1, first, 0, base); }
     /// n draws from a buffer, `stride` bytes apart
     pub fn draw_list(&self, from: VkBuffer, at: u64, n: u32, stride: u32) { self.d.vkCmdDrawIndexedIndirect(self.cmd(), from, at, n, stride); }
+    /// The same with how many of them there are from a buffer too, no more than n
+    pub fn draw_counted(&self, from: VkBuffer, at: u64, count: u64, n: u32, stride: u32) { self.d.vkCmdDrawIndexedIndirectCount(self.cmd(), from, at, from, count, n, stride); }
     pub fn dispatch(&self, x: u32, y: u32, z: u32) { self.d.vkCmdDispatch(self.cmd(), x, y, z); self.step(); }
     /// All of a buffer into another
     pub fn copy(&self, from: &Buffer, to: &Buffer) { let c = VkBufferCopy { srcOffset: 0, dstOffset: 0, size: from.size.min(to.size) }; self.d.vkCmdCopyBuffer(self.cmd(), from.buf, to.buf, 1, &c); }
@@ -604,6 +609,7 @@ impl Gate {
 impl Drop for Gate { fn drop(&mut self) { let g = gpu(); g.d.vkQueueWaitIdle(g.queue); g.d.vkDestroySemaphore(g.dev, self.0, null()); } }
 
 // ---- the window
+const PHONE: bool = cfg!(target_os = "android");
 #[derive(Clone, Copy, PartialEq)] pub enum Sync { Screen, Newest, Now } // wait for the screen, show the newest picture, do not wait
 /// Fullscreen: the driver may give the whole screen to the window, past the one who draws the desktop. Otherwise it may not
 pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); fn alone() -> bool { ALONE.load(Relaxed) }
@@ -616,22 +622,23 @@ impl Surface {
             (D::Wayland(d), W::Wayland(w)) => g.i.vkCreateWaylandSurfaceKHR(g.vk, &VkWaylandSurfaceCreateInfoKHR { display: d.display.as_ptr(), surface: w.surface.as_ptr(), ..Default::default() }, null(), &mut s),
             (D::Xlib(d), W::Xlib(w)) => g.i.vkCreateXlibSurfaceKHR(g.vk, &VkXlibSurfaceCreateInfoKHR { dpy: d.display.map_or(null_mut(), |d| d.as_ptr()), window: w.window, ..Default::default() }, null(), &mut s),
             (D::Xcb(d), W::Xcb(w)) => g.i.vkCreateXcbSurfaceKHR(g.vk, &VkXcbSurfaceCreateInfoKHR { connection: d.connection.map_or(null_mut(), |d| d.as_ptr()), window: w.window.get(), ..Default::default() }, null(), &mut s),
+            (_, W::AndroidNdk(w)) => g.i.vkCreateAndroidSurfaceKHR(g.vk, &VkAndroidSurfaceCreateInfoKHR { window: w.a_native_window.as_ptr(), ..Default::default() }, null(), &mut s),
             #[cfg(target_os = "macos")] (_, W::AppKit(w)) => g.i.vkCreateMetalSurfaceEXT(g.vk, &VkMetalSurfaceCreateInfoEXT { pLayer: crate::system::metal(w.ns_view.as_ptr(), scale), ..Default::default() }, null(), &mut s),
             _ => return Err("Vulkan cannot draw into such a window".into()) }, "the window")?; let mut yes = 0; g.i.vkGetPhysicalDeviceSurfaceSupportKHR(g.phys, g.family, s, &mut yes); if yes == 0 { return Err("The graphics card cannot draw in this window".into()); }
         Ok(Surface { s, chain: 0, images: vec![], done: vec![], size: (0, 0), room: (0, 0), sync: (Sync::Screen, false, 0), made: None, free: false, wide: false, light: None })
     }
     pub fn sized(mut self, room: (u32, u32)) -> Surface { self.room = room; self }
     fn make(&mut self) -> Result<bool, String> {
-        let g = gpu(); let mut c = VkSurfaceCapabilitiesKHR::default(); ok(g.i.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, self.s, &mut c), "the window")?; let mut e = c.currentExtent; if e.width == u32::MAX { let (a, b) = (c.minImageExtent, c.maxImageExtent); self.free = true; e = VkExtent2D { width: self.room.0.clamp(a.width, b.width), height: self.room.1.clamp(a.height, b.height) }; } /* Wayland: the picture decides how large the window is */ if self.room.0 == 0 || e.width == 0 || e.height == 0 { return Ok(false); }
+        let g = gpu(); let mut c = VkSurfaceCapabilitiesKHR::default(); ok(g.i.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, self.s, &mut c), "the window")?; let mut e = c.currentExtent; if e.width == u32::MAX { let (a, b) = (c.minImageExtent, c.maxImageExtent); self.free = true; e = VkExtent2D { width: self.room.0.clamp(a.width, b.width), height: self.room.1.clamp(a.height, b.height) }; } /* Wayland: the picture decides how large the window is */ if PHONE { self.free = true; } /* nobody says when the size is another one, so it is compared */ if self.room.0 == 0 || e.width == 0 || e.height == 0 { return Ok(false); }
         let mut n = 0; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, null_mut()); let mut modes = vec![0; n as usize]; g.i.vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, self.s, &mut n, modes.as_mut_ptr());
         let want = match self.sync.0 { Sync::Screen => VK_PRESENT_MODE_FIFO_KHR, Sync::Newest => VK_PRESENT_MODE_MAILBOX_KHR, Sync::Now => VK_PRESENT_MODE_IMMEDIATE_KHR }; let mode = if modes.contains(&want) { want } else { VK_PRESENT_MODE_FIFO_KHR };
         let mut n = 0; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, null_mut()); let mut f = vec![VkSurfaceFormatKHR::default(); n as usize]; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, f.as_mut_ptr()); let light = f.iter().find(|f| self.sync.2 > 0 && f.format == HALF && f.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT).copied(); self.wide = light.is_some(); if self.wide { crate::log!("the window shows HDR"); } let f = light.or(f.iter().find(|f| [VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM].contains(&f.format) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR).or(f.first()).copied()).ok_or("The window has no picture format")?;
-        let most = if c.maxImageCount == 0 { 8 } else { c.maxImageCount }; let old = self.chain; let only = alone(); let whole = VkSurfaceFullScreenExclusiveInfoEXT { fullScreenExclusive: if only { VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT } else { VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT }, ..Default::default() }; let i = VkSwapchainCreateInfoKHR { pNext: if g.whole { (&raw const whole).cast() } else { null() }, surface: self.s, minImageCount: ((c.minImageCount + 1).max(3) + self.sync.1 as u32).min(most), imageFormat: f.format, imageColorSpace: f.colorSpace, imageExtent: e, imageArrayLayers: 1, imageUsage: VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32, preTransform: c.currentTransform, compositeAlpha: if c.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR as u32 != 0 { VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR } else { 1 << c.supportedCompositeAlpha.trailing_zeros() }, presentMode: mode, clipped: 1, oldSwapchain: old, ..Default::default() };
+        let most = if c.maxImageCount == 0 { 8 } else { c.maxImageCount }; let old = self.chain; let only = alone(); let whole = VkSurfaceFullScreenExclusiveInfoEXT { fullScreenExclusive: if only { VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT } else { VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT }, ..Default::default() }; let i = VkSwapchainCreateInfoKHR { pNext: if g.whole { (&raw const whole).cast() } else { null() }, surface: self.s, minImageCount: ((c.minImageCount + 1).max(3) + self.sync.1 as u32).min(most), imageFormat: f.format, imageColorSpace: f.colorSpace, imageExtent: e, imageArrayLayers: 1, imageUsage: VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32, preTransform: if PHONE && c.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR as u32 != 0 { VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR } else { c.currentTransform }, /* a phone that is held across turns the picture itself */ compositeAlpha: if c.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR as u32 != 0 { VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR } else { 1 << c.supportedCompositeAlpha.trailing_zeros() }, presentMode: mode, clipped: 1, oldSwapchain: old, ..Default::default() };
         g.d.vkQueueWaitIdle(g.queue); let mut h = 0; ok(g.d.vkCreateSwapchainKHR(g.dev, &i, null(), &mut h), "the window")?; if old != 0 { g.d.vkDestroySwapchainKHR(g.dev, old, null()); } self.chain = h; self.size = (e.width, e.height); self.made = Some((self.sync.0, self.sync.1, only)); crate::log::note(&format!("the window: {}x{}, way of showing {mode}, twice {}, HDR {}, the screen alone {}", e.width, e.height, self.sync.1, self.wide, only && g.whole));
         let mut n = 0; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, null_mut()); self.images = vec![0; n as usize]; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, self.images.as_mut_ptr()); while self.done.len() < n as usize { self.done.push(g.semaphore()); } Ok(true)
     }
     fn next(&mut self, ready: VkSemaphore) -> Result<Option<u32>, String> {
-        for _ in 0..3 { if (self.chain == 0 || self.made != Some((self.sync.0, self.sync.1, alone())) || self.free && self.size != self.room) && !self.make()? { return Ok(None); } let mut n = 0; match gpu().d.vkAcquireNextImageKHR(gpu().dev, self.chain, !0, ready, 0, &mut n) { VK_ERROR_OUT_OF_DATE_KHR => self.made = None, r => { ok(r, "the window")?; return Ok(Some(n)); } } } Ok(None)
+        for _ in 0..3 { if (self.chain == 0 || self.made != Some((self.sync.0, self.sync.1, alone())) || self.free && self.size != self.room) && !self.make()? { return Ok(None); } let mut n = 0; match gpu().d.vkAcquireNextImageKHR(gpu().dev, self.chain, !0, ready, 0, &mut n) { VK_ERROR_OUT_OF_DATE_KHR => self.made = None, VK_ERROR_SURFACE_LOST_KHR if PHONE => return Ok(None), r => { ok(r, "the window")?; return Ok(Some(n)); } } } Ok(None)
     }
     fn copy(&mut self, n: u32, mut from: Flat) -> Result<(), String> {
         let g = gpu(); if self.wide {
@@ -640,7 +647,7 @@ impl Surface {
         } let to = self.images[n as usize]; g.wait(); g.change(to, 0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); let part = VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }; let end = |w, h| VkOffset3D { x: w as i32, y: h as i32, z: 1 };
         let b = VkImageBlit { srcSubresource: part, srcOffsets: [VkOffset3D::default(), end(from.w, from.h)], dstSubresource: part, dstOffsets: [VkOffset3D::default(), end(self.size.0, self.size.1)] }; g.d.vkCmdBlitImage(g.cmd(), from.image, VK_IMAGE_LAYOUT_GENERAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR); g.change(to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR); Ok(())
     }
-    fn present(&mut self, n: u32) -> Result<(), String> { let g = gpu(); let p = VkPresentInfoKHR { waitSemaphoreCount: 1, pWaitSemaphores: &self.done[n as usize], swapchainCount: 1, pSwapchains: &self.chain, pImageIndices: &n, ..Default::default() }; match g.d.vkQueuePresentKHR(g.queue, &p) { VK_ERROR_OUT_OF_DATE_KHR | VK_SUBOPTIMAL_KHR => { self.made = None; Ok(()) } r => ok(r, "the window") } }
+    fn present(&mut self, n: u32) -> Result<(), String> { let g = gpu(); let p = VkPresentInfoKHR { waitSemaphoreCount: 1, pWaitSemaphores: &self.done[n as usize], swapchainCount: 1, pSwapchains: &self.chain, pImageIndices: &n, ..Default::default() }; match g.d.vkQueuePresentKHR(g.queue, &p) { VK_SUBOPTIMAL_KHR | VK_ERROR_SURFACE_LOST_KHR if PHONE => Ok(()), /* it says so because of the turning, always; a window that is gone comes back in win.rs */ VK_ERROR_OUT_OF_DATE_KHR | VK_SUBOPTIMAL_KHR => { self.made = None; Ok(()) } r => ok(r, "the window") } }
 }
 #[cfg(test)] mod tests {
     use super::*;

@@ -35,7 +35,7 @@ pub fn begin(goes_on: bool) {
     if !goes_on && said.is_none() && env::var_os("DSF_ASIDE").is_none() { if let Some(t) = log::path().and_then(before).filter(|t| unstable(t)) {
         log::note("the last start ended badly"); wide = true; // so the next log says more, whatever the answer is
         let less = !no_mods() && modded(&t) && crate::system::ask(MODS); if less { env::set_var("DSF_NO_MODS", "1"); log::note("without mods this once"); } // one thing at a time: if it was the mods, the picture can stay
-        if !less && !on && crate::system::ask(QUESTION) { on = true; if let Err(e) = choose(true) { log::note(&format!("safe options cannot be kept: {e}")); } }
+        /* a phone begins with the least there is, and has asked about the log already (system/android.rs) */ if !less && !on && !cfg!(target_os = "android") && crate::system::ask(QUESTION) { on = true; if let Err(e) = choose(true) { log::note(&format!("safe options cannot be kept: {e}")); } }
     } }
     wide |= on; ON.store(on, Relaxed); DETAIL.store(wide, Relaxed); if on || wide { log::note(&format!("safe options: {on}, detailed log: {wide}")); }
     detail(|| format!("the computer: {} {}, {} threads, {}", env::consts::OS, env::consts::ARCH, std::thread::available_parallelism().map_or(0, |n| n.get()), env::var("PROCESSOR_IDENTIFIER").unwrap_or_default()));

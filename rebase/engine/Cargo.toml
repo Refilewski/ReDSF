@@ -7,13 +7,15 @@ publish = false
 # winit (Apache-2.0): the window, keys and mouse on every system. SDL3 is not a crate: it is loaded while running, for pads, and for the sound outside Windows (src/system.rs, third_party/SDL3).
 # Without "wayland-csd-adwaita": GNOME gets the window through X11 instead (src/win.rs).
 [dependencies]
-# rfd (MIT): questions of the system and the choice of a folder.
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
-rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 # Scripts of mods, each in a closed room (src/script.rs): Luau, the Lua made for scripts of strangers (mlua, luau0-src: MIT), and WebAssembly for every other language (wasmi: MIT or Apache-2.0).
 mlua = { version = "0.12.3", default-features = false, features = ["luau"] }
 # auto-dispatch: without it every instruction of a script may use up stack in a debug build, and any script overflows it.
 wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+
+# rfd (MIT): questions of the system and the choice of a folder. Not on Android, where android/java/Game.java asks
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 
 # The program is ReDSF.exe; the library keeps the short name dsf
 [[bin]]

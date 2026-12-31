@@ -10,7 +10,8 @@ Old chapter: part 3. Facts: ../engine.md, ../telemetry.md, ../discord.md.
 - [ ] Testers with more GeForces (RTX 4080 runs), newer Intel cards (HD 630 runs on Linux), a Steam Deck, ARM64, a wheel, a Hall keyboard, an Xbox pad and a DualSense (`../SYSTEMS.md`, `../CONTROLS.md`)
 - [~] **A program that updates itself** (the user, 2026-12-29). Written and tested without the internet: `../engine.md`, "New versions". Works with the real release 0.1.4. Left: Linux, a signature of our own, what is new shown in the menu
 - [ ] **A package for Arch Linux** (the user, 2026-12-29: "sudo pacman"): a `PKGBUILD` that takes the release from GitHub. `makepkg -si` or `sudo pacman -U redsf-*.pkg.tar.zst` work with it at once; `sudo pacman -S redsf` only with a repository of our own that the player adds to `pacman.conf` (signed), and the AUR needs a helper such as `yay`. The program has to keep settings, logs and mods in the home folder then, not beside itself. The licence forbids others to publish it, so only the author puts it there. Later: `.deb`, Flatpak
-- [ ] Android through GameNative and Winlator
+- [~] **ReDSF as an app for Android** (the user, 2026-12-31, for their own phone): one APK with the game's files, never published. Works on the virtual phone: `../SYSTEMS.md`, "ReDSF as an app for Android"; check: `rebase/engine/android/check.py`. Left: a real phone (Turnip, speed, heat, memory, sound, whether the buttons lie well under the thumbs)
+- [~] Android through GameNative and Winlator: a folder with the Windows program and the game's files is ready beside the repository (`ReDSF-telefon/GameNative`), not tried on a phone
 - Put aside at the user's word: VR (`../SYSTEMS.md`, "VR"), only when the user asks again
 - [ ] Pictures of the real game still missing: damaged cars from near (the other 54 are on the user's disk, `D:\Windows\Pictures\Screenshots\driver-reference`, never in the repository)
 

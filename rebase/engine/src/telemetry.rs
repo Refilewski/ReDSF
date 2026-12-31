@@ -18,7 +18,7 @@ struct Drive { look: String, size: (i32, i32), seconds: f64, pictures: f64 }
 static DRIVE: Mutex<Option<Drive>> = Mutex::new(None);
 
 /// DSF_TELEMETRY: another address, for check_telemetry.py. Tests beside the screen never send to the real one
-fn to() -> Option<String> { if let Ok(s) = env::var("DSF_TELEMETRY") { return Some(s).filter(|s| !s.is_empty()); } (!TO.is_empty() && env::var_os("DSF_ASIDE").is_none()).then(|| TO.into()) }
+fn to() -> Option<String> { if cfg!(target_os = "android") { return None; } /* no curl there */ if let Ok(s) = env::var("DSF_TELEMETRY") { return Some(s).filter(|s| !s.is_empty()); } (!TO.is_empty() && env::var_os("DSF_ASIDE").is_none()).then(|| TO.into()) }
 pub fn ready() -> bool { to().is_some() }
 fn note() -> Option<PathBuf> { crate::data::own("telemetry.txt") }
 pub fn level() -> Level { match LEVEL.load(Relaxed) { 1 => Nothing, 2 => Crashes, 3 => All, _ => Unasked } }

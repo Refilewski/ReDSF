@@ -1,4 +1,4 @@
-//! The side of Linux and macOS: the C library.
+//! The side of Linux, macOS and Android: the C library.
 use super::{Reach, Time};
 use std::{ffi::{c_char, c_int, c_void, CStr, CString, OsStr}, fs::File, io, os::unix::{ffi::OsStrExt, fs::FileExt, net::UnixStream}, path::{Path, PathBuf}, process::Command, sync::OnceLock, time::{SystemTime, UNIX_EPOCH}};
 
@@ -49,9 +49,9 @@ pub fn shops() -> (Vec<PathBuf>, Vec<PathBuf>) {
 /// Files of fonts, the ones most like Arial first, thick ones before thin ones
 pub fn fonts() -> Vec<PathBuf> {
     static ALL: OnceLock<Vec<PathBuf>> = OnceLock::new(); ALL.get_or_init(|| {
-        let mut all = vec![]; let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default(); let mut dirs: Vec<(PathBuf, u32)> = if MAC { vec![("/System/Library/Fonts/Supplemental".into(), 0), ("/Library/Fonts".into(), 0)] } else { vec![("/usr/share/fonts".into(), 0), ("/usr/local/share/fonts".into(), 0), ("/run/host/fonts".into(), 0), (home.join(".local/share/fonts"), 0), (home.join(".fonts"), 0)] };
+        let mut all = vec![]; let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default(); let mut dirs: Vec<(PathBuf, u32)> = if MAC { vec![("/System/Library/Fonts/Supplemental".into(), 0), ("/Library/Fonts".into(), 0)] } else { vec![("/usr/share/fonts".into(), 0), ("/usr/local/share/fonts".into(), 0), ("/run/host/fonts".into(), 0), ("/system/fonts".into(), 0), (home.join(".local/share/fonts"), 0), (home.join(".fonts"), 0)] };
         while let Some((d, deep)) = dirs.pop() { for p in std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()) { if p.is_dir() { if deep < 6 { dirs.push((p, deep + 1)); } } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ttf")) { all.push(p); } } }
-        let rank = |p: &PathBuf| { let n: String = p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase().replace([' ', '_', '-'], ""); let kind = ["arial", "liberationsans", "arimo", "helvetica", "nimbussans", "dejavusans", "notosans", "roboto", "ubuntu", "cantarell"].iter().position(|k| n.strip_prefix(k).is_some_and(|r| matches!(r, "" | "bold" | "bd" | "regular" | "b" | "r"))).unwrap_or(99); (kind, !(n.ends_with("bold") || n.ends_with("bd")), n) }; all.sort_by_cached_key(rank); all
+        let rank = |p: &PathBuf| { let n: String = p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase().replace([' ', '_', '-'], ""); let kind = ["arial", "liberationsans", "arimo", "helvetica", "nimbussans", "dejavusans", "notosans", "roboto", "sourcesanspro", "ubuntu", "cantarell"].iter().position(|k| n.strip_prefix(k).is_some_and(|r| matches!(r, "" | "bold" | "bd" | "regular" | "b" | "r"))).unwrap_or(99); (kind, !(n.ends_with("bold") || n.ends_with("bd")), n) }; all.sort_by_cached_key(rank); all
     }).clone()
 }
 /// Outline of a letter in units of the font size, y down, and the step to the next letter. Without any font: nothing, and a usual step

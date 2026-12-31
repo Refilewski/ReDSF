@@ -51,6 +51,7 @@ pub const VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: i32 = 6;
 pub const VK_DYNAMIC_STATE_SCISSOR: i32 = 1;
 pub const VK_DYNAMIC_STATE_VIEWPORT: i32 = 0;
 pub const VK_ERROR_OUT_OF_DATE_KHR: i32 = -1000001004;
+pub const VK_ERROR_SURFACE_LOST_KHR: i32 = -1000000000;
 pub const VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT: i32 = 64;
 pub const VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT: i32 = 8;
 pub const VK_EXT_DEBUG_UTILS_EXTENSION_NAME: &CStr = c"VK_EXT_debug_utils";
@@ -144,6 +145,7 @@ pub const VK_INDEX_TYPE_NONE_KHR: i32 = 1000165000;
 pub const VK_INDEX_TYPE_UINT32: i32 = 1;
 pub const VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR: i32 = 1;
 pub const VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME: &CStr = c"VK_KHR_acceleration_structure";
+pub const VK_KHR_ANDROID_SURFACE_EXTENSION_NAME: &CStr = c"VK_KHR_android_surface";
 pub const VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME: &CStr = c"VK_KHR_deferred_host_operations";
 pub const VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME: &CStr = c"VK_KHR_external_memory_win32";
 pub const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME: &CStr = c"VK_KHR_external_semaphore_win32";
@@ -192,6 +194,7 @@ pub const VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR: i32 
 pub const VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR: i32 = 1000150004;
 pub const VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR: i32 = 1000150006;
 pub const VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR: i32 = 1000150005;
+pub const VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR: i32 = 1000008000;
 pub const VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD: i32 = 1000476001;
 pub const VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD: i32 = 1000476002;
 pub const VK_STRUCTURE_TYPE_APPLICATION_INFO: i32 = 0;
@@ -273,11 +276,13 @@ pub const VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET: i32 = 35;
 pub const VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR: i32 = 1000005000;
 pub const VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR: i32 = 1000004000;
 pub const VK_SUBOPTIMAL_KHR: i32 = 1000001003;
+pub const VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR: i32 = 1;
 pub type VkAccelerationStructureBuildTypeKHR = i32;
 pub type VkAccelerationStructureCreateFlagsKHR = u32;
 pub type VkAccelerationStructureKHR = u64;
 pub type VkAccelerationStructureTypeKHR = i32;
 pub type VkAccessFlags2 = u64;
+pub type VkAndroidSurfaceCreateFlagsKHR = u32;
 pub type VkAntiLagModeAMD = i32;
 pub type VkAntiLagStageAMD = i32;
 pub type VkAttachmentLoadOp = i32;
@@ -448,6 +453,8 @@ impl Default for VkAccelerationStructureGeometryTrianglesDataKHR { fn default() 
 impl Default for VkAccelerationStructureInstanceKHR { fn default() -> Self { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkAllocationCallbacks { pub pUserData: *mut c_void, pub pfnAllocation: *const c_void, pub pfnReallocation: *const c_void, pub pfnFree: *const c_void, pub pfnInternalAllocation: *const c_void, pub pfnInternalFree: *const c_void }
 impl Default for VkAllocationCallbacks { fn default() -> Self { unsafe { std::mem::zeroed() } } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VkAndroidSurfaceCreateInfoKHR { pub sType: VkStructureType, pub pNext: *const c_void, pub flags: VkAndroidSurfaceCreateFlagsKHR, pub window: *mut c_void }
+impl Default for VkAndroidSurfaceCreateInfoKHR { fn default() -> Self { VkAndroidSurfaceCreateInfoKHR { sType: VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkAntiLagDataAMD { pub sType: VkStructureType, pub pNext: *const c_void, pub mode: VkAntiLagModeAMD, pub maxFPS: u32, pub pPresentationInfo: *const VkAntiLagPresentationInfoAMD }
 impl Default for VkAntiLagDataAMD { fn default() -> Self { VkAntiLagDataAMD { sType: VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD, ..unsafe { std::mem::zeroed() } } } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VkAntiLagPresentationInfoAMD { pub sType: VkStructureType, pub pNext: *mut c_void, pub stage: VkAntiLagStageAMD, pub frameIndex: u64 }
@@ -711,6 +718,7 @@ macro_rules! table { ($t:ident: $($n:ident($($a:ident: $k:ty),*) $(-> $r:ty)?;)*
     }
 } }
 table! { Instance:
+    vkCreateAndroidSurfaceKHR(instance: VkInstance, pCreateInfo: *const VkAndroidSurfaceCreateInfoKHR, pAllocator: *const VkAllocationCallbacks, pSurface: *mut VkSurfaceKHR) -> VkResult;
     vkCreateDebugUtilsMessengerEXT(instance: VkInstance, pCreateInfo: *const VkDebugUtilsMessengerCreateInfoEXT, pAllocator: *const VkAllocationCallbacks, pMessenger: *mut VkDebugUtilsMessengerEXT) -> VkResult;
     vkCreateDevice(physicalDevice: VkPhysicalDevice, pCreateInfo: *const VkDeviceCreateInfo, pAllocator: *const VkAllocationCallbacks, pDevice: *mut VkDevice) -> VkResult;
     vkCreateMetalSurfaceEXT(instance: VkInstance, pCreateInfo: *const VkMetalSurfaceCreateInfoEXT, pAllocator: *const VkAllocationCallbacks, pSurface: *mut VkSurfaceKHR) -> VkResult;
@@ -756,6 +764,7 @@ table! { Device:
     vkCmdDraw(commandBuffer: VkCommandBuffer, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32);
     vkCmdDrawIndexed(commandBuffer: VkCommandBuffer, indexCount: u32, instanceCount: u32, firstIndex: u32, vertexOffset: i32, firstInstance: u32);
     vkCmdDrawIndexedIndirect(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: u64, drawCount: u32, stride: u32);
+    vkCmdDrawIndexedIndirectCount(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: u64, countBuffer: VkBuffer, countBufferOffset: u64, maxDrawCount: u32, stride: u32);
     vkCmdEndRendering(commandBuffer: VkCommandBuffer);
     vkCmdPipelineBarrier2(commandBuffer: VkCommandBuffer, pDependencyInfo: *const VkDependencyInfo);
     vkCmdPushConstants(commandBuffer: VkCommandBuffer, layout: VkPipelineLayout, stageFlags: VkShaderStageFlags, offset: u32, size: u32, pValues: *const c_void);

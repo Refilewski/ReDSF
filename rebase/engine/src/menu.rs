@@ -83,7 +83,7 @@ impl Menu {
         if !self.cars() || !wait && !self.reading.as_ref().is_some_and(|r| r.is_finished()) { return; }
         match self.reading.take().map(|r| r.join()) { Some(Ok(Ok((w, h, px)))) => self.icons = Image::picture(w, h, &px, RGBA8, true).map_err(|e| dsf::log::note(&format!("the pictures of the cars: {e}"))).ok(), Some(Ok(Err(e))) => { if !self.asked { dsf::log::note(&format!("the pictures of the cars: {e}")); } self.take(); } _ => {} }
     }
-    fn take(&mut self) { if !self.asked { self.asked = true; if let Some(Err(e)) = std::env::current_exe().ok().map(|exe| std::process::Command::new(exe).arg("--icons").spawn()) { dsf::log::note(&format!("the pictures of the cars: {e}")); } } }
+    fn take(&mut self) { if !self.asked && !cfg!(target_os = "android") { self.asked = true; if let Some(Err(e)) = std::env::current_exe().ok().map(|exe| std::process::Command::new(exe).arg("--icons").spawn()) { dsf::log::note(&format!("the pictures of the cars: {e}")); } } }
     /// The first screen of the program, with the city behind it
     pub fn begin(&mut self) { (self.open, self.page, self.at, self.top) = (true, Page::Start, 0, None); self.before.clear(); self.go(Page::Start, &[]); self.before.clear(); self.at = START; }
     /// Is the program still at its first screen: then the camera looks at the city, except while a car is being chosen

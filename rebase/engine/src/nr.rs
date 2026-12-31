@@ -10,7 +10,7 @@ const FORMATS: [(u32, VkFormat); 4] = [(10, VK_FORMAT_R16G16B16A16_SFLOAT), (10,
 const PATIENCE: Duration = Duration::from_secs(20); // the network is built in the first frames
 
 /// DSF_NR_DIR or a folder "nr" next to the program or above it. None where these programs cannot run
-pub fn folder() -> Option<PathBuf> { if crate::safe::on() || !system::direct3d() { return None; } env::var_os("DSF_NR_DIR").map(PathBuf::from).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("nr")).find(|d| d.is_dir())).filter(|d| d.join(PROGRAM).is_file()) }
+pub fn folder() -> Option<PathBuf> { if crate::safe::on() || !system::direct3d() { return None; } env::var_os("DSF_NR_DIR").map(PathBuf::from).or_else(|| crate::system::program().ok()?.ancestors().skip(1).map(|d| d.join("nr")).find(|d| d.is_dir())).filter(|d| d.join(PROGRAM).is_file()) }
 
 pub fn there() -> bool { static T: OnceLock<bool> = OnceLock::new(); *T.get_or_init(|| folder().is_some()) }
 

@@ -70,7 +70,7 @@ pub(crate) fn start() -> Option<Sdl> {
 struct One { id: u32, pad: P, kind: Kind, name: String }
 /// What the player feels, all 0-1: the slow and the fast motor, the motors in the triggers (Xbox One and Series); how hard the brake pushes back and how much the throttle trembles, how often in a second (DualSense)
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Feel { pub low: f64, pub high: f64, pub triggers: [f64; 2], pub brake: f64, pub gas: f64, pub beat: f64 }
-pub struct Pads { pub wheels: Wheels, pub depths: Depths, sdl: Option<Sdl>, open: Vec<One>, edges: Edges, began: Instant, looked: Option<Instant>, felt: (Feel, Instant), pub levels: Levels }
+pub struct Pads { pub wheels: Wheels, pub depths: Depths, sdl: Option<Sdl>, open: Vec<One>, edges: Edges, began: Instant, looked: Option<Instant>, felt: (Feel, Instant), pub levels: Levels, /* fingers on the screen count like a pad (touch.rs) */ pub touch: Levels }
 /// How strongly the two motors run, as the game gives it to XInput (0xCD0B10): the slow one with a jump at 0.4, both still up to 0.05
 fn motors(low: f64, high: f64) -> [u16; 2] {
     let (low, high) = (low.clamp(0., 1.), high.clamp(0., 1.));
@@ -79,11 +79,11 @@ fn motors(low: f64, high: f64) -> [u16; 2] {
 impl Pads {
     /// SDL is started here; it takes a moment
     pub fn new() -> Pads {
-        Pads { wheels: Wheels::default(), depths: Depths::default(), sdl: start(), open: vec![], edges: Edges::default(), began: Instant::now(), looked: None, felt: (Feel::default(), Instant::now()), levels: [0.; LEVELS] }
+        Pads { wheels: Wheels::default(), depths: Depths::default(), sdl: start(), open: vec![], edges: Edges::default(), began: Instant::now(), looked: None, felt: (Feel::default(), Instant::now()), levels: [0.; LEVELS], touch: [0.; LEVELS] }
     }
     /// Once a picture. front: is the window in front; otherwise everything counts as let go
     pub fn step(&mut self, front: bool) -> Vec<Event> {
-        let Some(s) = &self.sdl else { return vec![] };
+        let Some(s) = &self.sdl else { self.levels = self.touch; return self.edges.step(&self.levels, self.began.elapsed().as_secs_f64()) };
         unsafe {
             (s.UpdateGamepads)(); self.open.retain(|o| { let there = (s.GamepadConnected)(o.pad); if !there { crate::log::note(&format!("pad gone: {}", o.name)); (s.CloseGamepad)(o.pad); } there });
             if self.looked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
@@ -95,7 +95,7 @@ impl Pads {
             self.depths.step(s); self.wheels.step(s); self.levels = if front { self.wheels.set.levels(&self.wheels.all, &self.wheels.codes) } else { [0.; LEVELS] };
             if front { for o in &self.open { let axes = std::array::from_fn(|i| (s.GetGamepadAxis)(o.pad, i as c_int)); let buttons = (0..STICKS).filter(|i| (s.GetGamepadButton)(o.pad, *i as c_int)).fold(0, |b, i| b | 1 << i); for (a, b) in self.levels.iter_mut().zip(levels(axes, buttons)) { *a = a.max(b); } } }
         }
-        self.edges.step(&self.levels, self.began.elapsed().as_secs_f64())
+        for (a, b) in self.levels.iter_mut().zip(self.touch) { *a = a.max(b); } self.edges.step(&self.levels, self.began.elapsed().as_secs_f64())
     }
     /// Name and signs of the first pad
     pub fn first(&self) -> Option<(&str, Kind)> { self.open.first().map(|o| (o.name.as_str(), o.kind)) }

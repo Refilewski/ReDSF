@@ -38,7 +38,7 @@ fn number(key: &str, file: &str) -> u32 { 10_000 + format!("{key}/{file}").to_lo
 pub fn car(id: u32) -> Option<&'static Path> { on().iter().rev().flat_map(|m| &m.cars).find(|c| c.0 == id).map(|c| c.1.as_path()) }
 
 /// DSF_MODS_DIR, or "mods" next to the program or above it
-pub fn folder() -> Option<PathBuf> { env::var_os("DSF_MODS_DIR").map(PathBuf::from).or_else(|| crate::data::own("mods").filter(|d| d.is_dir())).or_else(|| env::current_exe().ok()?.ancestors().skip(1).map(|d| d.join("mods")).find(|d| d.is_dir())) }
+pub fn folder() -> Option<PathBuf> { env::var_os("DSF_MODS_DIR").map(PathBuf::from).or_else(|| crate::data::own("mods").filter(|d| d.is_dir())).or_else(|| crate::system::program().ok()?.ancestors().skip(1).map(|d| d.join("mods")).find(|d| d.is_dir())) }
 /// Where a new folder for mods belongs
 pub fn home() -> Option<PathBuf> { folder().or_else(|| crate::data::own("mods")) }
 fn note() -> Option<PathBuf> { crate::data::own("mods.txt") }

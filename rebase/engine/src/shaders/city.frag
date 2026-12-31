@@ -4,7 +4,12 @@
 layout(push_constant,scalar) uniform Push { Frame f; uint piece; };
 #include "surface.glsl"
 #include "waves.glsl"
-layout(location=0) in vec3 P; layout(location=1) in vec3 N; layout(location=2) in vec4 T; layout(location=3) in vec2 T3; layout(location=4) in vec4 L; layout(location=5) in float H; layout(location=6) flat in uint D; layout(location=7) in vec4 was; layout(location=8) in vec4 is; layout(location=9) in float deep_; // deep_: depth for the haze, never below 0 at a corner, so a big triangle that goes under the camera has more of it, as in the game
+layout(location=0) in vec3 P; layout(location=1) in vec3 N; layout(location=2) in vec4 T; layout(location=3) in vec2 T3; layout(location=4) in vec4 L; layout(location=6) flat in uint D; layout(location=9) in float deep_; // deep_: depth for the haze, never below 0 at a corner, so a big triangle that goes under the camera has more of it, as in the game
+#ifdef WHOLE
+const float H=0.; vec4 was, is; // see city.vert
+#else
+layout(location=5) in float H; layout(location=7) in vec4 was; layout(location=8) in vec4 is;
+#endif
 #ifdef FORWARD
 layout(location=0) out vec4 o;
 #else
@@ -46,15 +51,25 @@ float real(Material m, vec3 P, vec3 g, inout vec3 n){
 }
 #endif
 void main(){
+#ifdef WHOLE
+  is=f.vp*vec4(P-f.eye,1.); was=f.old*vec4(P-f.eyeOld,1.);
+#endif
   Piece p=Pieces(f.pieces).p[piece]; uint id=p.draws.d[D].material; Material m=Materials(f.materials).m[id]; Cell c=Cells(f.cells).c[p.cell];
   gx_=dFdx(T.xy); gy_=dFdy(T.xy); vec4 T_=T;
+#ifndef WHOLE // a wall without holes, seen from the front, near: nothing to leave out, so the card can skip early what is behind another wall. City::sifted chooses
   if(PLAIN&&!gl_FrontFacing&&(m.flags&LEAF)==0) discard; // the game never draws the back of anything in the city, fences have a sheet for each side
+#endif
 #ifndef FORWARD
   bool deep=m.height!=NONE&&f.relief>0.; Wall w; if(deep){ w=wall(m,P-f.eye,normalize(N),distance(P,f.eye)); T_.xy=w.at; }
 #endif
+#ifndef WHOLE
   if(!PLAIN&&(m.flags&WATER)!=0&&abs(P.y)<.7&&distance(P.xz,f.eye.xz)<SEA_FAR*.985) discard; // there the sea has waves, see sea.vert
-  Surface s=city(f,m,c,P,T_,T3,L,H,N,gl_FrontFacing); if(s.cut) discard;
+#endif
+  Surface s=city(f,m,c,P,T_,T3,L,H,N,gl_FrontFacing);
+#ifndef WHOLE
+  if(s.cut) discard;
   if(PLAIN&&distance(P.xz,f.eye.xz)>8500.-.153*(P.y-f.eye.y+85.)) discard; // the game's sky is a dome with a radius of 8.5 km and hides what is behind it
+#endif
 #ifdef FORWARD
   float far=distance(f.eye,P), a=s.alpha*(m.fade.y>0.?1.-smoothstep(m.fade.x,m.fade.y,far):1.); if(PLAIN&&m.fade.y>0.) a=clamp((m.fade.y-far)/(m.fade.y-m.fade.x),0.,1.); // wires in the game: only the distance counts
   o=vec4(min(haze(f,original(m,s,normalize(f.eye-P)),PLAIN?deep_:far,normalize(P-f.eye)),6.)*a,a);

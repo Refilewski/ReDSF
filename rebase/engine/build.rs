@@ -7,8 +7,8 @@ fn metal() -> bool { env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" && env:
 /// Some files are built in a few versions: the end of the name and what is defined for it
 fn kinds(file: &str) -> &'static [(&'static str, &'static [&'static str])] {
     match file {
-        "city.frag" => &[("", &[]), (".forward", &["-DFORWARD"])], "car.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".rays", &["-DFORWARD", "-DTRACE"])],
-        "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"]), (".day", &["-DDAY"]), (".map", &["-DMAP"]), (".map.day", &["-DMAP", "-DDAY"])], "between.comp" => &[("", &[]), (".mend", &["-DMEND"])], "cast.vert" => &[("", &[]), (".body", &["-DBODY"])], "cast.frag" => &[("", &[]), (".solid", &["-DSOLID"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.vert" => &[("", &[]), (".veil", &["-DVEIL"])], "sprite.frag" => &[("", &[]), (".chart", &["-DCHART"]), (".veil", &["-DVEIL"])], _ => &[("", &[])],
+        "city.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".whole", &["-DWHOLE"])], "car.frag" => &[("", &[]), (".forward", &["-DFORWARD"]), (".rays", &["-DFORWARD", "-DTRACE"])],
+        "light.comp" => &[("", &[]), (".trace", &["-DTRACE"]), (".near", &["-DNEAR"]), (".day", &["-DDAY"]), (".map", &["-DMAP"]), (".map.day", &["-DMAP", "-DDAY"])], "between.comp" => &[("", &[]), (".mend", &["-DMEND"])], "city.vert" => &[("", &[]), (".whole", &["-DWHOLE"])], "cast.vert" => &[("", &[]), (".body", &["-DBODY"])], "cast.frag" => &[("", &[]), (".solid", &["-DSOLID"])], "smoke.vert" => &[("", &[]), (".rays", &["-DTRACE"])], "rain.vert" => &[("", &[]), (".flat", &["-DFLAT"])], "sprite.vert" => &[("", &[]), (".veil", &["-DVEIL"])], "sprite.frag" => &[("", &[]), (".chart", &["-DCHART"]), (".veil", &["-DVEIL"])], _ => &[("", &[])],
     }
 }
 fn when(p: &Path) -> SystemTime { fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH) }

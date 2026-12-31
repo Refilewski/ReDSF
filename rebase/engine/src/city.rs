@@ -20,10 +20,12 @@ pub fn sampler(aniso: u32) -> u32 { match aniso { 0 | 1 => 4, 2..=4 => 6, _ => 7
 /// The same as Draw, Piece and Cell there. first and count are in numbers of points
 #[repr(C)] #[derive(Clone, Copy)] pub struct Draw { pub material: u32, pub first: u32, pub part: u32, pub count: u32 }
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct Entry { pub verts: u64, pub index: u64, pub draws: u64, pub cell: u32, pub car: u32 }
+/// What city.vert.whole is told
+#[repr(C)] #[derive(Clone, Copy)] struct Close { go: Go, verts: u64, draws: u64 }
 #[repr(C)] #[derive(Clone, Copy)] struct Lit { top: u32, walls: u32, corner: [f32; 2] }
 
 /// What one place in a buffer has for one cell: points, numbers of points, draws. solid: how many of the draws, the first ones, have no holes; holes: how many come after them.
-/// split: where the numbers, the draws and the chunks begin. After the chunks there is room for their commands, twice. base: address of the buffer. cuts: how many chunks of solid draws and of ones with holes
+/// split: where the numbers, the draws and the chunks begin. After the chunks there is room for their commands, twice, and for how many each group of them has, twice. base: address of the buffer. cuts: how many chunks of solid draws (whole groups, see cull::fill) and of ones with holes
 /// leaves: where the triangles of a draw for the rays are, 0: the same as for drawing, !0: nowhere. decks: heights of what lies flat and is lit without a map, every 4 m from min, and how many in a row
 #[derive(Default)]
 struct Piece { buf: VkBuffer, base: u64, at: u64, split: [u64; 3], cuts: [usize; 2], draws: Vec<Draw>, boxes: Vec<(V3, V3)>, solid: usize, holes: usize, min: V3, max: V3, leaves: Vec<u64>, decks: (usize, Vec<f32>), accel: Option<Accel> }
@@ -53,7 +55,7 @@ fn hold(held: &mut Vec<usize>, far: &[f64]) -> Vec<usize> {
 }
 struct Cell { min: [f64; 2], plain: [Piece; 2], near: Near } // plain: always there, only without the full detail
 
-pub struct City { /* how far away the full detail begins to be read */ pub reach: f64, /* solid things and ones with holes, for the maps of the sun */ cast: [Pipe; 2], /* cells whose ray structures the card measures, to press them, and since how many frames */ press: Option<(Vec<usize>, u32)>, loosened: Vec<usize>, wrecks: Vec<Option<Wreck>>, /* the squares the game would hold: `hold` */ held: Vec<usize>, /* cells read since the last look */ pub fresh: Vec<usize>, /* the street lamps */ heads: Vec<[f32; 3]>, beat: u32, cube: Option<Image>, solid: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
+pub struct City { /* how far away the full detail begins to be read */ pub reach: f64, /* solid things and ones with holes, for the maps of the sun */ cast: [Pipe; 2], /* cells whose ray structures the card measures, to press them, and since how many frames */ press: Option<(Vec<usize>, u32)>, loosened: Vec<usize>, wrecks: Vec<Option<Wreck>>, /* the squares the game would hold: `hold` */ held: Vec<usize>, /* cells read since the last look */ pub fresh: Vec<usize>, /* the street lamps */ heads: Vec<[f32; 3]>, beat: u32, cube: Option<Image>, solid: Pipe, /* the same for what is near in the light of the original game, see city.frag */ whole: Pipe, holes: Pipe, clear: Pipe, cells: Vec<Cell>, at: HashMap<(i32, i32), usize>, map: Arc<Map>, jobs: Arc<Jobs>, send: Sender<(usize, Baked)>, back: Receiver<(usize, Baked)>, asked: usize, kinds: Arc<Vec<Kind>>, pieces: Buffer, lit: Buffer, materials: Buffer, list: Vec<Material>, own: Vec<[(Uid, u32); 5]>, srgb: HashMap<Uid, bool>, fine: Option<Fine>, large: bool, heights: Option<std::thread::JoinHandle<Res<(Vec<u8>, Vec<u8>)>>>, lamps: Buffer, rooms: u32, lamps_at: u32, lamps_n: u32, glow: Pipe, sea_id: u32, around: Piece, _around: Buffer, _plain: Buffer, _pictures: Vec<Image> }
 
 /// The larger textures: read by a thread of their own, the one being sent, the ones already there
 struct Fine { back: Receiver<(Uid, Dds)>, now: Option<(Uid, Slow)>, tex: HashMap<Uid, u32> }
@@ -67,7 +69,7 @@ fn bake(m: Mesh, kinds: &[Kind]) -> Baked {
     for g in order {
         let (min, max) = (g.min.map(|x| x as f64), g.max.map(|x| x as f64)); for k in 0..3 { p.min[k] = p.min[k].min(min[k]); p.max[k] = p.max[k].max(max[k]); } match kinds[g.material].0 { 0 => p.solid += 1, 1 => p.holes += 1, _ => {} }
         p.draws.push(Draw { material: g.material as u32, first, part: 0, count: g.count as u32 }); p.boxes.push((min, max)); first += g.count as u32;
-        let own = &m.index[g.first..g.first + g.count]; let (kind, leaf, ..) = kinds[g.material]; if kind == 2 { index.extend(own); continue; } // what is seen through keeps its order
+        let own = &m.index[g.first..g.first + g.count]; let (kind, leaf, ..) = kinds[g.material]; if kind == 1 && p.cuts[1] == 0 { cull::fill(&mut chunks); p.cuts[0] = chunks.len(); } if kind == 2 { index.extend(own); continue; } // what is seen through keeps its order
         let t = own.chunks_exact(3).map(|t| { let mut b = cull::Tri { lo: [f32::MAX; 3], hi: [f32::MIN; 3], at: [t[0], t[1], t[2]] }; for &i in t { let v = &data[i as usize * 32..][..32]; let h = |o: usize| from_half(u16::from_le_bytes([v[o], v[o + 1]])) as f32; let wide = if leaf { h(18).abs() * h(22).abs().max(1.) + SWAY } else { 0. }; for k in 0..3 { let x = f32::from_le_bytes(v[k * 4..][..4].try_into().unwrap()); b.lo[k] = b.lo[k].min(x - wide); b.hi[k] = b.hi[k].max(x + wide); } } b }).collect();
         cull::cut(t, p.draws.len() as u32 - 1, 0, &mut index, &mut chunks); p.cuts[kind as usize] = chunks.len() - if kind == 1 { p.cuts[0] } else { 0 };
     }
@@ -90,7 +92,7 @@ fn bake(m: Mesh, kinds: &[Kind]) -> Baked {
             let (pos, turn, r) = ([f(0), f(4), f(8)], h(16), h(18)); let q = f3(add(add(pos, a, r * turn.cos()), b, r * turn.sin())); data.extend(bytes(&q));
         }
     }
-    p.split[2] = data.len() as u64; data.extend(bytes(&chunks)); data.resize((data.len() + chunks.len() * 2 * CMD as usize).next_multiple_of(ROOM), 0); Baked { data, piece: p, loose: None, chunks }
+    p.split[2] = data.len() as u64; data.extend(bytes(&chunks)); data.resize((data.len() + chunks.len() * 2 * CMD as usize + chunks.len().div_ceil(cull::GROUP) * 8).next_multiple_of(ROOM), 0); Baked { data, piece: p, loose: None, chunks }
 }
 /// Points of a thing where it is now; of a hidden one all in one place, so nothing of it is drawn
 fn placed(points: &[u8], m: &crate::props::Moved) -> Vec<u8> { if !m.hidden { return crate::map::moved(points, m.from, m.at, m.turn); } let mut out = points.to_vec(); for v in out.chunks_exact_mut(32) { v[..12].copy_from_slice(bytes(&f3(m.from))); } out }
@@ -157,7 +159,7 @@ impl City {
         let list_ = map.lamps()?; let heads = list_.clone(); const N: usize = 320; let mut squares: Vec<Vec<u32>> = vec![vec![]; N * N]; for (i, p) in list_.iter().enumerate() { let at = |x: f32, d: f32| ((x + d) / 32.).floor() as i32 + 160; for z in at(p[2], -30.)..=at(p[2], 30.) { for x in at(p[0], -30.)..=at(p[0], 30.) { if (0..N as i32).contains(&x) && (0..N as i32).contains(&z) { squares[z as usize * N + x as usize].push(i as u32); } } } }
         let mut words: Vec<u32> = vec![]; let mut from = (N * N + 1) as u32; for s in &squares { words.push(from); from += s.len() as u32; } words.push(from); words.extend(squares.iter().flatten()); let lamps_at = words.len() as u32; words.extend(list_.iter().flatten().map(|x| x.to_bits())); let lamps = Buffer::new(words.len() as u64 * 4)?; g.write(&lamps, 0, bytes(&words)); g.wait();
         let sea_id = map.materials.iter().position(|m| m.path.starts_with("water/lowpolysea")).unwrap_or(0) as u32;
-        Ok(City { reach: REACH, cast: { let own = |fs| g.graphics(&Look { vs: spv!("cast.vert"), fs, cull: false, ..Look::default() }); [own(spv!("cast.frag.solid"))?, own(spv!("cast.frag"))?] }, press: None, loosened: vec![], wrecks: (0..WRECKS + GUESTS).map(|_| None).collect(), held: vec![], fresh: vec![], heads, beat: 0, rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
+        Ok(City { reach: REACH, cast: { let own = |fs| g.graphics(&Look { vs: spv!("cast.vert"), fs, cull: false, ..Look::default() }); [own(spv!("cast.frag.solid"))?, own(spv!("cast.frag"))?] }, press: None, loosened: vec![], wrecks: (0..WRECKS + GUESTS).map(|_| None).collect(), held: vec![], fresh: vec![], heads, beat: 0, rooms: !0, lamps, lamps_at, lamps_n: list_.len() as u32, sea_id, glow: g.graphics(&Look { vs: spv!("glow.vert"), fs: spv!("glow.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, ..Look::default() })?, cube, solid: g.graphics(&Look { vs, fs, colours: &PARTS, ..Look::default() })?, whole: g.graphics(&Look { vs: spv!("city.vert.whole"), fs: spv!("city.frag.whole"), colours: &PARTS, ..Look::default() })?, holes: g.graphics(&Look { vs, fs, colours: &PARTS, cull: false, ..Look::default() })?, clear: g.graphics(&Look { vs, fs: spv!("city.frag.forward"), colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() })?,
             heights: map.materials.iter().find(|m| m.atlas()).and_then(|m| map.textures.get(&m.texture("g_texDiffuseMap")).copied()).map(|e| { let map = map.clone(); std::thread::spawn(move || relief::heights(&map.texture(e)?)) }), list: materials, own, srgb, fine: None, large: false, cells, at, map, jobs, send, back, asked: 0, kinds, pieces, lit: lit_buf, materials: mats, around, _around: hills, _plain: all, _pictures: pictures })
     }
     pub fn map(&self) -> Arc<Map> { self.map.clone() }
@@ -298,20 +300,22 @@ impl City {
     /// The pieces for `sift` and `sifted`: everything solid
     pub fn view(&self, c: &Cam) -> View<'_> { View(self.seen(&Planes::new(c), c.eye, true)) }
     /// Before each of the two rounds of `sifted`: the graphics card looks which chunks are seen. hiz: see `Cull::chunks`
-    pub fn sift(&self, cull: &Cull, v: &View, f: u64, hiz: u32) { cull.chunks(v.0.iter().filter(|q| q.1.cuts != [0; 2]).map(|(_, p)| (p.base + p.split[2], p.base + p.commands(hiz != !0), p.cuts[0] + p.cuts[1])), f, hiz); }
+    pub fn sift(&self, cull: &Cull, v: &View, f: u64, hiz: u32) { cull.chunks(v.0.iter().filter(|q| q.1.cuts != [0; 2]).map(|(_, p)| (p.base + p.split[2], p.base + p.commands(hiz != !0), p.base + p.counts(hiz != !0), p.cuts[0] + p.cuts[1])), f, hiz); }
     /// The pieces that throw a shadow into one of the sun's maps
     pub fn sunlit(&self, c: &Cam) -> View<'_> { View(self.seen(&Planes::new(c), c.eye, false)) }
     /// Draws them there. sifted: `sift` with `cull::ALL` has been over them
     pub fn cast(&self, c: &Cam, v: &View, f: u64, sifted: bool) {
         let g = gpu(); let planes = Planes::new(c); for (kind, pipe) in self.cast.iter().enumerate() { g.bind(pipe); for (k, p) in &v.0 { if p.cuts[kind] == 0 { continue; } g.push(&Go { f, piece: *k, pad: 0 }); g.index(p.buf, p.split[0]);
-            if sifted { g.draw_list(p.buf, p.commands(true) + (kind * p.cuts[0]) as u64 * CMD, p.cuts[kind] as u32, CMD as u32); } else { for i in if kind == 0 { 0..p.solid } else { p.solid..p.solid + p.holes } { if planes.see(&p.boxes[i].0, &p.boxes[i].1) { let d = &p.draws[i]; g.draw_indexed(d.count, d.first, i as u32); } } }
+            if sifted { p.list(kind, true); } else { for i in if kind == 0 { 0..p.solid } else { p.solid..p.solid + p.holes } { if planes.see(&p.boxes[i].0, &p.boxes[i].1) { let d = &p.draws[i]; g.draw_indexed(d.count, d.first, i as u32); } } }
         } }
     }
     /// Everything solid that `sift` has left
-    pub fn sifted(&self, v: &View, f: u64, second: bool) {
+    /// plain: where the camera is, only in the light of the original game
+    pub fn sifted(&self, v: &View, f: u64, second: bool, plain: Option<V3>) {
         let g = gpu();
-        for (kind, pipe) in [&self.solid, &self.holes].into_iter().enumerate() { g.bind(pipe); for (k, p) in v.0.iter().filter(|q| q.1.cuts[kind] > 0) {
-            g.push(&Go { f, piece: *k, pad: 0 }); g.index(p.buf, p.split[0]); g.draw_list(p.buf, p.commands(second) + (kind * p.cuts[0]) as u64 * CMD, p.cuts[kind] as u32, CMD as u32);
+        for (kind, pipe) in [&self.solid, &self.holes].into_iter().enumerate() { let mut on = None; for (k, p) in v.0.iter().filter(|q| q.1.cuts[kind] > 0) {
+            let near = kind == 0 && plain.is_some_and(|e| p.within(e, 8000.)); if on != Some(near) { g.bind(if near { &self.whole } else { pipe }); on = Some(near); }
+            if near { let e = p.entry(p.base, 0); g.push(&Close { go: Go { f, piece: *k, pad: 0 }, verts: e.verts, draws: e.draws }); } else { g.push(&Go { f, piece: *k, pad: 0 }); } g.index(p.buf, p.split[0]); p.list(kind, second);
         } }
     }
     /// blend: false: everything solid; true: what is transparent, like marks on the walls. f: address of the frame's numbers
@@ -331,6 +335,14 @@ impl City {
 pub struct View<'a>(Vec<(u32, &'a Piece)>);
 impl Piece {
     fn commands(&self, second: bool) -> u64 { let n = (self.cuts[0] + self.cuts[1]) as u64; self.split[2] + n * (CHUNK + second as u64 * CMD) }
+    /// Is all of it closer than this, seen from above
+    fn within(&self, eye: V3, far: f64) -> bool { let d = |k: usize| (eye[k] - self.min[k]).abs().max((eye[k] - self.max[k]).abs()); d(0).hypot(d(2)) < far }
+    fn counts(&self, second: bool) -> u64 { let n = self.cuts[0] + self.cuts[1]; self.split[2] + n as u64 * (CHUNK + 2 * CMD) + second as u64 * n.div_ceil(cull::GROUP) as u64 * 4 }
+    /// What `sift` has left of the draws without (0) or with holes (1)
+    fn list(&self, kind: usize, second: bool) {
+        let g = gpu(); let (from, n) = (kind * self.cuts[0], self.cuts[kind]); let at = self.commands(second) + from as u64 * CMD; if !g.counted { g.draw_list(self.buf, at, n as u32, CMD as u32); return; }
+        for i in 0..n.div_ceil(cull::GROUP) { g.draw_counted(self.buf, at + (i * cull::GROUP) as u64 * CMD, self.counts(second) + (from / cull::GROUP + i) as u64 * 4, (n - i * cull::GROUP).min(cull::GROUP) as u32, CMD as u32); }
+    }
     /// For the rays: everything, also wires and wire fences, except marks on the walls. The number of a shape is the number of the draw
     fn build(&mut self, buf: u64) -> Res<()> {
         let n = self.draws.len(); if n == 0 { return Ok(()); } let points = ((self.split[0] - self.at) / 32) as u32;

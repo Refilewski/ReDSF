@@ -1,8 +1,9 @@
 //! Everything the engine asks of the system itself: libraries, questions, folders, letters, the time. One side for Windows (system/windows.rs), one for Linux and macOS (system/unix.rs); the rest of the engine does not know where it runs.
-//! The window, keys and mouse are in win.rs, through winit.
+//! The window, keys and mouse are in win.rs, through winit. What only a phone has is in system/android.rs; for the rest it counts as Linux.
 use std::{ffi::{c_void, CStr, OsStr}, path::{Path, PathBuf}};
 #[cfg(windows)] #[path = "system/windows.rs"] mod own;
 #[cfg(unix)] #[path = "system/unix.rs"] mod own;
+#[cfg(target_os = "android")] #[path = "system/android.rs"] pub mod phone;
 pub use own::*;
 
 /// The time on the clock of this place
@@ -20,8 +21,14 @@ impl Library {
     pub fn get(&self, name: &CStr) -> *const c_void { own::find(self.0, name) }
 }
 
+/// Where the program is. On a phone: a name in the folder of the app, because there is no exe
+pub fn program() -> std::io::Result<PathBuf> { #[cfg(target_os = "android")] { Ok(phone::home().join("ReDSF")) } #[cfg(not(target_os = "android"))] { std::env::current_exe() } }
+/// Is it played with fingers on the screen: on a phone, or with DSF_TOUCH=1 to look at the buttons
+pub fn fingers() -> bool { cfg!(target_os = "android") || std::env::var_os("DSF_TOUCH").is_some() }
+
 /// Address of vkGetInstanceProcAddr, or null. DSF_VULKAN: another library, for trying a driver
 pub fn vulkan() -> *const c_void {
+    #[cfg(target_os = "android")] if let Some(p) = phone::vulkan() { return p; }
     let own_ = std::env::var_os("DSF_VULKAN").map(PathBuf::from); let near = beside(VULKAN); let far = VULKAN.iter().map(PathBuf::from);
     own_.into_iter().chain(near).chain(far).find_map(|f| { let l = Library::open(f.as_os_str(), Reach::Any).ok()?; Some(l.get(c"vkGetInstanceProcAddr")).filter(|p| !p.is_null()) }).unwrap_or(std::ptr::null())
 }
@@ -37,17 +44,25 @@ pub fn near(names: &'static [&'static str]) -> Option<Library> { beside(names).f
 /// The first of these files that is there, see beside
 pub fn path(names: &'static [&'static str]) -> Option<PathBuf> { beside(names).next() }
 /// The files of these names that lie next to the program, in a folder above it, or in nr or third_party/SDL3 there
-fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let exe = std::env::current_exe().unwrap_or_default(); exe.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>().into_iter().flat_map(move |d| names.iter().filter(|n| !Path::new(n).is_absolute()).flat_map(move |n| [d.join(n), d.join("Frameworks").join(n), d.join("nr").join(n), d.join("third_party/SDL3").join(n)]).collect::<Vec<_>>()).filter(|f| f.is_file()) }
+fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let exe = program().unwrap_or_default(); exe.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>().into_iter().flat_map(move |d| names.iter().filter(|n| !Path::new(n).is_absolute()).flat_map(move |n| [d.join(n), d.join("Frameworks").join(n), d.join("nr").join(n), d.join("third_party/SDL3").join(n)]).collect::<Vec<_>>()).filter(|f| f.is_file()) }
 
-// ---- questions of the system, through rfd. On Linux they need the desktop portal (folders) and zenity (texts); a text is written to the console too, in case there is no window for it
-use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+// ---- questions of the system, through rfd. On Linux they need the desktop portal (folders) and zenity (texts); a text is written to the console too, in case there is no window for it. On a phone Game.java asks, and there is no folder to choose
+#[cfg(target_os = "android")] mod asks {
+    use super::*;
+    pub fn ask(text: &str) -> bool { crate::log::asking(text, || phone::say(&crate::lang::say(text), true)) }
+    pub fn complain(text: &str) { eprintln!("{text}"); phone::overheard(); crate::log::asking(text, || phone::say(&crate::lang::say(text), false)); }
+    pub fn say(_: &winit::window::Window, _: &str, text: &str) { complain(text); }
+    pub fn folder(_: &str) -> Option<PathBuf> { None }
+}
+#[cfg(target_os = "android")] pub use asks::*;
+#[cfg(not(target_os = "android"))] use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 /// A question with Yes and No
-pub fn ask(text: &str) -> bool { crate::log::asking(text, || MessageDialog::new().set_title("ReDSF").set_description(crate::lang::say(text)).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes) }
-pub fn complain(text: &str) { eprintln!("{text}"); crate::log::asking(text, || MessageDialog::new().set_level(MessageLevel::Error).set_title("ReDSF").set_description(crate::lang::say(text)).show()); }
+#[cfg(not(target_os = "android"))] pub fn ask(text: &str) -> bool { crate::log::asking(text, || MessageDialog::new().set_title("ReDSF").set_description(crate::lang::say(text)).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes) }
+#[cfg(not(target_os = "android"))] pub fn complain(text: &str) { eprintln!("{text}"); crate::log::asking(text, || MessageDialog::new().set_level(MessageLevel::Error).set_title("ReDSF").set_description(crate::lang::say(text)).show()); }
 /// A text that belongs to a window: it stays in front of it
-pub fn say(of: &winit::window::Window, title: &str, text: &str) { crate::log::asking(text, || MessageDialog::new().set_parent(of).set_title(title).set_description(crate::lang::say(text)).show()); }
+#[cfg(not(target_os = "android"))] pub fn say(of: &winit::window::Window, title: &str, text: &str) { crate::log::asking(text, || MessageDialog::new().set_parent(of).set_title(title).set_description(crate::lang::say(text)).show()); }
 /// Asks for a folder. None: cancelled
-pub fn folder(question: &str) -> Option<PathBuf> { crate::log::asking(question, || FileDialog::new().set_title(crate::lang::say(question)).pick_folder()) }
+#[cfg(not(target_os = "android"))] pub fn folder(question: &str) -> Option<PathBuf> { crate::log::asking(question, || FileDialog::new().set_title(crate::lang::say(question)).pick_folder()) }
 /// Can the libraries of AMD and NVIDIA that need Direct3D 12 work here? They are made for Windows on x64; under Wine and Proton there is no way to share pictures with them
 pub fn direct3d() -> bool { cfg!(all(windows, target_arch = "x86_64")) && !own::wine() }
 
@@ -55,7 +70,7 @@ pub fn direct3d() -> bool { cfg!(all(windows, target_arch = "x86_64")) && !own::
 pub fn console() { #[cfg(windows)] { use std::os::windows::io::AsRawHandle; if !std::io::stdout().as_raw_handle().is_null() { return; } /* attaching would take the file away */ let Ok(k) = Library::open(OsStr::new("kernel32.dll"), Reach::System) else { return }; let f = k.get(c"AttachConsole"); if !f.is_null() { unsafe { std::mem::transmute::<*const c_void, extern "system" fn(u32) -> i32>(f)(u32::MAX); } } } }
 
 /// The end of a program that used the graphics card, when everything is written. The libraries in it do not get to tidy up: AMD's amdihk64.dll writes past a block of its own and frees it then, which ended now and then with 0xC0000374
-pub fn leave(code: u32) -> ! { use std::io::Write; let _ = std::io::stdout().flush(); end(code) }
+pub fn leave(code: u32) -> ! { use std::io::Write; let _ = std::io::stdout().flush(); #[cfg(target_os = "android")] phone::gone(); end(code) }
 
 #[cfg(test)] mod tests {
     use super::*;

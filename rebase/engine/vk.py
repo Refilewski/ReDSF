@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 HERE = Path(__file__).resolve().parent
 SDK = Path(sys.argv[1] if len(sys.argv) > 1 else max((Path.home() / "VulkanSDK").glob("*.*")))
-h = "\n".join((SDK / "Include/vulkan" / f).read_text(encoding="utf-8") for f in ("vk_platform.h", "vulkan_core.h", "vulkan_win32.h", "vulkan_wayland.h", "vulkan_xlib.h", "vulkan_xcb.h", "vulkan_metal.h"))
+h = "\n".join((SDK / "Include/vulkan" / f).read_text(encoding="utf-8") for f in ("vk_platform.h", "vulkan_core.h", "vulkan_win32.h", "vulkan_wayland.h", "vulkan_xlib.h", "vulkan_xcb.h", "vulkan_metal.h", "vulkan_android.h"))
 h = re.sub(r"/\*.*?\*/|//[^\n]*", "", h, flags=re.S)
 stype = {}
 for t in ElementTree.parse(SDK / "share/vulkan/registry/vk.xml").iter("type"):
@@ -27,7 +27,7 @@ for m in re.finditer(r"^#define (VK_\w+)\s+(\(~0U(?:LL)?\)|\(~1U\)|\d+U?|\w+\.\w
 funcs = {m[2]: (m[1], m[3]) for m in re.finditer(r"typedef (\w+) \(VKAPI_PTR \*PFN_(vk\w+)\)\((.*?)\);", h, re.S)}
 BASE = {"void": "c_void", "char": "c_char", "float": "f32", "double": "f64", "int": "i32", "int32_t": "i32", "int64_t": "i64", "uint8_t": "u8", "uint16_t": "u16", "uint32_t": "u32", "uint64_t": "u64", "size_t": "usize",
         "VkBool32": "u32", "VkFlags": "u32", "VkFlags64": "u64", "VkDeviceSize": "u64", "VkDeviceAddress": "u64", "VkSampleMask": "u32", "HINSTANCE": "*mut c_void", "HWND": "*mut c_void", "HANDLE": "*mut c_void", "LPCWSTR": "*const u16",
-        "Display": "c_void", "Window": "std::ffi::c_ulong", "wl_display": "c_void", "wl_surface": "c_void", "xcb_connection_t": "c_void", "xcb_window_t": "u32", "CAMetalLayer": "c_void"}
+        "Display": "c_void", "Window": "std::ffi::c_ulong", "wl_display": "c_void", "wl_surface": "c_void", "xcb_connection_t": "c_void", "xcb_window_t": "u32", "CAMetalLayer": "c_void", "ANativeWindow": "c_void"}
 
 want, done, out = [], set(), []
 

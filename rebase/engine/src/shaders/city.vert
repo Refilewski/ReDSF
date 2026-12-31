@@ -2,10 +2,23 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_ARB_shader_draw_parameters : require
 #include "common.glsl"
+#ifdef WHOLE
+// Near walls without holes in the light of the original game (City::sifted): where their points lie is told, not looked up for each, and what city.frag can work out itself is not handed over
+layout(push_constant,scalar) uniform Push { Frame f; uint piece, pad; Words verts; Draws draws; };
+#else
 layout(push_constant,scalar) uniform Push { Frame f; uint piece; };
+#endif
+invariant gl_Position; // what lies on a wall is drawn by the other version of this, and has to meet it exactly
 #define RAYS_
 #include "surface.glsl"
-layout(location=0) out vec3 P; layout(location=1) out vec3 N; layout(location=2) out vec4 T; layout(location=3) out vec2 T3; layout(location=4) out vec4 L; layout(location=5) out float H; layout(location=6) flat out uint D; layout(location=7) out vec4 was; layout(location=8) out vec4 is; layout(location=9) out float deep_;
+layout(location=0) out vec3 P; layout(location=1) out vec3 N; layout(location=2) out vec4 T; layout(location=3) out vec2 T3; layout(location=4) out vec4 L; layout(location=6) flat out uint D; layout(location=9) out float deep_;
+#ifdef WHOLE
+void main(){
+  D=gl_InstanceIndex; float push=Materials(f.materials).m[draws.d[D].material].push; Vertex v=point(verts,gl_VertexIndex,false); P=v.pos; T=v.uv; T3=v.uv3; N=v.nrm; L=v.light;
+  vec4 is=f.vp*vec4(P-f.eye,1.); deep_=max(is.w,0.); gl_Position=is; gl_Position.xy+=f.jitter*is.w; gl_Position.z+=push>0.?is.z*.0101:0.; // the game: 1 % closer
+}
+#else
+layout(location=5) out float H; layout(location=7) out vec4 was; layout(location=8) out vec4 is;
 void main(){
   Piece p=Pieces(f.pieces).p[piece]; D=gl_InstanceIndex; Material m=Materials(f.materials).m[p.draws.d[D].material]; Vertex v=point(p.verts,gl_VertexIndex,(m.flags&LEAF)!=0);
   P=v.pos;
@@ -19,3 +32,4 @@ void main(){
   T=v.uv; T3=v.uv3; N=v.nrm; H=v.h; L=v.light;
   is=f.vp*vec4(P-f.eye,1.); deep_=max(is.w,0.); was=f.old*vec4(P-f.eyeOld,1.); gl_Position=is; gl_Position.xy+=f.jitter*is.w; gl_Position.z+=PLAIN?(m.push>0.?is.z*.0101:0.):m.push*is.w; // the game: 1 % closer
 }
+#endif

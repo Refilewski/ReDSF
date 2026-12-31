@@ -13,7 +13,7 @@ pub fn read_from() -> Vec<&'static str> { NEEDED.iter().copied().filter(|f| !f.s
 pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !crate::system::real(&p).is_file() }) }
 /// A file of the program itself: next to it, but for an application of macOS in the user's own folder, because an application is signed and is replaced as a whole
 pub fn own(name: &str) -> Option<PathBuf> {
-    let exe = env::current_exe().ok()?; if !cfg!(target_os = "macos") || !exe.parent()?.ends_with("Contents/MacOS") { return Some(exe.with_file_name(name)); }
+    let exe = crate::system::program().ok()?; if !cfg!(target_os = "macos") || !exe.parent()?.ends_with("Contents/MacOS") { return Some(exe.with_file_name(name)); }
     let dir = PathBuf::from(env::var_os("HOME")?).join("Library/Application Support/ReDSF"); fs::create_dir_all(&dir).ok()?; Some(dir.join(name))
 }
 /// The folder of the game, chosen by the user
@@ -33,7 +33,7 @@ pub fn progress() -> Option<PathBuf> { own("progress.txt") }
 /// The settings the user has kept as the best ones
 pub fn best() -> Option<PathBuf> { own("best.txt") }
 /// Films and the drives they are cut from: engine/films of the project, the folder that DSF_FILMS names, or a folder next to the program
-pub fn films() -> PathBuf { if let Some(d) = env::var_os("DSF_FILMS") { return d.into(); } let exe = env::current_exe().unwrap_or_default(); for d in exe.ancestors() { let f = d.join("rebase/engine/films"); if d.join("rebase/engine/src").is_dir() { return f; } } own("films").unwrap_or_default() }
+pub fn films() -> PathBuf { if let Some(d) = env::var_os("DSF_FILMS") { return d.into(); } let exe = crate::system::program().unwrap_or_default(); for d in exe.ancestors() { let f = d.join("rebase/engine/films"); if d.join("rebase/engine/src").is_dir() { return f; } } own("films").unwrap_or_default() }
 /// Pictures of the photo mode: engine/photos of the project, the folder that DSF_PHOTOS names, or a folder next to the program
 pub fn photos() -> PathBuf { env::var_os("DSF_PHOTOS").map_or_else(|| films().with_file_name("photos"), PathBuf::from) }
 /// How loud everything is, how loud the music is, how many cars and how many people there are, 0-1, next to the program
@@ -50,14 +50,14 @@ pub fn keys() -> Option<String> { fs::read_to_string(own("keys.txt")?).ok() }
 pub fn keep_keys(text: &str) -> Result<(), String> { let f = own("keys.txt").ok_or("the program does not know where it is")?; fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display())) }
 pub fn keep_hands(v: [f64; 4]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 /// The level of the boost's bar, 0-3 (boost.rs)
-pub fn bar() -> usize { env::current_exe().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
-pub fn keep_bar(level: usize) { if let Ok(e) = env::current_exe() { let _ = fs::write(e.with_file_name("boost.txt"), level.to_string()); } }
+pub fn bar() -> usize { crate::system::program().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
+pub fn keep_bar(level: usize) { if let Ok(e) = crate::system::program() { let _ = fs::write(e.with_file_name("boost.txt"), level.to_string()); } }
 pub fn keep_loudness(v: [f64; 7]) { if let Some(f) = own("sound.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
 pub fn find_game() -> Option<PathBuf> {
     let mut list: Vec<PathBuf> = env::var_os("DSF_GAME_DIR").map(PathBuf::from).into_iter().chain(bundle::folder("")).collect(); list.extend(note().and_then(|n| fs::read_to_string(n).ok()).map(|s| PathBuf::from(s.trim())));
-    for s in [env::current_exe().ok(), env::current_dir().ok()].iter().flatten() { for d in s.ancestors() { list.extend([d.join("Driver San Francisco"), d.to_path_buf()]); } }
+    for s in [crate::system::program().ok(), env::current_dir().ok()].iter().flatten() { for d in s.ancestors() { list.extend([d.join("Driver San Francisco"), d.to_path_buf()]); } }
     list.into_iter().find(|d| missing(d).is_none())
 }
 /// Where shops usually install the game: the libraries of Steam and the folder of Ubisoft Connect
@@ -91,13 +91,13 @@ pub fn everything(game: &Path) -> Res<Vec<(String, PathBuf)>> {
 }
 
 /// When the program was built: the window looks whether there is a newer one
-pub fn born() -> Option<std::time::SystemTime> { fs::metadata(env::current_exe().ok()?).ok()?.modified().ok() }
+pub fn born() -> Option<std::time::SystemTime> { fs::metadata(crate::system::program().ok()?).ok()?.modified().ok() }
 /// The tool that puts the real game in the same place (compare/). It is only in the project, not next to a program given to someone
-pub fn twin() -> Option<PathBuf> { env::current_exe().ok()?.ancestors().map(|d| d.join("compare/pair.py")).find(|p| p.is_file()) }
+pub fn twin() -> Option<PathBuf> { crate::system::program().ok()?.ancestors().map(|d| d.join("compare/pair.py")).find(|p| p.is_file()) }
 
 /// For the recordings: physics/logs of the project, or a folder next to the program
 pub fn logs() -> PathBuf {
-    let exe = env::current_exe().unwrap_or_default(); for d in exe.ancestors() { for l in ["physics/logs", "rebase/physics/logs"] { if d.join(l).is_dir() { return d.join(l); } } } own("logs").unwrap_or_default()
+    let exe = crate::system::program().unwrap_or_default(); for d in exe.ancestors() { for l in ["physics/logs", "rebase/physics/logs"] { if d.join(l).is_dir() { return d.join(l); } } } own("logs").unwrap_or_default()
 }
 
 /// CHALLENGER R/T -> Challenger R/T: short words and those with digits stay as they are
