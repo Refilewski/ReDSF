@@ -35,7 +35,7 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.2 or newer; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.7; Linux: 0.1.6) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.7) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -49,7 +49,7 @@ From 0.1.4 on ReDSF asks GitHub at a start whether there is a newer version, and
 | Windows x64 | GeForce RTX 4080 | 90 fps in Modern with ray tracing, 2560 × 1440, 18 minutes | 0.1.3 |
 | Windows x64 | Radeon RX 9070, and the small card inside a Ryzen | the computer it is made on, times below | 0.1.7 |
 
-Windows and Linux on ARM64 are in the downloads too, but only passed the tests that need no game. **macOS has no download**: GitHub, where the other systems are built, had no free Mac. You can build it from the source.
+Windows on ARM64 is in the downloads too, but nobody has started it yet. For Linux on ARM64, 0.1.6 is the newest download. **macOS has no download**: I have no Mac to build it on. You can build it from the source.
 
 AMD's FSR 4 and OpenNR (DLSS 5) are not in it; without them the engine uses its own scaling and frame generation. NVIDIA's DLSS (`nvngx_dlss.dll`) is in the package for Windows x64. Whatever computer you have, please write how it runs, on [GitHub](https://github.com/Refilewski/ReDSF/issues) or [Discord](https://discord.gg/GfZVqTF85T); the folder `logs` beside the program helps a lot. At the first start ReDSF asks whether it may send crash reports and a few numbers; without a yes it sends nothing ([what exactly](docs/telemetry.md)).
 
@@ -140,7 +140,7 @@ Not checked:
 
 - **NVIDIA and Intel cards, beyond one of each.** Only the two in the table above were tried. Version 0.1.2 r1 stopped at the start on an RTX 5070; whether that is repaired is not known. DLSS is written and has never been seen working: here it could only be tried that a Radeon refuses it.
 - **Linux beyond one laptop.** It runs on the laptop with integrated Intel graphics; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
-- **ARM64.** The programs are built on GitHub's machines and pass the tests that need no game there.
+- **ARM64.** The programs up to 0.1.6 were built on GitHub's machines and passed the tests that need no game there. 0.1.7 for Windows was built here and never started.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. Two crash reports say that changing to full screen stops the program.
 - **Long drives.** What is new in 0.1.7 passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
@@ -263,7 +263,7 @@ Things found on the way, in the files, in `Driver.exe` and in the running game. 
 | [SDL3](https://github.com/libsdl-org/SDL) | pads, wheels, sound on Linux | zlib |
 | [NRD](https://github.com/NVIDIA-RTX/NRD) and [DLSS](https://github.com/NVIDIA/DLSS) by NVIDIA | an optional denoiser; optional scaling on GeForce RTX | NVIDIA RTX SDKs, not in the repository |
 
-People: [naymapl](https://github.com/naymapl) wrote the Metal renderer for macOS, changeable keys, the seven languages and much of the sound and of what breaks on the street, and found the signs of the film tokens and the list of what things throw ([pull requests 1 to 4](https://github.com/Refilewski/ReDSF/pulls?q=is%3Apr+author%3Anaymapl)).
+People: [naymapl](https://github.com/naymapl) wrote the Metal renderer for macOS, changeable keys, the seven languages and much of the sound and of what breaks on the street, and found the signs of the film tokens and the list of what things throw ([pull requests](https://github.com/Refilewski/ReDSF/pulls?q=is%3Apr+author%3Anaymapl)). [Lewis Vigus](https://github.com/masterpasta2009) repaired headlights, driving and what an escape pays ([pull request 12](https://github.com/Refilewski/ReDSF/pull/12)).
 
 ## ✦ Licence
 
