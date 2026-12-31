@@ -34,3 +34,6 @@ panic = "unwind"
 
 [profile.dev]
 opt-level = 1
+
+[build-dependencies]
+cc = "1"

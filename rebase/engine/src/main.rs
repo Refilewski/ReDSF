@@ -3,6 +3,7 @@
 //!   ReDSF.exe --shot picture.png [--size 1280x720] [--car 62] [--paint 0] [--body 0] [--place 0 | --at x,z,heading] [--camera 0 [--look yaw,pitch]] [--steps 480] [--hit x,y,z,nx,ny,nz,speed;... [--then 240] [--hurt]] [--gas 1] [--brake 1] [--steer 1] [--plain] [--mph] [--gears] [--wide] [--fade 10] [--menu graphics] [--song 2] [--traffic 36 [--people 36 [--portrait 0 | driver | side | hands | grip | palm]]] [--frames 300 [--slide | --stop]] [--style "look=original quality=low blur=1"]
 //!                                   with --photo round,height,distance,tilt,angle,blur,hour,size: through the photo mode (photo.rs)
 //!   ReDSF.exe --play x.play --out x.mp4   the game played after a script and recorded, with instruments, Shift and menu (play.rs)
+//!   ReDSF.exe --missions | --mission "name"   Lua mission runtime
 //!   ReDSF.exe --remote              no window, orders on the standard input (remote.rs)
 //!   ReDSF.exe --vr [pretend]        the window and a headset (xr.rs); pretend: one that is not there, for looking at the pictures. With --shot: both eyes side by side
 //!   ReDSF.exe --pads [seconds]      which pads are there and what is pressed on them (pad.rs)
@@ -59,7 +60,21 @@ fn road(w: &World, x: f64, z: f64) -> Option<(V3, f64)> {
     let best = (0..72).map(|k| k as f64 * 5.).max_by(|a, b| (long(a * RAD) + 0.3 * long(a * RAD + PI)).total_cmp(&(long(b * RAD) + 0.3 * long(b * RAD + PI))))?; Some(([spot[0], spot[1] + 1., spot[2]], best))
 }
 
+mod mission_world;
+mod mission_telemetry;
+fn mission_ram_stage(now: boost::Now) -> u8 {
+    match now {
+        boost::Now::Idle => 0,
+        boost::Now::Charge => 1,
+        boost::Now::Throw => 2,
+        boost::Now::Brake => 3,
+    }
+}
+
 struct Game {
+    missions: Option<dsf::missions::NativeMissions>,
+    mission_bad_models: std::collections::HashSet<u32>,
+    mission_damage_disabled: std::collections::HashSet<u64>,
     scripts: modding::Scripts,
     /* the rings of the eye in Shift; nothing when the game's file has none */ iris: Option<dsf::iris::Iris>,
     /* the mods that are there, and the folders of those switched on */ mods: (Vec<dsf::mods::Mod>, Vec<String>), /* time that passes */ clock: clock::Clock, police: dsf::police::Police, /* hits on patrol cars in this step: which, how hard, where, how fast it was */ met: Vec<(u64, f64, V3, V3)>, goals: goals::Goals, stunts: dsf::stunts::Stunts, /* the game's words for them, and of which language */ feats: (usize, std::collections::HashMap<u32, String>), garage: Arc<Garage>, media: Media, screen: Screen, city: City, world: Arc<World>, painter: CarPainter, smoke: Smoke, debris: dsf::debris::Debris, marks: Marks, /* what the marks were left in */ snowy: bool, litter: Litter, rain: Option<Rain>, waves: Option<Waves>, sea: Arc<Sea>, wet: Image, sound: Option<Sound>, /* the music as it was last written down; None: this run keeps nothing */ tuned: Option<(bool, usize, bool)>, loud: [f64; 7], /* gears by hand, force of the wheel: data::hands */ hands: [f64; 4], /* what the original does not have, all off: beyond.rs */ beyond: dsf::beyond::Beyond, /* keyboard that says how deep a key is */ board: Option<String>, /* the wheel: its name, what the player shall show, is it set up; asked for in the menu: 1 begin or leave out, 2 stop */ wheel: (Option<String>, Option<String>, bool), teach: u8, /* the action that waits for a new key; what came of the last one */ ask: Option<Action>, said: Option<(Action, String)>, roads: Option<Roads>, traffic: Traffic, kinds: Vec<(u32, Model, [f64; 2], Option<Seat>, Damage)>, /* the dents of other cars, by their numbers, and their own shapes */ hurt: HashMap<u64, Damage>, twins: HashMap<u64, Model>, seat: Option<Seat>, tanner: Option<usize>, /* people of the story who are in `folk`, by their row in the game's list */ story: HashMap<usize, usize>, sitting: Vec<u64>, /* people at most, by a film or a test */ folks: Option<usize>, slots: Vec<u64>, folk: Vec<(Figure, Model)>, walkers: Option<Crowd>, sight: (V3, V3), ear: V3, was: V3, hud: Hud, cars: Vec<Name>, places: Vec<Place>,
@@ -84,9 +99,45 @@ impl Game {
         let n = dsf::map::WET_N as u32; let wet = Image::still(n, n, 1, 1, R8)?; wet.send(&sea.at.iter().map(|w| *w as u8 * 255).collect::<Vec<_>>(), &[0], [0, 0, n, n, 1]); let mut hud = Hud::new(&media)?; match dsf::map::streets(game).and_then(|s| hud.chart(s)) { Ok(()) => {} Err(e) => dsf::log::note(&e) } hud.play(match page.join() { Ok(Ok(p)) => Some(dsf::scenes::Stage::new(p)), Ok(Err(e)) => { dsf::log::note(&e); None } Err(_) => None }); let smoke = Smoke::new(&media.smoke, &media.fumes)?; let debris = dsf::debris::Debris::new(&media.bits)?; let iris = dsf::iris::Eye::read(game).and_then(dsf::iris::Iris::new).map_err(|e| dsf::log::note(&e)).ok();
         let mut places: Vec<Place> = SPOTS.iter().map(|s| Place { name: s.0.into(), at: s.1, heading: s.2 }).collect(); places.extend(media.garages.iter().filter_map(|g| road(&world, g.1[0], g.1[1]).map(|(at, heading)| Place { name: title(&g.0), at, heading }))); places.extend(dsf::mods::on().iter().flat_map(|m| m.places.iter()).map(|p| Place { name: p.name.clone(), at: p.at, heading: p.heading }));
         let c = garage.load(id, body)?; let car = Vehicle::new(&c.drive, &*world); let damage = Damage::new(&c.panels, &c.drive); let seed = system::now(); let seed = 1 + seed.ms as u64 + seed.second as u64 * 1000 + seed.minute as u64 * 60000;
-        tell("Getting the car ready", 0.94); let mut g = Game { scripts: Default::default(), iris, mods: (dsf::mods::all(), dsf::mods::wanted()), clock: Default::default(), police: Default::default(), met: vec![], goals: goals::Goals::new(), finer: None, stunts: Default::default(), feats: (usize::MAX, Default::default()), boost: Boost::default(), ram: Ram::default(), props, honk: false, wail: None, blink: (0, 0., 0.), lit: false, screen, city, world, painter: CarPainter::new(&media.blob)?, smoke, debris, marks: Marks::new()?, snowy: false, litter: Litter::new(220)?, rain: Rain::new()?, waves: if gpu().ray { Some(Waves::new()?) } else { None }, sea, wet, sound: None, tuned: None, loud: data::loudness(), hands: data::hands(), beyond: Default::default(), board: None, wheel: Default::default(), teach: 0, ask: None, said: None, roads: None, traffic: Traffic::new(vec![], vec![], 0), kinds: vec![], hurt: HashMap::new(), twins: HashMap::new(), seat: c.seat(), tanner: None, story: HashMap::new(), sitting: vec![], folks: None, slots: vec![], folk: vec![], walkers: None, sight: ([0.; 3], [0., 0., 1.]), ear: [0.; 3], was: [0.; 3], hud, cars, id, body, model: Model::load(&c, false)?, large: false, chase: Chase::new(&car), shots: [snap(&car, &damage), snap(&car, &damage)], car, damage, place: place.min(places.len() - 1), places, half: false, rest: 0., camera: 0, look: Default::default(), controls: Controls::load(game), pad: None, jolt: 0., vr: false, behind: false, eyes: None, base: Base::level([0.; 3], [0., 0., 1.]), held: ([0.; 3], [0., 0., 1.], 60.), halfway: ([0.; 3], [0., 0., 1.], 60.), went: [0.; 4], centre: false, pose: None, stage: Default::default(), past: Default::default(), words: None, studio: None, toast: (String::new(), 0.),
+        tell("Getting the car ready", 0.94); let mut g = Game { missions: None, mission_bad_models: Default::default(), mission_damage_disabled: Default::default(), scripts: Default::default(), iris, mods: (dsf::mods::all(), dsf::mods::wanted()), clock: Default::default(), police: Default::default(), met: vec![], goals: goals::Goals::new(), finer: None, stunts: Default::default(), feats: (usize::MAX, Default::default()), boost: Boost::default(), ram: Ram::default(), props, honk: false, wail: None, blink: (0, 0., 0.), lit: false, screen, city, world, painter: CarPainter::new(&media.blob)?, smoke, debris, marks: Marks::new()?, snowy: false, litter: Litter::new(220)?, rain: Rain::new()?, waves: if gpu().ray { Some(Waves::new()?) } else { None }, sea, wet, sound: None, tuned: None, loud: data::loudness(), hands: data::hands(), beyond: Default::default(), board: None, wheel: Default::default(), teach: 0, ask: None, said: None, roads: None, traffic: Traffic::new(vec![], vec![], 0), kinds: vec![], hurt: HashMap::new(), twins: HashMap::new(), seat: c.seat(), tanner: None, story: HashMap::new(), sitting: vec![], folks: None, slots: vec![], folk: vec![], walkers: None, sight: ([0.; 3], [0., 0., 1.]), ear: [0.; 3], was: [0.; 3], hud, cars, id, body, model: Model::load(&c, false)?, large: false, chase: Chase::new(&car), shots: [snap(&car, &damage), snap(&car, &damage)], car, damage, place: place.min(places.len() - 1), places, half: false, rest: 0., camera: 0, look: Default::default(), controls: Controls::load(game), pad: None, jolt: 0., vr: false, behind: false, eyes: None, base: Base::level([0.; 3], [0., 0., 1.]), held: ([0.; 3], [0., 0., 1.], 60.), halfway: ([0.; 3], [0., 0., 1.], 60.), went: [0.; 4], centre: false, pose: None, stage: Default::default(), past: Default::default(), words: None, studio: None, toast: (String::new(), 0.),
             discord: dsf::discord::Discord::new(), looks: Looks::new(), shown: Default::default(), wish: Default::default(), desk: win::Desk { size: (2560, 1440), modes: vec![(2560, 1440), (1920, 1080), (1280, 720)] }, menu: Menu::new(&media)?, photo: None, fly: None, above: None, drive: c.drive.clone(), makes: vec![], unhurt: 0., wreck: 0., around: None, frozen: false, slow: 1., fps: String::new(), effects: true, rnd: Random(seed * 0x9E3779B97F4A7C15), tape: None, brake: 0., view: None, tip: 0., tune: (0, false, 0.), clean: false, still_grain: [0.5; 2], garage, media };
-        g.city.set_car(&g.model.entries()); g.respawn()?; gpu().keep(); Ok(g)
+        g.city.set_car(&g.model.entries()); g.respawn()?;
+        let args: Vec<String> = std::env::args().collect();
+        let selected = args.iter().position(|a| a == "--mission").and_then(|i| args.get(i+1));
+        let dare = args.iter().position(|a| a == "--dare").map(|i|
+            args.get(i+1).and_then(|s| s.parse::<u32>().ok()).ok_or("--dare requires a numeric ID")
+        ).transpose()?;
+        if selected.is_some() || dare.is_some() || args.iter().any(|a| a == "--missions") {
+            let mut missions = dsf::missions::NativeMissions::new(game)?;
+            missions.attach_world(g.world.clone());
+            if let Some(path) = dsf::data::own("mission-progress.txt") {
+                if let Err(e) = missions.open_profile(&path) { dsf::log::note(&e); }
+            }
+            let name = if let Some(uid) = dare {
+                missions.start_dare(uid)?;
+                format!("Dare {uid}")
+            } else {
+                let name = match selected {
+                    Some(name) => Some(name.clone()),
+                    None => missions.resume_story()?,
+                };
+                if let Some(name) = name {
+                    missions.start(&name)?;
+                    name
+                } else {
+                    "Story complete".to_owned()
+                }
+            };
+            if missions.active.is_some() {
+                if let Some((position, heading, model)) = missions.spawn()? {
+                if model != g.id { g.choose(model, 0)?; }
+                g.put(position, heading.to_degrees())?;
+                }
+            }
+            g.toast = (name.into(), 5.);
+            g.missions = Some(missions);
+        }
+        gpu().keep(); Ok(g)
     }
     /// Reads the roads and the cars of the traffic. Without them the streets stay empty
     fn people(&mut self, game: &Path, tell: &dyn Fn(&str, f64)) -> Res<()> {
@@ -111,7 +162,9 @@ impl Game {
     fn crumple(&mut self, dt: f64) {
         self.hurt.retain(|k, _| self.traffic.cars.iter().any(|c| c.id == *k)); let steps = (dt / STEP).round().clamp(0., 24.) as usize;
         let mut all = vec![]; for c in &mut self.traffic.cars {
+            if self.mission_damage_disabled.contains(&c.id) { c.hits.clear(); continue; }
             if c.hits.is_empty() && !self.hurt.contains_key(&c.id) { continue; } let (_, model, _, _, whole) = &self.kinds[c.model]; let d = self.hurt.entry(c.id).or_insert_with(|| whole.clone());
+            d.set_scale(self.damage.scale());
             let axes = [c.x, c.y, c.z]; let pos = add(c.pos, c.y, c.size.wheel - model.hub_y); let own = |v: V3| axes.map(|a| dot(v, a)); let body = damage::Body { pos, axes, com: [0.; 3], vel: c.vel(), ang: [0.; 3] };
             for (at, n, fast, other) in c.hits.drain(..) { d.blow(own(sub(add(at, [0., 0.5, 0.], 1.), pos)), own(n), fast, other, Some(&body)); } d.sway(&body, steps, &*self.world); let burst = d.bursts(&body); if !burst.is_empty() { all.push((burst, c.vel())); } if d.parts.iter().any(|p| !p.whole()) { c.parts.clone_from(&d.parts); }
         }
@@ -121,7 +174,21 @@ impl Game {
     fn panes(&mut self, all: Vec<(V3, V3)>, vel: V3) { for (at, to) in all { self.debris.blast(&[dsf::debris::Blast { event: dsf::effects::GLASS, at, to, go: vel }], &*self.world); if let Some(s) = &self.sound { s.glass(at); } } }
     /// Blows between the player's car and the others
     fn touch(&mut self) {
-        let hard = if self.ram.now == boost::Now::Throw { boost::HARDER } else { 1. }; let c = &mut self.car; let reach = c.hi[2] - c.lo[2] + 8.; for o in &mut self.traffic.cars { if (o.pos[0] - c.pos[0]).abs() > reach || (o.pos[2] - c.pos[2]).abs() > reach { continue; } if self.kinds[o.model].0 == traffic::RAMP && traffic::Deck::of(o, self.kinds[o.model].1.hub_y).carries(&c.under()) { continue; } if let Some((at, j, fast)) = c.bump(&o.hull(), o.pos[1] + 0.2, o.pos[1] + o.size.hi[1] - o.size.lo[1], o.vel(), o.size.mass) { if self.loud[5] > 0. && (traffic::MODELS.len()..traffic::FIXED).contains(&o.model) { self.met.push((o.id, len(j), at, o.vel())); } if fast > 0.05 { o.push(at, j); o.hurt(at, norm(j), fast * hard * c.mass / (c.mass + o.size.mass), true); } if fast > 0.8 { self.scripts.tell("hit", vec![("force", fast.into()), ("car", true.into())]); self.smoke.strike(at, len(j), c.vel, c.under_wheels()); self.debris.crash(len(j), at, c.vel, c.under_wheels()); self.past.hits.push(Hit { at, how: len(j), car: true, prop: 0, which: dsf::props::NOTHING }); if let Some(s) = &self.sound { s.hit(at, len(j), true, 0); if len(c.vel) > 5. && !o.led { s.horn(o.id, sound::Why::Hit); } } } } }
+        let hard = if self.ram.now == boost::Now::Throw { boost::HARDER } else { 1. }; let c = &mut self.car; let reach = c.hi[2] - c.lo[2] + 8.; for o in &mut self.traffic.cars { if (o.pos[0] - c.pos[0]).abs() > reach || (o.pos[2] - c.pos[2]).abs() > reach { continue; } if self.kinds[o.model].0 == traffic::RAMP && traffic::Deck::of(o, self.kinds[o.model].1.hub_y).carries(&c.under()) { continue; } if let Some((at, j, fast)) = c.bump(&o.hull(), o.pos[1] + 0.2, o.pos[1] + o.size.hi[1] - o.size.lo[1], o.vel(), o.size.mass) { if self.loud[5] > 0. && (traffic::MODELS.len()..traffic::FIXED).contains(&o.model) { self.met.push((o.id, len(j), at, o.vel())); } if fast > 0.3 {
+            if let Some(missions) = &mut self.missions {
+                let script_id = mission_world::mission_car_id(o.id).unwrap_or(0);
+                let side = match dot(sub(at, c.pos), c.z) {
+                    x if x > 1. => "Front", x if x < -1. => "Behind", _ => "Side",
+                };
+                let stage = mission_ram_stage(self.ram.now);
+                let hit = missions.abilities(self.boost.on, stage, self.ram.charge, self.boost.points)
+                    .and_then(|_| missions.collision(o.id, script_id, self.kinds[o.model].0, len(j), side));
+                if let Err(e) = hit {
+                    dsf::log::note(&format!("Mission collision: {e}"));
+                }
+            }
+        }
+        if fast > 0.05 { o.push(at, j); o.hurt(at, norm(j), fast * hard * c.mass / (c.mass + o.size.mass), true); } if fast > 0.8 { self.scripts.tell("hit", vec![("force", fast.into()), ("car", true.into())]); self.smoke.strike(at, len(j), c.vel, c.under_wheels()); self.debris.crash(len(j), at, c.vel, c.under_wheels()); self.past.hits.push(Hit { at, how: len(j), car: true, prop: 0, which: dsf::props::NOTHING }); if let Some(s) = &self.sound { s.hit(at, len(j), true, 0); if len(c.vel) > 5. && !o.led { s.horn(o.id, sound::Why::Hit); } } } } }
     }
     /// Car and camera are calculated every 1/120 s while the screen refreshes at its own pace. What is drawn is a moment between the last two steps,
     /// the same one for both (up to 8 ms late). Otherwise at 144 Hz the car jumped by several cm and left a double image.
@@ -142,6 +209,76 @@ impl Game {
         self.ashore(); self.drive = c.drive.clone(); let paint = if id == self.id { self.model.paint } else { dsf::cars::first_paint(id, c.paints.len()) }; self.dress(c, paint)?; self.body = body; let (at, heading) = (self.car.pos, self.car.heading()); self.car = Vehicle::new(&c.drive, &*self.world); self.damage = Damage::new(&c.panels, &c.drive); self.seat = seat; self.id = id; self.wail = None; self.car.place(&*self.world, at, heading); self.restart(); self.past.forget(); Ok(())
     }
     fn step(&mut self, mut input: Input) {
+        let mut arrival = None;
+        let mut scripted = None;
+        let telemetry = self.missions.as_ref().filter(|m| m.active.is_some()).map(|_| self.dare_telemetry());
+        let mut mission_notice = None;
+        let mut abilities_allowed = (true, true);
+        let mut mission_damage_disabled = false;
+        let mut damage_state = (false, 0., 0.025);
+        if let Some(missions) = &mut self.missions {
+            if missions.active.is_some() {
+                let result = (|| -> Result<Option<String>, String> {
+                    missions.input(input)?;
+                    let ram_stage = mission_ram_stage(self.ram.now);
+                    missions.abilities(self.boost.on, ram_stage, self.ram.charge, self.boost.points)?;
+                    abilities_allowed = missions.abilities_allowed()?;
+                    if let Some(telemetry) = telemetry { missions.dare_telemetry(telemetry)?; }
+                    let name = missions.step(STEP, self.car.pos, self.car.heading().to_radians(),
+                        self.car.speed(), self.damage.total)?;
+                    damage_state = missions.damage_state()?;
+                    mission_damage_disabled = damage_state.0;
+                    mission_notice = missions.take_notice()?;
+                    if mission_notice.is_some() {
+                        if let Err(e) = missions.save_profile() { dsf::log::note(&e); }
+                    }
+                    if missions.ticked() { scripted = Some(missions.vehicles()?); }
+                    Ok(name)
+                })();
+                match result {
+                    Ok(Some(name)) => {
+                        self.toast = (name, 5.);
+                        match missions.spawn() {
+                            Ok(spawn) => arrival = spawn,
+                            Err(e) => dsf::log::note(&format!("Mission spawn: {e}")),
+                        }
+                    }
+                    Ok(None) => (),
+                    Err(e) => {
+                        dsf::log::note(&format!("Mission stopped: {e}"));
+                        self.toast = ("Mission stopped. See log for details.".into(), 8.);
+                        scripted = Some(Vec::new());
+                        self.missions = None;
+                    }
+                }
+            }
+        }
+        if self.missions.as_ref().is_some_and(|m| m.active.is_none()) {
+            self.missions = None;
+            scripted = Some(Vec::new());
+        }
+        if let Some(notice) = mission_notice { self.toast = (notice, 5.); }
+        input.boost &= abilities_allowed.0;
+        input.ram &= abilities_allowed.1;
+        self.damage.set_scale(damage_state.2);
+        self.damage.scripted(damage_state.1);
+        if let Some((position, heading, model)) = arrival {
+            let result = (|| -> Res<()> {
+                if model != self.id { self.choose(model, 0)?; }
+                self.put(position, heading.to_degrees())
+            })();
+            if let Err(e) = result { dsf::log::note(&format!("Mission spawn: {e}")); }
+        }
+        if let Some(vehicles) = scripted {
+            let damage = self.sync_mission_vehicles(&vehicles);
+            if let Some(missions) = &mut self.missions {
+                for (id, amount) in damage {
+                    if let Err(e) = missions.vehicle_damage(id, amount) {
+                        dsf::log::note(&format!("Mission vehicle damage: {e}"));
+                    }
+                }
+            }
+        }
         let whole = self.damage.total < 1.; let air = if self.car.down == 0 { Some(len(self.car.vel) * STEP) } else { None }; self.car.worn = self.damage.total;
         let able = whole && self.car.afloat <= 0.; let points = self.boost.points; input.boost = self.boost.step(input.boost, able && !self.ram.busy(), self.car.speed() > -0.5, air, STEP); if self.ram.busy() { self.boost.points = points; } // the bar does not fill while the ram is at work
         self.ram.step(input.ram, able && !self.boost.on, &mut self.boost, &mut self.car, STEP);
@@ -151,7 +288,7 @@ impl Game {
         let near = self.car.pos; let all: Vec<_> = self.traffic.cars.iter().filter(|c| self.kinds[c.model].0 == traffic::RAMP && len(sub(c.pos, near)) < 20.).map(|c| traffic::Deck::of(c, self.kinds[c.model].1.hub_y)).collect();
         if all.is_empty() { self.car.step(&*self.world, input); } else { self.car.step(&traffic::Decks { land: &*self.world, all }, input); } self.bang(); self.touch(); self.pursue(); self.feat();
         // the water of a broken hydrant lifts whatever stands on it: up to nearly the weight of a car, ours
-        for (at, _) in self.props.jets() { let c = &mut self.car; let d = sub(at, c.pos); let far = d[0].hypot(d[2]); if far > 3.2 || d[1].abs() > 2.5 { continue; } let (a, b) = (dot(d, c.x), dot(d, c.z)); let (l, h) = (c.lo, c.hi); if a < l[0] - 0.3 || a > h[0] + 0.3 || b < l[2] - 0.3 || b > h[2] + 0.3 { continue; } let push = [0., 11500. * STEP, 0.]; c.vel = add(c.vel, push, 1. / c.mass); let turn = c.inv_inertia(cross([d[0], 0., d[2]], push)); c.ang = add(c.ang, turn, 1.); } for (at, how, kind, which) in self.props.car(&mut self.car, self.beyond.on(dsf::beyond::HEAVY)) { if self.past.hits.len() < 64 { self.past.hits.push(Hit { at, how, car: true, prop: kind, which }); } self.jolt = self.jolt.max(clamp(how / 9000., 0.1, 0.45)); self.debris.blast(&self.props.blasts(which, self.car.vel, self.car.mass), &*self.world); if let Some(s) = &self.sound { s.hit(at, how, true, kind); } } if self.ram.now == boost::Now::Throw || self.unhurt > 0. { self.car.blows.clear(); } self.unhurt -= STEP; self.damage.step(&self.car, &*self.world); let burst = self.damage.bursts(&damage::Body::of(&self.car)); self.panes(burst, self.car.vel); if whole && self.damage.total >= 1. { self.toast = ("The car is a wreck: repair it in the menu, or take another one".into(), 6.); } self.half = !self.half; if self.half { self.chase.step(&self.car, self.ram.shown()); self.car.knock = [0.; 3]; self.shots.swap(0, 1); self.shots[1] = snap(&self.car, &self.damage); }
+        for (at, _) in self.props.jets() { let c = &mut self.car; let d = sub(at, c.pos); let far = d[0].hypot(d[2]); if far > 3.2 || d[1].abs() > 2.5 { continue; } let (a, b) = (dot(d, c.x), dot(d, c.z)); let (l, h) = (c.lo, c.hi); if a < l[0] - 0.3 || a > h[0] + 0.3 || b < l[2] - 0.3 || b > h[2] + 0.3 { continue; } let push = [0., 11500. * STEP, 0.]; c.vel = add(c.vel, push, 1. / c.mass); let turn = c.inv_inertia(cross([d[0], 0., d[2]], push)); c.ang = add(c.ang, turn, 1.); } for (at, how, kind, which) in self.props.car(&mut self.car, self.beyond.on(dsf::beyond::HEAVY)) { if self.past.hits.len() < 64 { self.past.hits.push(Hit { at, how, car: true, prop: kind, which }); } self.jolt = self.jolt.max(clamp(how / 9000., 0.1, 0.45)); self.debris.blast(&self.props.blasts(which, self.car.vel, self.car.mass), &*self.world); if let Some(s) = &self.sound { s.hit(at, how, true, kind); } } if self.ram.now == boost::Now::Throw || self.unhurt > 0. || mission_damage_disabled { self.car.blows.clear(); } self.unhurt -= STEP; self.damage.step(&self.car, &*self.world); let burst = self.damage.bursts(&damage::Body::of(&self.car)); self.panes(burst, self.car.vel); if whole && self.damage.total >= 1. { self.toast = ("The car is a wreck: repair it in the menu, or take another one".into(), 6.); } self.half = !self.half; if self.half { self.chase.step(&self.car, self.ram.shown()); self.car.knock = [0.; 3]; self.shots.swap(0, 1); self.shots[1] = snap(&self.car, &self.damage); }
         if let Some(t) = &mut self.tape { if t.step(self.id, &self.car, input).is_err() { self.tape = None; } } // no room on the disk: stop recording, not the game
     }
     /// Money for driving well: stunts.rs. Only for the player at the wheel, in a car that still drives
@@ -286,7 +423,13 @@ impl Game {
         let (menu, fly) = (self.menu.open, self.fly.is_some()); if let Some(q) = &self.photo { if !q.bare { let said = self.toast.1 > 0.; let text = if said { self.toast.0.clone() } else { self.photo_help() }; self.screen.flat(|| { self.hud.bind(); if menu { self.menu.draw(self, &self.media.letters, (w, h)); } if said || q.help && !menu { self.menu.hint(&self.media.letters, (w, h), &text); } }); } } else if self.studio.is_none() && (menu || !self.clean) { let sheet = if fly || self.view.is_some() { None } else { self.sheet(self.held) }; let signs = [self.held, self.halfway].map(|from| if menu || fly || self.view.is_some() { vec![] } else if self.above.is_some() { self.landmarks(from) } else { self.signs(from) }); let deep = self.screen.deep(); let spot = self.above.as_ref().map_or(s.pos, |a| a.shift.spot);
         if !menu { let shown = !self.clean && sheet.as_ref().map_or(!fly, |q| q.level < 3 && q.much > 0.5); self.hud.appear(shown, dt); }
         match &sheet { _ if menu => {} Some(q) => if q.level < 3 && q.much > 0.5 { self.hud.lay(w, h, spot, dir)?; }, None if !fly => self.hud.lay(w, h, s.pos, dir)?, None => {} }
-        self.screen.flats(|half| { self.hud.signs(w, h, &signs[half as usize], deep); if let (false, Some(q)) = (menu, &sheet) { if q.level < 3 && q.much > 0.5 { self.hud.dial(&self.media, &self.goals.got, w, h, spot, dir, dir); } if self.goals.card.is_none() { self.hud.left(w, h, self.boost.points / self.boost.full()); } let own = self.hud.zap(w, h, (q.level < 2 && q.pick.is_none()) as usize, q.much); self.hud.bind(); self.menu.above(&self.media, (w, h), q, !own); } else if !menu && !fly { self.hud.draw(&self.media, w, h, s.pos, dir, s.z, self.car.shown().abs(), traffic::flash(self.blink.0, self.blink.1), [self.boost.points / self.boost.full(), 1. - self.damage.total], self.car.hands, &self.goals.got, self.goals.card.is_some()); if let (true, Some(t)) = (self.hud.open == 0., self.pressing()) { self.hud.bind(); self.menu.order(&self.media.letters, (w, h), &t); } if let (Some(d), true) = (&deck, self.tune.2 > 0. && self.goals.card.is_none()) { if let Some(q) = d.songs.get(d.now) { self.hud.bind(); self.menu.tune(&self.media.letters, (w, h), q, d.on, [Action::Previous, Action::Song, Action::Next].map(|a| self.controls.name(a)), self.tune.2.min(1.)); } } } else { self.hud.bind(); if menu { self.menu.draw(self, &self.media.letters, (w, h)); } else { self.menu.hint(&self.media.letters, (w, h), &format!("Free camera    W A S D: move    C, Ctrl: up, down    mouse or arrows: look    wheel: speed    Shift: fast    Space: time    {}: back to the car", self.controls.name(Action::View))); } } if !menu && !fly { self.hud.bind(); for (at, a) in self.hud.keys(w, h, sheet.as_ref().is_none_or(|q| q.level < 3 && q.much > 0.5)).into_iter().zip([Action::Hint, Action::Map]) { if let Some(at) = at { self.menu.button(&self.media.letters, (w, h), &self.controls.name(a), at); } } if let Some((t, l, left)) = self.goals.card.as_ref().filter(|_| !self.hud.hints()) { self.menu.card(&self.media.letters, (w, h), t, l, if self.goals.held.is_some() { 1. } else { left.min(1.) }); } if self.goals.purse.1 > 0. { self.menu.purse(&self.media.letters, (w, h), self.goals.got.money, self.goals.purse.1.min(1.)); } if self.above.is_none() { self.menu.feats(&self.media.letters, (w, h), &self.stunts.lines, &self.feats.1); } } if self.toast.1 > 0. { self.hud.bind(); self.menu.hint(&self.media.letters, (w, h), &self.toast.0); } }); } if self.studio.is_some() { self.screen.flat(|| { self.hud.bind(); self.menu.time(self, &self.media.letters, (w, h)); if menu { self.menu.draw(self, &self.media.letters, (w, h)); } }); } if let Some((t, left)) = &self.words { self.screen.flat(|| { self.hud.bind(); self.menu.label(&self.media.letters, (w, h), t, *left); }); } Ok(())
+        let mission_prompt = if !menu && !fly && !self.clean && self.photo.is_none()
+            && self.studio.is_none() && self.above.is_none() && self.goals.card.is_none() {
+            self.missions.as_mut().filter(|m| m.active.is_some()).and_then(|m| m.hud_text().ok().flatten())
+        } else { None };
+        self.screen.flats(|half| { self.hud.signs(w, h, &signs[half as usize], deep); if let (false, Some(q)) = (menu, &sheet) { if q.level < 3 && q.much > 0.5 { self.hud.dial(&self.media, &self.goals.got, w, h, spot, dir, dir); } if self.goals.card.is_none() { self.hud.left(w, h, self.boost.points / self.boost.full()); } let own = self.hud.zap(w, h, (q.level < 2 && q.pick.is_none()) as usize, q.much); self.hud.bind(); self.menu.above(&self.media, (w, h), q, !own); } else if !menu && !fly { self.hud.draw(&self.media, w, h, s.pos, dir, s.z, self.car.shown().abs(), traffic::flash(self.blink.0, self.blink.1), [self.boost.points / self.boost.full(), 1. - self.damage.total], self.car.hands, &self.goals.got, self.goals.card.is_some()); if let (true, Some(t)) = (self.hud.open == 0., self.pressing()) { self.hud.bind(); self.menu.order(&self.media.letters, (w, h), &t); } if let (Some(d), true) = (&deck, self.tune.2 > 0. && self.goals.card.is_none()) { if let Some(q) = d.songs.get(d.now) { self.hud.bind(); self.menu.tune(&self.media.letters, (w, h), q, d.on, [Action::Previous, Action::Song, Action::Next].map(|a| self.controls.name(a)), self.tune.2.min(1.)); } } } else { self.hud.bind(); if menu { self.menu.draw(self, &self.media.letters, (w, h)); } else { self.menu.hint(&self.media.letters, (w, h), &format!("Free camera    W A S D: move    C, Ctrl: up, down    mouse or arrows: look    wheel: speed    Shift: fast    Space: time    {}: back to the car", self.controls.name(Action::View))); } } if !menu && !fly { self.hud.bind(); for (at, a) in self.hud.keys(w, h, sheet.as_ref().is_none_or(|q| q.level < 3 && q.much > 0.5)).into_iter().zip([Action::Hint, Action::Map]) { if let Some(at) = at { self.menu.button(&self.media.letters, (w, h), &self.controls.name(a), at); } } if let Some((t, l, left)) = self.goals.card.as_ref().filter(|_| !self.hud.hints()) { self.menu.card(&self.media.letters, (w, h), t, l, if self.goals.held.is_some() { 1. } else { left.min(1.) }); } if self.goals.purse.1 > 0. { self.menu.purse(&self.media.letters, (w, h), self.goals.got.money, self.goals.purse.1.min(1.)); } if self.above.is_none() { self.menu.feats(&self.media.letters, (w, h), &self.stunts.lines, &self.feats.1); } } if let Some(ref prompt) = mission_prompt {
+            self.hud.bind(); self.menu.card(&self.media.letters, (w, h), "Objective", prompt, 1.);
+        } if self.toast.1 > 0. { self.hud.bind(); self.menu.hint(&self.media.letters, (w, h), &self.toast.0); } }); } if self.studio.is_some() { self.screen.flat(|| { self.hud.bind(); self.menu.time(self, &self.media.letters, (w, h)); if menu { self.menu.draw(self, &self.media.letters, (w, h)); } }); } if let Some((t, left)) = &self.words { self.screen.flat(|| { self.hud.bind(); self.menu.label(&self.media.letters, (w, h), t, *left); }); } Ok(())
     }
     /// Number of this car in the list
     fn at_car(&self) -> usize { self.cars.iter().position(|c| c.id == self.id).unwrap_or(0) }
@@ -295,6 +438,47 @@ impl Game {
     fn act(&mut self, a: Act) -> Res<()> {
         match a {
             Act::Photo(d) => self.photo_do(d)?, Act::Film(d) => { if d == Do::Open { self.ashore(); } self.film_do(d)?; } Act::Set(s) if self.studio.is_some() => { self.restyle(s); } Act::Look(i) if self.studio.is_some() => { let s = self.studio.as_ref().unwrap(); let (look, _) = s.film.look(s.s); let mut to = [render::Style::original(), render::Style::console(), render::Style::new().best()][i]; (to.hour, to.mood) = (look.hour, look.mood); to = to.with_weather(look.sort()); self.restyle(to); } Act::Reset | Act::Best | Act::Keep | Act::Level(_) | Act::Custom | Act::Car(_) | Act::Body(_) | Act::Paint(_) | Act::Place(_) | Act::Flip | Act::Blink(_) | Act::Start | Act::Record | Act::Fly | Act::Shift | Act::Camera if self.studio.is_some() => {}
+            Act::FreeDrive => {
+                drop(self.missions.take());
+                self.sync_mission_vehicles(&[]);
+                self.hurt.retain(|id, _| mission_world::mission_car_id(*id).is_none());
+                self.menu.open = false;
+                self.toast = ("Free drive".into(), 3.);
+            }
+            Act::ResumeStory | Act::Mission(_) | Act::Dare(_) => {
+                let game = data::need_game()?;
+                // Dropping the previous runtime flushes its profile before the new one loads.
+                drop(self.missions.take());
+                self.sync_mission_vehicles(&[]);
+                self.hurt.retain(|id, _| mission_world::mission_car_id(*id).is_none());
+                let mut missions = dsf::missions::NativeMissions::new(&game)?;
+                missions.attach_world(self.world.clone());
+                if let Some(path) = data::own("mission-progress.txt") {
+                    if let Err(e) = missions.open_profile(&path) { dsf::log::note(&e); }
+                }
+                let name = match a {
+                    Act::Dare(id) => { missions.start_dare(id)?; format!("Dare {id}") }
+                    Act::Mission(i) => {
+                        let name = mission_catalog().0.get(i).ok_or("Unknown mission")?;
+                        missions.start(name)?;
+                        name.clone()
+                    }
+                    Act::ResumeStory => match missions.resume_story()? {
+                        Some(name) => { missions.start(&name)?; name }
+                        None => "Story complete".to_owned(),
+                    },
+                    _ => unreachable!(),
+                };
+                if missions.active.is_some() {
+                    if let Some((position, heading, model)) = missions.spawn()? {
+                        if model != self.id { self.choose(model, 0)?; }
+                        self.put(position, heading.to_degrees())?;
+                    }
+                }
+                self.missions = missions.active.is_some().then_some(missions);
+                self.menu.open = false;
+                self.toast = (name, 5.);
+            }
             Act::Shift => { self.menu.open = false; self.shift()?; } Act::Flip if self.above.is_some() => { self.menu.open = false; self.home()?; } Act::Camera | Act::Blink(_) if self.above.is_some() => {}
             Act::Go(p) => { self.said = None; let rows = Menu::page(p, self); self.menu.go(p, &rows); } Act::Close => self.menu.open = false,
             Act::Look(i) => { self.looks.now = i; self.save(); } Act::Set(s) => { self.looks.change(s); self.save(); } Act::Level(q) => { self.looks.choose(q); self.save(); } Act::Custom => { self.looks.mine(); self.save(); } Act::Wish(s) => { self.wish = s; self.menu.sized(); } Act::Reset => { self.looks.reset(); self.save(); }
@@ -534,10 +718,36 @@ fn pads(seconds: f64) {
     while began.elapsed().as_secs_f64() < seconds { for e in p.step(true) { if let Event::Down(k) = e { println!("{} down: {}", k - PAD, controls::button(k, p.first().map_or(Kind::Xbox, |f| f.1))); } } let now = p.first().map_or("no pad".into(), |f| format!("{} ({:?}), Shift is on {}", f.0, f.1, { let mut c = Controls::default(); c.pad = Some(f.1); c.name(Action::Shift) })); if now != seen { println!("{now}"); seen = now; } std::thread::sleep(std::time::Duration::from_millis(8)); }
 }
 
+fn load_mission_catalog() -> Res<(Vec<String>, Vec<(u32, u32)>)> {
+    let game = data::need_game()?;
+    dsf::missions::NativeMissions::new(&game)?.catalog_names()
+}
+
+fn mission_catalog() -> &'static (Vec<String>, Vec<(u32, u32)>) {
+    static CATALOG: std::sync::OnceLock<(Vec<String>, Vec<(u32, u32)>)> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| load_mission_catalog().unwrap_or_else(|e| {
+        dsf::log::note(&format!("Mission catalog: {e}"));
+        (Vec::new(), Vec::new())
+    }))
+}
+
 fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect(); let a = dsf::sdk::film_words(given.clone()); if a != given { system::console(); } if let Some(l) = a.iter().position(|x| x == "--language").and_then(|i| a.get(i + 1)) { let Some(l) = dsf::lang::named(l) else { eprintln!("--language: one of {}", dsf::lang::ALL.map(|l| l.0).join(", ")); std::process::exit(2) }; dsf::lang::set(l); } let pack = a.iter().position(|x| x == "--pack").map(|i| a.get(i + 1)); let remote = a.iter().any(|x| x == "--remote"); let icons = a.iter().any(|x| x == "--icons"); let has = |n: &str| a.iter().any(|x| x == n); let films = has("--try") || has("--play") || has("--film") || has("--drive") || has("--takes") || has("--cast") || has("--direct") || has("--check") || has("--scenes"); let quiet = remote || icons || films || pack.is_some() || a.iter().any(|x| x == "--shot");
+    if has("--list-missions") || has("--list-dares") {
+        system::console();
+        let (names, dares) = match load_mission_catalog() {
+            Ok(catalog) => catalog,
+            Err(e) => { eprintln!("Mission catalog: {e}"); system::leave(1); }
+        };
+        if has("--list-missions") { for name in names { println!("{name}"); } }
+        if has("--list-dares") { for (id, _) in dares { println!("{id}"); } }
+        return;
+    }
+    if has("--mission") && a.iter().position(|x| x == "--mission").and_then(|i| a.get(i+1)).is_none() {
+        system::console(); eprintln!("--mission requires a name"); system::leave(2);
+    }
     // a switch that nobody knows never opens the game: a script written for a newer program would otherwise start it with a window and sound
-    if !quiet && !["--mod", "--update", "--pads"].iter().any(|x| has(x)) { if let Some(x) = a.iter().find(|x| x.starts_with("--") && !["--resume", "--vr", "--language", "--mods"].contains(&x.as_str())) { system::console(); eprintln!("{x}: this program has no such switch"); system::leave(2); } }
+    if !quiet && !["--mod", "--update", "--pads"].iter().any(|x| has(x)) { if let Some(x) = a.iter().find(|x| x.starts_with("--") && !["--resume", "--vr", "--language", "--mods", "--missions", "--mission", "--dare"].contains(&x.as_str())) { system::console(); eprintln!("{x}: this program has no such switch"); system::leave(2); } }
     if let Some(kind) = if has("--pads") { None } else if !quiet { Some("window") } else { [("--film", "film"), ("--play", "play"), ("--drive", "drive"), ("--remote", "remote")].iter().find(|k| has(k.0)).map(|k| k.1) } { dsf::log::start(kind); } // pictures for the tests are too many
     if let Some(i) = a.iter().position(|x| x == "--mod") { system::console(); let done = dsf::sdk::run(&a[i + 1..]); if let Err(e) = &done { eprintln!("{e}"); } system::leave(done.is_err() as u32); } // for those who make mods
     if let Some(i) = a.iter().position(|x| x == "--update") { system::console(); let done = dsf::update::run(&a[i + 1..]); if let Err(e) = &done { eprintln!("{e}"); } system::leave(done.is_err() as u32); }

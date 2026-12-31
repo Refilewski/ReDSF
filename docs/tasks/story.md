@@ -1,6 +1,6 @@
 # Missions, the story, everything to play
 
-Old chapter: 1.10. Facts: ../missions.md.
+Historical planning notes below describe the earlier engine. The current runtime is documented in the Lua mission runtime section. Facts: ../missions.md.
 
 Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `ScriptsCompetitive`, `ScriptsSplitScreen`):
 
@@ -36,3 +36,16 @@ For them: played in free driving, without scripts of missions, cutscenes or acto
 3. First kinds: jump, drift, speed, near miss, distance. 4. Sign, panel, timer, reward, saving. 5. The other kinds, each with a script in `rebase/compare/plays`.
 
 Finished when one dare of each kind says "won" and "lost" in the same second of the same drive in the original and in ours.
+
+
+## Lua mission runtime
+
+Use the Missions and challenges or Dares pages in the game menu. `ReDSF.exe --missions` resumes the story, `ReDSF.exe --mission "name"` starts a named card, and `ReDSF.exe --dare 301` starts a dare. `--list-missions` and `--list-dares` print available names and IDs. The engine reads the installed game's script packages and vehicle data in place. The Lua 5.1 mission VM runs separately from the Luau mod VM.
+
+The bridge executes the original card, goal and progression scripts. It supplies the simulation clock, vehicle poses, driving inputs, damage, road queries, scripted vehicle movement and Shift transfers. Scripted vehicles participate in the scene and collisions. Target markers and objective text appear in the HUD. Original result callbacks drive retries and story advancement. Mission progress is saved to mission-progress.txt next to the program.
+
+The headless audits discover cards and dares from the installed game data. The motion audit starts each of the 180 cards and drives for 10 simulated seconds with the map collision world attached. The dare audit starts each of the 80 dares and runs it for five simulated seconds. The three multiplayer tutorials use local training actors based on their route data. This does not provide online multiplayer.
+
+Run the integration tests from `rebase/engine` with `DSF_GAME_DIR` set to the installed game directory. Use `cargo test --offline --lib missions::native::` for the regular tests. Run `cargo test --offline --lib missions::native::tests::audit_mission_startup -- --ignored --nocapture` for the full mission startup audit. Run `cargo test --offline --lib missions::native::collision_tests::audit_dare_startup -- --ignored --nocapture` for all dares. The ignored `audit_mission_motion` test also exercises simulated driving.
+
+These audits do not establish completion of every objective. Cinematics, full presentation and network sessions require additional integration. Vehicle AI uses the local movement model. Full mission playthroughs and comparisons with the original remain necessary.

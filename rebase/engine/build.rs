@@ -79,8 +79,21 @@ fn origin(root: &Path) {
     };
     println!("cargo:rustc-env=DSF_BUILT={}", format!("{what}; {by}").replace(['\n', '\r'], " "));
 }
+fn mission_lua(root: &Path) {
+    let src = root.join("../lib/lua/src");
+    println!("cargo:rerun-if-changed={}", src.display());
+    let mut build = cc::Build::new();
+    build.include(&src).include(root.join("src")).define("LUA_USE_C89", None);
+    if env::var("CARGO_CFG_TARGET_ENV").unwrap()=="msvc" { build.flag("/FImission_prefix.h"); }
+    else { build.flag("-include").flag("mission_prefix.h"); }
+    println!("cargo:rerun-if-changed=src/mission_prefix.h");
+    for name in "lapi lauxlib lbaselib lcode ldblib ldebug ldo ldump lfunc lgc linit liolib llex lmathlib lmem loadlib lobject lopcodes loslib lparser lstate lstring lstrlib ltable ltablib ltm lundump lvm lzio".split_whitespace() {
+        build.file(src.join(format!("{name}.c")));
+    }
+    build.compile("redsf_mission_lua51");
+}
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()); println!("cargo:rerun-if-changed=build.rs"); origin(&root); shaders(&root); println!("cargo:rustc-check-cfg=cfg(metal)"); if metal() { println!("cargo:rustc-cfg=metal"); translate(&root); frameworks(&root); }
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()); println!("cargo:rerun-if-changed=build.rs"); mission_lua(&root); origin(&root); shaders(&root); println!("cargo:rustc-check-cfg=cfg(metal)"); if metal() { println!("cargo:rustc-cfg=metal"); translate(&root); frameworks(&root); }
     // DLSS: NVIDIA's library, not in the repository; without it that part is left out (src/dlss.rs)
     println!("cargo:rustc-check-cfg=cfg(ngx)"); let sdk = root.join("nr/sdk"); println!("cargo:rerun-if-changed={}", sdk.display()); if env::var("TARGET").unwrap() == "x86_64-pc-windows-msvc" && sdk.join("nvsdk_ngx_s.lib").is_file() { println!("cargo:rustc-cfg=ngx"); println!("cargo:rustc-link-search=native={}", sdk.display()); }
     // build.ps1 makes this file from ../../docs/icon.ico; without it the program is built without an icon

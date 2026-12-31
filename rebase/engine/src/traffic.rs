@@ -53,6 +53,14 @@ pub fn size(d: &crate::data::Drive) -> Size { let (mut f, mut r) = ((0., 0.), (0
     /// Indicators: -1 left, 1 right, 2 both
     pub blink: i8, /* blows since the last look: where, which way it was pushed, how fast */ pub hits: Vec<(V3, V3, f64, bool)>, /* its panels, empty when it is whole */ pub parts: Vec<Part>, /* a wreck: it never drives on */ pub dead: bool, /* a police car after the player, driven by police.rs; how long the lamps of its siren have been on, s */ pub led: bool, pub siren: Option<f64>, given: V3 }
 impl Other {
+    /// Update a vehicle controlled by the mission scripts.
+    pub fn scripted_pose(&mut self, pos: V3, axes: [V3; 3], vel: V3) {
+        self.pos = pos;
+        [self.x, self.y, self.z] = axes;
+        self.vel = vel;
+        self.speed = dot(vel, self.z);
+    }
+
     /// For the takes (take.rs): what is seen and heard of it, not where it wants to go
     pub fn write(&self, o: &mut crate::take::Put) { o.id(self.id); o.n(self.model as f64); o.n(self.paint as f64); o.p(self.pos); for v in [self.x, self.y, self.z, self.vel()] { o.v(v); } for x in [self.speed, self.steer, self.spin, self.gas] { o.n(x); } o.b(self.brake); o.b(self.horn); o.b(self.loose()); for v in [self.size.lo, self.size.hi, [self.size.front, self.size.rear, self.size.wheel]] { o.v(v); }
         o.n(self.blink as f64); o.n(self.parts.len() as f64); let hurt: Vec<_> = self.parts.iter().enumerate().filter(|p| !p.1.whole()).collect(); o.n(hurt.len() as f64); for (i, p) in hurt { o.n(i as f64); p.write(o); } }

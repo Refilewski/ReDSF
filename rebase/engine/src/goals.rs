@@ -77,14 +77,19 @@ impl Game {
     /// The garages seen from above in Shift, through everything and always as large
     pub fn landmarks(&self, (eye, at, fov): (V3, V3, f64)) -> Vec<Sign> {
         let Some(s) = self.above.as_ref().filter(|a| a.shift.level > 0) else { return vec![] }; let d = norm(sub(at, eye)); let x = dsf::roads::right(norm([d[0], 0., d[2]])); let y = cross(x, d); let y = if y[1] < 0. { mulk(y, -1.) } else { y }; let tall = (fov.to_radians() / 2.).tan(); let (w, h) = self.screen.desk(); let wide = tall * w as f64 / h as f64; let a = s.shift.much();
-        self.media.depots.iter().filter_map(|g| { let q = sub(g.at, eye); let z = dot(q, d); let (u, v) = (dot(q, x) / z / wide, dot(q, y) / z / tall); (z > 1. && u.abs() < 1.05 && v.abs() < 1.05).then_some(Sign { at: [0.5 + u / 2., 0.5 - v / 2.], r: 16. / 720., a, house: true, deep: 0. }) }).collect()
+        self.media.depots.iter().filter_map(|g| { let q = sub(g.at, eye); let z = dot(q, d); let (u, v) = (dot(q, x) / z / wide, dot(q, y) / z / tall); (z > 1. && u.abs() < 1.05 && v.abs() < 1.05).then_some(Sign { at: [0.5 + u / 2., 0.5 - v / 2.], r: 16. / 720., a, house: true, mission: false, deep: 0. }) }).collect()
     }
     /// Tokens and garages that are seen from here: a token hangs 1.5 m over its place (targetstyles.lua) as a thing of the city, so whatever is nearer covers it, also the player's own car (seen in the running original, 2026-12-30: the body of a car covers it, its windows do not), the sign of a garage stands eight metres over its door as in the game
     pub fn signs(&self, (eye, at, fov): (V3, V3, f64)) -> Vec<Sign> {
         let d = norm(sub(at, eye)); let x = dsf::roads::right(norm([d[0], 0., d[2]])); let y = cross(x, d); let y = if y[1] < 0. { mulk(y, -1.) } else { y }; let (lean, c) = if self.eyes.is_none() { self.screen.roll.sin_cos() } else { (0., 1.) }; let (x, y) = (add(mulk(x, c), y, -lean), add(mulk(y, c), x, lean)); /* the cameras on the car lean, as in math::tilted */ let tall = (fov.to_radians() / 2.).tan(); let (w, h) = self.screen.desk(); let wide = tall * w as f64 / h as f64;
         let place = |p: V3, size: f64, far: f64, thing: bool| { let q = sub(p, eye); let z = dot(q, d); let l = len(q); if z < 0.5 || l > far { return None; } let (a, b) = (dot(q, x) / z / wide, dot(q, y) / z / tall); if a.abs() > 1.1 || b.abs() > 1.1 || !thing && self.free(eye, mulk(q, 1. / l), l - 0.6) < l - 1.5 { return None; } Some(([0.5 + a / 2., 0.5 - b / 2.], size / z / tall / 2., clamp((far - l) / 25., 0., 1.) * if thing { (l / CLEAR).min(1.) } else { 1. }, if thing { z } else { 0. })) };
-        let tokens = self.media.tokens.iter().filter(|t| !self.goals.got.tokens.contains(&t.id)).filter_map(|t| place(add(t.at, [0., 1.5, 0.], 1.), SIGN * self.media.token[0].reach, FAR[0], true)).map(|(at, r, a, deep)| Sign { at, r, a, house: false, deep });
-        let mut all: Vec<Sign> = self.media.depots.iter().filter_map(|g| place(add(g.at, [0., 7.9, 0.], 1.), 2.6, FAR[1], false)).map(|(at, r, a, deep)| Sign { at, r, a, house: true, deep }).chain(tokens).collect(); all.sort_by(|a, b| a.r.total_cmp(&b.r)); all
+        let tokens = self.media.tokens.iter().filter(|t| !self.goals.got.tokens.contains(&t.id)).filter_map(|t| place(add(t.at, [0., 1.5, 0.], 1.), SIGN * self.media.token[0].reach, FAR[0], true)).map(|(at, r, a, deep)| Sign { at, r, a, house: false, mission: false, deep });
+        let mut all: Vec<Sign> = self.media.depots.iter().filter_map(|g| place(add(g.at, [0., 7.9, 0.], 1.), 2.6, FAR[1], false)).map(|(at, r, a, deep)| Sign { at, r, a, house: true, mission: false, deep } ).chain(tokens).collect();
+        if let Some(missions) = &self.missions {
+            all.extend(missions.markers.iter().filter_map(|p| place(add(*p,[0.,1.5,0.],1.), 1.3, 600., true))
+                .map(|(at,r,a,deep)| Sign { at, r, a, house: false, mission: true, deep }));
+        }
+        all.sort_by(|a, b| a.r.total_cmp(&b.r)); all
     }
 }
 #[cfg(test)] mod tests {

@@ -42,14 +42,22 @@ impl Part {
 
 /// total: 0 new, 1 a wreck
 #[derive(Clone)]
-pub struct Damage { pub total: f64, pub parts: Vec<Part>, panels: Vec<Panel>, half: V3, reach: f64, /* the most that the front structure gets: p504 */ most: f64, seen: f64, was: Option<V3>, /* panels whose glass has just burst: where, which way, in the car */ burst: Vec<(V3, V3)> }
+pub struct Damage { pub total: f64, pub parts: Vec<Part>, panels: Vec<Panel>, half: V3, reach: f64, scale: f64, /* the most that the front structure gets: p504 */ most: f64, seen: f64, was: Option<V3>, /* panels whose glass has just burst: where, which way, in the car */ burst: Vec<(V3, V3)> }
 
 /// Turns v around an axis of length 1
 pub fn around(v: V3, axis: V3, a: f64) -> V3 { let (s, c) = a.sin_cos(); add(add(mulk(v, c), cross(axis, v), s), axis, dot(axis, v) * (1. - c)) }
 
 impl Damage {
-    pub fn new(panels: &[Panel], d: &Drive) -> Damage { Damage { total: 0., parts: vec![Part::default(); panels.len()], panels: panels.to_vec(), half: mulk(sub(d.max, d.min), 0.5), reach: d.params[138], most: d.params.get(504).copied().filter(|m| *m > 0.).unwrap_or(1.), seen: 0., was: None, burst: vec![] } }
+    pub fn new(panels: &[Panel], d: &Drive) -> Damage { Damage { total: 0., parts: vec![Part::default(); panels.len()], panels: panels.to_vec(), half: mulk(sub(d.max, d.min), 0.5), reach: d.params[138], scale: SCALE, most: d.params.get(504).copied().filter(|m| *m > 0.).unwrap_or(1.), seen: 0., was: None, burst: vec![] } }
+    pub fn set_scale(&mut self, scale: f64) { if scale.is_finite() && scale >= 0. { self.scale = scale; } }
+    pub fn scale(&self) -> f64 { self.scale }
     pub fn repair(&mut self) { self.total = 0.; self.seen = 0.; self.was = None; self.burst.clear(); self.parts.fill(Part::default()); }
+    /// Apply damage explicitly requested by a mission script.
+    pub fn scripted(&mut self, amount: f64) {
+        if amount.is_finite() {
+            self.total = (self.total + amount).clamp(0., 1.);
+        }
+    }
     pub fn panels(&self) -> &[Panel] { &self.panels }
     /// How wide half the car is
     pub fn wide(&self) -> f64 { self.half[0] }
@@ -80,7 +88,7 @@ impl Damage {
     pub fn blow(&mut self, at: V3, n: V3, speed: f64, other: bool, car: Option<&Body>) {
         let x = speed * FAST; let from = if n[1] > 0.707 { (1. - n[1]) * 3.4129696 * 0.3 } else if n[1] < -0.707 { 0.3 } else { 1. }; 
         let end = if at[2] > 0. { if n[0].abs() <= 0.866 { 0 } else { 2 } } else if n[0].abs() <= 0.707 { 1 } else { 2 }; // 0 the front was hit, 1 the rear, 2 a side (0x8816A0)
-        let much = if speed < 0.5 { 0. } else { SCALE * from * if other { if from < 1. { 1. } else { CAR[end] } } else { WALL } * if x > KNEE { x * x / KNEE } else { x } }; if much <= 0.001 { return; } // 0x886370
+        let much = if speed < 0.5 { 0. } else { self.scale * from * if other { if from < 1. { 1. } else { CAR[end] } } else { WALL } * if x > KNEE { x * x / KNEE } else { x } }; if much <= 0.001 { return; } // 0x886370
         self.total = if self.total < 0.97 { (self.total + much).min(1.) } else if much > 0.03 { 1. } else { self.total }; // nearly a wreck: small knocks do not finish it off
         if much <= 0.01 && self.total <= self.seen + 0.01 { return; } self.seen = self.total;
         let side = |x: f64| { let u = x / self.half[0] + 1.; clamp((1. - (1. - u).powi(3)) * u / 2., 0., 1.) }; let d = n.map(f64::abs); let far = dot(n, self.half).abs() * (self.total + 0.01) * self.reach * 1.5;

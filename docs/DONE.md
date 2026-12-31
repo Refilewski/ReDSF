@@ -131,6 +131,12 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | Tyres, springs, hits, scraping, horns, voices of people, the parts of the city, menu | files | `WORLD.md` |
 | 76 songs of free driving with artist and title | files | `WORLD.md` |
 
+## Missions
+
+| What | How it is known | Document |
+|---|---|---|
+| Original Lua mission and dare execution, local vehicle AI, Shift, objectives, results and saved progression | installed scripts and headless simulation audits | `tasks/story.md` |
+
 ## Read, but not in the engine
 
 | What | State | Document |
