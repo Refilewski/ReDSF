@@ -1,0 +1,14 @@
+# What players reported
+
+Old chapter: 1.1 and 2.1. Facts: ../engine.md, ../SYSTEMS.md.
+
+- [ ] **Bug: Modern shows only a white screen on new GeForces** (GitHub issue 10, maximumlink, 2026-12-30, RTX 5060 Ti; stom1l has the same on an RTX 5080). Menus, sound, Original and Console work. No log yet, nothing looked up. An RTX 4080 runs (`project.md`, testers), so first ask what differs there: DLSS, NRD, rays
+- [ ] **Slow even at the lowest settings on a GTX 1660 Ti** (GitHub issue 11, mrwallace888, 2026-12-31, Ryzen 7 5700X, Windows 10): 60 fps about a quarter of the time. A log is attached to the issue, not read yet
+- [ ] **Bug: the graphics driver stops on an Intel UHD 630, Windows** (GitHub issue 8, darrenpickard, 2026-12-30, driver 31.0.101.2145; the user: repair it): the window says "Vulkan: drawing (the graphics driver stopped) failed (-4)", that is VK_ERROR_DEVICE_LOST. Nothing else is known: neither the version of ReDSF, the look and quality, nor when it stops. The nearly same card (HD Graphics 630) runs on Linux with 0.1.3, so look first at what differs with Intel's driver for Windows. To do: look for his crash in `#reports` (log, last step), think of a picture that takes too long for a weak card (Windows stops a driver after 2 s) and of what was changed since 0.1.3, guard it, test Potato and Original here. We have no such card on Windows: "repaired" only when he says so. Asking him on GitHub needs the user's word
+- [~] **Bug: macOS, changing to full screen stops the program** (two reports in `#reports`, 0.1.3 on 2026-12-29, built by the player): PANIC in winit 0.30.13, `window_delegate.rs:1391`, from `set_fullscreen` (`win.rs`, `switch`). Likely repaired by naymapl (pull request 7, 2026-12-30): macOS lists modes that it refuses to set, only usable ones are offered now. Seen to work on their Mac, not tried here; ask the two reporters after the next release
+
+- [~] **Linux: the loading screen is coarse** (the user, 2026-12-29, a laptop with an Intel HD Graphics 630). Likely cause, read in the code: its picture was made once, at the size the window had before it was shown, and then stretched. Since 2026-12-29 `Splash` in `menu.rs` follows the size of the window; not seen on Linux yet: try the next build on that laptop
+
+- [ ] **Frames in between on macOS (MetalFX), what is left** (naymapl's Mac, 2026-12-29): people beside the car in a tight bend; a thin seam where the road was off the screen in one of the pictures. Numbers: `docs/SYSTEMS.md`, "Metal (macOS)". In a window beside the screen the beat is measured (2026-12-29); full screen with a real mouse is not. The card has no room left at 1440p and 77 %.
+
+- [ ] **GeForce crash: ask the reporter in `#bugs` to try a build with the repair of 2026-12-29** (`../SYSTEMS.md`, "GeForce"); likely cause repaired, not proven

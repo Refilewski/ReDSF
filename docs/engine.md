@@ -166,4 +166,4 @@ Speed at 2560x1440 on an RX 9070: about 150 fps standing still, measured before 
 
 ## Next
 
-The plan, in waves, and what waits for the user's verdict: `TODO.md`. Nothing to be done is written here any more.
+The plan: `TODO.md`, with a file for each task in `tasks/`. Nothing to be done is written here any more.

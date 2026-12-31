@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
   actions: read # the shaders of an earlier run
+env:
+  CARGO_INCREMENTAL: "0" # programs to give away, see rebase/engine/.cargo/config.toml
 defaults:
   run:
     shell: bash

@@ -4,7 +4,7 @@
             ram@0x2A010000              one of several, or any address with a kind; 0x1D726E0 is an address alone
             game+688*+4   ram.charge    a field: its name or +offset, * goes where a pointer leads
 """
-import ctypes, re, struct, sys, time
+import ctypes, os, re, struct, sys, time
 from ctypes import wintypes as w
 import numpy as np
 import gamecode
@@ -194,16 +194,16 @@ def writers(place, seconds, size=4, reads=False):
 
 # --- which functions run
 
-LIBRARY = 0xC28000  # from here on the C library: nothing of the game's own, and exceptions run through it
-def safe(c):
-    """Beginnings of functions where a byte may be changed. Some tables of the database are in truth texts in UTF-16 (0x410042 is "BA"): a byte changed there broke an instruction, and the game closed (2026-12-27)"""
+def safe(c, libraries=False):
+    """Beginnings of functions where a byte may be changed. Some tables of the database are in truth texts in UTF-16 (0x410042 is "BA"): a byte changed there broke an instruction, and the game closed (2026-12-27).
+    Without other people's libraries (gamecode.LIBRARIES): the network works by itself at any time and hides what is looked for. The last of them never: exceptions run through it"""
     start = {a for (a,) in c.ask("SELECT a FROM function")}; called = {a for (a,) in c.ask("SELECT dst FROM call WHERE kind = 'call'")}; other = {a for (a,) in c.ask("SELECT f FROM slot UNION SELECT f FROM lua")} - called
     def text(a): return all(32 <= w < 127 for w in (a & 0xFFFF, a >> 16))
-    return sorted(a for a in start & called | {a for a in start & other if not a & 15 and not text(a)} if a < LIBRARY)
+    return sorted(a for a in start & called | {a for a in start & other if not a & 15 and not text(a)} if not (gamecode.library(a) if not libraries else a >= gamecode.LIBRARIES[-1][0]))
 
 
 ran, told, armed = set(), [], False  # all functions told so far, those of the last answer
-def first_calls(again=False, end=False):
+def first_calls(again=False, end=False, libraries=False):
     """Functions that have run for the first time since the last question, through the bridge of compare/"""
     global told, armed
     if str(REBASE / "compare") not in sys.path: sys.path.insert(0, str(REBASE / "compare"))
@@ -216,12 +216,47 @@ def first_calls(again=False, end=False):
         if "nothing waits" not in str(e): raise
         got = None
     if got is None or not armed:
-        n = wait(safe(c))
+        n = wait(safe(c, libraries))
         ran.clear(); armed = True; return f"{n} functions wait for their first call. Now the usual things for a while (drive, brake, turn), then ask: these are the usual ones. Then the thing that is looked for, and ask again. At the end: end=true."
     if again: n = wait(told); return f"The {n} functions of the last answer wait again: ask now and then to see whether they run only when it happens."
     ran.update(got); told = got or told
     if len(got) > 400: return f"{len(got)} functions have run since the last question, too many to list: the usual ones. Now do the thing that is looked for and ask again."
     return tree(c, got) if got else "No function has run for the first time since the last question."
+
+
+last_lines = []
+def first_lines(again=False, end=False):
+    """Lines of the game's scripts that have run for the first time since the last question, through the bridge of compare/"""
+    global last_lines
+    if str(REBASE / "compare") not in sys.path: sys.path.insert(0, str(REBASE / "compare"))
+    import bridge
+    bridge.attach(5)
+    if end: bridge.ask(bridge.LINES, b"end"); last_lines = []; return "The scripts are no longer followed."
+    try: got = [l.split(" ", 3) for l in bridge.ask(bridge.LINES).decode("utf-8", "replace").splitlines()]
+    except bridge.Problem as e:
+        if "nothing waits" not in str(e): raise
+        bridge.ask(bridge.LINES, b"start"); last_lines = []; return "The scripts are followed. Now the usual things for a while (drive, brake, turn), then ask: these are the usual lines. Then the thing that is looked for, and ask again. At the end: end=true."
+    got = [(int(a), int(b), int(s), f.lstrip("@=")) for a, b, s, f in got]
+    if again: bridge.ask(bridge.LINES, b"".join(struct.pack("<2I", s, a) for a, _, s, _ in last_lines)); return f"The {len(last_lines)} lines of the last answer are told again when they run: ask now and then to see whether they run only when it happens."
+    last_lines = got or last_lines
+    if len(got) > 1500: return f"{len(got)} lines of scripts have run since the last question, too many to list: the usual ones. Now do the thing that is looked for and ask again."
+    return scripts(gamecode.code(), got) if got else "No line of a script has run for the first time since the last question."
+
+
+def scripts(c, got):
+    """Lines by file and function: [(line, first line of the function, sum, file)]"""
+    files, out = {}, []
+    for a, first, _, f in got: files.setdefault(f, {}).setdefault(first, set()).add(a)
+    for f, functions in files.items():
+        path = re.sub(r"[\\/]+", "/", f).lower(); name = path.rsplit("/", 1)[-1]; same = [x for x in c.ask("SELECT REPLACE(LOWER(path), '\\', '/'), s FROM script WHERE path LIKE ?", "%" + name) if x[0].rsplit("/", 1)[-1] == name] if name.endswith(".lua") else []
+        s = max(same, key=lambda x: len(os.path.commonprefix([x[0][::-1], path[::-1]])), default=(None, ""))[1]; names = {int(n): t.strip() for t, n in re.findall(r"^(.*) -- line (\d+)$", s, re.M)}; out.append(path)
+        for first, lines in sorted(functions.items()):
+            runs = []
+            for a in sorted(lines):
+                if runs and a == runs[-1][1] + 1: runs[-1][1] = a
+                else: runs.append([a, a])
+            out.append(f"  {names.get(first, 'function') if first else 'the file itself'} (from line {first}): " + ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs))
+    return f"{len(got)} lines of scripts have run for the first time since the last question. A whole function: python rebase/missions/luaread.py NAME -f LINE\n" + "\n".join(gamecode.many(out, 200))
 
 
 def tree(c, got):

@@ -83,6 +83,9 @@ def notes_of_others():
         (t / "copy").mkdir(); (t / "copy/b.lua").write_bytes((t / "b.lua").read_bytes()); (t / "c.dat").write_bytes(b"MZ\0\0"); (t / "tests").mkdir(); (t / "tests/wall.md").write_text("The wall of a test at 0x008C2420.\n", "utf-8")
         others.add("made-up", "MIT", t, file=file); assert o.files("made-up") == ["a.cpp", "b.lua", "docs/engine.md", "tests/wall.md"] and len(o.words(lambda s: "wall" in s, "wall")) == 1 and o.files("made-up", "engine.md") == ["docs/engine.md"], o.files("made-up")
         assert o.read("made-up", "docs/engine.md") == (t / "docs/engine.md").read_bytes().decode() and o.read("made-up", "c.dat") is None
+        (t / "crossmatch").mkdir(); line = '{"va": "0x008C2420", "name": "Gearbox_Shift", "signature": "void f()", "notes": "Changes the gear.", "status": "seen"}'
+        (t / "all.jsonl").write_text(line + '\nbroken\n{"va": "0x008C3CF0", "name": "clutch", "struct_name": "Car", "offset": "0x10", "type": "float"}\n{"name": "no address"}\n', "utf-8"); (t / "crossmatch/b.jsonl").write_text(line, "utf-8")
+        others.add("made-up", "MIT", t, file=file); assert ("made-up all.jsonl:1", "", "0x008C2420 Gearbox_Shift. void f() Changes the gear. [seen]") in o.about(0x8C2420) and any("Car +0x10 clutch: float" in s for _, _, s in o.about(0x8C3CF0)) and not o.files("made-up", "b.jsonl"), o.about(0x8C2420); (t / "all.jsonl").unlink()
         others.add("made-up", "MIT", t, True, file); assert o.list() == ["made-up (MIT): 7 paragraphs, 0 addresses"] and o.words(lambda s: "police" in s, "police")[0][:2] == ("made-up b.lua:1", "police.come"), (o.list(), "read again while it is open, by words"); o.db.close()
     print("notes of others: OK\n")
 
@@ -110,8 +113,10 @@ def database():
     has(c.uses("HandBrake"), "HandBrake"); has(c.uses("0xE2D920"), "ram.make"); both = c.uses("+0x58", "+0x5C", "+0x4c"); assert "ram.make" in both and int(both.split()[0]) < int(c.uses("+0x58").split()[0])
     has(c.path("0x8C4840", "car.engine"), "car.step", "car.engine"); has(c.show("car"), "car.step", "balance", "grip of the rear"); has(c.show("car.step", all=True), "a1.p497", "a1.p368"); has(c.uses("p353"), "car.assist"); has(c.uses("p14"), "car.damping"); has(c.show("game"), "abilities", "sound", "Lua:"); has(c.show("0xDFB538"), "extraSpeed 0x648f00"); has(c.grep("extraSpeed", "ram"), "ram.step: ")
     has(c.find("ram"), "0x7ab5b0 ram.step", "ramability.lua", "maxRamChargeTime"); has(c.show("vehicle"), "vehicle.damage", "kept in: "); has(c.label("returns to 007AB5C0"), "ram.step+0x10")
+    few, much = c.find("Quazal"), c.find("Quazal", libraries=True); assert len(few) < len(much) and "only in other people's libraries" in few and "only in other people's" not in much; has(c.find("extraSpeed"), "ram"); assert gamecode.library(0x8C0DF0) is None and gamecode.library(0xC05F90) is None and gamecode.library(0x96E810)
     import live
-    may = live.safe(c); assert len(may) > 35000 and not {0x410042, 0x41002D, 0x490030} & set(may) and {0x8C0DF0, 0x7AB5B0} <= set(may), "first_calls would change a byte in the middle of an instruction"
+    less = live.safe(c); assert 20000 < len(less) and not any(map(gamecode.library, less)) and {0x8C0DF0, 0x7AB5B0} <= set(less); may = live.safe(c, True); assert len(may) > 35000 and not {0x410042, 0x41002D, 0x490030} & set(may) and {0x8C0DF0, 0x7AB5B0} <= set(may), "first_calls would change a byte in the middle of an instruction"
+    told = live.scripts(c, [(56, 55, 1, "\\resources\\luascripts\\common\\\\abilities\\ramability.lua"), (57, 55, 1, "\\resources\\luascripts\\common\\\\abilities\\ramability.lua"), (60, 55, 1, "\\resources\\luascripts\\common\\\\abilities\\ramability.lua"), (3, 0, 2, "bridge")]); has(told, "function ram.setLevel(level) (from line 55): 56-57, 60", "the file itself (from line 0): 3")
     for bad in ("show nothing.here", "show 0x1", "uses nobody+0x4", "path 0x1 0x2"):
         what, *args = bad.split()
         try: getattr(c, what)(*args); assert False, f"{bad}: a mistake must be reported"
@@ -150,7 +155,7 @@ def server():
         def ok(name, *want, **args):
             t, bad = c.tool(name, **args); print(f"== {name} {args}\n{t[:200]}"); assert not bad, name
             for w in want: assert w in t, f"{w!r} is missing in:\n{t[:1500]}"
-        assert len(c.tools) == 10, c.tools
+        assert len(c.tools) == 11, c.tools
         ok("find", "car.step", words="car step"); ok("show", "called by: ", what="0x8C0DF0"); ok("uses", "car.8bee70 call", what=["0x8C3CF0"]); ok("path", "car.step", start="0x8C4840", end="car.engine")
         ok("grep", "ram.step", pattern="extraSpeed", object="ram"); ok("disasm", "008C0DF0: sub", "0xcfc", address="car.step", length="0x10"); ok("disasm", "; car.step", address="0x8C4840")
         for name, args in (("show", {"what": "nothing.here"}), ("disasm", {"address": "nobody"}), ("live", {"place": "ram"}), ("none", {})):
@@ -166,6 +171,7 @@ def real():
     print("the car stands at", mine, "and the bridge says", true); assert max(abs(x - y) for x, y in zip(mine, true)) < 2, "`car` does not lead to the player's car"
     for what in ("vehicle.damage" if "damage" in g.c.members(g.c.thing("vehicle")) else "vehicle.kind", "car.gas", "car.steer"): print(g.show(what))
     print(g.watch("car", 1)[:900]); print(live.first_calls()); time.sleep(3); usual = live.first_calls(); print(usual[:300]); time.sleep(2); print(live.first_calls()[:1500]); print(live.first_calls(end=True))
+    print(live.first_lines()[:60]); time.sleep(3); lines = live.first_lines(); time.sleep(2); bridge.lua("localPlayer.controllerInterface:resetCallbacks()"); time.sleep(.3); new = live.first_lines(); print(lines[:300], new[:900], live.first_lines(end=True), sep="\n"); assert "of scripts have run" in lines and "resetCallbacks" in new and "resetCallbacks" not in lines
     assert "functions have run" in usual and bridge.lua("return 2+3") == "5" and live.running() is g, "the game goes on"
 
 

@@ -1,6 +1,7 @@
 """The game's code in one database: what calls what, names, objects and their fields, constants, texts, scripts and our notes.
 
     python gamecode.py find ram                 everything under this word: our names, functions for Lua, classes, texts, scripts, our documents
+                                                (what only libraries hold is counted and not shown; --all shows it)
     python gamecode.py show 0x7AB5B0            a function on one page: who calls it, what it uses, readable pseudo-C (--raw: as Ghidra wrote it, --all: without a limit of lines)
     python gamecode.py show ram                 an object: its functions and fields. Also an address of data, a table for Lua, a name printed by any of these commands
     python gamecode.py uses ram+0x34            who reads (r) and writes (w) a field of an object; +0x58 +0x5C: functions that use all of these offsets, of any object
@@ -23,6 +24,8 @@ import others, pseudo
 from paths import EXE, REBASE, ROOT
 
 FOLDER = Path(os.environ.get("DSF_INDEX") or Path.home() / "ghidra/index"); DB = FOLDER / "dsf.db"; FREE = 0xC2875A; NAMES = Path(os.environ.get("DSF_NAMES") or HERE / "names.txt"); LUA = FOLDER / "lua.db"; GUESSES = HERE / "guesses.txt"
+# Other people's libraries in the program, seen in our own database (2026-12-31): the classes of Quazal, Os, MmDk and mg lie between the first two addresses, the functions of the C library, Wwise (CAk...) and what the compiler makes for exceptions from the last one on
+LIBRARIES = ((0x5E91C0, 0x609F70, "Lua"), (0x920000, 0xBA0000, "the network, OpenSSL and the menu library"), (0xC28000, 0xDC9000, "the C library, Wwise, exceptions"))
 PARAMETERS = 0x2960  # where the parameters p0-p607 begin in the specification of a car
 TABLES = """
 CREATE TABLE info(k TEXT PRIMARY KEY, v TEXT);
@@ -340,6 +343,7 @@ class Names:
 
 
 def many(rows, limit, more="more"): return rows[:limit] + ([f"... {len(rows) - limit} {more}"] if len(rows) > limit else [])
+def library(a): return next((n for lo, hi, n in LIBRARIES if lo <= a < hi), None)
 def wordly(q):
     """A word inside names in the way people write them: ram fits ramTime and AllowRam, not parameter; from 5 letters on it fits anywhere"""
     q = re.escape(q); return re.compile(q if len(q) > 4 else rf"(?<![A-Za-z]){q}(?![a-z])|(?<![A-Z]){q.capitalize()}(?![a-z])|(?<![A-Za-z]){q.upper()}(?![A-Z])|(?<=[a-z]){q.upper()}(?![A-Z])", re.I if len(q) > 4 else 0)
@@ -616,7 +620,7 @@ class Code:
 
     def grep(self, pattern, inside=None, limit=60):
         """A pattern in the pseudo-C: in the readable form of the functions of one object, or in the raw form of all"""
-        want = re.compile(pattern); out = []
+        want = re.compile(pattern); out, last = [], []  # last: what libraries hold
         if inside:
             i = self.thing(inside)
             if not i: raise ValueError(f"no object is called {inside!r}")
@@ -624,14 +628,19 @@ class Code:
             for f, text in self.ask("SELECT a, code FROM function WHERE object IN (%s) AND code IS NOT NULL ORDER BY a" % ",".join("?" * len(ids)), *ids): out += [f"{self.function(f)}: {l.strip()[:200]}" for l in pseudo.Page(text, View(self, f)).tidy() if want.search(l)]
         else:
             for f, text in self.db.execute("SELECT a, code FROM function WHERE code IS NOT NULL ORDER BY a"):
-                if want.search(text): out += [f"{self.function(f)}: {l.strip()[:200]}" for l in text.split("\n") if want.search(l)]
-        return "\n".join(many(out, limit, "lines")) or "Nothing."
+                if want.search(text): (last if library(f) else out).extend(f"{self.function(f)}: {l.strip()[:200]}" for l in text.split("\n") if want.search(l))
+        return "\n".join(many(out + last, limit, "lines")) or "Nothing."
 
-    def find(self, *words):
-        """Everything under a word"""
+    def find(self, *words, libraries=False):
+        """Everything under a word. What only other people's libraries hold is counted and not shown"""
         want = [wordly(w) for w in words]; fits = lambda s: all(w.search(s) for w in want); like = "%" + words[0].replace("_", r"\_") + "%"; out = []
         def part(title, rows, limit):
             if rows: out.append(f"{title} ({len(rows)}):"); out.extend("  " + r for r in many(rows, limit))
+        def own(rows, functions):
+            """Without the rows whose functions all lie in libraries"""
+            kept = rows if libraries else [r for r in rows if not (f := functions(r)) or not all(map(library, f))]; hidden[0] += len(rows) - len(kept); return kept
+        hidden = [0]; users = lambda a: [f for (f,) in self.ask("SELECT DISTINCT f FROM use WHERE a = ?", a)] + [f for (w,) in self.ask("SELECT a FROM word WHERE v = ?", a) for (f,) in self.ask("SELECT DISTINCT f FROM use WHERE a = ?", w)]
+        def methods(i): f = [f for (f,) in self.ask("SELECT f FROM slot WHERE object = ?", i)]; return f if sum(library(x) is None for x in f) * 2 >= len(f) else [x for x in f if library(x)]  # small functions that do nothing are shared by all classes
         part("ours", [f"{a:#x} {n}" + (f" - {self.n.note[a]}" if a in self.n.note else "") for a, n in self.n.address.items() if fits(n + " " + self.n.note.get(a, ""))] + [f"object {o} ({i})" for o, i in self.n.object.items() if fits(o)] + [f"field {o}+{at:#x} {n}" for (o, at), (n, note) in self.n.field.items() if note is not None and fits(n + " " + note)], 25)
         part("guesses of small agents (guesses.txt), one in five is wrong", [f"{a:#x} {n} - {s}" for a, (n, s) in self.n.guess.items() if a not in self.n.address and fits(f"{n} {s}")], 10)
         tables = defaultdict(list)
@@ -639,9 +648,9 @@ class Code:
             if fits(f"{o} {n}"): tables[t, o].append(f"{n} {f:#x}")
         part("functions for Lua", [f"{t:#x} {o or 'no name'}: " + ", ".join(many(r, 14)) for (t, o), r in tables.items()], 14)
         if self.lua: part("the running game's Lua, as it was written down last (lua.txt beside the database)", [f"{p} {k} {s[:110]}" for p, k, s in self.lua.execute("SELECT path, kind, said FROM value WHERE path LIKE ? ESCAPE '\\' OR said LIKE ? ESCAPE '\\' ORDER BY LENGTH(path), path", (like, like)) if fits(f"{p} {s}")], 20)
-        part("objects", [f"{self.object(i)}" + (f" 0x{i}" if re.fullmatch('[0-9a-f]+', i) else "") + (f" - Lua: {h}" if h else "") for i, n, h in self.ask("SELECT id, name, hint FROM object WHERE name LIKE ? OR hint LIKE ?", like, like) if fits(f"{n} {h}")], 14)
-        part("texts in the program", [f'{a:#x} "{s[:100]}": ' + (", ".join(self.holders(a, 3)) or "-") for a, s in self.ask("SELECT a, s FROM text WHERE s LIKE ? ESCAPE '\\' ORDER BY LENGTH(s)", like) if fits(s)], 22)
-        part("library functions (names from Ghidra, some of them wrong)", [f"{a:#x} {n}" for a, n in self.ask("SELECT a, name FROM function WHERE sure = 1 AND name LIKE ? ESCAPE '\\'", like) if fits(n)], 8)
+        part("objects", [f"{self.object(i)}" + (f" 0x{i}" if re.fullmatch('[0-9a-f]+', i) else "") + (f" - Lua: {h}" if h else "") for i, n, h in own([r for r in self.ask("SELECT id, name, hint FROM object WHERE name LIKE ? OR hint LIKE ?", like, like) if fits(f"{r[1]} {r[2]}")], lambda r: methods(r[0]))], 14)
+        part("texts in the program", [f'{a:#x} "{s[:100]}": ' + (", ".join(self.holders(a, 3)) or "-") for a, s in own([r for r in self.ask("SELECT a, s FROM text WHERE s LIKE ? ESCAPE '\\' ORDER BY LENGTH(s)", like) if fits(r[1])], lambda r: users(r[0]))], 22)
+        part("library functions (names from Ghidra, some of them wrong)", [f"{a:#x} {n}" for a, n in own(self.ask("SELECT a, name FROM function WHERE sure = 1 AND name LIKE ? ESCAPE '\\'", like), lambda r: [r[0]]) if fits(n)], 8)
         rows = []
         for path, package, s in self.ask("SELECT path, package, s FROM script WHERE s LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\'", like, like):
             lines = [(n, l) for n, l in enumerate(s.split("\n"), 1) if fits(l)]
@@ -649,6 +658,7 @@ class Code:
         part("scripts, in rebase/missions/out/lua", [r for _, r in sorted(rows)], 14)
         part("our documents", [f"{p}:{n}: {l.strip()[:170]}" for p, n, l in self.documents() if p.endswith(".md") and fits(l)], 14)
         if self.said: part("what others wrote (others.py: their findings, not checked by us)", [others.short(r, size=240) for r in self.said.words(fits, words[0])], 14)
+        if hidden[0]: out.append(f"{hidden[0]} more only in other people's libraries (--all, libraries=true)")
         return "\n".join(out) or "Nothing."
 
 
@@ -715,7 +725,7 @@ def main(a):
     if a == ["lua"]: import live as l, luamap; print(luamap.write(l.running())); return
     if len(a) < 2: sys.exit(__doc__)
     c = Code(); what, rest = a[0], a[1:]
-    print({"find": lambda: c.find(*rest), "show": lambda: "\n\n".join(c.show(x, "--raw" in flags, "--all" in flags) for x in rest), "uses": lambda: c.uses(*rest), "path": lambda: c.path(*rest), "grep": lambda: c.grep(rest[0], inside), "live": lambda: live(*rest)}.get(what, lambda: sys.exit(__doc__))())
+    print({"find": lambda: c.find(*rest, libraries="--all" in flags), "show": lambda: "\n\n".join(c.show(x, "--raw" in flags, "--all" in flags) for x in rest), "uses": lambda: c.uses(*rest), "path": lambda: c.path(*rest), "grep": lambda: c.grep(rest[0], inside), "live": lambda: live(*rest)}.get(what, lambda: sys.exit(__doc__))())
 
 
 if __name__ == "__main__":

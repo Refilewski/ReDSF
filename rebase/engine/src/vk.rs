@@ -1,5 +1,5 @@
 //! Written by vk.py from the official Vulkan headers (Khronos Group, Apache-2.0 OR MIT). Do not edit.
-#![allow(non_snake_case, non_camel_case_types, clippy::too_many_arguments, clippy::missing_safety_doc, clippy::upper_case_acronyms)]
+#![allow(non_snake_case, non_camel_case_types, clippy::too_many_arguments, clippy::missing_safety_doc, clippy::upper_case_acronyms, clippy::not_unsafe_ptr_arg_deref)] // the last one: every call of Vulkan takes pointers, and the callers in this program answer for them
 use std::ffi::{c_char, c_void, CStr};
 
 pub const VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR: i32 = 1;

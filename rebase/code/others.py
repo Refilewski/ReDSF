@@ -16,7 +16,7 @@ from pathlib import Path
 FILE = Path(os.environ.get("DSF_INDEX") or Path.home() / "ghidra/index") / "others.db"; BASE, END = 0x401000, 0x2277000
 ADDRESS = re.compile(r"(?<![0-9A-Za-z])(?:(?:thunk_)?(?:FUN|DAT|LAB|PTR|LUT|sub|loc|dword|off|flt)_(?:0x)?|0x)?(?:00(?=[4-9A-Fa-f][0-9A-Fa-f]{5}(?![0-9A-Za-z]))|0(?=[12][0-9A-Fa-f]{6}(?![0-9A-Za-z])))?([4-9A-Fa-f][0-9A-Fa-f]{5}|[12][0-9A-Fa-f]{6})(?![0-9A-Za-z])")
 MODULE = re.compile(r"\bexe\"?\s*\+\s*(?:0x)?([0-9A-Fa-f]{5,7})(?![0-9A-Za-z])", re.I)
-WRITTEN, SOURCES, SKIP = {".md", ".txt", ".tsv"}, {".cpp", ".c", ".h", ".hpp", ".inl", ".py", ".lua", ".cs", ".ini"}, {".git", "node_modules", "third_party", "src_dependency", "dependency", "safetyhook", "lua-5.1.2", "obj", "bin"}
+LISTS, WRITTEN, SOURCES, SKIP = {".jsonl"}, {".md", ".txt", ".tsv"}, {".cpp", ".c", ".h", ".hpp", ".inl", ".py", ".lua", ".cs", ".ini"}, {".git", "node_modules", "third_party", "src_dependency", "dependency", "safetyhook", "lua-5.1.2", "obj", "bin", "crossmatch"}  # crossmatch: DriverSFDecomp's list of the X360 version, which we do not use
 TESTS = {"tests", "Tests"}  # kept whole and not searched: they repeat what the documents say
 ABROAD = re.compile(r"/(fh\d|forza|roster|plates|paint|batch|web-builder|car-packages)", re.I)  # of driversf-forza: about Forza and about making files for it
 
@@ -41,6 +41,17 @@ def paragraphs(s):
         if not now: at = n
         now.append(l)
     close(); return [(n, h, t) for n, h, t in out if not re.fullmatch(r"[|\s:-]+", t)]
+
+
+def records(s):
+    """The same of a list with one thing in each line (.jsonl) and its address in `va`: name, what it is, notes"""
+    import json; out = []
+    for n, l in enumerate(s.splitlines(), 1):
+        try: d = json.loads(l)
+        except ValueError: continue
+        if not isinstance(d, dict) or not isinstance(d.get("va"), str) or not d.get("name"): continue
+        name = f"{d['struct_name']} +{d.get('offset', '?')} {d['name']}: {d.get('type', '')}" if d.get("struct_name") else d["name"]; out.append((n, str(d.get("subsystem") or d.get("kind") or ""), " ".join(filter(None, (f"{d['va']} {name}.", *(str(d[k]) for k in ("signature", "notes") if d.get(k)), f"[{d['status']}]" if d.get("status") else "")))[:900]))
+    return out
 
 
 def source_lines(s):
@@ -72,6 +83,7 @@ def add(name, licence, folder, words=False, file=FILE):
         sub[:] = [d for d in sub if d not in SKIP]
         for f in sorted(files):
             p = Path(at, f); kind = p.suffix.lower()
+            if kind in LISTS and not words: rows += [(p.relative_to(top).as_posix(), *r) for r in records(p.read_text("utf-8", "replace"))]; whole.append((name, p.relative_to(top).as_posix(), zlib.compress(p.read_bytes(), 9))); continue
             if p.stat().st_size >= 4_000_000 or b"\0" in (raw := p.read_bytes())[:9000] or raw in seen: continue  # not a text, or the same once more (two versions of a mod)
             seen.add(raw); whole.append((name, p.relative_to(top).as_posix(), zlib.compress(raw, 9)))
             if kind in WRITTEN | SOURCES and not TESTS & set(p.relative_to(top).parts): s = raw.decode("utf-8", "replace"); rows += [(p.relative_to(top).as_posix(), *r) for r in (paragraphs(s) if kind in WRITTEN else blocks(s) if words else source_lines(s))]

@@ -128,6 +128,8 @@ def tests():
         Test("lua", "readable scripts", "missions", [py, "luaread.py", "--check"], r"the same bytecode \d+ \(99\.9 %\), not decompiled [01]\s*\Z", data=scripts),
         Test("code", "database, live, MCP", "code", [py, "check.py"], r"^OK\s*\Z"),
         Test("code", "recorder", "code", [py, "check_record.py"], r"^OK\s*\Z", data=[EXE]),
+        Test("code", "functions without the game", "code", [py, "check_alone.py"], r"^OK\s*\Z", data=[EXE]),
+        Test("code", "backwards in time", "code", [py, "check_travel.py"], r"^OK\s*\Z", data=[EXE]),
         Test("code", "names with proof", "code", [py, "proof.py", "check"], r"^read \d+, seen \d+, tested [1-9]\d*\s*\Z"), Test("code", "tape", "code", [py, "check_tape.py"], r"^OK"), Test("code", "proof", "code", [py, "check_proof.py"], r"^proof tests passed"), Test("code", "who writes", "code", [py, "check_fieldwatch.py"], r"Wrong writer rejected"),
         Test("rust", "distances", "compare", [py, "distances.py"], r"^[1-9]\d*/\d+ plays measured, 0 worse, 0 changed, 0 errors$", data=maps + [HERE / "compare/out/both", HERE / "compare/distances.json"]),
         rust("leap", str(RAMP), "-2498.5", "38", "62", good=r"^[1-9]\d* starts, on the average", data=[RAMP, *maps]),

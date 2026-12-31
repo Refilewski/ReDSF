@@ -93,7 +93,7 @@ for n in used:
     elif not n.startswith("vk"): want.append(n)
 while want: emit(want.pop())
 out.sort()
-(HERE / "src/vk.rs").write_text("//! Written by vk.py from the official Vulkan headers (Khronos Group, Apache-2.0 OR MIT). Do not edit.\n#![allow(non_snake_case, non_camel_case_types, clippy::too_many_arguments, clippy::missing_safety_doc, clippy::upper_case_acronyms)]\nuse std::ffi::{c_char, c_void, CStr};\n\n" + "\n".join(x for _, x in out) + """
+(HERE / "src/vk.rs").write_text("//! Written by vk.py from the official Vulkan headers (Khronos Group, Apache-2.0 OR MIT). Do not edit.\n#![allow(non_snake_case, non_camel_case_types, clippy::too_many_arguments, clippy::missing_safety_doc, clippy::upper_case_acronyms, clippy::not_unsafe_ptr_arg_deref)] // the last one: every call of Vulkan takes pointers, and the callers in this program answer for them\nuse std::ffi::{c_char, c_void, CStr};\n\n" + "\n".join(x for _, x in out) + """
 
 macro_rules! table { ($t:ident: $($n:ident($($a:ident: $k:ty),*) $(-> $r:ty)?;)*) => {
     pub struct $t { $($n: unsafe extern "system" fn($($k),*) $(-> $r)?),* }

@@ -1,6 +1,6 @@
 # Done: what of the real game is in the engine
 
-Everything of Driver: San Francisco (PC, 1.04) that `rebase/engine` already does, and how it is known. What is missing: `TODO.md`, part 1. How each thing works: the document in the last column.
+Everything of Driver: San Francisco (PC, 1.04) that `rebase/engine` already does, and how it is known. What is missing: `TODO.md`. How each thing works: the document in the last column.
 
 **How it is known**
 
@@ -9,7 +9,7 @@ Everything of Driver: San Francisco (PC, 1.04) that `rebase/engine` already does
 - **files**: read from the game's files or scripts, so it is the game's own data
 - **ours**: written by us in the place of something of the game that is not known or not read yet
 
-After every finished point: a line here, the point out of `TODO.md`.
+After every finished point: a line here, the point out of its file in `tasks/`.
 
 ## City and picture
 
@@ -143,6 +143,22 @@ After every finished point: a line here, the point out of `TODO.md`.
 | One script played in the original and in ours, differences printed (`both.py`): situations put back, times of sounds, sirens, police and Shift, faster clock, start in 28 s instead of 46 s. Traffic does not repeat | tools, measured 2026-12-29 | `compare.md`, "One script in both" |
 | Recorders of the running game (functions, Lua calls, who writes a field), a state with proof for names, one table of distances, a flat plate 1000 m above the city in both | tools, tried in the running game 2026-12-30 | `code.md`, "Recording calls"; `compare.md` |
 
+## Releases and other finished things
+
+- **Bug: the program crashed when switched to night** (GitHub issue 5, Radeon RX 6800S): the reporter wrote on 2026-12-30 that it works in 0.1.4 and 0.1.5. So the guard of 0.1.4 (a shader read data ahead) was enough. The issue was closed on 2026-12-30
+- **Release 0.1.6** published on 2026-12-30 as the latest, all four systems, from 6182c03 (run 52767021789; Windows x64 built here): people, blows, ramps, Shift, "Beyond the original". Not tried on Linux, ARM64 or an NVIDIA card. Not announced in `#announcements`
+- **Release 0.1.5** published on 2026-12-29 as the latest, all four systems (run 52618064364 from bd6740a; Windows x64 built here from the commit after it, which only changes the build script and documents): horn and sirens, hints, glass, people, props and films in cutscenes, scripts of mods. `rust shift` still fails, `kerb` is still worse than its saved numbers
+- **Release 0.1.4** published on 2026-12-29 as the latest, from ce81a0e, all four systems (run 52554117850): updater, guard against the crash at night (not proven), film engine. `rust shift` still fails, named in the notes. The shaders are no longer compiled on a Mac but on Windows with the Vulkan SDK (the user). The README has players first, developers below (the user). Not announced in `#announcements`
+- **Release 0.1.3** published on 2026-12-29 as the latest, from 49c8509, all four systems (run 52489872222): pull request 4 written anew, cars of mods, repair for GeForce (not proven). `rust shift` still fails, named in the notes. Not announced in `#announcements`
+- **Release 0.1.2 r1** published on 2026-12-28 as the latest, from 6c5f6f5, all four systems (run 52395658433), notes with what does not work, `rust shift` failing named in them. Not announced in `#announcements`
+- **Two posts for Reddit** (the user, 2026-12-29), done by the user; the drafts left the repository on 2026-12-31 and are in the git history
+- **A film with the new things, recorded, cut and put on YouTube** (the user, 2026-12-28): `ReDSF-news-2.mp4` (71 s, plan `rebase/film/plans/news.py`), text in `engine/films/ReDSF-news-youtube.txt`. Done by the user (said on 2026-12-29); the link is not written down here. The songs of the films after it: `film.md`
+- **Tidying of 2026-12-31**: short rules, small skills, the plan as a list with a file for each task, Clippy without errors, scripts of mods no longer overflow the stack in a debug build (`auto-dispatch` of wasmi), `dev.py` on Linux, unused parts of `rebase/lib/worldlod` gone (`check_data.py 1`: the same before and after, 0 different)
+- **Faster builds, 2026-12-31**: a changed line of the engine is built in 9 s instead of 29 (`incremental`, not in programs that are given away), and `cargo check` finds mistakes in 1.3 s. Same results in all 21 scripts of `try.py`. What else was looked up: `tasks/project.md`, "Faster work"
+- **Functions of the original without the original, 2026-12-31**: `alone.py` calls code of `Driver.exe` in a program of ours: 4748 of 4748 recorded answers of `contact.solve` to the last bit, with a copy of the game's memory also `car.step` and both contact functions (`code.md`)
+- **Which script does it, 2026-12-31**: `first_lines` shows the lines of the game's Lua that an event starts; `find` and `first_calls` leave out other people's libraries; xob0t's names and notes are searched with ours (`code.md`)
+- **Every draw of the original as a list and as a picture, 2026-12-31**: `draws.py` with apitrace (`compare.md`). Time Travel Debugging tells which instruction wrote a value: `travel.py` (`code.md`)
+
 ## How close
 
 Measured on 2026-12-28 against the running game (`../rebase/compare/measured.json`, traps and details in `compare.md`):
@@ -160,3 +176,13 @@ Measured on 2026-12-28 against the running game (`../rebase/compare/measured.jso
 | Engine, 12 112 recorded beats | within 0.2 % in 99 of 100 |
 | Turning of the car, the same recordings | 0.2 to 0.5 °/s (median), 90 of 100 within 2.7 °/s |
 | 24 drives with the same keys, 3 cars | 0.6 m on the way (median), 1.5 m at the end (median), at most 9.9 m |
+
+Editorial work only: engine camera and render directions (64 samples, 270-degree shutter) added to the 30-second TikTok shot list (weather replaces the garage and car showcase) in film.md. No new gameplay measurements or recording.
+
+Switch Sides was edited and exported through dsf-resolve. Verified 1140 frames at 60 fps, 1080 x 1920, 19 seconds. See film.md.
+
+Long Way Home screenplay and keyframes prepared. The seven intervals total 40 seconds. Rendered 24 scenery screenshots at 3840 x 2160 and 2160 x 3840. No full movie export.
+
+Six additional 4K driving shots verified. All 30 images have full-resolution PNG and JPEG copies.
+
+Long Way Home exported 2026-12-30 (ChatGPT began, Claude ended), rejected by the user, not published: seven shots, 2400 frames at 60 fps, 1080 x 1920, no black, frozen or silent place, -13.5 LUFS, peak -1.9 dB. See film.md.

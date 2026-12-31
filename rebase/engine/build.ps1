@@ -23,6 +23,7 @@ if (-not (Test-Path $res) -or (Get-Item $res).LastWriteTime -lt ((Get-Item $ico,
         & $rc.FullName /nologo /fo $res $of; if ($LASTEXITCODE) { throw "The icon: rc.exe, code $LASTEXITCODE" }
     } else { Write-Warning "No rc.exe from the Windows SDK: the program will have no icon" }
 }
+if ($Arm -or $Public) { $env:CARGO_INCREMENTAL = "0" }  # to give away: the fastest program, not the fastest build (.cargo\config.toml)
 Push-Location $PSScriptRoot   # .cargo\config.toml works only from this folder
 if ($Arm) {
     # The library of Rust wants dbghelp.lib, which some Windows SDKs lack for ARM64: made here from the names in the one for x64

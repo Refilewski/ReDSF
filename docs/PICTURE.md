@@ -1,7 +1,7 @@
 # How our picture is made
 
 Styles, light, edges, frame generation, moods. The order of a frame and the names of the files: `engine.md`, "Build and code". The longer plan: `GRAPHICS.md`.
-After every change: `python ../compare/shots.py` (Original and Console must stay at 0.0000), and the skill `driver-sf`, "The engine's picture".
+After every change: `python ../compare/shots.py` (Original and Console must stay at 0.0000), and the skill `redsf-picture`.
 
 ## Modern
 

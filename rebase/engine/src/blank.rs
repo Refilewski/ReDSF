@@ -59,6 +59,8 @@ extern "system" fn map(_: u64, h: u64, _: u64, _: u64, _: u32, out: *mut *mut c_
 }
 
 /// Stands for vkGetInstanceProcAddr and vkGetDeviceProcAddr
+// SAFETY: only called like those two, with a name that ends in a zero (vk.rs, gpu.rs)
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "system" fn get(_: u64, name: *const c_char) -> *const c_void {
     macro_rules! f { ($f:expr) => { $f as *const c_void } }
     match unsafe { CStr::from_ptr(name) }.to_bytes() {

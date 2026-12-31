@@ -66,9 +66,17 @@ try:
     check("first calls: each function is told once, and a new command shows its own", n == len(names) > 60 and names["lua_pcall"] in usual and not again and names["luaH_next"] in new and not new & usual, f"{len(usual)}, then {len(again)}, then {[k for k, a in names.items() if a in new]} of {n}")
     if gamecode.DB.exists():  # the same through the tool of dsf-code, with every function of the game
         import live
-        attach, bridge.attach = bridge.attach, lambda *_: ""; print(live.first_calls()[:60]); lua("return 2+3"); time.sleep(.5); live.first_calls(); lua("return 2+3"); none = live.first_calls(); lua("return string.rep('ab', 3)"); new = live.first_calls()
+        attach, bridge.attach = bridge.attach, lambda *_: ""; print(live.first_calls(libraries=True)[:60]); lua("return 2+3"); time.sleep(.5); live.first_calls(); lua("return 2+3"); none = live.first_calls(); lua("return string.rep('ab', 3)"); new = live.first_calls()
         live.first_calls(again=True); lua("return 2+3"); quiet = live.first_calls(); lua("return string.rep('ab', 3)"); back = live.first_calls(); bridge.attach = attach
         check("first calls: the code behind a new command among all functions", [".rep" in x for x in (none, new, quiet, back)] == [False, True, False, True], f"{new}\n--{none}\n--{quiet}\n--{back}")
+    def lines(): return [l.split(" ", 3) for l in ask(bridge.LINES).decode().splitlines()]
+    def mine(rows, first): return [int(a) for a, f, _, n in rows if int(f) == first and "bridge" in n]
+    e = fails(lines); check("lines of the scripts: nothing is followed yet", "nothing waits" in e, e)
+    lua("function chosen(x)\n  if x then\n    return 1\n  end\n  return 2\nend\nold = coroutine.create(function()\n  coroutine.yield()\n  local late = 1\n  coroutine.yield()\n  local after = 2\nend) coroutine.resume(old)")
+    ask(bridge.LINES, b"start"); lua("chosen(false)"); one = lines(); lua("chosen(false)"); same = lines(); lua("chosen(true)"); two = lines(); lua("coroutine.resume(old)"); deep = lines()
+    check("lines of the scripts: each once, a new branch shows itself, also in a coroutine that is older", (mine(one, 1), mine(same, 1), mine(two, 1), mine(deep, 7)) == ([2, 5], [], [3], [9, 10]), "" if mine(deep, 7) == [9, 10] else (one, same, two, deep))
+    ask(bridge.LINES, b"".join(struct.pack("<2I", int(s), int(a)) for a, _, s, _ in two)); lua("chosen(false)"); quiet = mine(lines(), 1); lua("chosen(true)"); back = mine(lines(), 1); ask(bridge.LINES, b"end"); lua("chosen(true) coroutine.resume(old)")
+    check("lines of the scripts: told again when asked, and nothing is left at the end", quiet == [] and back == [3] and "nothing waits" in fails(lines) and lua("return tostring(debug.gethook())") == "nil", (quiet, back))
     if gamecode.DB.exists():  # everything that Lua holds, read from outside
         import live, luamap
         lua("""thing = {speed = 12.5, name = 'Challenger', on = true, wheels = {10, 20, 30}, [7] = 'seven', ['two words'] = 2}; thing.self = thing; thing.place = vec.vector(1.5, -2, 3, 1); setmetatable(thing, {__index = {base = 1}})

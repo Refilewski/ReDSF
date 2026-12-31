@@ -105,3 +105,33 @@ A jump is the straight distance from the take-off, begins only when the car stan
 **Activities:** three seconds of countdown. In checkpoints and smash the reward is a meter that runs down and is filled by gates or things broken; empty means lost, too much damage too, and what is left of it is the pay. The others pay by chapter. They pay every time, not only the first.
 **After a cutscene:** back in the car, the traffic ahead is cleared and the car cannot be damaged for a moment.
 **Open:** the exact geometry of jumps and the unit of the speed when jumping off a car lie in the program below the scripts; the 30 for chapter signs and the 600 steps were not measured.
+
+## How well the scripts are read back (2026-12-28)
+
+Astra's questions about `luaread.py`, checked by Claude on all 1598 scripts and 10 006 functions:
+
+| Question | Answer |
+|---|---|
+| Several versions of one script | Confirmed: 92 paths in more than one package, 13 of them differ, always in the instructions and not only in names or lines. Among them the two first missions, whose copies in `ScriptsTutorials` are other versions than in `ScriptsChapter1` |
+| Does the search hide the second version? | It did. `luaread.py` now shows every version that differs, and `--check` names the package |
+| Does the failed function still compile? | Yes, as an empty one: `logic/raceactivitylogic.lua`, line 197 (101 instructions become 1), because the list of instructions is written as remarks. It is counted as a difference, so nothing was hidden |
+| The other nine differences | Two have the same instructions or a different order of constants only (`mfeedback.lua`, `tutorial_mission_02_ram.lua`: nothing wrong in the text), the rest are branches the reader does not rebuild (`or`/`and` before a jump, code after a jump). List below |
+| Do equal instructions hide other differences? | No: parameters, `...`, upvalues and the nesting agree in every function, and all constants bit by bit |
+| Scripts without names and lines | The list of instructions stopped with an error; repaired. The game has no such script |
+| Which version does the game load when two packages are active? | **Not checked**: needs a mission started in the game |
+| Why does mission 2 stop at `targetstyles.lua:1001`? | Answered on 2026-12-30: the scripts were never told the height of Shift (above) |
+
+The functions that differ after compiling again (`python missions/luaread.py --check`):
+
+| Script | Function start |
+| --- | ---: |
+| `hud/tutorialmission01boosthud.lua` | 19 |
+| `logic/collateraldamagelogic.lua` | 536 |
+| `gamelogic/activechallenges/system/mfeedback.lua` | 336 |
+| `gamelogic/challengesystem/system/spawnsupport.lua` | 53 |
+| `gamelogic/phasemanager/system/phasemanagercore.lua` | 185 |
+| `gamelogic/player/localplayer/camerasupport.lua` | 23 |
+| `visuals/camera/cameras/intelligentcamera/icaminterface.lua` | 235 |
+| `logic/raceactivitylogic.lua` | 197 |
+| `logic/tankeronfireactivitylogic.lua` | 462 |
+| `tutorial_mission_02_ram.lua` | 0 |

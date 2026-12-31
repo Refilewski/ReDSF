@@ -3,6 +3,8 @@
 Physics, damage, the ram, traffic, things that fall over, sounds, weather on the car. How the game does it: `physics.md`, its code: `code.md`.
 After a change in `vehicle.rs`: `check game`. All tests: `python ../test.py rust`.
 
+**Contents** (read the chapter you need, not the file): [Physics](#physics) · [Damage](#damage) · [Boost and state of the car](#boost-and-state-of-the-car-2026-12-27-not-judged-yet) · [Traffic and people](#traffic-and-people-2026-12-27-not-judged-by-the-user-yet) · [Police](#police-written-2026-12-28-not-judged-by-the-user-yet) · [Shift](#shift-written-2026-12-28-not-judged-by-the-user-yet) · [Things that fall over](#things-that-fall-over-2026-12-27-not-judged-by-the-user-yet) · [Tokens, garages, money, the map](#tokens-garages-money-the-map-written-2026-12-28-not-judged-by-the-user-yet) · [Sound and music](#sound-and-music-2026-12-27-not-heard-by-the-user-yet) · [Weather on the car, blizzard, fog](#weather-on-the-car-blizzard-fog-the-users-wish-2026-12-27-not-judged-yet) · [Beyond the original](#beyond-the-original-2026-12-30) · [Read in the program, not built yet](#read-in-the-program-not-built-yet-2026-12-29) · [Roads the traffic keeps ready, and lanes](#roads-the-traffic-keeps-ready-and-lanes-2026-12-28)
+
 ## Physics
 
 The game is the reference. **After every change in `vehicle.rs` run `check game`** (1 s): it plays three recordings beat by beat with the whole state from the game, then stretches of 1.5 s, and checks the road under the wheels. Limits are in `LIMITS`. `check hits` checks hits against walls.
@@ -92,6 +94,12 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 - **They keep apart** (2026-12-30): a new one gets a free place, comes in at the edge of what is filled (0x56ED20), and gives way or waits below 0.6 m. The game asks nobody when it places people (0x56B4C0) and lets two walk through each other now and then; its number for a place is the next point.
 - **How many there are** (2026-12-30, `check crowd`): density x area of the pavement x 0.063 (0x55E960). The density stands in `Driver.exe` (0xF07B30, 32 x 32 squares of 512 m, in ninths, blended between them; read from the player's own file). The area counts the pieces of pavement within 110 m of a point 82.5 m ahead of the camera (0x55E2B0, 0x56C2D0). At 11 places the area is the game's to 1 m² and the number within 2 at nine (33 to 205 people, before that the same everywhere); where no pavement is near the game keeps 4, ours none. The slider "People" is a share of that number: 100 % is the original. People walk round crossings on the game's own links.
 - Nobody can be run over, as in the game: people jump aside.
+- **How people give way in the game** (read in the program 2026-12-30, not built in ours yet; which axis is the side was concluded from the code). Every 50 ms (measured) each person is held against boxes round each car (0x56A4A0 makes them, 0x57C660 goes through them).
+  - Up to 3 m/s (0x57B1E0, 0x57AAC0): the car's box and 0.75 m more. Whoever is within 0.5 m of the car is moved aside by at most 0.3 m a step, looks at the car and walks round its corners.
+  - Above 3 m/s (0x57B8A0) three boxes along the way of the car: 0.1 s, 0.5 s and 1.25 s of driving ahead, 0.75, 0.75 and 1.25 m wider than the car on each side. In the longest he notices the car, in the middle one he jumps (one of eight `Avoid_*`, 0x577380). The correction is sideways again: at most 0.4 m a step, during the jump 0.1, 0.3 or, inside the car itself, 0.9 m. Never ahead of the car.
+  - Measured on one pavement: 14 encounters at 9 m/s, 2 at 2 m/s, 1 at 23 m/s: nobody inside the car, nobody carried along; the fastest went 3.3 to 5.1 m/s at 9 m/s (6.5 once at 2 m/s).
+- **How the game tops people up** (0x55E960, 0x56BB10): a clock runs down in steps of 1/30 at 20 calls a second, measured 1.5 s; then all that are missing come in, at most one for each open end of pavement. Number = min(multiplier x density, 1) x area x 0.063.
+- **Reading the game's people**: manager = [[0xFE7228] + 0x2A8], count at +0x758 (16 bits); group = manager + 0xDE5A0 + 0x20C0; table at +0x5C, 0x14 bytes a person (x, z, direction x, z); area +0x10118. Switching people off and on six times adds nobody (count 123, wanted 123): off only hides them. The number of a standing car still goes from 122 to 180, because the camera turns and the middle lies ahead of it.
 - **Walls** (2026-12-28; not measured in the running game yet): nobody goes through a wall, a house or over an edge (`touch`, `free`, `glide` in `people.rs`). Whoever has a wall behind him jumps to the other side while there is time, otherwise he runs along the wall. To another pavement he goes only where the line is free. Before: 31 497 of 1 014 408 moments inside something, now 0 (`check roads`).
 - **Jumping aside** is one of the game's eight animations for it (`Avoid_N` to `Avoid_NW`), the one that fits the way out, with its own way over the ground; it goes up to 1.9 times as fast when the car is near. Afterwards six of ten scold the driver (`post_avoid_react`; how many is ours).
 - **They shout** when they have to flee from the player: the event of each person (`FORMATS.md`), at most three at once, the nearest ones. What in the program starts a shout was not found, so the moment is ours, after the memory of the author of pull request 3.
@@ -308,3 +316,29 @@ Read by GPT after xob0t's DriverSFDecomp in our own database; marked (2) where C
 - **Sound of the city**: going from one place to another takes 0.05 s, in Shift 1/120 s (0x54D2A0). Shift sets the RTPC `MOOD` (0xBA7B60B8) to 1 and posts 0x697CDF74 (0x54BBB0). A cutscene remembers the three loudnesses at its start and gives them back at its end (0x825320, 0x825A70); nothing was found that silences the city in it, which does not prove that nothing does.
 - **Force feedback**: `ForceFeedback.ini` (0x505660) has 28 settings for each of 9 kinds of wheel, in two groups switched apart, 0 to 21 and 22 to 25. How they become a force is not known.
 - **Wind**: a car without a sound of its own for it gets a common one (0x5535C0).
+
+## Roads the traffic keeps ready, and lanes (2026-12-28)
+
+Found by Astra with Ghidra, **checked by Claude** in the code, on the city file and in the memory of the running game. The names stand in `../rebase/code/names.txt`. The layout of lanes: `FORMATS.md`, "How a lane leads on".
+
+| Question | Answer |
+|---|---|
+| Counts on the file (1695 roads, 4511 segments, 8014 edges, 4199 direct links, 3815 crossings) | all confirmed, to the last one; every way over a crossing also leads to a road that is joined to that end |
+| Why do the crossing flags stand at different places? | The game rewrites the records while loading: bits 0 and 1 of the file's byte +0x13 are the word +0x0E in memory, for all 3815 records. +0x10 gets a number worked out by the game (its meaning was not looked up) |
+| Which direction is bit zero? | 0 along the road, 1 against it |
+| Are roads removed before others are added? | Yes: first a pass that only removes, then the cursors go back and a pass adds. Normally one step a call; a forced update may do a million, so both passes end in one call |
+| Can the two lists hold the same roads in another order? | No, both are sorted by the same key. In the game: 46 roads, the same and sorted in both |
+| The flag of `0x774030` | One way or divided, as Astra thought: 6 of 46 active directions had it. It stands at +0x27F4 of the direction and goes to `traffic.replan` |
+| Are the links between lanes mutual? | Yes, 194 of 194 in the running game. **But they are not neighbours side by side:** +0x768 is the lane before, +0x76C the lane after, on other roads. The names were changed to `linkRoadsEndToEnd` and `unlinkRoadsEndToEnd` |
+| Which Lua functions reset the traffic? | On and off, `ResetTrafficSystem`, both of the model override, a change of settings, and stopped or abandoned when the state changes. `clearStoppedTrafficLaneTrackExclusions` does not |
+| The other list of lanes (`0x772240`) | Filled by `0x76EFC0` and emptied by `0x76F220`, at most 144 lanes, each with the lanes before and after it. Who uses it is known only by its class (`C_e347a0`), so these two names keep their question mark |
+
+Of use for the engine: its own traffic chooses ways by the ends of roads; with these links a car would take the lane the makers meant.
+
+### On the file san_franciscoAI.fchunk
+
+Read AIRT / NONR / AIEX using the directory pairs in `FORMATS.md`. These counts refer to the local file.
+
+- **Which direction is bit zero?** In all 1,695 roads, bytes +0x22 and +0x23 match the counts of lane types 1 and 2 respectively in every segment (4,511 segments). The 58 roads with unequal counts distinguish the two orders. The existing lane descriptions identify 1 as along the road and 2 as against. The direction selectors are therefore 0 along and 1 against. Check `0x7723A0` and `0x907030`.
+- **Can an edge belong to more than one direction?** For direction 0 or 1, read the first edge index at road +0x0C or +0x0E and the count at +0x22 or +0x23. The ranges cover each of the 8,014 entries in table 0x88 exactly once (4,036 along, 3,978 against). Every edge's parent at +4 matches the owning road.
+- **Where does a lane lead?** For each edge the pair (byte +0x10 masked with 0x7F, byte +0x11) is either (1,0) for 4,199 direct links or (0,1) for 3,815 crossing links. In table 0x90 the low 15 bits select the destination edge and the high bit agrees with its direction in all 4,199 cases. In table 0x98 the source and destination indices are at +0x14 and +0x16. The source matches the referring edge in all 3,815 cases. Every destination is consistent with the appropriate road-end connection in table 0xC0 or 0xC8.

@@ -88,7 +88,7 @@ In the menu besides: how a change comes (at once, slowly, along a slanted line) 
 
 ## DaVinci Resolve
 
-**How to make a film, step by step, the tools, the taste of the user, what to do when it breaks: the skill `davinci-resolve`** (`../.claude/skills/davinci-resolve/SKILL.md`). Here is only what was made and found out.
+**How to make a film, step by step, the tools, the taste of the user, what to do when it breaks: the skills `film` and `davinci-resolve`** (`../.claude/skills/`). Here is only what was made and found out.
 
 **Songs of the next films, in this order** (the user, 2026-12-28; all are in the game's files, `song.py` lists them): 1. ~~Dr. John, "(Everybody Wanna Get Rich) Rite Away"~~ (used 2026-12-29); 2. Maps, "Let Go Of The Fear"; 3. Narco, "Worth It"; 4. The Dirtbombs, "Chains Of Love"; 5. The Heavy, "Big Bad Wolf"; 6. The Heavy, "How You Like Me Now"; 7. Heavy Trash, "Good Man"; 8. The Herbaliser, "On Your Knees". Cross out what is used.
 
@@ -121,3 +121,86 @@ The user's own projects are never changed: `cut` saves the open one and goes ove
 Checked: `check_mcp.py`; the editor through `--remote` (`key`, `film`, `menu film`, and `rows`, `row TEXT`, `row > TEXT` for a row of the menu, `people` first): cars and people added, moved, cued, taken out, undone, a drive made for a second car, scene 11 opened with one person more; keep, open, change hour and weather, cut, own point, undo, record, leave; `open NAME` with a film whose drive is missing: made in 10 s, then the film opens by itself; the two sample films by eye and for jumps between pictures (only at cuts). **Not checked: the editor by hand in the real window, there also films with people whose drives are missing (`--remote` loads no people).**
 
 Next: the user's verdict.
+
+## TikTok: one chase in 30 seconds
+
+Maximum 30 seconds including titles. Portrait 1080 x 1920 at 60 fps, 1800 frames. English captions, licensed beat, no radio music. Match separate takes by direction and speed. Storyboard only.
+
+| Seconds | Picture and sound | Caption |
+|---|---|---|
+| 00-02 | Open mid-jump off a ramp truck. Land on the beat with police lights behind. | Remember Driver: San Francisco? |
+| 02-06 | Wipe across the same bridge turn in Original, Console and Modern with RT. Keep daylight fixed for comparison. | ReDSF / New fan engine / Original > Console > Modern |
+| 06-09 | Hold the same skyline view as daylight turns to night, rain, lightning and snow. | Day / Night / Weather |
+| 09-13 | Boost through traffic, slide past pedestrians, collect a token. Keep HUD and chase lights visible. | 130 film tokens |
+| 13-16 | Charge ram, hit a car, replay glass and a falling lamp post in slow motion. Drop the beat on impact. | RAM |
+| 16-22 | Unbroken Shift rise, target card, dive into another moving car. Hear the wind and new engine. | SHIFT / Now drive it. |
+| 22-26 | Two seconds each for Beyond the original and a replay editor orbit. | Optional mods / Replay editor |
+| 26-30 | Approach the ramp truck. Show ReDSF over gameplay, hold both lines, end one frame before the opening jump. | Free roam / No missions yet / Requires your own PC 1.04 copy |
+
+No garages, car selection, vehicle counts or car showcases. Vehicles appear only in gameplay. Keep captions clear of the HUD. If the Shift take needs more time, shorten the menu shot. Leave detailed settings and unfinished cutscenes for separate clips. Close ReDSF before opening Resolve.
+
+### Engine direction for the 30-second cut
+
+Build the shots in ReDSF. Use Resolve only for assembly, titles and audio mix. Deliver 1080 x 1920 at 60 fps. For cinematic shots use quality=film, fps 60, samples 64, shutter 270, blend 1. For gameplay use fps 240, samples 1, blend 4 for 60 fps output. Test fast edges at full size before the full render. Use sharp single samples for legible menu and HUD overlays if needed. Frame ranges below include both endpoints.
+
+| Frames | Engine direction |
+|---|---|
+| 0-119 | Continue the closing rail shot through the jump. Cut on touchdown to a low body mount (hub) for the suspension kick. Carry the siren across the seam. |
+| 120-359 | Repeat one take with identical crane motion. Render Original vs Console and Console vs Modern as two moving 18-degree splits. Join on full-frame Console, matching camera time. |
+| 360-539 | Use cam=free with keyed position and FOV for a gentle skyline push. Fade the hour alone to move the sun, then cut on lightning from rain to snow. |
+| 540-779 | Use --play for HUD and token pickup. Match the slide to a roadside rail pass from the saved drive. Cue a patrol actor to cross behind and briefly track it with on= in the cinematic insert. |
+| 780-959 | Keep live ram charge audio. Time the replay speed curve 1,0.25,1 around contact. Pull focus from the foreground to the hit (stop=2.8), add a short roll on impact. Check actual glass breakage before locking the edit. |
+| 960-1319 | Stay in --play for the entire Shift including targeting, dive and sound. No simulated zoom. Select a nearby target to fit six seconds. |
+| 1320-1559 | Capture the actual Mods page for 120 frames, then cut from the editor preview to the same full-screen orbit around the crash with hold=1 and changing distance for a dolly zoom. |
+| 1560-1799 | Begin one continuous rail shot with slide=-3,3 and ease=1. Render through the airborne opening in one pass. Split that clip at takeoff and put its tail at frame zero. Keep titles clear of the seam. |
+
+Check the last 30 frames followed by the first 30 twice for duplicate frames, exposure jumps and audio clicks. Confirm 1800 frames, no garage or selection footage, and readable Shift UI. Camera positions, timing and render quality still need a footage test.
+
+## Switch Sides (2026-12-30)
+
+The user wanted new footage instead of repeating the showcase above. A night patrol in rain, Shift into traffic, then a scripted two-car pursuit. No garage or vehicle catalogue. The chase is cued for the film, not an automatic consequence of Shift.
+
+Local Resolve project ReDSF Switch Sides, timeline Night pursuit. The local MCP client in engine/films/t30/mcp_cut.py assembled seven cuts on V1, four alpha captions on V2 and sound.wav on A2. Keep the linked files in t30. Gameplay uses 240 fps with blend 4. The wet and run inserts use 64 samples, shutter 270 at 60 fps. Original beat from pulse.py. The engine is closed before Resolve. The comparison server was already down when checked.
+
+Resolve export engine/films/ReDSF-Switch-Sides.mp4, H.264 and AAC, 19 seconds, 1140 frames, 1080 x 1920 at 60 fps. Resolve declined the requested bitrate and wrote 71.3 Mbps video. Measured -13.9 LUFS and -2.7 dB true peak. Not published.
+
+## Long Way Home
+
+The user wants a scenic 40-second film with fresh framing. No em dashes, slogans between shots, vehicle selection or garage. Separate sports car photos are for Discord only. Local camera script in engine/films/LongWayHome.film, with 24 stills checked. The earlier drives supply traffic and road motion. Golden hour in Modern, dry, 1080 x 1920, 60 fps, 64 samples, shutter 270. Do not start Resolve until the engine closes.
+
+| Seconds | Picture | Sound and edit |
+|---|---|---|
+| 0 to 4 | Golden Gate reflected in water. Put Driver: San Francisco above What you missed at 100 mph from 0.25 to 3.60. Alternative line The side you never saw. | Water. Bring in tyres one second early. Match red reflection to the road stripe. |
+| 4 to 9 | Rise over a sunlit bend as a blue car passes. | Clean guitar enters with the passing car. |
+| 9 to 14 | Descend towards the overpass under the clouds. | Add bass. Match the overpass across the cut. |
+| 14 to 19 | The sky disappears from the bonnet in shadow, then returns. | Drop guitar under the span. Keep the engine echo. |
+| 19 to 24 | Glide above the roofs against the light. | Distant streets. Cut from a tower edge to red steel. |
+| 24 to 30 | Low road view between bridge cables. | Tyres and wind. Last chord at 29.7. |
+| 30 to 40 | Reveal the bridge from the bay. Small ReDSF mark from 33 to 35.5. Tilt down from 35.8 to 39.6. | Let water carry across the loop. Match camera and take time at the seam. |
+
+Local screenshots in engine/films/GoldenHour under PNG and Discord. The landscape shots use wider framing, including an extra harbour view. Keep the files local. Nothing posted.
+
+GoldenHour/Cars in each output set contains Murcielago SV, Skyline R33, Sport Quattro S1, Gallardo, GT-R and R8. All six 3840 x 2160. Largest of all 30 JPEGs is 2.43 MB. Stills only, not part of the edit.
+
+### Long Way Home: the finished film (2026-12-30)
+
+**All films and recordings in `engine/films` (198 videos, 14 GB, also 0.1.3, Switch Sides, scene66) went to the Recycle Bin on 2026-12-30 at the user's word.** Drives, `.film`, `.play`, scripts, music and the stills of GoldenHour stayed. The Resolve projects have lost their footage.
+
+ChatGPT recorded the shots and wrote the first scripts, Claude did the rest. Files in `engine/films`: `ReDSF-Long-Way-Home.mp4` (59 Mbit/s), `-upload` (72 MB, for TikTok), `-small` (720 x 1280). Resolve project ReDSF Long Way Home, timeline Golden hour gold; keep `home40`, the project links to it. Python scripts there: `shots` (records what is missing), `gold_titles`, `mix`, `edit_gold cut` and `draw:NAME`.
+
+- Captions in the letters of our logo: DRIVER SAN FRANCISCO, WHAT YOU MISSED, AT 100 MPH; the mark ReDSF at 33 s. The first try in Arial (`Open`, `Mark`, `titles`) is not used.
+- Sound: the engine's own sound of each shot, bay and guitar made by ChatGPT's sound tool (not from the game; its terms of use not read). The guitar rests under the span, comes back on the cut at 19 s, last chord on the cut at 24 s. One limiter over all three stems.
+- Shot 6 had a flickering grid on the dark road at the lower edge for 2 s: smoothed there with a soft mask (`Gate-Clean.mov`), not repaired in the engine.
+- The end runs into the beginning: last and first picture nearly the same.
+- Judged by contact sheets, single pictures and measurements, not by listening. **Rejected by the user the same day ("ogólnie kiepski film").** Not published, do not go on with it. Claude's own reading of why: four seconds of water at the start, seven slow shots, no drift, Shift, chase or blow, a generated guitar and not the funk of the game. A next film was offered (15 to 20 s, action from the first picture, a song from the queue); the user: not now.
+
+## The chase for TikTok (in progress, 2026-12-30)
+
+ChatGPT (Codex) does the work, Claude directs and checks: the user's wish. Everything lies in `engine/films/ChaseTikTok` (only on the disk), the plan is `rebase/film/plans/chase.py`.
+
+- **Stands:** `draft2.mp4`, 50 s, 1080 x 1920, few samples: crows, a man gets into the Challenger (new film cue `enter` in `cast.rs`, ours, not the game's), police through the whole chase, four kinds of weather, the jump off the ramp truck in slow motion, bridge. Claude saw a picture a second, not the motion or the sound. The user has not judged draft2.
+- **The user about the first draft:** the police vanish, strange cuts, he does not get into the car, no animation, ugly; about 50 s, try harder.
+- **Next:** draft3 after `ChaseTikTok/brief/brief5.md` (closer camera at the door, night, first second, cameras, end; the 19 moods of the original as a scene, a wish of the user). Then Claude checks, then the final film after `stage2-notes.md` there: 64 samples, shutter 270, motion blending, Resolve with the user's own effects.
+- **Broken off:** the last command, `chase.py try3`, did not finish. Look first at the end of `chase.py` and at `_work/three`: something may be there twice or half.
+- **Go on**, from the main folder: `codex exec -c sandbox_mode='"workspace-write"' -c model_reasoning_effort=medium resume SESSION - < rebase/engine/films/ChaseTikTok/brief/brief5.md`, SESSION from `brief/session.txt`. ChatGPT has the MCP `dsf-resolve` since 2026-12-30, not tried yet.
+- Song: Maps, "Let Go Of The Fear"; cross it out in the list when the film is finished.

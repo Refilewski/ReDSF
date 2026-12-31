@@ -61,7 +61,7 @@ traffic game+0x758
 0x77AA50 traffic.addCar ; gives nothing when 500 exist
 0x775F10 traffic.carrierPlace ; (time, length of the lane, out): where on its lane a carrier is, read between marks of time. Cars hang on carriers
 
-# The roads that the traffic keeps ready, and how lanes lead on. Found by Astra with Ghidra, checked in the code, on the file and in the running game (2026-12-28): ghidra-traffic-review.md
+# The roads that the traffic keeps ready, and how lanes lead on. Found by Astra with Ghidra, checked in the code, on the file and in the running game (2026-12-28): WORLD.md
 0x771690 traffic.encodeRoadKey ; twice the road index plus direction, 0 along the road and 1 against
 0x771740 traffic.decodeRoadKey ; road pointer from the upper bits, direction from bit zero
 0x7716C0 traffic.roadKeyLess ; compares the two unsigned keys for the wanted list
@@ -965,4 +965,11 @@ skill game+0x6ec
 0x56DCA0 pedestrian.roadPieces ; one for a curve, 1 m outside of the edge
 0x56E1A0 pedestrian.linkPieces ; round a crossing, a Bezier in 8 parts
 0x56D680 math.bezier
+0x56A4A0 pedestrian.carBoxes ; boxes round a car, 0xF4 bytes each: 3 along its way above 3 m/s
+0x57C660 pedestrian.step ; one person against all cars, every 50 ms
+0x57B8A0 pedestrian.fastCar ; above 3 m/s
+0x57B1E0 pedestrian.slowCar ; up to 3 m/s
+0x57A3D0 pedestrian.pushAside ; out of a box, only sideways, at most so many metres a step
+0x577380 pedestrian.chooseAvoid ; which of the eight jumps
+0x56BB10 pedestrian.topUp ; at most one for each open end
 0x56ED20 pedestrian.border ; which end of a piece of way lies at the edge of what is active: there new ones come in

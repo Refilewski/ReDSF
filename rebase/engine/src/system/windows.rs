@@ -36,6 +36,8 @@ pub(super) fn wine() -> bool { unsafe { let m = GetModuleHandleW(wide("ntdll.dll
 pub fn quiet(c: &mut Command) -> &mut Command { c.creation_flags(0x0800_0000) }
 /// A handle of this program that a program started by it can use, with these rights and no more
 pub fn myself(rights: u32) -> usize { unsafe { let mut h = null_mut(); let me = GetCurrentProcess(); DuplicateHandle(me, me, me, &mut h, rights, 1, 0); h as usize } }
+// SAFETY: Windows only looks the handle up and never reads what it points to; a wrong one is refused
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn close(handle: *mut c_void) { unsafe { CloseHandle(handle); } }
 /// Ends the program here and now, without tidying up
 pub fn end(code: u32) -> ! { unsafe { TerminateProcess(GetCurrentProcess(), code); } std::process::abort() }

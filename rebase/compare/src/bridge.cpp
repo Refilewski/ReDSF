@@ -9,6 +9,7 @@
 //   7. The cameras of the car: where to look put in (as a stick), the camera and the car written down after each step (1/120 s).
 //   8. The beginning: without the film of Ubisoft, and the legal screen only as long as the game still loads.
 //   9. The clock and chance: a fixed piece of game time for each picture (faster or slower than real time), every random number from one seed.
+//  11. Which lines of the game's scripts run for the first time (code/live.py).
 //  10. A scene: Lua at given steps of the game's clock (1/120 s), and a record of what happens: sounds, sirens, values.
 // Message: u32 kind, u32 length, content. Answer: u32 state (0 = good), u32 length, content.
 #define WIN32_LEAN_AND_MEAN
@@ -65,11 +66,27 @@ void serveLua(lua_State* L) {
   luaTop(L, top);
   luaJob_.finish(!bad, r);
 }
+// ---- 11. Which lines of the scripts run: Lua's own hook for each line, as debug.sethook sets it. Every line is told once ----
+// lua_State: +0x10 what all share, +0x14 the call now (+4 where its function is), +0x36 for what the hook is called (4 = lines), +0x38 +0x3C counters, +0x40 the hook. Shared: +0x1C all objects, in a list. A function: +0x10 its code; that: +0x20 its file, +0x3C its first line. A text: +8 its sum, +16 its letters
+struct Line { uint32_t file, line; bool operator==(const Line& o) const { return file == o.file && line == o.line; } }; struct LineSum { size_t operator()(const Line& l) const { return l.file ^ l.line * 0x9E3779B1u; } };
+std::unordered_map<Line, bool, LineSum> ran_; std::string lines_; Line quick_[1 << 14]; volatile LONG lining_, forget_; CRITICAL_SECTION lineLock_;   // lining_: 0 off, 1 the hook still has to be set, 2 on
+void __cdecl eachLine(lua_State* L, int32_t* told) {
+  auto s = (uint32_t*)L; if (!lining_) { *((uint8_t*)L + 0x36) = 0; s[0x40 / 4] = 0; return; }   // the end: each coroutine takes its hook away by itself
+  if (told[0] != 2) return;
+  uint32_t code = *(uint32_t*)(**(uint32_t**)(s[0x14 / 4] + 4) + 0x10), file = *(uint32_t*)(code + 0x20); Line l{*(uint32_t*)(file + 8), (uint32_t)told[5]};
+  if (forget_) { memset(quick_, 0, sizeof quick_); forget_ = 0; }
+  Line& q = quick_[LineSum()(l) >> 7 & (std::size(quick_) - 1)]; if (q == l) return; q = l;
+  EnterCriticalSection(&lineLock_); if (ran_.emplace(l, true).second && lines_.size() < 4u << 20) { char b[40]; lines_.append(b, snprintf(b, sizeof b, "%u %u %u ", l.line, *(uint32_t*)(code + 0x3C), l.file)).append((char*)file + 16).push_back('\n'); } LeaveCriticalSection(&lineLock_);
+}
+void hookLines(lua_State* L) {                                // in the thread of the game's Lua: this state and every coroutine; a new one takes the hook from the one that makes it
+  auto set = [](uint32_t s) { if (*(uint32_t*)(s + 0x40) && *(uint32_t*)(s + 0x40) != (uint32_t)eachLine) return; *(uint32_t*)(s + 0x38) = *(uint32_t*)(s + 0x3C) = 0; *(uint32_t*)(s + 0x40) = (uint32_t)eachLine; *(uint8_t*)(s + 0x36) = 4; };
+  set((uint32_t)L); for (uint32_t o = *(uint32_t*)(((uint32_t*)L)[4] + 0x1C); o; o = *(uint32_t*)o) if (*(uint8_t*)(o + 4) == 8) set(o);
+}
 void sceneLua(lua_State* L);
 int __cdecl hookPcall(lua_State* L, int args, int results, int handler) {
   static int depth; static DWORD thread;
   bool mine = L == gameL && (!depth || thread == GetCurrentThreadId());
-  if (mine) { thread = GetCurrentThreadId(); depth++; }
+  if (mine) { thread = GetCurrentThreadId(); if (!depth++ && lining_ == 1 && InterlockedCompareExchange(&lining_, 2, 1) == 1) hookLines(L); }
   int bad = luaPcall(L, args, results, handler);
   if (mine && !--depth) { luaCalls_++; luaThread_ = thread; sceneLua(L); if (luaJob_.take()) serveLua(L); }
   return bad;
@@ -650,8 +667,16 @@ bool serve(uint32_t kind, std::string& in, std::string& out) {
     EnterCriticalSection(&lock_); record_.clear(); LeaveCriticalSection(&lock_); cues_ = std::move(all); watch_lua_ = look; every_ = every ? every : 4; scene_ = 1; return true;
   }
   if (kind == 17) { uint32_t from = 0; if (in.size() == 4) memcpy(&from, in.data(), 4); EnterCriticalSection(&lock_); if (from < record_.size()) out = record_.substr(from); LeaveCriticalSection(&lock_); return true; }   // the record from this byte on: lines "step what ..."
+  if (kind == 18) {                                                  // the lines of the scripts: "start"; "end"; empty = those that ran for the first time since the last question, each as "line, first line of the function, sum of the file name, file"; pairs of u32 sum, line = these are told again when they run
+    if (in == "start") { EnterCriticalSection(&lineLock_); ran_.clear(); lines_.clear(); LeaveCriticalSection(&lineLock_); forget_ = 1; lining_ = 1; return true; }
+    if (in == "end") { lining_ = 0; return true; }
+    if (!lining_) { out = "nothing waits"; return false; }
+    EnterCriticalSection(&lineLock_);
+    if (in.empty()) out.swap(lines_); else { for (size_t i = 0; i + 8 <= in.size(); i += 8) ran_.erase(*(Line*)&in[i]); forget_ = 1; }
+    LeaveCriticalSection(&lineLock_); return true;
+  }
   if (kind == 7) {                                                   // a new version of the bridge waits: give the game its code back and close the pipe. This library stays in memory, because a thread of the game may be in it right now
-    at_ = flyAt_ = gazeAt_ = -1; scene_ = 0; piece_ = 0; seed_ = 0; views(false); gone_ = true; WaitForSingleObject(watch_, 2000); undo();
+    at_ = flyAt_ = gazeAt_ = -1; scene_ = 0; lining_ = 0; piece_ = 0; seed_ = 0; views(false); gone_ = true; WaitForSingleObject(watch_, 2000); undo();
     if (IDirect3DDevice9* d = gameDevice) { listen(d, false); unslot(*(void***)d, 17, (void*)hookPresent, (void*)present_); }
     return true;
   }
@@ -688,7 +713,7 @@ DWORD WINAPI run(void*) {
 }
 BOOL WINAPI DllMain(HMODULE m, DWORD why, void*) {
   if (why == DLL_PROCESS_ATTACH) {
-    DisableThreadLibraryCalls(m); InitializeCriticalSection(&lock_); InitializeCriticalSection(&chance_);
+    DisableThreadLibraryCalls(m); InitializeCriticalSection(&lock_); InitializeCriticalSection(&chance_); InitializeCriticalSection(&lineLock_);
     if (HANDLE h = CreateThread(0, 0, run, 0, 0, 0)) CloseHandle(h);
   }
   return TRUE;

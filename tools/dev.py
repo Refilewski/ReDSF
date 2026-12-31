@@ -26,7 +26,11 @@ def ago(t):
 # --- state
 
 def processes():
-    out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace").stdout; return {l.split('","')[0].strip('"').lower() for l in out.splitlines()}
+    """Names of what runs, small letters, with .exe on every system"""
+    def lines(*a): return subprocess.run(a, capture_output=True, text=True, errors="replace").stdout.splitlines()
+    try: names = {l.split('","')[0].strip('"') for l in lines("tasklist", "/fo", "csv", "/nh")} if os.name == "nt" else {Path(l.strip()).name for l in lines("ps", "-A", "-o", "comm=")}
+    except FileNotFoundError: return set()  # a system without ps
+    return {n.lower().removesuffix(".exe") + ".exe" for n in names}
 
 
 def stale():

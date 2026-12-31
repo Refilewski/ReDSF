@@ -13,8 +13,8 @@ def number(what):
     if a is None: raise ValueError(f"no function is called {what!r}")
     return a
 
-@server.tool("Everything under a word: our names in Driver.exe, functions for Lua, classes, texts of the program with who uses them, the game's scripts, our documents.", words=text("one word or more, all must fit"))
-def find(words): return gamecode.code().find(*words.split())
+@server.tool("Everything under a word: our names in Driver.exe, functions for Lua, classes, texts of the program with who uses them, the game's scripts, our documents.", words=text("one word or more, all must fit"), libraries={**BOOLEAN, "description": "also what only other people's libraries hold (network, menus, C library)"})
+def find(words, libraries=False): return gamecode.code().find(*words.split(), libraries=libraries)
 
 @server.tool("One page about a thing in Driver.exe. A function: who calls it, readable pseudo-C. An object: its functions and fields. Data: who reads and writes it.", what=text(WHAT + ", an object (vehicle, ram), or game: the map of all parts of the program"), raw={**BOOLEAN, "description": "pseudo-C as Ghidra wrote it"}, whole={**BOOLEAN, "description": "without the limit of 170 lines"})
 def show(what, raw=False, whole=False): return gamecode.code().show(what, raw, whole)
@@ -41,8 +41,13 @@ def live(place, seconds=0, changes=False, size=None):
 def writers(place, seconds=4, size=4, reads=False): return running.writers(place, seconds, size, reads)
 
 @server.tool("Finds the code behind an event in the running game: functions that have run for the first time since the last question. First question: starts it. Second, after some usual driving: the usual ones are put aside. Then the user does the thing and the third answer is its code. Puts one byte into each function until its first call.",
-             _read=False, again={**BOOLEAN, "description": "the functions of the last answer wait again: do they run only when it happens?"}, end={**BOOLEAN, "description": "give the game its own code back"})
-def first_calls(again=False, end=False): return running.first_calls(again, end)
+             _read=False, again={**BOOLEAN, "description": "the functions of the last answer wait again: do they run only when it happens?"}, end={**BOOLEAN, "description": "give the game its own code back"},
+             libraries={**BOOLEAN, "description": "at the first question: also functions of the network and of the menu library"})
+def first_calls(again=False, end=False, libraries=False): return running.first_calls(again, end, libraries)
+
+@server.tool("Finds the scripts behind an event in the running game: lines of the game's Lua that have run for the first time since the last question, by file and function. Asked in the same way as first_calls: start, the usual driving, the thing, the answer. The first look for missions, abilities, menus and activities; first_calls for the program itself.",
+             _read=False, again={**BOOLEAN, "description": "the lines of the last answer are told again: do they run only when it happens?"}, end={**BOOLEAN, "description": "stop following"})
+def first_lines(again=False, end=False): return running.first_lines(again, end)
 
 @server.tool("Writes down everything that the running game's Lua holds, under the makers' own names: tables, values, hidden variables of functions, functions with their addresses in Driver.exe, objects behind Lua's values. Only reads the memory. Afterwards find and show know it. Once after the game has reached the city is enough.")
 def lua_map(): return luamap.write(running.running())
