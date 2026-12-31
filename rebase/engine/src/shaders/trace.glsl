@@ -34,9 +34,9 @@ Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
   h.t=rayQueryGetIntersectionTEXT(q,true); h.P=P+d*h.t; Piece p=Pieces(f.pieces).p[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)]; Draw r=p.draws.d[rayQueryGetIntersectionGeometryIndexEXT(q,true)];
   uvec3 c=corners(p,r,rayQueryGetIntersectionPrimitiveIndexEXT(q,true)); vec2 b=rayQueryGetIntersectionBarycentricsEXT(q,true); vec3 w=vec3(1.-b.x-b.y,b); bool front=rayQueryGetIntersectionFrontFaceEXT(q,true);
   if(p.car!=0){
-    CarMaterial m=CarMaterials(f.carMaterials).m[r.material+p.car-1u]; Words v=p.verts; vec3 n=vec3(0.); vec2 T=vec2(0.); float ao=0.; vec3 H=vec3(0.);
-    for(int k=0;k<3;k++){ uint i=c[k]*9; n+=w[k]*vec3(uintBitsToFloat(v.w[i+3]),uintBitsToFloat(v.w[i+4]),uintBitsToFloat(v.w[i+5])); T+=w[k]*unpackHalf2x16(v.w[i+6]); uint q=v.w[i+8]; ao+=w[k]*float(q&255u)/255.; H+=w[k]*vec3(unpackHalf2x16(v.w[i+7]),float(q>>16)/65535.); }
-    h.n=normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true))*n); if(dot(h.n,d)>0.) h.n=-h.n; lod_=log2(max(h.t*cone,1e-4)*.3); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,max(dot(h.n,-d),0.)); scratch(f,m,H,s);
+    CarMaterial m=CarMaterials(f.carMaterials).m[r.material+p.car-1u]; Words v=p.verts; vec3 n=vec3(0.); vec2 T=vec2(0.); float ao=0.; vec4 H=vec4(0.);
+    for(int k=0;k<3;k++){ uint i=c[k]*9; n+=w[k]*vec3(uintBitsToFloat(v.w[i+3]),uintBitsToFloat(v.w[i+4]),uintBitsToFloat(v.w[i+5])); T+=w[k]*unpackHalf2x16(v.w[i+6]); uint q=v.w[i+8]; ao+=w[k]*float(q&255u)/255.; H+=w[k]*vec4(unpackHalf2x16(v.w[i+7]),float(q>>16&255u)/255.,float(q>>24)/255.); }
+    h.n=normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true))*n); if(dot(h.n,d)>0.) h.n=-h.n; lod_=log2(max(h.t*cone,1e-4)*.3); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,max(dot(h.n,-d),0.)); scratch(f,m,H,t.r,s);
     Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+(PLAIN?max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.):sunny(h.P,h.n))*SUN*shade(f,h.P); vec3 no; h.light+=lamps(f,h.P,h.n,-d,1.,no); return h;
   }
   Material m=Materials(f.materials).m[r.material]; bool leaf=(m.flags&LEAF)!=0; Vertex A=point(p.verts,c.x,leaf), B=point(p.verts,c.y,leaf), C=point(p.verts,c.z,leaf);

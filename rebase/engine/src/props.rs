@@ -116,7 +116,7 @@ impl Set {
 }
 /// What a thing throws when something of this speed hits it so hard (`level`). A cutscene always hits lightly: it gives the game no force beside the speed (0x588800, 0x58CFE0)
 fn thrown(s: &Spot, vel: V3, hard: u32) -> Vec<Blast> {
-    s.shots.iter().filter(|q| q.level == hard && !(s.wet && q.event == WATER)).map(|q| Blast { event: q.event, at: s.world(q.at), to: norm(sub(s.world(q.to), s.m[3])), go: if q.rides { mulk(vel, 0.5) } else { [0.; 3] } }).collect()
+    s.shots.iter().filter(|q| q.level == hard && !(s.wet && q.event == WATER)).map(|q| Blast::new(q.event, s.world(q.at), norm(sub(s.world(q.to), s.m[3])), if q.rides { mulk(vel, 0.5) } else { [0.; 3] })).collect()
 }
 
 impl Props {

@@ -82,6 +82,8 @@ pub struct Vehicle {
     pub safe: Safe, pub older: Option<Safe>, pub safe_at: f64, pub rescues: u32, /* the speed limiter of this step (0x8BC4D0); the game scales drag and rolling resistance by it too */ limit: f64,
     /// What the car hit in the last step: place and direction of the push, both as seen from the car, and impulse per mass for damage.
     pub blows: Vec<(V3, V3, f64, /* against a car */ bool)>,
+    /// All that touched it in the last step, in the world, for bits and sparks (crash.rs)
+    pub touches: Vec<crate::crash::Touch>,
     /// How much blows of 0.5 m/s and more have changed its speed since the cameras last looked (0x5B5C60); whoever steps the cameras empties it
     pub knock: V3,
     /// The box of the car in collisions, from the game's file
@@ -98,8 +100,10 @@ pub struct Vehicle {
 const HIT_SPIN: f64 = 0.35; const SLOW: f64 = 0.003121;
 // what a blow is made of: friction, bounce, and how much of the way across is taken away (`strike`). Products of the game's table of materials (0xE37550, 32 bytes each): the car's
 // boxes are of material 9 (0.35, 0.01, 0.5), roads and walls 0.84, 0.55, 1. Against a wall (0x894600) and a car (0x8920F0) less at low speed: times speed^2 * SLOW
+/// How much heavier than the lighter one the heavier of two counts at most: `vehiclemanagercore.lua` sets it (0x655C50, +0x82F0); the program alone has 6931.7. Found by Timmy, the user's ChatGPT
+const LEVEL: f64 = 4000.;
 /// In a blow a car is heavier than its mass in the handling data; its turning inertia is not (0x8AE650 gives it to the body)
-const BODY: f64 = 1.7329255;
+pub const BODY: f64 = 1.7329255;
 const AT_GROUND: [f64; 3] = [0.294, 0.0055, 0.75]; const AT_CAR: [f64; 3] = [0.5, 0.001, 1.]; const AT_DECK: [f64; 3] = [0.15, 0.001, 0.5];
 
 /// The law of a blow (0xC05F90; Chatterjee and Ruina, 1998), in any frame. whole: the push that would stop the point altogether; n: the normal; first: the push that would only stop the way
@@ -125,7 +129,7 @@ impl Vehicle {
             pos: [0.; 3], q: [0., 0., 0., 1.], vel: [0.; 3], ang: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.],
             ground_drag: None, steer: 0., stick: 0., keys: 0., pad: 0., pad_was: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, hands: None, direct: false, foot: 0., tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
             gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0., pedal: [0.; 2], hull: d.hull.iter().map(|p| add(*p, com, -1.)).collect(), shell: d.shell.map_or((add(d.min, com, -1.), add(d.max, com, -1.)), |s| (add(s.0, com, -1.), add(s.1, com, -1.))), spun: (-9., 0.), knock: [0.; 3], afloat: 0., rough: 1., want: Input::default(),
-            safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, limit: 1., blows: vec![], boost: 0., blow: 0., worn: 0., lead: false, pace: None,
+            safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, limit: 1., blows: vec![], touches: vec![], boost: 0., blow: 0., worn: 0., lead: false, pace: None,
         };
         v.place(land, [0.; 3], 0.);
         v
@@ -312,7 +316,7 @@ impl Vehicle {
     /// The wheel on the other end of the same axle
     pub fn mate(&self, i: usize) -> Option<usize> {
         let w = &self.wheels[i];
-        self.wheels.iter().enumerate().position(|(j, q)| j != i && q.front == w.front && sign(q.at[0]) != sign(w.at[0]))
+        self.wheels.iter().enumerate().filter(|(j, q)| *j != i && q.front == w.front && sign(q.at[0]) != sign(w.at[0])).min_by(|a, b| (a.1.at[2] - w.at[2]).abs().total_cmp(&(b.1.at[2] - w.at[2]).abs())).map(|m| m.0)
     }
 
     /// Speeds of the driven wheels (0x8C0DF0): each rolls on its own and the differential (p497) shares the excess of the axle.
@@ -682,7 +686,7 @@ impl Vehicle {
 
     /// A blow at a point by the game's own `law`; made: friction, bounce, hold
     fn strike(&mut self, at: V3, n: V3, made: [f64; 3], other: Option<f64>) -> f64 {
-        let r = add(at, self.pos, -1.); let v = self.vel_at(r); let vn = dot(v, n); if vn >= 0. { return 0.; }
+        let r = add(at, self.pos, -1.); let v = self.vel_at(r); let vn = dot(v, n); if vn >= 0. { return 0.; } self.touches.push(crate::crash::Touch { at, n, fast: -vn, slide: add(v, n, -vn), car: other.is_some(), soft: false });
         let give = |d: V3| add(mulk(d, 1. / (self.mass * BODY)), cross(self.inv_inertia(cross(r, d)), r), 1.);
         let k = [give([1., 0., 0.]), give([0., 1., 0.]), give([0., 0., 1.])]; let det = dot(k[0], cross(k[1], k[2])); if det.abs() < 1e-30 { return 0.; }
         let whole = [dot(mulk(v, -1.), cross(k[1], k[2])) / det, dot(k[0], cross(mulk(v, -1.), k[2])) / det, dot(k[0], cross(k[1], mulk(v, -1.))) / det];
@@ -702,7 +706,7 @@ impl Vehicle {
         // 0x89EA90: the full impulse, including friction. Against a car only our share acts.
         let impulse = len(total);
         let speed = other.map_or(impulse / mass, |m| {
-            let m = m * BODY; let divisor = mass.min(mass.min(m) + 6931.7);
+            let m = m * BODY; let divisor = mass.min(mass.min(m) + LEVEL);
             impulse * (m / (m + mass)) / divisor
         });
         if speed >= 0.5 { let own = |v: V3| [dot(v, self.x), dot(v, self.y), dot(v, self.z)]; self.blows.push((add(own(r), self.com, 1.), own(n), speed, other.is_some())); }
@@ -722,7 +726,7 @@ impl Vehicle {
     fn collide(&mut self, land: &dyn Land) {
         let (lo, hi, pos) = (self.lo, self.hi, self.pos); let y = pos[1]; let (floor, roof) = (y + lo[1] + 0.35, y + hi[1]);
         let (l, h) = self.shell; let corners = [[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| self.world([a, 0., b]));
-        let mut hard = 0f64; self.blows.clear();
+        let mut hard = 0f64; self.blows.clear(); self.touches.clear();
         let body = hull(corners.iter().map(|c| [c[0], c[2]]).collect()); let reach = (hi[2] - lo[2]).hypot(hi[0] - lo[0]) / 2. + 0.5;
         for b in land.solids(pos[0], pos[2], reach) {
             if b.hi < floor || b.lo > roof { continue; }
@@ -747,7 +751,7 @@ impl Vehicle {
             // deeper under the top of a box it stands beside it: a barrier must not lift the car onto itself
             if let Some(mut g) = land.ground(q[0], q[2], y + 1.) {
                 if g.n[1] < 0.5 { g.n = [0., 1., 0.]; } // a point just inside the face of a kerb or of a ramp's sheet is nearer to its top: the body is lifted over the edge, not stopped by it (192 touches on the ramp in the game, none of them steep)
-                if g.h > q[1] && g.h - q[1] < if g.kind == -1 || g.kind == crate::traffic::ROUGH { 0.25 } else { 1. } { self.pos[1] += ((g.h - q[1]) * 0.2).min(0.02); let u = land.moves(q[0], q[2], g.h); self.vel = add(self.vel, u, -1.); let w = self.vel_at(add(q, self.pos, -1.)); let how = if g.kind == crate::traffic::ROUGH { [AT_DECK[0] * (dot(w, w) * SLOW).min(1.), AT_DECK[1], AT_DECK[2]] } else { AT_GROUND }; self.strike(q, g.n, how, None); self.vel = add(self.vel, u, 1.); }
+                if g.h > q[1] && g.h - q[1] < if g.kind == -1 || g.kind == crate::traffic::ROUGH { 0.25 } else { 1. } { self.pos[1] += ((g.h - q[1]) * 0.2).min(0.02); let u = land.moves(q[0], q[2], g.h); self.vel = add(self.vel, u, -1.); let w = self.vel_at(add(q, self.pos, -1.)); let how = if g.kind == crate::traffic::ROUGH { [AT_DECK[0] * (dot(w, w) * SLOW).min(1.), AT_DECK[1], AT_DECK[2]] } else { AT_GROUND }; self.strike(q, g.n, how, None); if let Some(t) = self.touches.last_mut().filter(|t| t.at == q) { t.soft = soft(g.kind); } self.vel = add(self.vel, u, 1.); }
             }
         }
         if hard > 0.3 { self.bump = self.time; }
@@ -786,6 +790,20 @@ fn warm(w: &mut Wheel) {
     w.heat = if w.touch && sweep > 5. && w.heat < cap { w.heat + (cap - w.heat) * ((sweep - 5.) * 10.).min(1.) * cap.max(0.25) * TICK } else { w.heat * (1. - 0.01 * ((1. - cap) * 1.5 + 1.)) };
 }
 
+#[cfg(test)] mod as_the_game_pairs { use super::*;
+    struct Flat; impl Land for Flat { fn ground(&self, _: f64, _: f64, _: f64) -> Option<crate::collision::Surface> { Some(crate::collision::Surface { h: 0., n: [0., 1., 0.], kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<crate::collision::Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&crate::collision::Solid> { vec![] } }
+    /// The partner of a wheel stands beside it, also with six wheels (0x8B7C10 has them by number: 0 and 2, 1 and 3, 4 and 5, 6 and 7; whether the game puts the wheels of a file in another order first was not checked). Needs the game
+    #[test] fn wheels_of_an_axle() {
+        let Ok(game) = crate::data::need_game() else { return }; let g = crate::data::garage(&game).unwrap(); let (mut six, mut other) = (0, vec![]);
+        for id in g.list.iter().map(|i| i.id) { let Ok(c) = g.load(id, 0) else { continue }; let v = Vehicle::new(&c.drive, &Flat); let n = v.wheels.len(); if n < 4 { continue; } six += (n > 4) as usize; if (0..n).any(|i| v.mate(i) != Some(if i < 4 { i ^ 2 } else { i ^ 1 })) { other.push((id, n)); } for i in 0..n { let m = v.mate(i).unwrap(); assert!(v.mate(m) == Some(i) && (v.wheels[m].at[2] - v.wheels[i].at[2]).abs() < 0.2, "car {id}, wheels {i} and {m} of {n}"); } }
+        println!("{six} with more than four wheels; {} not numbered like that in the file", other.len()); assert!(six >= 10);
+    }
+    /// The heavier of two counts at most 4000 more than the lighter one (0x89EA90 with the script's number)
+    #[test] fn a_lorry_and_a_small_car() {
+        let Ok(game) = crate::data::need_game() else { return }; let c = crate::data::garage(&game).unwrap().load(62, 0).unwrap(); let hit = |own: f64, other: f64| { let mut v = Vehicle::new(&c.drive, &Flat); v.mass = own / BODY; v.push([0., 0., 1.], [0., 0., -1.], -5., [0., 0., -100000.], Some(other / BODY)); v.blows[0].2 };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} {b}"); near(hit(10000., 1000.), 100000. / 11. / 5000.); near(hit(3000., 3000.), 100000. / 2. / 3000.);
+    }
+}
 #[cfg(test)]
 mod law_of_a_blow {
     use super::*;

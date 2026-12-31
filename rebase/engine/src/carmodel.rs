@@ -40,17 +40,17 @@ fn dents(whole: &[Whole], hubs: &[V3], now: Vec<Part>, before: &[Part], wide: f6
 /// Undamaged points of one draw. bend: empty for wheels
 struct Whole { verts: Vec<f32>, bend: Vec<Bend>, glass: bool }
 impl Whole {
-    fn touches(&self, new: &[Part], old: &[Part]) -> bool { let mut last = NONE; self.bend.iter().any(|b| { if b.panel == last { return false; } last = b.panel; new.get(b.panel as usize).zip(old.get(b.panel as usize)).is_some_and(|(a, b)| (a.low, a.high, a.crack) != (b.low, b.high, b.crack)) }) }
-    /// As the shaders read them: position, normal, uv, uv of the scratches, sky light (8 bits) with the lamp (8) and the damage (16). The maths is the game's own vertex shader's (driversf-forza, research/damage.md)
+    fn touches(&self, new: &[Part], old: &[Part]) -> bool { let mut last = (NONE, NONE); self.bend.iter().any(|b| { let now = (b.panel, b.bulb.0); if now == last { return false; } last = now; [now.0, now.1].iter().any(|p| new.get(*p as usize).zip(old.get(*p as usize)).is_some_and(|(a, b)| a.looks() != b.looks())) }) }
+    /// As the shaders read them: position, normal, uv, uv of the scratches, sky light (8 bits) with the lamp (8, 0 when it is broken), the damage (8) and the scraped paint (8). The maths is the game's own vertex shader's (driversf-forza, research/damage.md)
     fn points(&self, parts: &[Part], wide: f64) -> Vec<u32> {
-        let half = |a: f32, b: f32| to_half(a as f64) as u32 | (to_half(b as f64) as u32) << 16; let part = |x: f32| (x.clamp(0., 1.) * 65535. + 0.5) as u32; let mut out = Vec::with_capacity(self.verts.len());
+        let half = |a: f32, b: f32| to_half(a as f64) as u32 | (to_half(b as f64) as u32) << 16; let part = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u32; let mut out = Vec::with_capacity(self.verts.len());
         for (i, v) in self.verts.chunks_exact(9).enumerate() {
-            let (mut p, mut n, mut hurt, mut lower, mut scratch, mut lamp) = ([v[0], v[1], v[2]], [v[3], v[4], v[5]], 0f32, 0f32, [0f32; 2], 0);
+            let (mut p, mut n, mut hurt, mut bare, mut lower, mut scratch, mut lamp) = ([v[0], v[1], v[2]], [v[3], v[4], v[5]], 0f32, 0f32, 0f32, [0f32; 2], 0);
             if let Some(b) = self.bend.get(i) {
-                (scratch, lamp) = (b.scratch, b.lamp as u32);
-                if let Some(q) = parts.get(b.panel as usize) { if self.glass { lower = q.crack as f32 * 0.25; } hurt = q.at(p[0] as f64 / wide) as f32; if hurt > 0. { p = std::array::from_fn(|k| p[k] + (b.to[k] - p[k]) * hurt); let (a, c) = (b.turn[0] + b.turn[2] * hurt, b.turn[1] + b.turn[3] * hurt); if b.turn != [0.; 4] { n = [a.sin() * c.sin(), a.cos(), a.sin() * c.cos()]; } } }
+                (scratch, lamp) = (b.scratch, b.lamp as u32); if parts.get(b.bulb.0 as usize).is_some_and(|q| q.dark(b.bulb.1 as f64 / wide)) || parts.get(b.part as usize).is_some_and(|q| q.state == crate::damage::state::OFF) { lamp = 0; }
+                if let Some(q) = parts.get(b.panel as usize) { if self.glass { lower = q.crack as f32 * 0.25; } hurt = q.at(p[0] as f64 / wide) as f32; bare = q.bare(p[0] as f64 / wide) as f32; if hurt > 0. { p = std::array::from_fn(|k| p[k] + (b.to[k] - p[k]) * hurt); let (a, c) = (b.turn[0] + b.turn[2] * hurt, b.turn[1] + b.turn[3] * hurt); if b.turn != [0.; 4] { n = [a.sin() * c.sin(), a.cos(), a.sin() * c.cos()]; } } }
             }
-            out.extend(p.map(f32::to_bits)); out.extend(n.map(f32::to_bits)); out.extend([half(v[6], v[7] + lower), half(scratch[0], scratch[1]), (v[8].clamp(0., 1.) * 255. + 0.5) as u32 | lamp << 8 | part(hurt) << 16]);
+            out.extend(p.map(f32::to_bits)); out.extend(n.map(f32::to_bits)); out.extend([half(v[6], v[7] + lower), half(scratch[0], scratch[1]), (v[8].clamp(0., 1.) * 255. + 0.5) as u32 | lamp << 8 | part(hurt) << 16 | part(bare) << 24]);
         }
         out
     }
@@ -91,6 +91,8 @@ fn arch(whole: &[Whole], hub: V3, parts: &[Part], wide: f64) -> V3 {
 }
 
 impl Model {
+    /// Colour of a paint, for the bits that a blow knocks off
+    pub fn colour(&self, paint: usize) -> V3 { self.paints.get(paint).or(self.paints.first()).map_or([0.2; 3], |p| p.c2) }
     /// The headlights (the game's lamps 0x01, 0x0A and 0x1D, driversf-forza research/lights-re.md): how far each is from the middle, their height and how far ahead, as the body is drawn. None: the car has none marked
     pub fn headlights(&self) -> Option<V3> { *self.lamps.get_or_init(|| {
         let (mut n, mut s) = (0., [0.; 3]); for w in self.whole.iter() { for (v, b) in w.verts.chunks_exact(9).zip(&w.bend) { if b.lamp < 192 && matches!(b.lamp & 31, 0x01 | 0x0A | 0x1D) { n += 1.; s = add(s, [v[0].abs() as f64, v[1] as f64, v[2] as f64], 1.); } } }
@@ -149,7 +151,7 @@ impl Model {
     /// Dents the car after a blow: new points for what changed, also for the rays. wide: half its width
     pub fn dent(&mut self, now: &[Part], wide: f64) -> Res<()> {
         let got = match self.next.take() { Some(r) => match r.try_recv() { Ok(d) => d, Err(std::sync::mpsc::TryRecvError::Empty) => { self.next = Some(r); return Ok(()); } Err(_) => return Ok(()) }, None => {
-            if now.iter().zip(&self.shown).all(|(a, b)| (a.low, a.high, a.crack) == (b.low, b.high, b.crack)) { return Ok(()); }
+            if now.iter().zip(&self.shown).all(|(a, b)| a.looks() == b.looks()) { return Ok(()); }
             if LATER.load(std::sync::atomic::Ordering::Relaxed) { let (whole, hubs, now, before) = (self.whole.clone(), self.hubs.clone(), now.to_vec(), self.shown.clone()); let (send, back) = std::sync::mpsc::channel(); crate::jobs::aside(move || { let _ = send.send(dents(&whole, &hubs, now, &before, wide)); }); self.next = Some(back); return Ok(()); }
             dents(&self.whole, &self.hubs, now.to_vec(), &self.shown, wide)
         } };

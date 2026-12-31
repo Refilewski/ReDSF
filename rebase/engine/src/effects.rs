@@ -20,9 +20,9 @@ const SHINES: [u64; 4] = [0x29E114296FA8F800, 0x2972C74521771200, 0x2976A4492A77
     /* m/s², and a push that turns with the blow */ pub pull: V3, pub push: V3, /* N for each m/s */ pub drag: f64, /* how much of the wind of the city, of gusts of its own */ pub wind: [f64; 2], /* the speed it keeps when it bounces; None: it falls through the ground */ pub bounce: Option<f64>, /* no new bits when the eye is further away */ pub seen: f64,
     pub tint: Keys<4>, /* times this, only with `lit` */ pub glow: Keys<1>, pub turn: Keys<1>, pub wide: Keys<1>, pub tall: Keys<1>, pub field: Keys<1>, /* starts at any field */ pub any: bool, /* turns over also when it lies still */ pub restless: bool,
     /* a streak along its way */ pub axial: bool, /* the light of the city falls on it, darker below: how much */ pub lit: bool, pub shade: [f64; 2], /* no hard line where it meets the ground */ pub soft: bool,
-    /* its picture is one of light: counts only for `beyond.rs`, in the game it covers */ pub shines: bool,
+    /* its picture is one of light: counts only for `beyond.rs`, in the game it covers */ pub shines: bool, /* only the trail it leaves is seen (0x514EA0) */ pub trail: bool,
 }
-pub struct Effects { pub all: Vec<Effect>, pub events: HashMap<u32, Vec<usize>>, pub pics: Vec<Dds>, /* what a car loses in a crash: metal, glass of a lamp */ pub car: [usize; 2] }
+pub struct Effects { pub all: Vec<Effect>, pub events: HashMap<u32, Vec<usize>>, pub pics: Vec<Dds> }
 /// Before every name: its key and its length
 const NAME: [u8; 8] = [0x4F, 0x46, 0xA0, 0xD1, 21, 0, 0, 0];
 type Raw<'a> = HashMap<u32, &'a [u8]>;
@@ -46,6 +46,10 @@ fn events(file: &[u8], known: &HashMap<Uid, (String, Raw)>, wanted: &HashSet<u32
 }
 /// EParticleEvent_glassSmash: glass of a car that bursts, number 3 of the list at 0x523E80
 pub const GLASS: u32 = 0x7E3C82A1;
+/// smallCollision (1): bits of a car that hits something; sparks (4): a car that scrapes. See `crash.rs`
+pub const BITS: u32 = 0x8D7EB214; pub const SPARKS: u32 = 0x39D103F5;
+/// lightSmash (23): the glass of a lamp
+pub const LAMP: u32 = 0x72F8CD12;
 /// Columns and rows of the pictures of a material
 fn cut(file: &[u8], material: Uid) -> Res<[u32; 2]> {
     let mut from = 0; while let Some(o) = find(file, &material.to_le_bytes(), from) { from = o + 8; let near = &file[o..file.len().min(o + 0x1000)]; if find(&near[..near.len().min(200)], b"Material Header", 0).is_none() { continue; }
@@ -68,8 +72,8 @@ impl Of<'_> {
 impl Effects {
     /// wanted: the numbers of the events that things of the street have
     pub fn read(file: &[u8], wanted: &HashSet<u32>) -> Res<Effects> {
-        let known = settings(file); let by = |n: &str| known.iter().filter(|k| k.1.0 == n).map(|k| *k.0).min().ok_or_else(|| format!("no effect {n}"));
-        let named = events(file, &known, wanted); let car = [by("Collision_Car_Shrapn")?, by("headlight_glass")?]; let mut uids: Vec<Uid> = named.values().flatten().copied().chain(car).collect(); uids.sort(); uids.dedup();
+        let known = settings(file);
+        let named = events(file, &known, wanted); let mut uids: Vec<Uid> = named.values().flatten().copied().collect(); uids.sort(); uids.dedup();
         let (mut all, mut pics, mut sheets, mut cuts) = (vec![], vec![], HashMap::new(), HashMap::new());
         for u in &uids {
             let (name, raw) = &known[u]; let q = Of(raw); let uid = |key: u32| raw.get(&key).filter(|b| b.len() == 8).map(|b| u64_(b, 0)).ok_or_else(|| format!("{name}: no picture")); let (sheet, stuff) = (uid(0x9F43D599)?, uid(0xD40D63C0)?);
@@ -79,15 +83,20 @@ impl Effects {
                 life: pair(0x0A73172B, 0x7ADABBFE, [4., 0.]), mass: pair(0xA377013F, 0x6083922A, [1., 0.]), size: pair(0x38B47E33, 0x1CA65DBC, [0.1, 0.]), place: q.way(0x4F444454, [0.; 3]), ball: q.on(0xDC1F226B, false).then(|| Ball { at: q.way(0x8A1AE4D3, [0.; 3]), off: q.way(0x9DDF7A45, [0.; 3]), even: q.on(0x510B568E, true) }),
                 out: q.on(0xAE77ECC6, false).then(|| pair(0x2C8802B1, 0xC0A893D0, [0., 0.])), speed: q.keys([0xC9EE6D46, 0x76611667, 0x1393CC9F], 4, 0.), pull: q.way(0x22295116, [0., -9.8, 0.]), push: q.way(0x0D34A6E1, [0.; 3]), drag: q.one(0x9A8AD3A3, 0.5), wind: pair(0x2B952E7C, 0x32BB820B, [1., 0.1]), bounce: q.on(0xFB571F44, false).then(|| q.one(0x80D05041, 0.3)), seen: q.one(0x1E46EF49, 256.),
                 tint: q.keys([0x5F8B400B, 0x6CECD55E, 0x4B9E305F], 4, 1.), glow: { let mut g = q.keys([0xF04453C3, 0, 0x4B9E305F], 1, 1.); g.off = [[0.]; 4]; g }, turn: q.keys([0xB3A1B867, 0xF72A189A, 0x476E38F7], 1, 0.), wide: q.keys([0x13B6690B, 0x132E082A, 0x69800835], 1, 1.), tall: q.keys([0x64B1599D, 0x04551C69, 0x54E02185], 1, 1.), field: q.keys([0x95563A1D, 0x93259D1C, 0x28AD4566], 1, 0.),
-                any: q.on(0x6A65ADA0, true), restless: q.on(0xDD118AAA, false), axial: q.on(0x5EA2A71E, false), lit: q.on(0xEFFC64BD, false), shade: pair(0xBA0B370A, 0x02C47047, [1., 0.]), soft: q.on(0xD4C10A35, false), shines: SHINES.contains(&sheet) && q.one(0x38B47E33, 0.1) * q.keys::<1>([0x13B6690B, 0x132E082A, 0x69800835], 1, 1.).to.iter().fold(0f64, |a, v| a.max(v[0])) < SMALL });
+                any: q.on(0x6A65ADA0, true), restless: q.on(0xDD118AAA, false), axial: q.on(0x5EA2A71E, false), lit: q.on(0xEFFC64BD, false), shade: pair(0xBA0B370A, 0x02C47047, [1., 0.]), soft: q.on(0xD4C10A35, false), trail: q.on(0x8F03D4A9, false) && q.four::<4>(0x5F8B400B, 4, 1.).iter().all(|c| c[3] <= 0.), shines: SHINES.contains(&sheet) && q.one(0x38B47E33, 0.1) * q.keys::<1>([0x13B6690B, 0x132E082A, 0x69800835], 1, 1.).to.iter().fold(0f64, |a, v| a.max(v[0])) < SMALL });
         }
-        let place = |u: &Uid| uids.binary_search(u).unwrap(); Ok(Effects { events: named.iter().map(|(e, l)| (*e, l.iter().map(place).collect())).collect(), car: car.map(|u| place(&u)), all, pics })
+        let place = |u: &Uid| uids.binary_search(u).unwrap(); Ok(Effects { events: named.iter().map(|(e, l)| (*e, l.iter().map(place).collect())).collect(), all, pics })
     }
 }
 
 #[cfg(test)] mod tests { use super::*;
     #[test] fn keys_go_from_place_to_place() {
         let k = Keys::<1> { to: [[0.], [10.], [20.], [20.]], off: [[1.], [0.], [0.], [0.]], when: [0., 0.5, 1., 1.01] }; assert_eq!([0., 0.25, 0.5, 0.75, 1.].map(|x| k.at(x, 0.)[0]), [0., 5., 10., 15., 20.]); assert_eq!(k.at(0., -1.)[0], -1.);
+    }
+    /// What a car throws when it hits and when it scrapes, with the file's own numbers. Needs the game
+    #[test] fn the_events_of_a_crash() {
+        let Ok(g) = crate::data::need_game() else { return }; let e = Effects::read(&std::fs::read(g.join("media/SfxParticles.fchunk")).unwrap(), &[BITS, SPARKS, LAMP].into()).unwrap(); let of = |n: u32| e.events[&n].iter().map(|k| { let q = &e.all[*k]; (q.name.as_str(), q.rate.to[0][0], q.most, q.trail) }).collect::<Vec<_>>();
+        assert_eq!(of(BITS), [("collision_frags_larg", 5000., 300, false), ("collision_frags_smal", 5000., 500, false)]); assert_eq!(of(SPARKS), [("sparks", 250., 334, true), ("sparks_cloud", 100., 100, false)]); assert_eq!(of(LAMP), [("headlight_glass", 1500., 500, false)]);
     }
     /// Everything the things of the street throw is in the file, with pictures and sensible numbers. Needs the game
     #[test] fn every_event_of_the_street() {

@@ -57,7 +57,11 @@ pub struct Material { pub name: String, pub kind: Kind, pub tex: Option<usize>, 
 /// which panel's damage it takes and which loose panel it moves with (NONE: none)
 /// lamp: what kind of lamp it is a part of (the game's number, 5 bits) and its colour (3 bits: red, two ambers, white, xenon), from 192 on a siren, see `lamp`; 0: none
 #[derive(Clone, Copy)]
-pub struct Bend { pub to: [f32; 3], pub turn: [f32; 4], pub scratch: [f32; 2], pub panel: u16, pub part: u16, pub lamp: u8 }
+pub struct Bend { pub to: [f32; 3], pub turn: [f32; 4], pub scratch: [f32; 2], pub panel: u16, pub part: u16, pub lamp: u8, /* the panel whose damage breaks this lamp (NONE: none), and where across the car it is */ pub bulb: (u16, f32) }
+/// A lamp: where, which way it looks, its colour (`TINTS`)
+#[derive(Clone, Copy, Debug)] pub struct Bulb { pub at: V3, pub to: V3, pub tint: V3 }
+/// LAMPS in surface.glsl: red, two ambers, white, xenon
+pub const TINTS: [V3; 5] = [[0.588, 0., 0.], [1., 0.229, 0.001], [1., 0.361, 0.], [1., 0.958, 0.76], [0.876, 0.892, 1.]];
 pub const NONE: u16 = u16::MAX;
 /// The number of a lamp for the shader (`lamp` and `tint` in surface.glsl). kind, rhythm and colour as in the file. A siren: 192 + 4 * its rhythm (0x10 and 0x11 stand at 12 and 13) + blue, red, white, xenon.
 /// The places of the rhythms 1 and 3, which no siren has, hold the ambers and the running lights that also flash. The headlights that flash (0x0B) are only sirens here, because in the city nothing else lights them (driversf-forza, research/lights-re.md)
@@ -71,7 +75,7 @@ fn lamp(kind: u8, rhythm: u8, colour: u8) -> u8 {
 }
 /// A panel with its own damage (UPVH, records with a body). role: 4 bonnet, 5 boot, 8 glass, 31-34 and 54-55 doors and wings, 35-36 bumpers, 38 the shell. over: the panel it hangs on. hinge: point, axis, limit. loose: it can come off
 #[derive(Clone, Debug)]
-pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3, /* the marked place where its glass bursts, and which way */ pub glass: Option<(V3, V3)> }
+pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3, /* its lamps */ pub bulbs: Vec<Bulb>, /* the marked place where its glass bursts, and which way */ pub glass: Option<(V3, V3)> }
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
 /// shade: triangles (points only) of the simpler body that throws the shadow in the game
@@ -285,7 +289,7 @@ impl Garage {
         let pipes: Vec<(V3, V3)> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 77).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).take(4).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [-2. * (x * z + w * y), -2. * (y * z - w * x), 2. * (x * x + y * y) - 1.]) }).collect();
         for (n, size) in [ (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
         // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
-        let first = table(word(0x32), 0x40); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, lamp(h[o + 0x2F], h[o + 0x2C], h[o + 0x2E]))).collect();
+        let first = table(word(0x32), 0x40); let lights = first; let mut wired: HashMap<u8, (u16, f32)> = HashMap::new(); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, lamp(h[o + 0x2F], h[o + 0x2C], h[o + 0x2E]))).collect();
         let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
         let mut hubs: Vec<([f32; 3], [[f32; 3]; 3])> = (0..wheels).map(|i| { let o = first + i * 0x20; ([0, 4, 8].map(|k| f32_(&h, o + k)), turned([16, 20, 24, 28].map(|k| f32_(&h, o + k) as f64))) }).collect(); if hubs.is_empty() { return Err("no wheels".into()); }
         let params = handling(&data("VO3D")?)?; let hub_y = hubs.iter().map(|h| h.0[1] as f64).sum::<f64>() / wheels as f64;
@@ -315,10 +319,14 @@ impl Garage {
                 if body >= 0 && (body as usize) < byte(0x2B) {
                     let b = shapes + body as usize * 0xB0; let p = v(b + 0x30); let mid = [0, 1, 2].map(|k| -dot(v(b + k * 16), p)); let c = u32_(&h, r + 0x20) as i32; let half = if c >= 0 && boxes + c as usize + 0x70 <= h.len() { v(boxes + c as usize + 0x60) } else { [0.; 3] };
                     let hinge = if hinge >= 0 && (hinge as usize) < byte(0x2A) { let o = hinges + hinge as usize * 0x30; Some((v(o), v(o + 16), f32_(&h, o + 32) as f64)) } else { None };
-                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10), hinge, mid, half, glass: burst(u16_(&h, r + 0x0A)) }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
+                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10), hinge, mid, half, bulbs: vec![], glass: burst(u16_(&h, r + 0x0A)) }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
                 }
                 if let Some(o) = own { of_model.entry(int(0x2A) as u8).or_insert(o as u16); } if let (Some(p), true) = (part, int(0x34) > 0) { of_slot.entry(int(0x34) as u8).or_insert(p as u16); }
             }
+            // a lamp hangs on the nearest panel above it (0x8E84A0): its number in the table of lamps
+            let n = int(0x30); if let (0..0x20, Some(p)) = (n, own) { let o = lights + n as usize * 0x40; if (n as usize) < word(0x32) && o + 0x40 <= h.len() && !wired.contains_key(&(h[o + 0x28] + 1)) {
+                let f = |k: usize| f32_(&h, o + k * 4) as f64; let at = [f(0), f(1), f(2)]; wired.insert(h[o + 0x28] + 1, (p as u16, at[0] as f32));
+                panels[p].bulbs.push(Bulb { at, /* a direction, not a turn: the same numbers as in the game's events 23 (fx_wall.calls, fx_blow.calls) */ to: [f(4), f(5), f(6)], tint: TINTS[match h[o + 0x2E] { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 }] }); } }
             above.push((i + u16_(&h, r + 0x14).max(1) as usize, own, part));
         }
 
@@ -373,7 +381,7 @@ impl Garage {
                                 if place.is_none() {
                                     let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE);
                                     let turn = nrm.map_or([0.; 4], |e| { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let d = |x: f32| if (x - 127.5).abs() < 1. { 0. } else { (x - 127.5) / 127.5 * PI }; [q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI, if e.0 > 3 { d(q[2]) } else { 0. }, if e.0 > 3 { d(q[3]) } else { 0. }] });
-                                    bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part, lamp: lamps.get(&(w[2] as u8)).copied().unwrap_or(0) });
+                                    bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part, lamp: lamps.get(&(w[2] as u8)).copied().unwrap_or(0), bulb: wired.get(&(w[2] as u8)).copied().unwrap_or((NONE, 0.)) });
                                 }
                                 if let Some(i) = place { radius[*i] = radius[*i].max((p[1] - hubs[*i].0[1]).hypot(p[2] - hubs[*i].0[2])); }
                             }

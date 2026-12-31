@@ -17,6 +17,7 @@ Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, smal
 | Task | What is open | File |
 |---|---|---|
 | [ ] **Reports of players** | white screen in Modern on RTX 5060 Ti and 5080 (issue 10), driver stops on Intel UHD 630 (8), slow on a GTX 1660 Ti (11), macOS full screen, GeForce crash, coarse loading screen on Linux | `tasks/reports.md` |
+| [~] **Particles, dents, sparks, glass** | bits, sparks, lamps, scratches and the look of dents follow the game's rules; left: dust and pieces of hard blows, tyre smoke, a picture beside the original | `tasks/crash.md` |
 | [~] **Driving** | a jump throws the car back, bar after a ram, drag near top speed, start 2.6 km/h too fast, reversing, kerb, ramp truck, damage, hydrant | `tasks/driving.md` |
 | [~] **Shift** | zones without Shift, which cars can be taken, abilities, signs, sea squares, deck at one place | `tasks/shift.md` |
 | [~] **Traffic, people, police** | people pushed by the bumper, new people too fast, lanes at crossings, police by the game's rules, barricades, helicopter | `tasks/traffic.md` |

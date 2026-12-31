@@ -3,9 +3,9 @@
 use crate::data;
 
 /// Numbers in `ALL`
-pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6;
+pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6; pub const SPARKS: usize = 7;
 /// Name in the file and in a play, name in the menu, what it does. The first five are ideas of naymapl, from pull requests that were closed: 7, 6, 3, 3, 4; the sixth a player's wish in Discord (2026-12-30)
-pub const ALL: [(&str, &str, &str); 7] = [
+pub const ALL: [(&str, &str, &str); 8] = [
     ("free-mouse", "Free mouse camera", "Up and down too, and no jump. The original only turns aside"),
     ("clear-panel", "Clearer panel of film tokens", "Does not say too early that a film challenge is open"),
     ("sunny-start", "Start in the sun", "40 m down the street, out of the shadow of the houses"),
@@ -13,6 +13,7 @@ pub const ALL: [(&str, &str, &str); 7] = [
     ("shining-bits", "Shining sparks and splinters", "They add light. In the original they only cover"),
     ("own-lights-off", "Your own headlights off", "Your car throws no light ahead at night. In the original the game turns them on itself"),
     ("more-people", "More people", "Allows the People slider above 100%. The original caps density at 100%"),
+    ("more-sparks", "More sparks in a crash", "A burst of sparks at every hard blow. In the original only scraping makes a few"),
 ];
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Beyond([bool; ALL.len()]);
 impl Beyond {

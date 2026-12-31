@@ -732,7 +732,7 @@ skill game+0x6ec
 
 # Read 2026-12-29, found the same way
 0x73CE90 replayCamera.setMode ; 12 modes, 0 none; 2 to 5 are the cameras of the car
-0x883D20 physicsCar.scrapeSparks? ; from physicsCar.hit: a weak blow (below 5.75) that slides faster than 1.41 m/s
+0x883D20 physicsCar.scrapeSparks ; from physicsCar.hit: a weak blow (below 5.75) that slides faster than 1.41 m/s: event 4, sparks
 0x89F5F0 collisionNumbers.defaults ; +0x82b8 2, slide squared; +0x82bc 5.75; +0x8308 0.002, scratches
 
 # Cutscenes, read 2026-12-29 (docs/FORMATS.md, "Cutscenes")
@@ -982,3 +982,13 @@ skill game+0x6ec
 0x577380 pedestrian.chooseAvoid ; which of the eight jumps
 0x56BB10 pedestrian.topUp ; at most one for each open end
 0x56ED20 pedestrian.border ; which end of a piece of way lies at the edge of what is active: there new ones come in
+0x526B40 particles.crash ; event 1: bits of a blow, docs/tasks/crash.md
+0x526840 particles.scrape ; event 4: sparks of scraping
+0x8831F0 physicsCar.lampsBreak ; event 0x17 for every lamp that breaks
+0x8E84A0 physicsCar.lampsOfPart ; goes through what hangs on a damaged part, for its lamps
+0x887640 physicsCar.scratchPart ; adds a scratch to both sides of a part
+0x877720 physicsCar.tyreHeat ; how much smoke the tyres and the wheel arch give
+0x514EA0 particles.trailAdd ; a new place in the trail of a spark
+0x515550 particles.trailDraw ; trails of the sparks, scale +0x94d0, colours +0x9480
+0x525BC0 particles.tyreSmoke ; event 0xB
+0x525F20 particles.archSmoke ; event 0xC

@@ -130,10 +130,11 @@ Skin car(Frame f, CarMaterial m, vec4 t, float ne){
   else { s.albedo=m.packed_!=0?t.rrr:t.rgb; float k=PLAIN?m.sharp.z:m.spec.z; s.gloss=k<.5?1.:(k<1.5?t.g:t.a); s.back=t.g; s.alpha=m.prog==3?t.a:1.; }
   return s;
 }
-// Paint rubbed off a dented panel. H: place on the game's sheet of scratches, damage of the panel. The sheet is the game's; how the damage brings it out and the colour of the metal are mine
-void scratch(Frame f, CarMaterial m, vec3 H, inout Skin s){
-  uint tex=m.marks; if(m.prog!=0 || H.z<=.004 || tex==NONE) return; vec4 t=TAP(tex,REPEAT,H.xy); float bare=max(1.-t.a,clamp(1.-2.*t.b,0.,1.)*.7)*min(H.z*2.5,1.); // alpha 1: whole paint, blue 0: fine scratches
-  s.albedo=mix(s.albedo,vec3(.2,.2,.205),bare); s.gloss*=1.-.75*bare; s.back*=1.-bare;
+// Dents and scraped paint as the game's own shader of the paint does it (read in dngvehicles.sp). H: place on the sheet of dents, damage, how much is scraped off. key: red of the paint's picture
+// The sheet: red makes a dent lighter and darker, green is the bare metal, blue and alpha say where paint goes first. Bare metal comes from scraping alone
+void scratch(Frame f, CarMaterial m, vec4 H, float key, inout Skin s){
+  uint tex=m.marks; if(m.prog!=0||max(H.z,H.w)<=.002||tex==NONE) return; vec4 q=TAP(tex,REPEAT,H.xy); float left=2.*(1.-H.w), alpha=left>=1.?1.:clamp(q.a+left,0.,1.), blue=clamp(q.b+max(left,1.)-1.,0.,1.);
+  float mask=min(alpha,blue), shift=1.+2.*min(4.*H.z,1.)*(q.r-.5); s.albedo=mix(vec3(mix(q.g,q.g*key*shift,mask)),s.albedo*shift,mask); s.gloss*=mask*shift; s.back*=mask;
 }
 // How bright a lamp of the original game is by day: its running lights are always on. The numbers are from Driver.exe (driversf-forza, research/lights.md), times the mood's vehColourBoost
 // Sirens, numbered by `lamp` in cars.rs. Their rhythms from 0x8E6F00 of Driver.exe: seconds a round, parts of it, a bit for each part in which it is lit, how fast it gets brighter and darker a second (0x8E6640)
