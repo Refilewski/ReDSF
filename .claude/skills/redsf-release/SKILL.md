@@ -17,10 +17,10 @@ Only at the user's word; they say when something is ready. Ask once for everythi
 |---|---|
 | Windows x64 | `python rebase/release.py` builds and packs it |
 | Windows ARM64 | `rebase/engine/build.ps1 -Arm -Public` (without `-Public` the name of the user's account is inside, and the packer stops), then copy `target/public/aarch64-pc-windows-msvc/release/ReDSF.exe` to `FOLDER/windows-arm64/` |
-| Linux x64 | Debian under WSL builds it (`docs/SYSTEMS.md`), but with glibc 2.41, so it would not start on systems older than that; the notes promise 2.35. For players it has to be built on Ubuntu 22.04, for example in Docker: ask before that download. Then `FOLDER/linux-x64/ReDSF` |
+| Linux x64 | after the tag is on GitHub, with Docker Desktop running (Ubuntu 22.04 and the image `redsf-linux:22.04` are on this computer since 2026-12-31; else `docker build -t redsf-linux:22.04 rebase/engine/linux`): `docker run --rm -v ENGINE/linux:/dock:ro -v ENGINE/target/spv:/spv:ro -v FOLDER/linux-x64:/out redsf-linux:22.04 bash /dock/build.sh v<version>`, whole paths, in Git Bash with `MSYS_NO_PATHCONV=1`. Then `gh release upload` |
 | Linux ARM64 | no compiler for it here yet: leave it out and say so |
 
-   `python rebase/release.py --others FOLDER` packs what is in the folder. It stops when anything of the game or of this computer would get inside. The way through Docker was not tried for a release yet.
+   `python rebase/release.py --others FOLDER` packs what is in the folder. It stops when anything of the game or of this computer would get inside.
 4. `python rebase/engine/check_first_start.py`, and start the packed program once.
 5. `gh release create v<version> <files>`, with notes that say what does not work, what was not tried and which systems are missing. A player whose system has no file in the release gets no update.
 6. `python tools/redsf_bot.py --send`: `#download` on Discord follows the latest release.
