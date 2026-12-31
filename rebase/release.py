@@ -36,7 +36,7 @@ SYSTEMS = { # folder of GitHub: system, Rust's name of it, what is known, how to
 
 nvngx_dlss.dll is NVIDIA's DLSS, for GeForce RTX, not tried by us: choose it under Graphics, Anti-aliasing. ReDSF runs without the file too.
 NRD.dll is NVIDIA's denoiser, for Custom, Advanced. It is off, and ReDSF runs without the file too. This software contains NVIDIA DLSS and NVIDIA RTX NRD; the licence is in NVIDIA-LICENCE.txt.""")),
-    "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
+    "windows-arm64": ("Windows ARM64", "aarch64-pc-windows-msvc", "It was built on a computer with an ordinary processor, so nobody has started it yet. Please say whether it works. Pads need an SDL3.dll for ARM64 beside it (github.com/libsdl-org/SDL).", STEPS.format(place="C:\\Games\\ReDSF", name="ReDSF.exe", by=""), WINDOWS.format(more="")),
     "linux-x64": ("Linux x64", "x86_64-unknown-linux-gnu", "0.1.3 ran on a laptop with an Intel HD Graphics 630; otherwise it was only tried in Debian under WSL. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX),
     "linux-arm64": ("Linux ARM64", "aarch64-unknown-linux-gnu", "It was built on GitHub's machines and passes the tests there that need no game, but nobody has driven with it yet. Please say whether it works.", STEPS.format(place="~/ReDSF", name="./ReDSF", by=", or set DSF_GAME_DIR to it"), LINUX)}
 
