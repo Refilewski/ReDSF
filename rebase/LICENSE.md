@@ -1,43 +1,97 @@
-# Licence of the ReDSF engine
+# Licence of the ReDSF Engine
 
-Version 1, 2026-12-28. Copyright (c) 2026 Refilewski (https://github.com/Refilewski)
+Version 2 — 2026-12-31
 
-In short: use it and change it for yourself, and propose changes. Do not publish it, do not earn money with it, do not use its code for anything else. This is not an open source licence. The code is public so that others can help with repairs and features in this one project, not so that copies of it or other games are made from it. What it does not allow needs my written permission; ask at https://github.com/Refilewski/ReDSF/issues.
+Copyright (c) 2026 Refilewski ([github.com/Refilewski](https://github.com/Refilewski)). All rights reserved to the extent permitted by applicable law.
 
-## What it covers
+## 1. Purpose
 
-The engine: the folder `rebase/` of https://github.com/Refilewski/ReDSF and the ReDSF programs built from it, also the versions that were published before this text. It does not cover:
+ReDSF is a source-available project, not open-source software. Its source code is publicly accessible for inspection, research and authorised contributions to the official project.
 
-- parts made by others, which keep their own licences: `lib/`, `engine/third_party/`, the surfaces from ambientCG in `engine/src/maps/`, the libraries built into the program (`LICENCES.txt` in every package) and NVIDIA's files (`NVIDIA-LICENCE.txt`, where they are in the package);
-- the game Driver: San Francisco, which belongs to Ubisoft. This licence gives no rights to it.
+Public access does not constitute permission to create, publish or maintain independent versions of the ReDSF engine. The intention is to develop the engine within one official project.
 
-## You may
+Any permission not expressly granted by this licence requires prior written authorisation from the copyright holder.
 
-1. download the engine and use it for yourself, not commercially;
-2. change it for yourself, not commercially;
-3. propose changes in the project's repository, as an issue or a pull request. A fork on GitHub made for that is allowed.
+## 2. Scope and previous versions
 
-## You may not
+This licence covers the ReDSF engine, including the `rebase/` directory, its source code and software built from it, available at:
 
-1. publish the engine or pass it on, whole or in part, changed or not, as code or as a program, also not for free. Give a link to the repository instead;
-2. use it commercially: sell it, take money for access to it, or make it a part of a paid product or service;
-3. use its code, or a part of it, for anything else, for example another game, engine, mod or tool, also not rewritten in another programming language;
-4. remove the notices about authors and licences.
+https://github.com/Refilewski/ReDSF
 
-What GitHub's terms of service let its users do with a public repository on GitHub stays allowed.
+It covers past, present and future versions, including previous releases, revisions, historical commits, branches and copies, to the extent that the copyright holder has rights in those materials and may lawfully impose these terms.
 
-## Changes you propose
+All rights not previously and validly granted remain reserved. Earlier publication or public availability does not, by itself, place ReDSF in the public domain or grant unrestricted permission to reproduce, modify or redistribute it.
 
-When you propose a change, you confirm that you may give it away, and you allow me to use, change and publish it as a part of ReDSF, for free, without a time limit, under this licence and any later one. You remain its author.
+This licence does not cover:
 
-## This licence may change
+- Third-party materials in `lib/`, `engine/third_party/`, ambientCG surfaces in `engine/src/maps/`, libraries listed in `LICENCES.txt` and NVIDIA files covered by `NVIDIA-LICENCE.txt`. These retain their respective licences.
+- Driver: San Francisco and other third-party games or assets. Their rights remain with their respective owners.
 
-I may change this licence at any time. The new text, in the branch `main`, applies to everything downloaded after the change. A copy you already have stays under the text it came with.
+## 3. Permitted use
 
-## The end of the licence
+You may:
 
-Whoever breaks these rules loses the rights given here and has to delete their copies.
+1. View, read and inspect the publicly available source code.
+2. Download copies for inspection and private study.
+3. Download and run official ReDSF releases for personal, non-commercial use.
+4. Report bugs, suggest improvements and submit contributions to the official ReDSF repository, subject to the maintainer's authorisation.
+5. Create a GitHub fork for the purpose of proposing changes to the official project.
 
-## No warranty
+No additional permissions are implied.
 
-The engine is given as it is, without any warranty. As far as the law allows, I am not liable for damage that comes from using it. Rights that the law gives you and that cannot be taken away by a licence stay yours.
+## 4. Restrictions
+
+Without prior written permission from the copyright holder, you may not:
+
+1. Modify the engine except as necessary for an authorised contribution to the official project.
+2. Publish, redistribute, reupload, sell or otherwise distribute the engine or its protected code, in whole or in part, whether modified or unmodified, in source or compiled form, free of charge or for payment.
+3. Create, distribute or maintain an independent derivative engine, project, game, mod or tool using protected ReDSF code or material.
+4. Circumvent these restrictions by renaming, rebranding, translating, refactoring, obfuscating or converting protected code into another programming language, including through automated tools or artificial intelligence.
+5. Use protected ReDSF code for AI training, fine-tuning or automated transformation in order to reproduce or develop a separate engine, except where such use is independently authorised by applicable law or binding platform terms.
+6. Use ReDSF commercially, charge for access or incorporate it into a paid product or service.
+7. Remove or falsify copyright, author attribution or licence notices.
+8. Represent unauthorised copies or derivative works as official ReDSF releases or as independently authored versions of protected ReDSF material.
+
+These restrictions do not extend to independently created code, unprotected ideas or facts, or uses expressly permitted by mandatory law. Rights granted through GitHub's applicable Terms of Service remain unaffected.
+
+## 5. Contributions and modifications
+
+By submitting an authorised contribution to the official ReDSF repository, you confirm that you have the right to make that contribution.
+
+You grant Refilewski a worldwide, royalty-free, perpetual, non-exclusive licence, irrevocable to the extent permitted by applicable law, to use, reproduce, modify, integrate, publish, distribute and sublicense your contribution as part of ReDSF under this or any later version of its licence.
+
+You retain authorship and any copyright you hold in your original contribution.
+
+Where separate written permission is granted to publish modifications of ReDSF, that permission may be made conditional on granting Refilewski equivalent rights to use those original modifications in the official project.
+
+## 6. Changes to this licence
+
+Refilewski reserves the right to amend, replace, expand or restrict this licence at any time, at their sole discretion, to the extent permitted by applicable law.
+
+The current published version in the official repository governs future downloads, releases and permissions granted under that version.
+
+New terms may also cover earlier versions of the engine where no conflicting rights were previously granted, or where the recipient validly accepts the updated terms. Nothing in this section retroactively withdraws rights that were already validly granted and cannot lawfully be withdrawn.
+
+## 7. Termination and enforcement
+
+Any material violation of this licence terminates the permissions granted under it, subject to applicable law.
+
+Upon termination, the recipient must cease unauthorised use and distribution and remove copies held under the terminated permission, except where retention is legally permitted or required.
+
+The copyright holder reserves the right to seek available legal remedies, including takedown requests for material that infringes their copyright.
+
+## 8. Disclaimer
+
+ReDSF is provided as is, without warranties of any kind, to the fullest extent permitted by applicable law.
+
+The copyright holder is not liable for damage or loss arising from the use of ReDSF, except where liability cannot lawfully be excluded.
+
+If any provision is unenforceable, the remaining provisions continue to apply to the extent permitted by law. Mandatory statutory rights remain unaffected.
+
+## 9. Permission and contact
+
+Requests for additional permissions may be submitted through the official project:
+
+https://github.com/Refilewski/ReDSF/issues
+
+ReDSF is an independent fan project and is not affiliated with or endorsed by Ubisoft.
