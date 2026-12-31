@@ -40,6 +40,6 @@ if ($Public) {
     $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
     $env:CXXFLAGS_x86_64_pc_windows_msvc = $env:CXXFLAGS_aarch64_pc_windows_msvc = "/d1trimfile:$env:USERPROFILE\"  # Luau is C++, and its checks carry the whole path of each file
     $hide = " --remap-path-prefix=$cargo=cargo --remap-path-prefix=$env:USERPROFILE=home"; $plain = "-Ctarget-feature=+crt-static"; $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $plain + $hide
-    $arm = $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS; $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS = $(if ($made) { $arm } else { $plain }) + $hide; $rest = @("--target-dir", "target\public") + @($rest | Where-Object { $_ })
+    $linked = $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS; $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS = $(if ($made) { $linked } else { $plain }) + $hide; $rest = @("--target-dir", "target\public") + @($rest | Where-Object { $_ })
 }
 try { cargo build --release --locked @rest; if ($LASTEXITCODE) { throw "cargo: code $LASTEXITCODE" } } finally { Pop-Location }
