@@ -25,7 +25,7 @@ pub fn wear(c: &mut Vehicle, take: &Take, t: f64) -> f64 {
     n(a.brake, b.brake)
 }
 /// Opens the doors of a car as its cues say
-pub fn doors(cues: &[Cue], who: &str, d: &Damage, t: f64, pose: &mut Pose) { if cues.iter().any(|c| c.who == who) { for (_, q) in cast::DOORS { let k = cast::door(cues, who, q, t); if k <= 0. { continue; } if let Some((i, a)) = cast::swing(d.panels(), q) { if let Some(p) = pose.panels.get_mut(i).filter(|p| !matches!(p, damage::Place::Away(..))) { *p = damage::Place::Turned(a * k); } } } } }
+pub fn doors(cues: &[Cue], who: &str, d: &Damage, t: f64, pose: &mut Pose) { if cues.iter().any(|c| c.who == who || matches!(&c.deed, cast::Deed::Enter(n) if n==who)) { for (_, q) in cast::DOORS { let k = cast::door(cues, who, q, t); if k <= 0. { continue; } if let Some((i, a)) = cast::swing(d.panels(), q) { if let Some(p) = pose.panels.get_mut(i).filter(|p| !matches!(p, damage::Place::Away(..))) { *p = damage::Place::Turned(a * k); } } } } }
 
 impl Game {
     /// Which of `kinds` this car is; reads it from the game when it is not there yet
@@ -66,6 +66,13 @@ impl Game {
                 for k in 1..n - 1 { all[k].vel = mulk(sub(all[k + 1].pos, all[k - 1].pos), 15.); } t.people.push(Foot { id: FIRST + i as u64, name: a.name.clone(), look: *look, at: *at, take: Arc::new(Take { car: PERSON, all, ..Take::default() }) });
             }
         } }
+        for cue in &cues {
+            if let cast::Deed::Enter(n) = &cue.deed {
+                let car = t.cars.iter_mut().find(|e| e.name == *n).ok_or("enter: missing car")?;
+                if self.kinds[car.kind].3.is_none() || cast::swing(car.damage.panels(),cast::Door::Left).is_none() { return Err("enter: no seat or door".into()); }
+                car.driver = true;
+            }
+        }
         if let Some(s) = f.scene() { let s = self.scene(s)?; for (i, c) in s.casts().1.into_iter().enumerate() { if absent.contains(&c.id) { t.absent.push(c.id); continue; } if let Some(k) = kept.iter().position(|e| e.track.as_ref().is_some_and(|q| q.id == c.id)) { t.cars.push(Extra { id: FIRST + (cast.len() + i) as u64, ..kept.swap_remove(k) }); continue; } let take = self.ridden(&s, &[c])?; if take.all.iter().all(|m| m.pos[1] < -400.) { t.absent.push(c.id); continue; } t.cars.push(Extra { driver: c.car().3, track: Some(c.clone()), ..self.extra(cast.len() + i, &format!("car{}", c.id), take)? }); } }
         if let Some(s) = f.scene() { self.hire(s, &mut t); let s = self.scene(s)?; let l: Vec<_> = s.things().cloned().collect(); t.things = dsf::props::Set::new(&data::need_game()?, &self.city.map(), &l, &mut |id, key| dsf::log!("thing {id} of the scene: the city has no model {key:08x}")).map_err(|e| dsf::log!("{e}")).ok(); }
         self.stage.troupe = t; Ok(())
@@ -80,10 +87,19 @@ impl Game {
         t.lead = s.casts().0.into_iter().cloned().collect(); t.scene = Some(s);
     }
     /// Does a cutscene say who sits in this car (1: the car of the take)
-    pub fn crewed(stage: &studio::Stage, who: u64) -> bool { let t = &stage.troupe; t.scene.is_some() && stage.second().is_some() && (who == 1 || t.find(who).is_some_and(|e| e.track.is_some())) }
+    pub fn crewed(stage: &studio::Stage, who: u64) -> bool { let t = &stage.troupe; stage.second().is_some() && t.find(who).is_some_and(|e| t.entry(&e.name).is_some()) || t.scene.is_some() && stage.second().is_some() && (who == 1 || t.find(who).is_some_and(|e| e.track.is_some())) }
     /// Everybody of a cutscene in the cars of `cabs` (number, place of the body, marked seats, middle) and on foot
     pub fn posed(stage: &studio::Stage, folk: &[(Figure, Model)], story: &HashMap<usize, usize>, cabs: &[(u64, M4, Seat, f64, V3)], eye: V3) -> Vec<Posed> {
-        let t = &stage.troupe; let Some((s, now)) = t.scene.as_ref().zip(stage.second()) else { return vec![] }; let mut out = vec![];
+        let t = &stage.troupe; let Some(now) = stage.second() else { return vec![] }; let mut out = vec![];
+        for (who,body,seat,_,mid) in cabs {
+            let Some(car) = t.find(*who) else { continue };
+            let Some((actor,start)) = t.entry(&car.name) else { continue };
+            let f = &folk[actor.look].0;
+            let open = cast::door(&t.cues,&car.name,cast::Door::Left,now);
+            let places = entering(f,body,seat,car,now-start,open,actor.take.pos(0.)[1]-1.);
+            out.push(Posed { id:actor.id, look:actor.look, places, mid:*mid });
+        }
+        let Some(s) = t.scene.as_ref() else { return out };
         for (who, body, seat, _, mid) in cabs {
             let Some(c) = (if *who == 1 { t.lead.iter().find(|c| c.there(now)) } else { t.find(*who).and_then(|e| e.track.as_ref()) }) else { continue };
             for (k, p) in c.crew().into_iter().enumerate() {
@@ -118,7 +134,7 @@ impl Game {
             (o.steer, o.spin, o.gas) = (c.steer, c.wheels.first().map_or(0., |w| w.spin), c.pedal[0]); o.brake = e.brake > 0.5 || cast::brake(cues, &e.name, t); o.blink = cast::blink(cues, &e.name, t).0; if cast::siren(cues, &e.name, t) || e.track.as_ref().and_then(|c| c.ride(t)).is_some_and(|r| r.siren) { o.siren = Some(t); } o.horn = cast::horn(cues, &e.name, was, t); out.push(o);
         } out
     }
-    pub fn play_people(&self, t: f64) -> Vec<people::Walker> { self.stage.troupe.people.iter().map(|p| people::Walker::acts(p.id, p.look, p.take.pos(t)[1] - 1., &cast::person(&p.at, &self.stage.troupe.cues, &p.name, self.folk[p.look].0.gait.as_deref(), t))).collect() }
+    pub fn play_people(&self, t: f64) -> Vec<people::Walker> { self.stage.troupe.people.iter().filter(|p| !self.stage.troupe.cues.iter().any(|q| q.who == p.name && matches!(q.deed,cast::Deed::Enter(_)))).map(|p| people::Walker::acts(p.id, p.look, p.take.pos(t)[1] - 1., &cast::person(&p.at, &self.stage.troupe.cues, &p.name, self.folk[p.look].0.gait.as_deref(), t))).collect() }
     /// Smoke and marks of their tyres
     pub fn play_tyres(&mut self, dt: f64, snow: bool, marks: bool) { for e in &self.stage.troupe.cars { self.smoke.also(e.id, &e.car, dt); if marks { self.marks.wheels(e.id, &e.car, snow); } } }
     /// Cars whose drives are there already, for `--drive --with`: the camera of the drive does not see them, the driver does
@@ -130,4 +146,100 @@ pub fn list(game: &Path) -> Res<()> {
     let g = data::garage(game)?; println!("cars (car=):"); for n in data::names(&g, &HashMap::new()) { println!("  {} {}", n.id, n.full()); }
     let all = people::figures(game, 40)?; println!("people (person=):"); for (i, f) in all.iter().enumerate() { println!("  {i} {}", if f.gait.as_ref().is_some_and(|g| g.woman) { "woman" } else { "man" }); }
     for (who, woman) in [("women", true), ("men", false)] { if let Some(m) = all.iter().filter_map(|f| f.gait.as_ref()).find(|g| g.woman == woman) { println!("animations of {who} (act):"); for (n, s) in m.names() { println!("  {n} {s:.1} s"); } } } Ok(())
+}
+
+impl Troupe {
+    fn entry(&self, car: &str) -> Option<(&Foot, f64)> {
+        let c = self.cues.iter().find(|c| matches!(&c.deed, cast::Deed::Enter(n) if n==car))?;
+        Some((self.people.iter().find(|p| p.name==c.who)?, c.t))
+    }
+}
+
+// Film blocking in the car's frame. Contact targets are in metres, relative to
+// the driver's seat, the ground and the hinge of the moving front door.
+fn entering(f:&Figure, body:&M4, seat:&Seat, car:&Extra, seconds:f64, open:f64, ground:f64) -> Vec<M4> {
+    use dsf::{math::*,damage::around};
+    let t=seconds.max(0.);
+    let x=[1.,0.,0.]; let y=[0.,1.,0.]; let z=[0.,0.,1.];
+    let still=matrix(x,y,z,[0.;3]);
+    let seated=people::sit(f,&still,seat,0.);
+    if t>=4.55 {return seated.iter().map(|m|mul(body,m)).collect()}
+    let point=|m:&M4,p:V3| [0,1,2].map(|i|m[i]*p[0]+m[4+i]*p[1]+m[8+i]*p[2]+m[12+i]);
+    let bone=|i:usize| f.bones[i].1;
+    let target=|i:usize| point(&seated[i],bone(i));
+    let ramp=|a:f64,b:f64| {let k=clamp((t-a)/(b-a),0.,1.); k*k*(3.-2.*k)};
+    let (panel,angle)=cast::swing(car.damage.panels(),cast::Door::Left).unwrap();
+    let door=&car.damage.panels()[panel];
+    let (hinge,axis,_)=door.hinge.unwrap();
+    let floor=ground-body[13];
+    let latch=|along:f64,side:f64| add(hinge,around(sub([door.mid[0]+side, floor+0.93,door.mid[2]-along*door.half[2]],hinge),axis,angle*open),1.);
+    let grip=latch(0.69,0.06);
+    let at=door.mid[0];
+    let hip=target(0);
+    let walk=clamp(t/1.03,0.,1.);
+    let start=door.mid[2]-0.73;
+    let step=ramp(1.35,2.1);
+    let sit=ramp(2.22,3.38);
+    let turn=ramp(1.54,2.38)-ramp(2.65,3.63);
+    let yaw=turn*1.04-0.42*(ramp(0.62,1.14)-ramp(1.2,1.8));
+    let lean=0.26*(ramp(0.62,1.14)-ramp(1.3,1.9))+0.67*(ramp(2.02,2.77)-ramp(2.82,3.57));
+    let root=ease([at+0.46+0.2*step, floor+bone(0)[1]-0.025*(walk*std::f64::consts::TAU).sin().abs()-0.15*ramp(2.,2.55), start-1.28*(1.-walk)+0.29*step],hip,sit);
+    let rotate=|v|around(around(v,x,lean),y,yaw);
+    let torso=matrix(rotate(x),rotate(y),rotate(z),sub(root,rotate(bone(0))));
+    let mut poses=vec![torso;16];
+    let blend=|a:M4,b:M4,u:f64,p:V3| {
+        let col=|i| ease([a[i],a[i+1],a[i+2]],[b[i],b[i+1],b[i+2]],u);
+        let right=norm(col(0));let ahead=norm(cross(right,col(4)));let up=cross(ahead,right);
+        let rot=matrix(right,up,ahead,[0.;3]);
+        matrix(right,up,ahead,sub(ease(point(&a,p),point(&b,p),u),point(&rot,p)))
+    };
+    for k in [0,1,8,9] {poses[k]=blend(torso,seated[k],ramp(2.84,3.67),bone(k))}
+    let direct=|p:V3,q:V3,a:V3,b:V3|{
+        let v=norm(sub(q,p));let w=norm(sub(b,a));let axis=cross(v,w);
+        let r=|n|around(n,if len(axis)<1e-6{x}else{norm(axis)},len(axis).atan2(dot(v,w)));
+        matrix(r(x),r(y),r(z),sub(a,r(p)))
+    };
+    for k in [2,5,10,13] {
+        let arm=k<10;
+        let (p,q,r)=(bone(k),bone(k+1),bone(k+2));
+        let s=p[0].signum();
+        let a=point(&poses[if arm{1}else{0}],p);
+        let last=if arm && s>0. {ramp(4.14,4.55)}else if arm {ramp(2.22,3.32)}else if s>0. {ramp(3.12,3.73)}else{ramp(2.2,3.02)};
+        let end=if arm {
+            let swing=(walk*std::f64::consts::TAU).sin()*s*0.23;
+            let loose=add(a,rotate([s*0.08,-0.55,0.12+swing]),1.);
+            if s<0. {ease(loose,grip,ramp(0.58,1.15)-ramp(1.61,2.07))}
+            else {ease(loose,latch(0.04,-0.11),ramp(1.86,2.62))}
+        } else {
+            let (step1,step2)=if s>0. {(ramp(0.,0.46),ramp(0.86,1.19))}else{(ramp(0.4,0.91),0.)};
+            let lift=|u:f64| 4.*u*(1.-u);
+            let foot=[at+0.46+s*0.105+step*0.2,floor+f.fit[0]+0.08*(lift(step1)+lift(step2)),start-1.28+if s>0.{0.77*step1+0.51*step2}else{0.25+1.03*step1}];
+            let pivot=ease(foot,[at+if s>0.{0.38}else{0.16},floor+f.fit[0]+0.09*lift(ramp(1.73,2.27)),hip[2]+if s>0.{0.08}else{0.28}],ramp(1.73,2.27));
+            add(pivot,y,0.52*lift(last))
+        };
+        let goal=ease(end,target(k+2),last);
+        let pole=if arm {[s*0.56,-1.,-0.3]}else{rotate([0.3*s,0.,1.])};
+        let (b,c)=joint(a,goal,pole,len(sub(q,p)),len(sub(r,q)));
+        poses[k]=direct(p,q,a,b);poses[k+1]=direct(q,r,b,c);
+        poses[k+2]=if arm {poses[k+1]}else{matrix(rotate(x),rotate(y),rotate(z),sub(c,rotate(r)))};
+        for j in k..k+3 {poses[j]=blend(poses[j],seated[j],clamp((last-0.7)/0.3,0.,1.),bone(j))}
+    }
+    poses.iter().map(|m|mul(body,m)).collect()
+}
+
+fn joint(a:V3,goal:V3,pole:V3,l:f64,r:f64)->(V3,V3) {
+    use dsf::math::*;
+    let way=sub(goal,a); let d=clamp(len(way),(l-r).abs()+1e-5,l+r-1e-5);
+    let v=if len(way)<1e-6 {[0.,0.,1.]} else {norm(way)};
+    let u=(d*d+l*l-r*r)/(2.*d);
+    let mut n=cross(v,pole);
+    if len(n)<1e-6 {n=cross(v,if v[0].abs()<0.8 {[1.,0.,0.]}else{[0.,1.,0.]})}
+    (add(add(a,v,u),norm(cross(n,v)),(l*l-u*u).max(0.).sqrt()),add(a,v,d))
+}
+#[test]
+fn entry_limb_lengths() {
+    for i in 0..=100 {
+        let (q,r)=joint([0.;3],[0.,0.,i as f64/100.],[0.,0.,1.],0.36,0.32);
+        assert!((len(q)-0.36).abs()<1e-7 && (len(sub(r,q))-0.32).abs()<1e-7);
+    }
 }

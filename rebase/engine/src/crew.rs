@@ -8,10 +8,10 @@ use dsf::{cast::{self, Actor, Cue, Deed, Door, Role, Spot, CAR}, collision::Land
 pub const DOORS: [&str; 6] = ["Left door", "Right door", "Rear left door", "Rear right door", "Bonnet", "Boot"];
 const STEP: f64 = 0.25; // metres
 /// Name of a cue for the menu and the line of time, and what more there is to say
-pub fn says(d: &Deed) -> (&'static str, String) { let on = |b: &bool| if *b { "On" } else { "Off" }.to_string(); match d { Deed::Door(d, open, _) => (DOORS[cast::DOORS.iter().position(|x| x.1 == *d).unwrap()], if *open { "Opens" } else { "Shuts" }.into()), Deed::Blink(b) => ("Indicators", ["Left", "Off", "Right", "Both"][(b + 1) as usize].into()), Deed::Siren(b) => ("Siren", on(b)), Deed::Brake(b) => ("Brake lights", on(b)), Deed::Horn => ("Horn", String::new()), Deed::Walk(..) => ("Walks", String::new()), Deed::Face(_) => ("Turns round", String::new()), Deed::Act(n) => ("Animation", n.clone()) } }
+pub fn says(d: &Deed) -> (&'static str, String) { let on = |b: &bool| if *b { "On" } else { "Off" }.to_string(); match d { Deed::Door(d, open, _) => (DOORS[cast::DOORS.iter().position(|x| x.1 == *d).unwrap()], if *open { "Opens" } else { "Shuts" }.into()), Deed::Blink(b) => ("Indicators", ["Left", "Off", "Right", "Both"][(b + 1) as usize].into()), Deed::Siren(b) => ("Siren", on(b)), Deed::Brake(b) => ("Brake lights", on(b)), Deed::Horn => ("Horn", String::new()), Deed::Walk(..) => ("Walks", String::new()), Deed::Face(_) => ("Turns round", String::new()), Deed::Enter(n) => ("Enters", n.clone()), Deed::Act(n) => ("Animation", n.clone()) } }
 /// Adds a cue. One of the same kind that the same actor has at this second goes away: somebody on foot does one thing at a time
 fn put(f: &mut Film, q: Cue) {
-    let foot = |d: &Deed| matches!(d, Deed::Walk(..) | Deed::Face(_) | Deed::Act(_)); let same = |a: &Deed| match (a, &q.deed) { (Deed::Door(x, ..), Deed::Door(y, ..)) => x == y, (a, b) => foot(a) && foot(b) || std::mem::discriminant(a) == std::mem::discriminant(b) };
+    let foot = |d: &Deed| matches!(d, Deed::Walk(..) | Deed::Face(_) | Deed::Enter(_) | Deed::Act(_)); let same = |a: &Deed| match (a, &q.deed) { (Deed::Door(x, ..), Deed::Door(y, ..)) => x == y, (a, b) => foot(a) && foot(b) || std::mem::discriminant(a) == std::mem::discriminant(b) };
     f.cues.retain(|c| c.who != q.who || (c.t - q.t).abs() > 0.06 || !same(&c.deed)); f.cues.push(q); f.cues.sort_by(|a, b| a.t.total_cmp(&b.t));
 }
 fn free(f: &Film, stem: &str) -> String { (1..).map(|i| format!("{stem}{i}")).find(|n| f.cast.iter().all(|a| a.name != *n)).unwrap() }

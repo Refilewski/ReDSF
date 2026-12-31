@@ -1,4 +1,4 @@
-"""From driver root: python -B ../ReDSF-gpt17/wall.py [recording stem]
+"""From driver root: python -B rebase/code/wall.py [recording stem]
 Offline sensitivity test. Requires NumPy and the existing wall.calls.
 R and F label negative and positive local z, respectively.
 """

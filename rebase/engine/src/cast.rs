@@ -6,6 +6,7 @@
 //!   cue 3.5 blue open left 0.8          a door: left, right, rearleft, rearright, bonnet, boot; how many seconds it takes. shut: the same
 //!   cue 2 blue blink left               right, both, off    | cue 2 blue siren on | brake on | horn
 //!   cue 1 ann walk x,z x,z speed=1.4    from where she is through these points | face 90 (heading) | act NAME (an animation of the game, `ReDSF.exe --cast` lists them)
+//!   cue 0 joe enter ride left        staged approach and entry into a parked, empty car. The cue controls its door.
 //! Seconds are those of the film's own take, so everything keeps its place when shots are cut. `car` is the car of that take: it knows open, shut and blink. Actors are not in shots with a take of their own.
 use crate::{cars::Panel, math::*, moves::Gait}; use std::f64::consts::{PI, TAU};
 
@@ -15,7 +16,7 @@ use crate::{cars::Panel, math::*, moves::Gait}; use std::f64::consts::{PI, TAU};
 #[derive(Clone, PartialEq, Debug)] pub struct Actor { pub name: String, pub role: Role }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Door { Left, Right, RearLeft, RearRight, Bonnet, Boot }
 pub const DOORS: [(&str, Door); 6] = [("left", Door::Left), ("right", Door::Right), ("rearleft", Door::RearLeft), ("rearright", Door::RearRight), ("bonnet", Door::Bonnet), ("boot", Door::Boot)];
-#[derive(Clone, PartialEq, Debug)] pub enum Deed { /* open or shut, in so many seconds */ Door(Door, bool, f64), Blink(i8), Siren(bool), Brake(bool), Horn, Walk(Vec<[f64; 2]>, f64), Face(f64), Act(String) }
+#[derive(Clone, PartialEq, Debug)] pub enum Deed { /* open or shut, in so many seconds */ Door(Door, bool, f64), Blink(i8), Siren(bool), Brake(bool), Horn, Walk(Vec<[f64; 2]>, f64), Face(f64), Enter(String), Act(String) }
 #[derive(Clone, PartialEq, Debug)] pub struct Cue { pub t: f64, pub who: String, pub deed: Deed }
 /// The car of the film's take
 pub const CAR: &str = "car";
@@ -41,15 +42,21 @@ impl Cue {
         let deed = match *what {
             "open" | "shut" => { few(2)?; let d = DOORS.iter().find(|d| d.0 == first).ok_or_else(|| format!("{what}: one of {}", DOORS.map(|d| d.0).join(", ")))?.1; Deed::Door(d, *what == "open", more.get(1).map_or(Ok(0.8), |s| num(s))?.clamp(0.05, 30.)) }
             "blink" => { few(1)?; Deed::Blink(BLINKS.iter().find(|b| b.0 == first).ok_or("blink: left, right, both or off")?.1) } "siren" => { few(1)?; Deed::Siren(on()?) } "brake" => { few(1)?; Deed::Brake(on()?) } "horn" => { few(0)?; Deed::Horn } "face" => { few(1)?; Deed::Face(num(first)?) } "act" => { few(1)?; if first.is_empty() { return Err("act: which one".into()); } Deed::Act(first.into()) }
+            "enter" => { if more.len() != 2 || more[1] != "left" { return Err("enter: parked car and left".into()); } Deed::Enter(first.into()) }
             "walk" => { let (mut to, mut speed) = (vec![], 1.4); for p in more { if let Some(v) = p.strip_prefix("speed=") { speed = num(v)?; if !(0.3..=8.).contains(&speed) { return Err("walk: speed 0.3 to 8".into()); } continue; } let (x, z) = p.split_once(',').ok_or("walk: points as x,z")?; to.push([num(x)?, num(z)?]); } if to.is_empty() { return Err("walk: where to".into()); } Deed::Walk(to, speed) }
             _ => return Err(format!("cue: nobody can {what}")) }; Ok(Cue { t: num(t)?, who: who.to_string(), deed })
     }
-    pub fn text(&self) -> String { let on = |b: bool| if b { "on" } else { "off" }; format!("cue {} {} {}\n", show(self.t), self.who, match &self.deed { Deed::Door(d, open, s) => format!("{} {} {}", if *open { "open" } else { "shut" }, DOORS.iter().find(|x| x.1 == *d).unwrap().0, show(*s)), Deed::Blink(b) => format!("blink {}", BLINKS.iter().find(|x| x.1 == *b).unwrap().0), Deed::Siren(b) => format!("siren {}", on(*b)), Deed::Brake(b) => format!("brake {}", on(*b)), Deed::Horn => "horn".into(), Deed::Walk(p, v) => format!("walk {} speed={}", p.iter().map(|p| format!("{},{}", show(p[0]), show(p[1]))).collect::<Vec<_>>().join(" "), show(*v)), Deed::Face(h) => format!("face {}", show(*h)), Deed::Act(n) => format!("act {n}") }) }
+    pub fn text(&self) -> String { let on = |b: bool| if b { "on" } else { "off" }; format!("cue {} {} {}\n", show(self.t), self.who, match &self.deed { Deed::Door(d, open, s) => format!("{} {} {}", if *open { "open" } else { "shut" }, DOORS.iter().find(|x| x.1 == *d).unwrap().0, show(*s)), Deed::Blink(b) => format!("blink {}", BLINKS.iter().find(|x| x.1 == *b).unwrap().0), Deed::Siren(b) => format!("siren {}", on(*b)), Deed::Brake(b) => format!("brake {}", on(*b)), Deed::Horn => "horn".into(), Deed::Walk(p, v) => format!("walk {} speed={}", p.iter().map(|p| format!("{},{}", show(p[0]), show(p[1]))).collect::<Vec<_>>().join(" "), show(*v)), Deed::Face(h) => format!("face {}", show(*h)), Deed::Enter(n) => format!("enter {n} left"), Deed::Act(n) => format!("act {n}") }) }
 }
 /// Does everybody exist, and can they do what they are told
 pub fn check(cast: &[Actor], cues: &[Cue]) -> Result<(), String> {
     for (i, a) in cast.iter().enumerate() { if cast[..i].iter().any(|b| b.name == a.name) { return Err(format!("two actors are called {}", a.name)); } }
-    for c in cues { let foot = matches!(c.deed, Deed::Walk(..) | Deed::Face(_) | Deed::Act(_)); if c.who == CAR { if !matches!(c.deed, Deed::Door(..) | Deed::Blink(_)) { return Err("cue: the car of the take knows open, shut and blink".into()); } continue; } let a = cast.iter().find(|a| a.name == c.who).ok_or_else(|| format!("cue: no actor {}", c.who))?; if matches!(a.role, Role::Person { .. }) != foot { return Err(format!("cue: {} cannot do that", c.who)); } } Ok(())
+    for c in cues {
+        if let Deed::Enter(name) = &c.deed {
+            if !cast.iter().any(|a| a.name == *name && matches!(a.role, Role::Parked { driver: false, .. })) { return Err("enter needs an empty parked car".into()); }
+            if cues.iter().any(|q| !std::ptr::eq(q,c) && (q.who == c.who || matches!(&q.deed, Deed::Enter(n) if n==name) || q.who == *name && matches!(q.deed,Deed::Door(Door::Left,..)))) { return Err("enter controls this actor and door".into()); }
+        }
+        let foot = matches!(c.deed, Deed::Enter(_) | Deed::Walk(..) | Deed::Face(_) | Deed::Act(_)); if c.who == CAR { if !matches!(c.deed, Deed::Door(..) | Deed::Blink(_)) { return Err("cue: the car of the take knows open, shut and blink".into()); } continue; } let a = cast.iter().find(|a| a.name == c.who).ok_or_else(|| format!("cue: no actor {}", c.who))?; if matches!(a.role, Role::Person { .. }) != foot { return Err(format!("cue: {} cannot do that", c.who)); } } Ok(())
 }
 
 /// Turns places beside the car into places of the city. car: where it is at a second and which way it looks
@@ -69,7 +76,14 @@ fn smooth(k: f64) -> f64 { let k = clamp(k, 0., 1.); k * k * (3. - 2. * k) }
 /// Cues of one actor up to this second, in the order of time (film.rs keeps them sorted)
 fn till<'a>(cues: &'a [Cue], who: &'a str, t: f64) -> impl Iterator<Item = &'a Cue> + 'a { cues.iter().filter(move |c| c.who == who && c.t <= t) }
 /// How far a door is open, 0 to 1
-pub fn door(cues: &[Cue], who: &str, which: Door, t: f64) -> f64 { let mut now: (f64, f64, f64, f64) = (0., 0., 0., 1.); let at = |n: (f64, f64, f64, f64), t: f64| mix(n.0, n.1, smooth((t - n.2) / n.3)); for c in till(cues, who, t) { if let Deed::Door(d, open, long) = c.deed { if d == which { now = (at(now, c.t), open as u8 as f64, c.t, long); } } } at(now, t) }
+pub fn door(cues: &[Cue], who: &str, which: Door, t: f64) -> f64 {
+    if which == Door::Left {
+        if let Some(c) = cues.iter().find(|c| matches!(&c.deed, Deed::Enter(n) if n == who)) {
+            let u = t - c.t;
+            return smooth((u - 1.18) / 0.88) * (1. - smooth((u - 3.74) / 0.74));
+        }
+    }
+    let mut now: (f64, f64, f64, f64) = (0., 0., 0., 1.); let at = |n: (f64, f64, f64, f64), t: f64| mix(n.0, n.1, smooth((t - n.2) / n.3)); for c in till(cues, who, t) { if let Deed::Door(d, open, long) = c.deed { if d == which { now = (at(now, c.t), open as u8 as f64, c.t, long); } } } at(now, t) }
 /// The indicators, and for how long
 pub fn blink(cues: &[Cue], who: &str, t: f64) -> (i8, f64) { till(cues, who, t).filter_map(|c| if let Deed::Blink(b) = c.deed { Some((b, t - c.t)) } else { None }).last().unwrap_or((0, 0.)) }
 pub fn siren(cues: &[Cue], who: &str, t: f64) -> bool { till(cues, who, t).filter_map(|c| if let Deed::Siren(b) = c.deed { Some(b) } else { None }).last().unwrap_or(false) }
@@ -117,6 +131,17 @@ pub fn person(at: &Spot, cues: &[Cue], who: &str, gait: Option<&Gait>, t: f64) -
         for l in ["3.5 blue open left 0.8", "4 blue shut boot 1", "1 blue blink both", "0 blue siren on", "2 blue brake off", "2 blue horn", "1 ann walk 1,2 3,-4.5 speed=2", "5 ann face -90", "6 ann act Avoid_N"] { assert_eq!(Cue::read(l).unwrap().text(), format!("cue {l}\n")); }
         for bad in ["blue", "blue take=a car=3", "car take=a", "ann person=1", "ann person=1 at=1,2", "red car=x at=1,2,3", "red car=3 by=1,2,3"] { assert!(Actor::read(bad).is_err(), "{bad}"); } for bad in ["1 blue", "x blue horn", "1 blue open window", "1 ann walk", "1 ann walk 5", "1 ann walk 1,2 speed=50", "1 blue siren maybe", "1 blue fly"] { assert!(Cue::read(bad).is_err(), "{bad}"); }
         let cast = [Actor::read("blue take=a").unwrap(), Actor::read("ann person=1 at=0,0,0").unwrap()]; assert!(check(&cast, &cues("1 blue horn; 1 ann face 3; 1 car open left")).is_ok()); for bad in ["1 blue face 3", "1 ann horn", "1 bob horn", "1 car siren on"] { assert!(check(&cast, &cues(bad)).is_err(), "{bad}"); } assert!(check(&[cast[0].clone(), cast[0].clone()], &[]).is_err());
+    }
+    #[test] fn enter_owns_the_door() {
+        let q = cues("0 joe enter ride left");
+        let actors = [Actor::read("joe person=1 at=0,0,0").unwrap(), Actor::read("ride car=62 at=0,0,0").unwrap()];
+        check(&actors,&q).unwrap();
+        assert_eq!(q[0].text().trim(),"cue 0 joe enter ride left");
+        assert!(check(&actors,&cues("0 joe enter ride left; 1 ride open left 1")).is_err());
+        assert!(Cue::read("0 joe enter ride right").is_err());
+        let d = |t| door(&q,"ride",Door::Left,t);
+        assert_eq!((d(1.),d(2.1),d(3.7),d(4.5)),(0.,1.,1.,0.));
+        for i in 1..500 { let t=i as f64/100.; assert!((d(t)-d(t-0.01)).abs()<0.022); }
     }
     #[test] fn doors_and_lamps() { let c = cues("1 a open left 1; 1.5 a shut left 1; 3 a blink left; 5 a blink off; 4 a horn"); let d = |t| door(&c, "a", Door::Left, t); assert_eq!((d(0.9), d(9.), door(&c, "a", Door::Right, 9.)), (0., 0., 0.)); assert!((d(1.4999) - 0.5).abs() < 0.01 && (d(1.5001) - 0.5).abs() < 0.01, "no jump when it is shut half open"); assert_eq!((blink(&c, "a", 4.), blink(&c, "a", 6.).0), ((-1, 1.), 0)); assert!(horn(&c, "a", 3.9, 4.) && !horn(&c, "a", 4., 4.1)); }
     #[test] fn walks_without_jumps() {
