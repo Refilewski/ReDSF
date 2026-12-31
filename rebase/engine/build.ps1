@@ -1,5 +1,5 @@
 # Builds the engine on Windows: target\release\ReDSF.exe (the game) and check.exe (tests). -Arm: the same for Windows on ARM64, in target\aarch64-pc-windows-msvc\release.
-# -Public: the program to give away, in target\public\release: without the paths of this computer, which messages of other people's libraries carry.
+# -Public: the program to give away, in target\public\release (with -Arm: target\public\aarch64-pc-windows-msvc\release): without the paths of this computer, which messages of other people's libraries carry.
 # Needs Rust, the C++ tools of Visual Studio with the Windows SDK (the linker and libraries; Rust finds them itself) and the Vulkan SDK (shaders, compiled by build.rs). The first build downloads winit and what it needs from crates.io, exactly the versions of Cargo.lock.
 # On Linux and macOS this script is not needed: cargo build --release --locked
 param([switch]$Arm, [switch]$Public, [Parameter(ValueFromRemainingArguments)]$rest)
@@ -38,7 +38,8 @@ if ($Arm) {
 }
 if ($Public) {
     $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
-    $env:CXXFLAGS_x86_64_pc_windows_msvc = "/d1trimfile:$env:USERPROFILE\"  # Luau is C++, and its checks carry the whole path of each file
-    $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-Ctarget-feature=+crt-static --remap-path-prefix=$cargo=cargo --remap-path-prefix=$env:USERPROFILE=home"; $rest = @("--target-dir", "target\public") + @($rest | Where-Object { $_ })
+    $env:CXXFLAGS_x86_64_pc_windows_msvc = $env:CXXFLAGS_aarch64_pc_windows_msvc = "/d1trimfile:$env:USERPROFILE\"  # Luau is C++, and its checks carry the whole path of each file
+    $hide = " --remap-path-prefix=$cargo=cargo --remap-path-prefix=$env:USERPROFILE=home"; $plain = "-Ctarget-feature=+crt-static"; $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $plain + $hide
+    $arm = $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS; $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS = $(if ($made) { $arm } else { $plain }) + $hide; $rest = @("--target-dir", "target\public") + @($rest | Where-Object { $_ })
 }
 try { cargo build --release --locked @rest; if ($LASTEXITCODE) { throw "cargo: code $LASTEXITCODE" } } finally { Pop-Location }
