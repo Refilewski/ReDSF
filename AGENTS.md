@@ -2,7 +2,7 @@
 
 A fan-made engine (Rust, Vulkan 1.3) that reads the player's own PC 1.04 copy of Driver: San Francisco, and tools that run and measure the original. **Original** must match the 2011 game, **Console** its console picture; **Modern** is meant to differ.
 
-Answer the user in Polish. Everything in the repository is in English.
+Answer each user in the language they write in (the owner: Polish). Everything in the repository is in English.
 
 ## Start
 

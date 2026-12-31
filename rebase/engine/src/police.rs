@@ -4,44 +4,64 @@ use crate::{collision::Land, math::*, roads::Roads, smoke::Random, vehicle::{Inp
 use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
 
 pub const FRONT: f64 = 2500.; pub const SIDE: f64 = 5000.; pub const ALWAYS: f64 = 20000.; const WARN: f64 = 10.; // how long a warning counts is ours
-pub const MOST: usize = 3; const LOST: f64 = 100.; const HOLD: f64 = 25.; const SLOW: f64 = 10.; const LAST: f64 = 10.; pub const FRESH: f64 = 15.; const TRY: f64 = 30.;
+pub const MOST: usize = 3; const LOST: f64 = 100.; const HOLD: f64 = 25.; const SLOW: f64 = 10.; const LAST: f64 = 10.; /* caught: so long slow and near before the countdown of LAST */ const CATCH: f64 = 3.; /* new cars only so long after the start */ const FIRST: f64 = 120.; /* patrollerRadius: further away for 3 s, a car is lost */ const RADIUS: f64 = 400.; /* a patrol car this close joins before a new one is made */ pub const NEAR: f64 = RADIUS - 20.; pub const FRESH: f64 = 15.; const TRY: f64 = 30.;
+/// What an escape pays (felony_feedback.lua, chapter 1: WORLD.md, "What an escape pays"): from 1000 one less every 29/120 s down to 250. shortcut: always chapter 1, ours has no story yet
+pub const PAYS: (f64, f64, f64) = (1000., 250., 29. / 120.);
+/* the circle after Shift: further from the hunted car (warning from CLOSE on) */ pub const CIRCLE: f64 = 500.; pub const CLOSE: f64 = 350.;
 const APART: f64 = 3.; const KEPT: usize = 260; const GRIP: f64 = 7.5; const TOP: f64 = 58.;
 
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum News { Warned, Chase, Escaped, Caught }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum News { Warned, Chase, Escaped, Caught, /* away from the hunted car too long */ Left }
 /// A police car after the player: our own driving, with the car's own numbers. id: its number in the traffic
-pub struct Cop { pub id: u64, pub car: Vehicle, way: Vec<V3>, plan: f64, stuck: f64, back: f64, /* how often it had to back out since it was last close */ tries: u32, pub over: f64 }
-impl Cop { pub fn new(id: u64, car: Vehicle) -> Cop { Cop { id, car, way: vec![], plan: 0., stuck: 0., back: 0., tries: 0, over: 0. } } }
-pub struct Police { pub cops: Vec<Cop>, pub chase: bool, trail: Vec<V3>, /* seconds: a warning still counts; until a new car comes; nobody near; held; until the next try to ram */ warned: f64, next: f64, clear: f64, held: f64, attack: f64, /* after a chase nobody starts another one at once */ calm: f64, rnd: Random }
+pub struct Cop { pub id: u64, pub car: Vehicle, way: Vec<V3>, plan: f64, stuck: f64, back: f64, /* how often it had to back out since it was last close */ tries: u32, pub over: f64, /* how long it has been further than RADIUS */ far: f64 }
+impl Cop { pub fn new(id: u64, car: Vehicle) -> Cop { Cop { id, car, way: vec![], plan: 0., stuck: 0., back: 0., tries: 0, over: 0., far: 0. } } }
+pub struct Police { pub cops: Vec<Cop>, pub chase: bool, /* what an escape now pays */ pub worth: f64, trail: Vec<V3>, /* seconds: a warning still counts; until a new car comes; nobody near; held; until the next try to ram */ warned: f64, next: f64, clear: f64, held: f64, attack: f64, /* after a chase nobody starts another one at once */ calm: f64, /* since the start of the chase */ time: f64, rnd: Random, /* the car the player left with Shift: its traffic id (0: not known) and place; until it is found, the newest id before it was left */ pub hunted: Option<(u64, V3)>, pub seek: Option<u64>, /* how far from it, and how long outside the circle */ gap: f64, away: f64 }
 impl Default for Police { fn default() -> Police { Police::new() } }
 impl Police {
-    pub fn new() -> Police { Police { cops: vec![], chase: false, trail: vec![], warned: 0., next: 0., clear: 0., held: 0., attack: TRY, calm: 0., rnd: Random(0x1F123BB5159A55E5) } }
+    pub fn new() -> Police { Police { cops: vec![], chase: false, worth: 0., trail: vec![], warned: 0., next: 0., clear: 0., held: 0., attack: TRY, calm: 0., time: 0., rnd: Random(0x1F123BB5159A55E5), hunted: None, seek: None, gap: 0., away: 0. } }
     /// The player's car and a patrol car met. force: N s; front: with the player's front; faster: was the player the faster one
     pub fn crash(&mut self, force: f64, front: bool, faster: bool) -> Option<News> {
         if self.chase || self.calm > 0. { return None; }
         if force >= ALWAYS || faster && (front && force >= FRONT || force >= SIDE) || self.warned > 0. && force >= FRONT { self.begin(); return Some(News::Chase); }
         if force >= SIDE { self.warned = WARN; return Some(News::Warned); } None
     }
-    pub fn begin(&mut self) { (self.chase, self.warned, self.clear, self.held, self.next, self.attack) = (true, 0., 0., 0., 5., TRY); }
+    pub fn begin(&mut self) { (self.chase, self.worth, self.warned, self.clear, self.held, self.next, self.attack, self.time) = (true, PAYS.0, 0., 0., 0., 5., TRY, 0.); (self.hunted, self.seek, self.gap, self.away) = (None, None, 0., 0.); }
+    /// Whole points of willpower an escape pays now
+    pub fn pays(&self) -> u32 { self.worth.ceil() as u32 }
     /// Everybody goes back to the traffic
-    pub fn end(&mut self) { self.chase = false; self.calm = 3.; self.trail.clear(); }
+    pub fn end(&mut self) { self.chase = false; self.calm = 3.; self.trail.clear(); (self.hunted, self.seek, self.gap, self.away) = (None, None, 0., 0.); }
+    /// The player has left the hunted car with Shift: so far from it, or high in Shift (the game's level 4 on). 10 s of that and the chase is over; caught and escaped wait meanwhile, and so does what an escape pays
+    pub fn circle(&mut self, far: f64, high: bool, dt: f64) -> Option<News> { if !self.chase { return None; } self.gap = far; self.away = if far > CIRCLE || high { self.away + dt } else { 0. }; if self.away > LAST { self.end(); return Some(News::Left); } None }
+    /// How far from the hunted car, and 0 to 1: how close the chase is to being over by the circle
+    pub fn outside(&self) -> (f64, f64) { (self.gap, (self.away / LAST).clamp(0., 1.)) }
     /// The player's way, and is the chase over
     pub fn watch(&mut self, me: V3, fast: f64, dt: f64) -> Option<News> {
-        self.warned -= dt; self.calm -= dt; if !self.chase { return None; }
+        self.warned -= dt; self.calm -= dt; if !self.chase { return None; } (self.gap, self.away) = (0., 0.);
         if self.trail.last().is_some_and(|p| len(sub(*p, me)) > 40.) { self.trail.clear(); } if self.trail.last().is_none_or(|p| len(sub(*p, me)) > APART) { self.trail.push(me); if self.trail.len() > KEPT { self.trail.remove(0); } }
-        self.next -= dt; self.attack -= dt; if self.attack < -4. { self.attack = TRY; } let near = self.cops.iter().map(|c| len(sub(c.car.pos, me))).fold(f64::MAX, f64::min);
-        self.clear = if near > LOST { self.clear + dt } else { 0. }; self.held = if near < HOLD && fast < SLOW { self.held + dt } else { 0. };
-        if self.clear > LAST { self.end(); return Some(News::Escaped); } if self.held > LAST { self.end(); return Some(News::Caught); } None
+        self.time += dt; self.next -= dt * MOST.saturating_sub(self.cops.len()) as f64; /* two missing, twice as fast */ self.attack -= dt; for c in &mut self.cops { c.far = if len(sub(c.car.pos, me)) > RADIUS { c.far + dt } else { 0. }; } if self.attack < -4. { self.attack = TRY; } let near = self.cops.iter().map(|c| len(sub(c.car.pos, me))).fold(f64::MAX, f64::min);
+        self.clear = if near > LOST && self.time > LAST { self.clear + dt } else { 0. }; if self.clear == 0. { self.worth = (self.worth - dt / PAYS.2).max(PAYS.1); } /* escaping counts only 10 s after the start; it stands still while he gets away */ self.held = if near < HOLD && fast < SLOW { self.held + dt } else { 0. };
+        if self.clear > LAST { self.end(); return Some(News::Escaped); } if self.held > CATCH + LAST { self.end(); return Some(News::Caught); } None
     }
-    /// Cars that will not catch up any more: further away than new ones come, or stuck far behind. They leave, and a new one takes their place
-    pub fn lost(&self, me: V3) -> Vec<u64> { self.cops.iter().filter(|c| { let d = len(sub(c.car.pos, me)); d > 240. || d > 120. && c.tries > 1 }).map(|c| c.id).collect() }
+    /// Cars that are lost: further than RADIUS for 3 s (the game's), or stuck far behind (ours: our driving gets stuck). They leave, and a new one may take their place
+    pub fn lost(&self, me: V3) -> Vec<u64> { self.cops.iter().filter(|c| c.far > 3. || len(sub(c.car.pos, me)) > 120. && c.tries > 1).map(|c| c.id).collect() }
     /// 0 to 1: how close the player is to being caught, and to getting away
-    pub fn state(&self) -> [f64; 2] { [self.held, self.clear].map(|t| (t / LAST).min(1.)) }
-    /// Is it time for one more, and where: on the player's way behind them or on another street, where nobody looks. worn: the damage of the player's car. Returns the place and which way it points
-    pub fn wants(&mut self, roads: &Roads, me: V3, worn: f64, seen: &dyn Fn(V3) -> bool) -> Option<(V3, V3)> {
-        if !self.chase || self.cops.len() >= MOST || self.next > 0. && worn < 0.5 { return None; } let good = |p: V3| { let d = len(sub(p, me)); (100. ..220.).contains(&d) && !seen(p) };
-        let behind = self.trail.windows(2).rev().find(|w| good(w[0])).map(|w| (w[0], norm(sub(w[1], w[0])))); let at = behind.or_else(|| { let all = roads.around(me[0], me[2], 200.); for _ in 0..12 { if all.is_empty() { break; } let (r, s) = all[((self.rnd.next() * all.len() as f64) as usize).min(all.len() - 1)]; if !roads.drives(r) { continue; } let (p, t) = roads.at(r, s); if !good(p) || (p[1] - me[1]).abs() > 40. { continue; } let z = if dot(t, sub(me, p)) > 0. { 1. } else { -1. }; let Some(l) = roads.lane(r, s, if z > 0. { 1 } else { 2 }, 0.) else { continue }; return Some((roads.beside(r, s, l.mid).0, mulk(t, z))); } None })?;
-        self.next = 5. + 5. * self.rnd.next(); Some(at)
+    pub fn state(&self) -> [f64; 2] { [self.held - CATCH, self.clear].map(|t| (t / LAST).clamp(0., 1.)) }
+    /// Is it time for one more: fewer than MOST, only in the first 120 s, the wait over
+    pub fn due(&self) -> bool { self.chase && self.cops.len() < MOST && self.time < FIRST && self.next <= 0. && self.hunted.is_none() }
+    /// One more came: the next one waits 5-10 s
+    pub fn came(&mut self) { self.next = 5. + 5. * self.rnd.next(); }
+    /// Is it time for one more, and where: behind on the player's way, or ahead or beside on a street where nobody looks (`from`). worn: unused (the game's rule with half of the damage is about the first police car, WORLD.md), kept for check.rs. Returns the place and which way it points
+    pub fn wants(&mut self, roads: &Roads, me: V3, _worn: f64, seen: &dyn Fn(V3) -> bool) -> Option<(V3, V3)> {
+        if !self.due() { return None; } let kind = self.from(); let good = |p: V3| { let d = len(sub(p, me)); (100. ..220.).contains(&d) && !seen(p) };
+        // which way the player goes; ahead or beside: whichever is more (ours, the game does not say)
+        let h = self.trail.windows(2).last().map(|w| norm([w[1][0] - w[0][0], 0., w[1][2] - w[0][2]])); let fits = |p: V3, k: u8| h.is_none_or(|h| { let d = sub(p, me); let along = d[0] * h[0] + d[2] * h[2]; let across = (d[0] * h[2] - d[2] * h[0]).abs(); if k == 1 { along > across } else { across >= along.abs() } });
+        let behind = self.trail.windows(2).rev().find(|w| good(w[0])).map(|w| (w[0], norm(sub(w[1], w[0])))); let rnd = &mut self.rnd;
+        let mut street = |k: u8| { let all = roads.around(me[0], me[2], 200.); for _ in 0..12 { if all.is_empty() { break; } let (r, s) = all[((rnd.next() * all.len() as f64) as usize).min(all.len() - 1)]; if !roads.drives(r) { continue; } let (p, t) = roads.at(r, s); if !good(p) || (p[1] - me[1]).abs() > 40. || k > 0 && !fits(p, k) { continue; } let z = if dot(t, sub(me, p)) > 0. { 1. } else { -1. }; let Some(l) = roads.lane(r, s, if z > 0. { 1 } else { 2 }, 0.) else { continue }; return Some((roads.beside(r, s, l.mid).0, mulk(t, z))); } None };
+        // while the countdown of the escape runs only from behind
+        let at = match kind { 0 if self.clear > 0. => behind, 0 => behind.or_else(|| street(0)), k => street(k).or(behind) }?;
+        self.came(); Some(at)
     }
+    /// From where the next one comes: 0 behind, 1 the front, 2 the side; behind and the front twice as often as the side, always behind while the countdown of the escape runs (the game's)
+    fn from(&mut self) -> u8 { if self.clear > 0. { return 0; } let k = self.rnd.next() * 5.; if k < 2. { 0 } else if k < 4. { 1 } else { 2 } }
     /// What the hands of number i do now
     pub fn drive(&mut self, i: usize, roads: &Roads, me: &Vehicle) -> Input {
         let attack = self.attack < 0.; let trail = &self.trail; let c = &mut self.cops[i]; let (at, v) = (c.car.pos, c.car.speed()); c.over = if c.car.y[1] < 0.4 { c.over + STEP } else { 0. };
@@ -78,11 +98,35 @@ pub fn route(roads: &Roads, from: V3, z: V3, to: V3) -> Vec<V3> {
 /// Straight on for the tests
 pub fn chaser(id: u64, d: &crate::data::Drive, land: &dyn Land, at: V3, z: V3) -> Cop { let mut c = Vehicle::new(d, land); c.place(land, at, z[0].atan2(z[2]).to_degrees()); c.vel = mulk(z, FRESH); Cop::new(id, c) }
 
-#[cfg(test)] mod tests { use super::*;
+#[cfg(test)] mod tests { use super::*; use crate::collision::*; struct Flat; impl Land for Flat { fn ground(&self, _: f64, _: f64, _: f64) -> Option<Surface> { Some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) } fn known(&self, _: f64, _: f64) -> bool { true } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
+    /// A police car at a place, pointing north
+    fn cop(at: V3) -> Option<Cop> { let dir = crate::data::need_game().ok()?; let d = crate::data::garage(&dir).unwrap().load(62, 0).unwrap().drive; Some(chaser(1, &d, &Flat, at, [0., 0., 1.])) }
     #[test] fn only_a_hit_on_a_patrol_car_starts_it() {
         let mut p = Police::new(); assert_eq!(p.crash(2000., true, true), None); assert_eq!(p.crash(3000., false, true), None); assert_eq!(p.crash(3000., true, false), None); assert_eq!(p.crash(3000., true, true), Some(News::Chase)); assert_eq!(p.crash(30000., true, true), None);
         let mut p = Police::new(); assert_eq!(p.crash(6000., false, false), Some(News::Warned)); assert_eq!(p.crash(3000., false, false), Some(News::Chase)); let mut p = Police::new(); assert_eq!(p.crash(20000., false, false), Some(News::Chase));
     }
+    #[test] fn an_escape_pays_less_the_longer_it_takes() {
+        let Some(_) = cop([5., 0., 0.]) else { return }; let near = || cop([5., 0., 0.]).unwrap(); // a police car 5 m away
+        let mut p = Police::new(); p.begin(); assert_eq!(p.pays(), 1000); p.cops.push(near());
+        for _ in 0..120 { p.watch([0.; 3], 20., 1. / 120.); } assert_eq!(p.pays(), 1000 - 4, "one less every 29/120 s while the police are near"); // 1 s: 4.14 steps
+        p.cops.clear(); p.time = LAST; /* the escape counts by now */ let was = p.pays(); for _ in 0..600 { p.watch([0.; 3], 20., 1. / 120.); } assert_eq!(p.pays(), was, "it stands still while he gets away");
+        p.begin(); p.cops.push(near()); for _ in 0..120 * 400 { p.watch([0.; 3], 20., 1. / 120.); } assert_eq!(p.pays(), 250, "never below the floor");
+    }
+    #[test] fn caught_after_three_and_ten_seconds() {
+        let Some(c) = cop([5., 0., 0.]) else { return }; let mut p = Police::new(); p.begin(); p.cops.push(c); let mut t = 0.;
+        let news = loop { t += 0.1; if let Some(n) = p.watch([0.; 3], 2., 0.1) { break n; } if (2.9..3.).contains(&t) { assert_eq!(p.state()[0], 0., "the countdown starts after 3 s"); } assert!(t < 20.); }; assert_eq!(news, News::Caught); assert!((12.9..13.4).contains(&t), "{t}");
+    }
+    #[test] fn new_cars_only_at_first_and_faster_when_more_are_missing() {
+        let mut p = Police::new(); p.begin(); p.watch([0.; 3], 20., 1.6); assert!(!p.due()); p.watch([0.; 3], 20., 0.1); assert!(p.due(), "three missing: 5 s go by three times as fast");
+        let mut p = Police::new(); p.begin(); p.time = 119.; p.next = 0.; assert!(p.due()); p.time = 121.; assert!(!p.due());
+    }
+    #[test] fn lost_further_than_400_m_for_3_s() { let Some(c) = cop([450., 0., 0.]) else { return }; let mut p = Police::new(); p.begin(); p.cops.push(c); p.watch([0.; 3], 20., 2.9); assert!(p.lost([0.; 3]).is_empty()); p.watch([0.; 3], 20., 0.2); assert_eq!(p.lost([0.; 3]), vec![1]); }
+    #[test] fn new_cars_from_behind_while_the_countdown_runs() { let mut p = Police::new(); p.begin(); let mut n = [0; 3]; for _ in 0..10000 { n[p.from() as usize] += 1; } assert!(n.iter().all(|&k| k > 1800) && (1.8..2.2).contains(&(n[1] as f64 / n[2] as f64)) && (0.9..1.1).contains(&(n[0] as f64 / n[1] as f64)), "{n:?}"); p.clear = 1.; assert!((0..100).all(|_| p.from() == 0)); }
+    #[test] fn away_from_the_hunted_car_for_ten_seconds_ends_it() {
+        let mut p = Police::new(); p.begin(); for _ in 0..90 { assert_eq!(p.circle(600., false, 0.1), None); } assert_eq!(p.circle(400., false, 0.1), None); assert_eq!(p.outside().1, 0., "back inside: anew");
+        for _ in 0..100 { assert_eq!(p.circle(600., false, 0.1), None); } assert_eq!(p.circle(600., false, 0.15), Some(News::Left)); assert!(!p.chase);
+        p.begin(); let mut t = 0.; while p.circle(10., true, 0.1).is_none() { t += 0.1; } assert!((9.9..10.2).contains(&t), "high in Shift counts too: {t}"); p.begin(); p.hunted = Some((0, [0.; 3])); p.next = 0.; assert!(!p.due(), "no new cars meanwhile");
+    }
     #[test] fn a_warning_is_forgotten() { let mut p = Police::new(); p.crash(6000., false, false); p.watch([0.; 3], 0., 11.); assert_eq!(p.crash(3000., false, false), None); }
-    #[test] fn away_for_ten_seconds_is_escaped() { let mut p = Police::new(); p.begin(); let mut t = 0.; let news = loop { t += 0.1; if let Some(n) = p.watch([t, 0., 0.], 20., 0.1) { break n; } assert!(t < 20.); }; assert_eq!(news, News::Escaped); assert!((9.9..10.4).contains(&t), "{t}"); assert!(!p.chase); assert_eq!(p.crash(9e4, true, true), None); }
+    #[test] fn away_for_ten_seconds_is_escaped() { let mut p = Police::new(); p.begin(); let mut t = 0.; let news = loop { t += 0.1; if let Some(n) = p.watch([t, 0., 0.], 20., 0.1) { break n; } assert!(t < 25.); }; assert_eq!(news, News::Escaped); assert!((19.9..20.4).contains(&t), "counts only 10 s after the start: {t}"); assert!(!p.chase); assert_eq!(p.crash(9e4, true, true), None); }
 }

@@ -202,6 +202,33 @@ pub fn inside(h: &[P2], x: f64, z: f64) -> bool {
     (0..h.len()).all(|i| { let (p, q) = (h[i], h[(i + 1) % h.len()]); (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]) >= 0. })
 }
 
+/// First contact of a translating convex polygon with another polygon.
+/// The moving polygon is supplied at its final position, with its displacement.
+pub fn sweep(end: &[P2], other: &[P2], delta: P2) -> Option<(f64, Overlap)> {
+    if end.len() < 3 || other.len() < 3 || delta[0].hypot(delta[1]) < 1e-8 { return None; }
+    let span = |h: &[P2], n: P2| h.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+        let d = p[0] * n[0] + p[1] * n[1]; (lo.min(d), hi.max(d))
+    });
+    let (mut enter, mut leave) = (0f64, 1f64);
+    for h in [end, other] { for i in 0..h.len() {
+        let (a, b) = (h[i], h[(i + 1) % h.len()]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]); if l < 1e-8 { continue; }
+        let n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l];
+        let ((a0, a1), (b0, b1)) = (span(end, n), span(other, n));
+        let v = delta[0] * n[0] + delta[1] * n[1];
+        // Shift the final projection back to the start of the movement.
+        if v.abs() < 1e-10 { if a1 <= b0 || a0 >= b1 { return None; } continue; }
+        let (u, w) = ((b0 - (a1 - v)) / v, (b1 - (a0 - v)) / v);
+        enter = enter.max(u.min(w)); leave = leave.min(u.max(w));
+        if enter >= leave { return None; }
+    } }
+    // Existing overlaps are handled by the ordinary contact solver.
+    if enter <= 0. || enter >= 1. { return None; }
+    let t = enter + (leave - enter).min(1e-5) * 0.5;
+    let at: Vec<_> = end.iter().map(|p| [p[0] - (1. - t) * delta[0], p[1] - (1. - t) * delta[1]]).collect();
+    overlap(&at, other).map(|o| (t, o))
+}
+
 pub struct Overlap { pub depth: f64, pub n: P2, pub at: P2 } // n: from b to a
 /// Shallowest way out of polygon a from b
 pub fn overlap(a: &[P2], b: &[P2]) -> Option<Overlap> {
@@ -222,4 +249,26 @@ pub fn overlap(a: &[P2], b: &[P2]) -> Option<Overlap> {
     let (pa, pb) = (deep(a, -1.), deep(b, 1.));
     let at = if inside(b, pa[0], pa[1]) { pa } else if inside(a, pb[0], pb[1]) { pb } else { [(pa[0] + pb[0]) / 2., (pa[1] + pb[1]) / 2.] };
     Some(Overlap { depth, n, at })
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::*;
+    fn box_at(x: f64, z: f64, r: f64) -> Vec<P2> {
+        vec![[x-r, z-r], [x+r, z-r], [x+r, z+r], [x-r, z+r]]
+    }
+    #[test] fn crossing_without_endpoint_overlap() {
+        let end = box_at(0., 4., 0.5); let prop = box_at(0., 0., 0.1);
+        assert!(overlap(&end, &prop).is_none());
+        let (t, contact) = sweep(&end, &prop, [0., 8.]).unwrap();
+        assert!((t - 0.425).abs() < 1e-5);
+        assert!(contact.n[1] < -0.99 && contact.depth > 0.);
+        assert!(sweep(&end, &box_at(2., 0., 0.1), [0., 8.]).is_none());
+        assert!(sweep(&end, &prop, [0., 0.]).is_none());
+    }
+    #[test] fn diagonal_broad_phase_is_not_a_hit() {
+        let end = box_at(4., 4., 0.5);
+        assert!(sweep(&end, &box_at(0., 3., 0.1), [8., 8.]).is_none());
+        assert!(sweep(&end, &box_at(0., 0., 0.1), [8., 8.]).is_some());
+    }
 }

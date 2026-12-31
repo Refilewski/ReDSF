@@ -3,19 +3,24 @@
 use crate::data;
 
 /// Numbers in `ALL`
-pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4;
-/// Name in the file and in a play, name in the menu, what it does. All five are ideas of naymapl, from pull requests that were closed: 7, 6, 3, 3, 4
-pub const ALL: [(&str, &str, &str); 5] = [
+pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6;
+/// Name in the file and in a play, name in the menu, what it does. The first five are ideas of naymapl, from pull requests that were closed: 7, 6, 3, 3, 4; the sixth a player's wish in Discord (2026-12-30)
+pub const ALL: [(&str, &str, &str); 7] = [
     ("free-mouse", "Free mouse camera", "Up and down too, and no jump. The original only turns aside"),
     ("clear-panel", "Clearer panel of film tokens", "Does not say too early that a film challenge is open"),
     ("sunny-start", "Start in the sun", "40 m down the street, out of the shadow of the houses"),
     ("heavy-things", "Things on the street slow the car", "Lamp posts and bins take some speed, in the original none"),
     ("shining-bits", "Shining sparks and splinters", "They add light. In the original they only cover"),
+    ("own-lights-off", "Your own headlights off", "Your car throws no light ahead at night. In the original the game turns them on itself"),
+    ("more-people", "More people", "Allows the People slider above 100%. The original caps density at 100%"),
 ];
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Beyond([bool; ALL.len()]);
 impl Beyond {
     pub fn on(&self, i: usize) -> bool { self.0[i] }
     pub fn flip(&mut self, i: usize) { self.0[i] = !self.0[i]; }
+    /// The ordinary slider ends at 100%; the optional range reaches 167%.
+    pub fn people_step(&self) -> usize { if self.on(CROWD) { 10 } else { 6 } }
+    pub fn people_level(&self, level: f64) -> f64 { level.clamp(0., self.people_step() as f64 / 10.) }
     pub fn many(&self) -> usize { self.0.iter().filter(|b| **b).count() }
     /// Names between spaces or lines; one that is not known (from a later version) is passed over
     pub fn read(text: &str) -> Beyond { let mut b = Beyond::default(); for w in text.split_whitespace() { if let Some(i) = ALL.iter().position(|a| a.0 == w) { b.0[i] = true; } } b }
@@ -26,6 +31,11 @@ impl Beyond {
 }
 
 #[cfg(test)] mod tests { use super::*;
+    #[test] fn people_range_is_opt_in() {
+        let mut b = Beyond::default(); assert_eq!(b.people_step(), 6); assert_eq!(b.people_level(1.), 0.6);
+        b.flip(CROWD); assert_eq!(b.people_step(), 10); assert_eq!(b.people_level(1.), 1.);
+        b.flip(CROWD); assert_eq!(b.people_level(0.4), 0.4); assert_eq!(b.people_level(1.), 0.6);
+    }
     #[test] fn all_are_off_until_chosen() {
         assert_eq!(Beyond::default().many(), 0); assert_eq!(Beyond::read(""), Beyond::default()); assert_eq!(Beyond::read("something-later\n"), Beyond::default());
         for i in 0..ALL.len() { let mut b = Beyond::default(); b.flip(i); assert!(b.on(i) && b.many() == 1); assert_eq!(Beyond::read(&b.text()), b); b.flip(i); assert_eq!(b, Beyond::default()); }

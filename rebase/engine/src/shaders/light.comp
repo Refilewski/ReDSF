@@ -30,7 +30,7 @@ vec2 slope(vec2 q){ vec2 i=floor(q), r=q-i, u=r*r*r*(r*(r*6.-15.)+10.), d=30.*r*
 // The car's own lamps at night: two white ones ahead with a sharp upper edge, red ones behind, brighter with the brake
 vec3 own(vec3 P, vec3 n, vec3 g, bool car){
   vec3 z=normalize(vec3(f.carFwd.x,f.carGo.w,f.carFwd.y)), x=normalize(vec3(z.z,0.,-z.x)), y=cross(z,x), c=vec3(0.); if(car) return c; vec3 L=P-f.carAt.xyz; if(dot(L,L)>150.*150.) return c; float fwd=dot(L,z);
-  if(fwd>f.carFwd.z*.8){ vec3 lit=vec3(0.), from=f.carAt.xyz+z*(f.carFwd.z+.05)+y*.02; for(int i=0;i<2;i++){ vec3 d=P-(from+x*(i==0?.62:-.62)); float l2=dot(d,d), l=sqrt(l2); d/=l; float h=dot(d,x)/max(dot(d,z),.05)+(i==0?-.03:.03), v=dot(d,y)/max(dot(d,z),.05); lit+=max(dot(n,-d),0.)*(exp(-h*h*9.)*.55+exp(-h*h*60.))*exp(-max(-v-.03,0.)*9.)*mix(.05,1.,smoothstep(.012,-.012,v))*620./(l2+9.)*smoothstep(150.,60.,l); }
+  if(fwd>f.carFwd.z*.8&&f.carLamp.w>=0.){ vec3 lit=vec3(0.), from=f.carLamp.w>0.?f.carLamp.xyz+z*.05:f.carAt.xyz+z*(f.carFwd.z+.05)+y*.02; float side=f.carLamp.w>0.?f.carLamp.w:.62; for(int i=0;i<2;i++){ vec3 d=P-(from+x*(i==0?side:-side)); float l2=dot(d,d), l=sqrt(l2); d/=l; float h=dot(d,x)/max(dot(d,z),.05)+(i==0?-.03:.03), v=dot(d,y)/max(dot(d,z),.05); lit+=max(dot(n,-d),0.)*(exp(-h*h*9.)*.55+exp(-h*h*60.))*exp(-max(-v-.03,0.)*9.)*mix(.05,1.,smoothstep(.012,-.012,v))*620./(l2+9.)*smoothstep(150.,60.,l); }
     if(luma(lit)>.004){ vec3 d=from+y*.1-P; float l=length(d);
 #ifdef RAYED
       if(blocked(P+g*(.004+l*.0004),d/l,.01,l-.1,CITY)<0.)

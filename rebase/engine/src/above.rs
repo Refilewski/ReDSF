@@ -69,7 +69,7 @@ impl Game {
         // everything of the player's car changes hands
         let wail = self.wail.take(); let old = (std::mem::replace(&mut self.model, model), std::mem::replace(&mut self.car, next), std::mem::replace(&mut self.damage, damage), std::mem::replace(&mut self.drive, drive), std::mem::replace(&mut self.id, car), std::mem::replace(&mut self.body, body), std::mem::replace(&mut self.seat, seat));
         self.finer = finer; self.stand_down(); self.hub_at(None); self.leave(old, wail); self.wail = o.siren.filter(|_| !o.led); self.city.set_car(&self.model.entries()); self.begin(); self.was = self.car.pos; self.past.forget(); (self.blink, self.ram, self.look, self.unhurt, self.brake) = ((0, 0., 0.), Ram::default(), Default::default(), 1., 0.);
-        let to = self.car.pos; if let Some(a) = &mut self.above { a.shift.down(from, to); a.hands = Hands::default(); a.auto = Input { gas: 0.3, ..Default::default() }; } if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } self.toast = (self.name(), 2.5); Ok(())
+        self.car.player(); let to = self.car.pos; if let Some(a) = &mut self.above { a.shift.down(from, to); a.hands = Hands::default(); a.auto = Input { gas: 0.3, ..Default::default() }; } if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } self.toast = (self.name(), 2.5); Ok(())
     }
     /// A car of the traffic as one that is really driven: the same place, direction, speed and turn
     pub fn seated(&self, d: &Drive, o: &Other) -> Vehicle {

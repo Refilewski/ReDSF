@@ -261,6 +261,9 @@ vehicle +0x544 kind ; 3: it has physics
 0x8DAFF0 vehicle.physics.getCar ; (out). 0x8DB290 does the same
 vehicle +0x574 pair ; two cars that belong together (a trailer ?): +0 the first, +4 the second
 
+# The ram charge limits the full velocity by an opposing impulse (0x7ABA83)
+0x8CFAD0 vehicle.displayTopSpeed ; vehicle field +0x2EF0 in mph, converted to m/s
+
 # The body in the physics: what ram.step gets
 body +0x20 forward
 body +0x40 impulse

@@ -1,0 +1,18 @@
+# The RS6 above its ram speed limit on the plate
+size 320x180
+style look=original
+people 0
+traffic 0
+long 3
+at -3045,-978.7,172.5
+plate 1000
+car 255
+0 bar 3
+0.5 speed 71
+0.5 gas 1
+0.7 ram 1
+1.7 ram 0
+1.1 want speed < 250
+1.1 want speed > 235
+0.8 want ram = 1
+1.9 want ram = 0

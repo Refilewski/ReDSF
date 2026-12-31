@@ -29,11 +29,13 @@ Forces are worked out once every 0.04 s, then the speed changes in one jump and 
 - Rear wheels turn at different speeds (p497: Challenger 1.4, ambulance 1.8).
 - Below 2.24 m/s a tyre grips one step after it starts to slip (+0x118). Without this the wheels never break loose and 0-100 takes 7.1 s.
 
+**Ground drag** (2026-12-30, 0x8C0C50 and 0x8BE410): the local player car counts wheels on material 0x38. While moving forward on that material, the factor grows by forward speed x 0.04 x wheel share / 50 per beat, up to 1. Otherwise it falls by 0.04 / 1.5 per beat. Air drag uses (p509 + 0.6 x factor) times the speed limiter and speed squared. The native warmup threshold at 0x1454B60 is zero in the executable image; its runtime value is unconfirmed. The player-only implementation passes synthetic surface and force tests. A live comparison is still needed.
+
 **Brake and handbrake** (`Vehicle.lock`; `0x8BCBB0`, `0x8C0DF0`, `0x8B8110`)
 - The brake takes a part of the wheel's speed: f = brake * (1 - p366), rear f * p393 (at most 1); below 0.9 divided by 3.6. Full brake: rear locked, front 0.228 (Challenger) and 0.222 (ambulance). Handbrake: rear only, locked.
 - The pseudo-C has a factor of 0.95 next to f, but the recordings do not show it, so it is left out.
 - Force = 25 * p368 * share of the axle * mu(slip), along the slip.
-- Below p276 * p361 * p360 * idle * 2.5 (Challenger 5.5 m/s) the brake key changes to reverse and the engine does the braking (`0x8BC6E0`, `Vehicle.pedals`). In the recording reverse comes in at 15-17 km/h, in ours at 18-20.
+- Below p276 * p361 * p360 * idle * 2.5 (Challenger 5.5 m/s) the brake key changes to reverse and the engine does the braking (`0x8BC6E0`, `Vehicle.pedals`). A direction change opens the clutch for one beat before it grips by 0.1 per beat. Releasing reverse selects first gear. The physics log `20261225-022952` records both transitions. On 19 beats around one reversal, `check beat` matches gear and clutch and has a median error in the forward velocity change of 0.0001 m/s. On `plate_straight`, the maximum signed speed difference fell from 7.23 to 4.11 km/h after the clutch change, and to 3.60 km/h after correcting the comparison schedule. The remaining difference is unconfirmed.
 - At full brake and below 1 m/s the game holds the car in place (wheel +0x15F).
 
 **Steering `0x8AF860`** (`Vehicle.steering`, within 0.2° in 95 % of steps): +0xBC = angle of the wheels (2048 = 180°), +0xD28 = angle of the front axle's path, +0x133C = slip of the body, +0xDC = steering wheel -1..1 (keyboard: 2.25/s from zero, 4.5/s back).
@@ -76,6 +78,8 @@ Open: `test.py` gives 0-100 km/h 4.40 s and braking from 60 mph 20.8 m, while th
 From the assembly; "confirmed" means seen in recordings.
 - Physics step `0x8C0DF0`: thiscall, ecx = car, arguments: specification, controls; `ret 8`. The first 5 bytes (`83 EC 38 53 55`) are whole instructions, so a jump fits. Called by `0x8C4840`.
 - Confirmed: 25 steps a second on average, but the position moves with a step of 1/24 or 1/30 s at 60 fps. Speed and rotation do not change inside `0x8C0DF0`: it only works out forces.
+- `python rebase/compare/cadence.py` measures displacement projected onto the new velocity in saved 120 Hz traces. All 146 moves on `drive` and 546 on `plate_straight` match 4 or 5 ticks within 0.2 ms. Seven of 177 moves on `boost` fall outside that tolerance. The estimate excludes speeds below 5 m/s and displacements below 5 mm. It does not establish a fixed phase for every run.
+- A trial moving the engine car in whole beats improved the saved clock-time drive Z error from 1.38 m to 0.55 m, but failed the fast bollard collision test. The movement change was reverted. A swept translation check now covers stationary props. Traffic and world collisions still need investigation before changing movement cadence.
 - Fields of the car, its wheels and the controls: `../code/names.txt` and `FIELDS` in `dsflog.py`; all of them with values from the running game: `live car` (`code.md`).
 - Specification: parameter pN is at `0x2960 + 4*N`. Which functions use it: `uses pN`.
 - The player's car: `m = *(*0xFE7228 + 0x684)`; when `*(m+0x688) == 0`, the object is `*(m+0x678)`, its matrix is at +0x44. Its link to the physics object (`*(*(object+0x53C)+8)`) is a guess, so the logger can also match by position.

@@ -486,6 +486,23 @@ fn barriers(d: &Drive, w: &World, r: &dsf::roads::Roads) -> bool {
     println!("barriers: {hits} hits, {high} times lifted"); hits > 1000 && high * 50 < hits
 }
 /// Do the roads fit together, do they lie on the ground, and does the traffic flow: nobody may stand for ever, leave the ground or drive through another
+/// Nobody travels with the bumper: a car drives along a pavement into one person at 1, 2, 3, 15 and 40 m/s, 60 pictures a second (after Timmy's probe, ../ReDSF-timmy4/avoid_probe.rs).
+/// The game only ever moves people aside (`docs/WORLD.md`, "How people give way"); counted is how far he goes the car's way while he is just ahead of it, and how often he is inside it
+fn bumper(game: &std::path::Path, world: &World, r: &dsf::roads::Roads) -> Res {
+    use dsf::{people::*, traffic::Thing}; let folk = figures(game, 12)?; let p = [-1000., world.ground(-1000., 976.9, 1e4).map_or(0., |g| g.h), 976.9];
+    let me = Thing { at: p, z: [0., 0., 1.], long: 2.4, wide: 1., vel: [0.; 3] }; let mut c = Crowd::new(r, &folk.iter().collect::<Vec<_>>(), FULL, Density::read(game).ok()); c.hub = Some(p); c.fill(r, world, me);
+    let seed = c.all.iter().find(|w| len(sub(w.pos, p)) > 12. && len(sub(w.pos, p)) < 80.).ok_or("bumper: nobody to walk into")?.clone(); let mut good = true; let mut said = vec![];
+    for speed in [1f64, 2., 3., 15., 40.] {
+        c.all = vec![seed.clone()]; c.most = 1; c.hub = Some(seed.pos); let d = mulk(seed.z, -1.); let side = [d[2], 0., -d[0]]; let start = add(seed.pos, d, -10.); let dt = 1. / 60.; let (mut last, mut carried, mut inside) = (seed.pos, 0f64, 0);
+        for i in 0..(14. / speed / dt).ceil() as usize {
+            let car = Thing { at: add(add(start, d, i as f64 * dt * speed), [0., 0.5, 0.], 1.), z: d, vel: mulk(d, speed), long: 2.4, wide: 1. }; c.step(r, world, car, &[], &|_| true, dt);
+            let Some(w) = c.all.iter().find(|w| w.id == seed.id) else { break }; let q = sub(w.pos, car.at); let (a, b) = (dot(q, d), dot(q, side)); let went = dot(sub(w.pos, last), d); last = w.pos;
+            if a.abs() < 2.4 && b.abs() < 1. && q[1].abs() < 2. { inside += 1; } if a > 2. && a < 3.8 && b.abs() < 1.5 && went > 0. { carried += went; }
+        }
+        good &= carried < 2. && inside == 0; said.push(format!("{speed} m/s: {carried:.1} m along, inside {inside}"));
+    }
+    println!("bumper: {}", said.join(", ")); Ok(good)
+}
 fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) -> Res {
     use dsf::{roads::*, traffic::*}; let t = Instant::now(); let r = Roads::read(game)?; let read = t.elapsed().as_secs_f64(); let n = r.roads.len() as u32; let long: f64 = (0..n).filter(|i| r.drives(*i)).map(|i| r.roads[i as usize].long).sum(); let end = |i: u32, e: u8| r.at(i, if e == 0 { 0. } else { r.roads[i as usize].long }).0;
     let mut gaps: Vec<f64> = vec![]; for i in 0..n { for e in 0..2u8 { for q in &r.roads[i as usize].plain[e as usize] { gaps.push(len(sub(end(i, e), end(q.0, q.1)))); } } } gaps.sort_by(f64::total_cmp); let dead = (0..n).filter(|i| r.drives(*i)).flat_map(|i| [(i, 0u8), (i, 1)]).filter(|(i, e)| r.lane(*i, if *e == 0 { 1. } else { r.roads[*i as usize].long - 1. }, if *e == 0 { 2 } else { 1 }, 0.).is_some() && r.ways(*i, *e).is_empty()).count();
@@ -541,6 +558,7 @@ fn roads_(game: &std::path::Path, g: &dsf::cars::Garage, map: &Map, file: &str) 
     if !file.is_empty() { let w = 1200usize; let (x0, z0) = (-1032., 1409.); let mut px = vec![24u8; w * w * 4]; let mut dot = |x: f64, z: f64, c: [u8; 3]| { let (i, j) = ((x - x0) as i64, (z - z0) as i64); if (0..w as i64).contains(&i) && (0..w as i64).contains(&j) { let o = (j as usize * w + i as usize) * 4; px[o..o + 3].copy_from_slice(&c); } };
         for i in 0..n { let mut s = 0.; while s < r.roads[i as usize].long { for l in r.lanes(i, s) { let p = r.beside(i, s, l.mid).0; if l.way > 0 { dot(p[0], p[2], [[0; 3], [60, 160, 255], [255, 120, 60], [90, 220, 90]][l.way as usize & 3]); } } s += 1.; } } for p in dots { dot(p[0], p[2], [255; 3]); } for p in px.chunks_exact_mut(4) { p[3] = 255; } std::fs::write(file, dsf::png::write(&dsf::png::Image { w, h: w, px })).map_err(|e| e.to_string())?; }
     good &= barriers(&g.load(62, 0)?.drive, &world, &r);
+    good &= bumper(game, &world, &r)?;
     let good = good && dead < 60 && side(1.) > side(-1.) + 20.; println!("roads: {}", if good { "cars and people get along" } else { "something is wrong" }); Ok(good)
 }
 /// Shift in the real city: the eye at its lowest height stays out of the houses and above the ground, the car that was left keeps to its lane, a car that joins the traffic drives on

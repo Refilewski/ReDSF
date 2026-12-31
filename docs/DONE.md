@@ -23,6 +23,7 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | The own moods of the heights of Shift | files | `WORLD.md`, "Shift" |
 | Exhaust from 137 of 150 cars, with the game's numbers and picture | files | `WORLD.md`, "Boost" |
 | Tyre smoke: the game's texture and amount; how it moves is ours | program | `physics.md` |
+| Smoke (tyres, exhaust, dust) fades over the last 0.25 m before a surface, so no hard line where it meets the road or a car: `saturate(distance*4)` of the game's soft particles, in Original and Console (`smoke.frag`; Modern keeps its own softer 0.45 m), 2026-12-31. Not measured beside the game yet | program | `FORMATS.md`, "Order of drawing" |
 
 ## Driving
 
@@ -34,15 +35,28 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | The road under the wheels, its height and kind | measured | `physics.md` |
 | Steering from keys and pad, dead zones | program | `CONTROLS.md` |
 | Blows against walls: no bounce, friction, at most 0.35 rad/s of turning a blow | program and measured (101 blows) | `WORLD.md`, "Physics" |
+| A scripted boost release drains for another 0.1 s before regeneration (2026-12-30) | measured from two saved original runs: 118.0005 at 3.5 s, 115.2005 at 3.6 s. `both.py boost --again` now differs by at most 0.616 points over the whole script, including the later ram (4.986 before). Manual release timing not separately measured | `WORLD.md`, "Boost" |
 | Boost: bar, pressure, torque, losses | program and measured | `WORLD.md`, "Boost" |
+| On material 0x38, the player builds an extra drag factor from forward travel and the share of wheels on that material (2026-12-30) | program: 0x8C0C50 and 0x8BE410; `ground_drag_tests` cover buildup, decay and player-only force. Live buildup and the runtime warmup threshold remain unmeasured | `physics.md` |
+| Air drag and rolling resistance are scaled by the speed limiter, so with full throttle they fade from 90 % of the top speed (2026-12-30; 0x8BE410, 0x8BA760, 0x8BC4D0, Timmy and driversf-forza `handling.md`) | rolling resistance measured: `both.py plate_straight --again` with the Challenger, within 0.24 km/h of the game from 10 to 19.9 s (the game's own two runs 0.4); its top speed 192.3 km/h (limit 191.5, before 186.5). Air drag only read: the Challenger has none (p509 0), no recording of a car with it | `vehicle.rs`, `forces` |
+| The bar fills again from the moment the ram is let go, also during the throw (2026-12-30, Timmy's patch) | measured: `both.py boost --again`, the gap to the game's recording stays within 0.32 points from 6.4 to 7.8 s | `../ReDSF-timmy3/FINDINGS.md`, `main.rs` `step` |
+| During charge, excess speed is corrected against the lower of the car top speed and 71.5264 m/s (2026-12-30) | program: 0x7ABA83 and 0x8CFAD0; unit tests cover the car and global limits and charge-only correction, `try.py --built ram_limit` passes. High-speed original comparison not measured yet | `WORLD.md`, "The ram" |
+| The ram braking delay and initial ramp follow the saved `boost` drive (2026-12-30) | `both.py boost --again`: maximum speed difference 3.26 km/h, down from 56.18; the original varies by 5.22. A focused test detects removal of the delay. Other charge lengths and cars remain unmeasured | `WORLD.md`, "The ram" |
+| Swept translation checks for stationary props | Synthetic crossing and diagonal miss tests pass. A bollard between two car poses is detected, including a slow stop. Existing `fall_over` passes. Native continuous collision behavior remains unmeasured | `physics.md` |
+| Saved movement cadence measured with `cadence.py` (2026-12-30) | On `drive`, 146 moves match 4 or 5 ticks at 120 Hz within 0.2 ms. On `plate_straight`, 546 do. A whole-beat engine experiment was reverted after a bollard collision failed | `physics.md` |
+| Physics-step pose comparison in `both.py --steps` (2026-12-30) | The original moves a whole step at once. Comparing end-of-beat poses gives maximum z differences of 0.562 m on `drive` and 0.099 m on `shift_up`. Clock-time distance baselines remain unchanged | `compare.md` |
+| Held controls in `both.py` follow the original plan's 40 ms beats (2026-12-30) | The saved `drive` speed error at 1.2–2.0 s fell from about 1.3 to at most 0.058 km/h. A test detects off-beat orders. Position discrepancies increased on two scripts and remain open | `compare.md` |
+| Signed forward speed can be compared with `both.py --forward` (2026-12-30) | A synthetic reverse record checks the sign and excludes sideways and vertical motion. The original physics log confirms the clutch opens for a beat on direction changes. With held controls scheduled on the original plan's beats, the maximum signed speed difference on `plate_straight` is 3.60 km/h. The residual remains open | `compare.md`, `physics.md` |
 | Ram: charge, throw, braking after a miss | program and measured | `WORLD.md`, "The ram" |
 | Driving up the ramp truck and jumping off it | the deck from its mesh; the blow after the game's law | `WORLD.md` |
+
 
 ## Damage and things on the street
 
 | What | How it is known | Document |
 |---|---|---|
 | Glass of a car that bursts: at the third stage of cracks the game's four effects of `EParticleEvent_glassSmash` at the marker of that panel, with the game's sound; also the traffic's cars | program, files; a test goes through all 150 cars; not compared side by side | `WORLD.md`, "Glass" |
+| `both.py` compares only the damage taken during a script (2026-12-31) | `GameVehicleResource.resetDamage` (0x6518E0, 0x8D7020) zeroes physicsCar +0x11C8, read in the program. `D.put` repaired before the car was put against the wall, so kept runs began with 0.005 to 0.020. The repair now also comes right before the first order, and a damaged start is printed and subtracted: on `blow --again` the end differs by 0.002 instead of 0.022. The repair was not run in the game yet | `compare.md` |
 | How much a blow does, which parts take it, when they come loose and fall off, three states of cracks in the glass | program, one blow measured | `WORLD.md`, "Damage" |
 | Dented shapes, hinges and bodies of the parts; the sheet of dents and scratches | files | `WORLD.md`, "Damage" |
 | Bollards, bins, lamp posts, shelters, hydrants fall over and break into the game's own 335 pieces | files | `WORLD.md`, "Things that fall over" |
@@ -54,6 +68,8 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | The bumps of dirt, sand and grass (0x8ABD00) | measured 2026-12-30: 558 contacts of wheels, at most 6 mm apart, the bumps up to 71 mm; four drives on dirt (`plays/dirt_*`) at most 1.2 km/h and 0.57 m apart after 3 s. Which road the user meant is not known | `physics.md` |
 | How many people by the place: the game's own table of 32 x 32 densities times the area of the pavement near | program and measured 2026-12-30 at 11 places: pavement the same to 1 m², people within 2 at nine of them, 33 to 205 | `WORLD.md`, "Traffic and people" |
 | People keep apart on the pavement | measured 2026-12-30: in the game 2 pairs below 0.6 m among 1950 people seen, both passing each other head-on; ours 0 among 5948 (586 before). How ours give way is our own | `WORLD.md` |
+| People are moved only aside by the player's car, never carried ahead with the bumper (2026-12-30, Timmy's finding) | program (0x57A3D0, `WORLD.md`) and ours: `check roads`, "bumper", 0 m carried at 1 to 40 m/s | `people.rs`, `Crowd::step` |
+| New people come in every 1.5 s, at most one at each open end of pavement (2026-12-30, Timmy's finding) | program (0x55E960, 0x56BB10) and the 1.5 s measured; ours not beside the game | `people.rs`, `Crowd::add` |
 | Shift at the street rises on the way back too, and stays 3 m above the ground (0x7B61B0) | measured 2026-12-30 (`pair.py shift shift-back`) and read; what is left: `TODO.md`, 1.1 | `compare.md` |
 | Shift at the street: the eye goes under decks (0x7B56C0, 0x7B5350: a ball of 1 m, not a line) | measured 2026-12-30 at five decks: height 0.01 to 0.02 m apart on the average at four of them (2.5 m and at most 6.3 m before, at the lowest one), 0.33 m at the fifth; `check decks` | `compare.md`, "Under decks" |
 | The eye of Shift: how fast its rings turn, their sizes and brightness at each height; the turning ring of the interface (`zap_reticule`) | rings recorded in the running game 2026-12-30: 0.1 rad/s in both (the game at 60 pictures a second), the change of the height at most 0.0006 of the way apart; the ring of the interface from its file, not recorded | `WORLD.md`, "Shift" |
@@ -88,13 +104,14 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 
 | What | How it is known | Document |
 |---|---|---|
+| The People slider ends at 100%; the density is capped at 1 after multiplication (2026-12-30) | program, Timmy’s reading of 0x55E160/0x55E1A0 and 0x55E960; unit tests cover the cap and optional range, `check crowd` passes at the default. The optional “More people” switch is off by default. No new moving comparison | `WORLD.md`, “Beyond the original” |
 | Roads, lanes, crossings, pavements: 1695 roads, 8014 stretches of lane | files, compared with the memory of the running game | `FORMATS.md`, "Roads for traffic" |
 | As many cars as in the game, its models for each road, its speed on each road | program, files | `WORLD.md`, "Traffic and people" |
 | Braking for a player who stands in the lane; driving on after a hit | measured | `WORLD.md`, "Traffic and people" |
 | The player's horn (H, left stick pressed); siren and lamps of police cars, fire engines and ambulances on the same key, only lamps on the tow truck; the rhythm of the lamps; the siren goes on in a car left through Shift | measured in the running game | `WORLD.md`, "Horn and siren" |
 | When drivers use the horn, how often and how long | program | `WORLD.md`, "Sound" |
 | 73 people with their faces, clothes and skeletons, the game's walks, sprint and eight jumps aside | files | `WORLD.md`, "Traffic and people" |
-| Police: what starts a chase, how many cars, where new ones come from, when it ends (the program's finer rules, read 2026-12-29, are not in yet: `TODO.md` 1.5) | files | `WORLD.md`, "Police" |
+| Police: what starts a chase, how many cars, where new ones come from, when it ends ; since 2026-12-31 also the program's caught after 3 + 10 s, escape counted after 10 s, new cars only in the first 120 s and faster when more are missing, a patrol car close by first, lost beyond 400 m for 3 s (the rest: `TODO.md` 1.5) | files, read in the program, unit tests | `WORLD.md`, "Police" |
 | **Ours:** how the cars keep their distance, change lanes and pass crossings; how patrol cars find their way, steer and ram | ours | `WORLD.md` |
 
 ## Interface
@@ -122,6 +139,7 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | Signs of the tokens over the street and on the map, the panel with its bar, the 13 titles | files and program | `WORLD.md`, the same chapter |
 | The sign's second layer: smears, blue splashes, specks; clear when nearer than 4.5 m | files (material and mesh), its movement and the clearness measured in the running game 2026-12-30; the look compared side by side, not by numbers | `WORLD.md`, the same chapter |
 | Money for drifts, jumps, overtaking, near misses, boost, turns and rolls | program | `WORLD.md`, the same chapter |
+| What the garages pay: 100 a minute a garage, 150 a full tenth of the cars owned, 75 below, every 20 s, nothing in a chase (2026-12-31, without the upgrade and the 45 minutes) | program, not measured | `WORLD.md`, "What the garages pay in the game" |
 
 ## Sound and music
 

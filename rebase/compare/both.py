@@ -6,7 +6,7 @@
   python both.py save NAME           remembers the situation of the running game: car, place, speed, traffic, mood
   python both.py back [NAME]         takes the running game back to it, without a new start
   python both.py list | stop         the situations that are kept | closes the game
-  --fast N    N times as fast (default 5; 0 = the game's own clock, 1000 = as fast as it can). --seed N    chance from this number (default 1; 0 = the game's own). --events    every event of the original, with its time
+  --fast N    N times as fast (default 5; 0 = the game's own clock, 1000 = as fast as it can). --seed N    chance from this number (default 1; 0 = the game's own). --events    every event of the original, with its time. --forward    also compare signed forward speed in km/h. --steps    compare only the pose at the end of each physics beat
 
 What the original understands: car, paint, at, traffic, people, long, and gas, brake, steer, hand, boost, ram, horn, speed, shift, climb, fly, police, chase, want, tell. A script with anything else is refused, not half played."""
 import contextlib, bisect, json, math, os, re, struct, subprocess, sys, tempfile, time
@@ -52,6 +52,24 @@ def num(r, d=1.): return float(r.split()[0]) if r.split() else d
 def starts(s): return min((e[0] for e in s["all"] if e[1] in ("gas", "brake", "speed") and num(e[2]) > 0), default=1e9)
 
 
+def on_beat(t):
+    """The first physics beat at or after an order, as in plans()."""
+    return math.ceil(t / .04 - 1e-6) * .04
+
+
+def on_frame(t):
+    """The first frame of the normal 60 fps test run at or after an order."""
+    return math.ceil(t * 60 - 1e-6) / 60
+
+
+def held_on_beats(text, frames=False):
+    """Schedule held controls on the same beats as the original's plan."""
+    def at_beat(m):
+        t = on_beat(float(m[2]))
+        return f"{m[1]}{on_frame(t) if frames else t:.8f}{m[3]}"
+    return re.sub(r"(?m)^([ \t]*)(\d+(?:\.\d*)?|\.\d+)([ \t]+(?:gas|brake|steer|hand|horn)\b)", at_beat, text)
+
+
 def plans(s):
     """The held controls as a plan for each 0.04 s, the stick of Shift for each 1/120 s, and Lua for its moment.
     A car that only stands falls asleep in the game and then feels no key, so until something moves it, it stands on throttle and both brakes"""
@@ -94,13 +112,19 @@ def rows(text):
             k, _, x = w.partition("=")
             try: r[k] = float(x)
             except ValueError: r[k] = float("nan")
-        if r.pop("body", 0): r["speed"] = math.hypot(*(r.pop(k) for k in ("vx", "vy", "vz"))) * 3.6; r["heading"] = math.degrees(math.atan2(r.pop("zx"), r.pop("zz")))
+        if r.pop("body", 0):
+            vx, vy, vz, zx, zz = (r.pop(k) for k in ("vx", "vy", "vz", "zx", "zz"))
+            r["speed"] = math.hypot(vx, vy, vz) * 3.6; r["forward"] = (vx * zx + vz * zz) * 3.6; r["heading"] = math.degrees(math.atan2(zx, zz))
         else: [r.pop(k, 0) for k in ("x", "y", "z", "vx", "vy", "vz", "zx", "zz", "damage")]
         if "level" in r: r["level"] = pair.HEIGHT.get(int(r["level"]), 0) if r["level"] == r["level"] else r["level"]
         if "ram" in r: r["ram"] = float(r["ram"] == 1)  # the game: 1 charges, 2 throws (0.4 s), 3 brakes (1 s); a script of ours means the charging
         seen.append(r)
     full = spent(seen)
-    if seen: seen[0]["full"] = full
+    # only the damage taken during the script is compared, as ours starts new: older records began with the damage of the run before (up to 0.02 seen)
+    hurt = next((r["damage"] for r in seen if "damage" in r), 0)
+    for r in seen:
+        if "damage" in r: r["damage"] -= hurt
+    if seen: seen[0]["full"], seen[0]["hurt"] = full, hurt
     return seen, events
 
 
@@ -134,6 +158,7 @@ class Both(pair.Pair):
         try:
             self.clock(READY, 0); self.begin(s); self.clock(fast, seed); cars, people = s["traffic"] > 0, s["people"] > 0
             self.lua(f"DSF.traffic({pair.lua_bool(cars)}, {pair.lua_bool(people)}) return ''")
+            self.lua("GameVehicleResource.resetDamage({ gameVehicle = localPlayer.currentVehicle.gameVehicle }) return ''")  # once the car stands at its start: put there against a wall, it was hurt after the repair of D.put (0x8D7020 zeroes physicsCar +0x11C8)
             before(); look = "return DSF.look()"; bridge.ask(bridge.SCENE, struct.pack("<I", 2) + b"".join(struct.pack("<2I", t, len(b)) + b for t, b in [(t, c.encode()) for t, c in cues] + [(0xFFFFFFFF, look.encode())]))
             if air: bridge.ask(bridge.FLY, air)
             bridge.ask(bridge.PLAN, drive); end = time.time() + s["long"] * 3 + 20; text = b""; last = 0.
@@ -177,15 +202,22 @@ class Both(pair.Pair):
 BARS = {100: 0, 120: 1, 140: 2, 160: 3}  # the bar of the boost by its upgrades: the player's save decides, ours gets the same
 
 
-def ours(file, s, step=.1, full=100):
+def ours(file, s, step=.1, full=100, beats=False):
     """The same script in ReDSF without a card or a window (--try), with its values told every `step` seconds. Returns the values and what its own wishes said"""
     if not EXE.exists(): raise Problem("No ReDSF.exe: run rebase/try.py once, it builds it.")
-    text = Path(file).read_text("utf-8"); known = [k for k in VALUES if k != "y"]
+    text = held_on_beats(Path(file).read_text("utf-8"), beats); known = [k for k in VALUES if k not in ("y", "forward")]
+    if beats:
+        step = .04
+        # Keep orders on the same frames as the normal run while sampling exact physics boundaries.
+        text = re.sub(r"(?m)^([ \t]*)(\d+(?:\.\d*)?|\.\d+)(?=[ \t]+\w)", lambda m: f"{m[1]}{on_frame(float(m[2])):.8f}", text)
+        text += "\nfps 1200\n"
     if not re.search(r"(?m)^at ", text): text = "at {},{},{}\n".format(*s["at"]) + text
     if not re.search(r"(?m)^[\d.]+ want ", text): text += "\n0 want car > 0\n"  # --try refuses a script that cannot fail
     if 0 < (first := starts(s)) < 1e9:  # the car of the original waits on throttle and both brakes (plans), so ours does too: it sets off with its wheels spinning
-        now = {k: max((e for e in s["all"] if e[1] == k and e[0] <= first + 1e-6), key=lambda e: e[0], default=(0, k, "0"))[2] for k in ("gas", "brake", "hand")}
-        text += "\n0 gas 1\n0 brake 1\n0 hand 1\n" + "\n".join(f"{first - .001:g} {k} {v}" for k, v in now.items())
+        first = on_beat(first)
+        now = {k: max((e for e in s["all"] if e[1] == k and on_beat(e[0]) <= first + 1e-6), key=lambda e: e[0], default=(0, k, "0"))[2] for k in ("gas", "brake", "hand")}
+        release = on_frame(first - .001) if beats else first - .001
+        text += "\n0 gas 1\n0 brake 1\n0 hand 1\n" + "\n".join(f"{release:.8f} {k} {v}" for k, v in now.items())
     text += f"\n0 bar {BARS.get(round(full), 0)}\n" + "\n".join(f"{i * step:.2f} tell y {' '.join(known)}" for i in range(int(s["long"] / step) + 1)) + "\n"
     with tempfile.TemporaryDirectory(prefix="dsf-both-") as tmp:
         f = Path(tmp) / Path(file).name; f.write_text(text, "utf-8"); r = subprocess.run([EXE, "--mods", "", "--try", f], cwd=EXE.parents[2], capture_output=True, text=True, encoding="utf-8")
@@ -194,7 +226,7 @@ def ours(file, s, step=.1, full=100):
         if m := re.match(r"([\d.]+) s: (y .*)", l): seen.append({"t": float(m[1]), **{k: float(v) for k, v in (w.split(" ", 1) for w in m[2].split(", ")) if re.fullmatch(r"-?[\d.]+", v)}})
         elif l.strip(): said.append(l.replace(str(f), Path(file).name))
     if not seen: raise Problem("ReDSF told nothing: " + " | ".join(said)[:600])
-    for r in seen: r["speed"] = abs(r.get("speed", 0)); r["lamps"] = float(r.get("lamps", 0) >= 32)  # ours counts the lamps of a siren from 32 on, the game only says that they are lit
+    for r in seen: r["forward"] = r.get("speed", 0); r["speed"] = abs(r["forward"]); r["lamps"] = float(r.get("lamps", 0) >= 32)  # ours counts the lamps of a siren from 32 on, the game only says that they are lit
     spent(seen); return seen, said
 
 
@@ -218,10 +250,30 @@ def nearest(seen, t):
     r["t"] = t if -1 <= k <= 1.5 else r["t"]; return r
 
 
-def compared(there, here, twice=None):
+def physics_steps(game, here):
+    """The game moves a whole beat at once. Our position advances through that beat."""
+    times = [r["t"] for r in game]; there, ours = [], []
+    for i in range(len(here) - 1):
+        t = i * .04
+        if abs(here[i]["t"] - t) > .001: raise Problem("Our physics samples are not on 40 ms beats.")
+        j = bisect.bisect_right(times, t + .02 + 1e-8) - 1
+        if j < 0 or t + .02 - times[j] > .04 or t + .02 > times[-1] + 1e-8: break
+        a, b = here[i], here[i + 1]
+        # Only pose is a whole-beat result. Other values retain their ordinary clock time.
+        pose_keys = ("x", "y", "z", "heading")
+        pose = {k: game[j][k] for k in pose_keys if k in game[j]}
+        clock = {k: v for k, v in nearest(game, t).items() if k not in pose_keys}
+        there.append(dict(clock, **pose, t=t))
+        ours.append(dict(a, **{k: b[k] for k in ("x", "y", "z", "heading") if k in b}))
+    if not there: raise Problem("No physics beats could be compared.")
+    return there, ours
+
+
+def compared(there, here, twice=None, keys=None):
     """[(value, first moment outside its limit or None, the most apart and when, game there, ours there, at the end, how far the game's second run is from its first)]. Within what the game itself differs from run to run nothing counts as apart"""
     out = []
     for k, limit in VALUES.items():
+        if keys is not None and k not in keys: continue
         d = [(r["t"], g[k], r[k], apart(k, g[k], r[k])) for r in here if k in r and k in (g := nearest(there, r["t"])) and g[k] == g[k] and abs(g["t"] - r["t"]) < .06]
         if not d: continue
         own = max((abs(apart(k, g[k], h[k])) for r in here if k in (g := nearest(there, r["t"])) and k in (h := nearest(twice, r["t"])) and g[k] == g[k] and h[k] == h[k]), default=0) if twice else 0
@@ -275,7 +327,7 @@ def started(say=print):
     if bridge.lua(bridge.IN_CITY) != "true": raise Problem("The original runs, but the player is not in the city (menu, cutscene?).")
 
 
-def one(p, file, fast=5, seed=1, again=False, only=False, every=False, say=print):
+def one(p, file, fast=5, seed=1, again=False, only=False, every=False, say=print, beats=False):
     """Everything about one script as text; the record of the original is kept in out/both"""
     s = read(file); kept = [OUT / f"{Path(file).stem}{x}.txt" for x in ("", "-2")]; OUT.mkdir(parents=True, exist_ok=True); out = [f"== {Path(file).stem}"]; t0 = time.time()
     if again:
@@ -289,22 +341,30 @@ def one(p, file, fast=5, seed=1, again=False, only=False, every=False, say=print
     (there, found), *more = map(rows, texts)
     if not there: raise Problem("The original told nothing.")
     if s["plate"] and (low := min((r["y"] for r in there if "y" in r), default=0)) < s["plate"] - 2: raise Problem(f"The car of the original fell off the plate (down to {low:.0f} m): only wheels stand on it, so it must not turn over.")
+    if hurt := [f"{r[0]['hurt']:.5f}" for r, _ in [(there, 0), *more] if r and r[0]["hurt"]]: out.append(f"the original began with damage {', '.join(hurt)}: only what came after is compared")
     out += events(found, there, every); w = wishes(s, there)
     if w: out += ["wishes of the script, asked of the original:", *w]
-    if not only: here, said = ours(file, s, full=there[0]["full"]); out += [table(compared(there, here, more[0][0] if more else None)), "ours: " + " | ".join(said)]
+    if not only:
+        here, said = ours(file, s, full=there[0]["full"], beats=beats); twice = more[0][0] if more else None
+        if beats:
+            raw = here; there, here = physics_steps(there, raw)
+            if twice: twice, _ = physics_steps(twice, raw)
+            out.append("Positions are compared at the end of each physics beat.")
+        out += [table(compared(there, here, twice, ("x", "y", "z", "heading") if beats else None)), "ours: " + " | ".join(said)]
     return "\n".join(out)
 
 
 def main(a):
     def take(n, d): return (int(a.pop(a.index(n) + 1)), a.remove(n))[0] if n in a else d
     fast, seed = take("--fast", 5), take("--seed", 1); flags = {x for x in a if x.startswith("--")}; a = [x for x in a if not x.startswith("--")]
-    if not a or flags - {"--again", "--only", "--events"}: raise SystemExit(__doc__)
+    if not a or flags - {"--again", "--only", "--events", "--forward", "--steps"}: raise SystemExit(__doc__)
+    if "--forward" in flags: VALUES["forward"] = 2.
     if a[0] == "list": print("\n".join(sorted(p.stem for p in KEPT.glob("*.json"))) or "none"); return
     if a[0] == "stop": print(game.stop()); return
     p = Both()
     try:
         if a[0] in ("save", "back"): started(); s = (p.remember if a[0] == "save" else p.back)(a[1] if len(a) > 1 else "last"); print(f"car {s['car']} at {s['pose'][9]:.1f}, {s['pose'][11]:.1f}"); return
-        for f in files(a): print(one(p, f, fast, seed, "--again" in flags, "--only" in flags, "--events" in flags), flush=True)
+        for f in files(a): print(one(p, f, fast, seed, "--again" in flags, "--only" in flags, "--events" in flags, beats="--steps" in flags), flush=True)
     finally: p.close()
 
 

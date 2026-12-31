@@ -128,19 +128,28 @@ impl Props {
     pub fn count(&self) -> usize { self.all.len() } pub fn spots(&self) -> &[Spot] { &self.all }
     fn near(&self, p: V3, r: f64) -> Vec<u32> { let at = |v: f64| (v / SQUARE).floor() as i32; let mut out = vec![]; for x in at(p[0] - r)..=at(p[0] + r) { for z in at(p[2] - r)..=at(p[2] + r) { out.extend(self.grid.get(&(x, z)).into_iter().flatten()); } } out.sort(); out.dedup(); out }
     /// What an outline between two heights runs into with this speed. hits: hears where, which way the thing stands from the car, how hard it was (N·s; the car itself loses nothing, as measured in the game: compare/things.py); standing: is it met too slowly to break; and which one, if it stood there until now
-    fn meet(&mut self, body: &[P2], mid: V3, r: f64, low: f64, high: f64, vel: V3, hits: &mut dyn FnMut(V3, V3, f64, Option<f64>, u8, u32)) {
+    fn meet(&mut self, body: &[P2], mid: V3, r: f64, low: f64, high: f64, vel: V3, move_by: V3, hits: &mut dyn FnMut(V3, V3, f64, Option<f64>, u8, u32, f64)) {
         let fast = vel[0].hypot(vel[2]); if fast < 0.05 { return; }
         for (i, b) in self.down.iter_mut().filter(|b| !b.1.gone && !b.1.fixed && !b.1.back) { // lies there: it is pushed along
             if fast < 2. || b.age < 0.35 && !b.sleeps || len(sub(b.at, mid)) > r + len(b.half) { continue; } let c = b.corners(); if c.iter().all(|p| p[1] > high || p[1] < low - 0.4) { continue; }
             let Some(o) = overlap(body, &hull(c.iter().map(|p| [p[0], p[2]]).collect())) else { continue }; let d = norm(add([vel[0] / fast, 0.12, vel[2] / fast], [o.n[0], 0., o.n[1]], -0.4)); let at = [o.at[0], b.at[1], o.at[1]]; let r = sub(at, b.at); let gap = fast * 0.85 - dot(b.speed(r), d); if gap < 0.5 { continue; }
-            let j = gap / b.gives(r, d); b.push(r, mulk(d, j)); (b.age, b.still, b.sleeps, b.told) = (0., 0., false, false); hits(at, d, j, None, kind(&self.all, *i), NOTHING);
+            let j = gap / b.gives(r, d); b.push(r, mulk(d, j)); (b.age, b.still, b.sleeps, b.told) = (0., 0., false, false); hits(at, d, j, None, kind(&self.all, *i), NOTHING, 1.);
         }
-        for i in self.near(mid, r) {
+        let centre = add(mid, move_by, -0.5); let reach = r + move_by[0].hypot(move_by[2]) * 0.5;
+        for i in self.near(centre, reach) {
             let s = &self.all[i as usize]; if self.down.contains_key(&i) { continue; }
-            let base = s.m[3][1] + s.lo[1]; let tall = s.hi[1] - s.lo[1]; if base > high || base + tall < low || base + tall < low + 0.05 { continue; } let Some(o) = overlap(body, &s.foot()) else { continue }; let n = [-o.n[0], 0., -o.n[1]]; let into = dot(vel, n); if into <= 0. { continue; }
-            let at = [o.at[0], base + (tall * 0.6).min(0.55), o.at[1]]; if fast < BREAKS { hits(at, n, 0., Some(o.depth), s.kind, NOTHING); continue; }
+            let base = s.m[3][1] + s.lo[1]; let tall = s.hi[1] - s.lo[1];
+            let foot = s.foot();
+            let contact = overlap(body, &foot).map(|o| (1., o)).or_else(|| {
+                crate::collision::sweep(body, &foot, [move_by[0], move_by[2]])
+            });
+            let Some((t, o)) = contact else { continue };
+            let y = move_by[1] * (1. - t);
+            if base > high - y || base + tall < low - y + 0.05 { continue; }
+            let n = [-o.n[0], 0., -o.n[1]]; let into = dot(vel, n); if into <= 0. { continue; }
+            let at = [o.at[0], base + (tall * 0.6).min(0.55), o.at[1]]; if fast < BREAKS { hits(at, n, 0., Some(o.depth), s.kind, NOTHING, t); continue; }
             let mid = s.middle(); let mut b = resting(s, i);
-            let d = norm(add([vel[0] / fast, 0.1, vel[2] / fast], n, 0.5)); let r = sub(at, mid); let j = fast * 1.1 / b.gives(r, d); b.push(r, mulk(d, j)); let whole = s.bits.is_empty(); if !whole { b.gone = true; b.sleeps = true; } self.down.insert(i, b); if !whole { self.shatter(i, at, vel, d); } let s = &self.all[i as usize]; if s.wet { self.jets.push((i, [mid[0], base, mid[2]], 0.)); } hits(at, n, j, None, s.kind, i);
+            let d = norm(add([vel[0] / fast, 0.1, vel[2] / fast], n, 0.5)); let r = sub(at, mid); let j = fast * 1.1 / b.gives(r, d); b.push(r, mulk(d, j)); let whole = s.bits.is_empty(); if !whole { b.gone = true; b.sleeps = true; } self.down.insert(i, b); if !whole { self.shatter(i, at, vel, d); } let s = &self.all[i as usize]; if s.wet { self.jets.push((i, [mid[0], base, mid[2]], 0.)); } hits(at, n, j, None, s.kind, i, t);
         }
     }
     /// A thing goes to pieces, hit at a place by something of this speed. Each piece flies on with the blow, away from it and up, those close to it the fastest
@@ -150,10 +159,17 @@ impl Props {
     }
     /// The player's car. Returns where it hit something, how hard and of what material, for the sound, and which thing it was, for `blasts`. Things that give way cost it neither speed nor life, as measured in the game (`compare/things.py`); slows: beyond the original they take speed (`beyond.rs`, naymapl, pull request 3)
     pub fn car(&mut self, c: &mut Vehicle, slows: bool) -> Vec<(V3, f64, u8, u32)> {
+        let from = c.pos; self.car_from(c, from, slows)
+    }
+    /// Also check the path since the last physics update for props crossed between samples.
+    pub fn car_from(&mut self, c: &mut Vehicle, from: V3, slows: bool) -> Vec<(V3, f64, u8, u32)> {
+        let movement = sub(c.pos, from);
+        // A reset or rescue is a teleport and must not hit everything along the way.
+        let movement = if len(movement) <= 8. { movement } else { [0.; 3] };
         let under = c.under(); let body = hull(under.iter().map(|p| [p[0], p[2]]).collect()); let low = under.iter().fold(f64::MAX, |a, p| a.min(p[1])); let (mid, vel) = (c.pos, c.vel); let (mut out, mut hits) = (vec![], vec![]);
-        self.meet(&body, mid, 5., low, mid[1] + c.hi[1], vel, &mut |at, n, j, stands, kind, which| hits.push((at, n, j, stands, kind, which)));
-        for (at, n, j, stands, kind, which) in hits {
-            if let Some(depth) = stands { c.solve([at[0], c.pos[1], at[2]], mulk(n, -1.), depth); continue; }
+        self.meet(&body, mid, 5., low, mid[1] + c.hi[1], vel, movement, &mut |at, n, j, stands, kind, which, t| hits.push((at, n, j, stands, kind, which, t)));
+        for (at, n, j, stands, kind, which, t) in hits {
+            if let Some(depth) = stands { c.pos = add(c.pos, movement, t - 1.); c.solve([at[0], c.pos[1], at[2]], mulk(n, -1.), depth); continue; }
             if slows { let less = if which == NOTHING { (j / c.mass).min(0.3) } else { (COST + j / c.mass).min(vel[0].hypot(vel[2]) * 0.8) }; let fast = c.vel[0].hypot(c.vel[2]); if fast > 0.1 { let k = 1. - (less / fast).min(0.8); c.vel = [c.vel[0] * k, c.vel[1], c.vel[2] * k]; } }
             out.push((at, j.min(9000.).max(800.), kind, which));
         } out
@@ -163,7 +179,7 @@ impl Props {
         self.all.get(which as usize).map_or(vec![], |s| thrown(s, vel, level(len(vel), mass, s.weight)))
     }
     /// Another car that slides after a blow
-    pub fn other(&mut self, o: &crate::traffic::Other) { let (mid, vel) = (o.pos, o.vel()); let long = o.size.hi[2] - o.size.lo[2]; let body = o.hull(); self.meet(&body, mid, long / 2. + 1., mid[1] + 0.2, mid[1] + o.size.hi[1] - o.size.lo[1], vel, &mut |_, _, _, _, _, _| {}); }
+    pub fn other(&mut self, o: &crate::traffic::Other) { let (mid, vel) = (o.pos, o.vel()); let long = o.size.hi[2] - o.size.lo[2]; let body = o.hull(); self.meet(&body, mid, long / 2. + 1., mid[1] + 0.2, mid[1] + o.size.hi[1] - o.size.lo[1], vel, [0.; 3], &mut |_, _, _, _, _, _, _| {}); }
     /// Returns what fell on the ground: where, how hard (N·s), the material
     pub fn step(&mut self, land: &dyn Land, dt: f64) -> Vec<(V3, f64, u8)> {
         for j in &mut self.jets { j.2 += dt; } let mut out = vec![]; self.rest += dt;
@@ -213,6 +229,29 @@ mod tests {
         let mut many = std::collections::BTreeMap::new(); for s in &p.all { *many.entry((s.weight as u32, s.shots.is_empty())).or_insert(0) += 1; } println!("kg, throws nothing: {many:?}");
     }
     /// A bollard, a bin and a lamp post in the way: each falls, comes to rest on the ground and costs nothing, or with `slows` 2-15 km/h; a slow car is stopped. Needs the game
+    #[test] fn swept_bollard_between_positions() {
+        let Ok(dir) = crate::data::need_game() else { return };
+        let d = crate::data::garage(&dir).unwrap().load(62, 0).unwrap().drive;
+        let spot = || Spot::plain([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0., 0., 3.5]],
+            [-0.08, 0., -0.08], [0.08, 0.91, 0.08], [-0.08, 0.08, -0.08, 0.08]);
+        for speed in [0.8, 20.] {
+            let mut p = Props::new(vec![spot()]);
+            let mut c = Vehicle::new(&d, &Flat); c.place(&Flat, [0., 0., 7.], 0.); c.vel = [0., 0., speed];
+            let end = c.pos; let from = [end[0], end[1], 0.];
+            assert!(p.car(&mut c, false).is_empty(), "end position misses the bollard");
+            let hit = p.car_from(&mut c, from, false);
+            if speed < BREAKS {
+                assert!(hit.is_empty() && p.fallen() == 0);
+                assert!(c.pos[2] < end[2] && c.vel[2] < speed, "standing bollard stops the car");
+            } else {
+                assert_eq!(hit.len(), 1); assert_eq!(p.fallen(), 1);
+                assert_eq!(c.pos, end); assert_eq!(c.vel[2], speed);
+            }
+        }
+        let mut p = Props::new(vec![spot()]);
+        let mut c = Vehicle::new(&d, &Flat); c.place(&Flat, [0., 0., 20.], 0.); c.vel = [0., 0., 20.];
+        let from = [0., c.pos[1], 0.]; assert!(p.car_from(&mut c, from, false).is_empty(), "teleports do not hit props");
+    }
     #[test] fn fall_over() {
         let Ok(dir) = crate::data::need_game() else { return }; let d = crate::data::garage(&dir).unwrap().load(62, 0).unwrap().drive;
         for (name, lo, hi, foot) in [("bollard", [-0.08, 0., -0.08], [0.08, 0.91, 0.08], [-0.08, 0.08, -0.08, 0.08]), ("bin", [-0.33, 0., -0.3], [0.33, 1.03, 0.3], [-0.33, 0.33, -0.3, 0.3]), ("lamp post", [-0.17, 0., -2.91], [0.17, 12.78, 0.14], [-0.11, 0.11, -0.14, 0.14])] { for (speed, slows) in [0.8, 8., 20., 45.].into_iter().flat_map(|s| [(s, false), (s, true)]) {

@@ -24,16 +24,17 @@ impl Goals { pub fn new() -> Goals { Goals { got: Default::default(), kept: fals
 impl Game {
     /// From now on the player's own progress, and it is kept
     pub fn own_goals(&mut self) { if let Some(t) = dsf::data::progress().and_then(|p| std::fs::read_to_string(p).ok()) { self.goals.got = progress::Progress::read(&t); } self.goals.purse.0 = self.goals.got.money; self.goals.kept = true; }
-    fn write_goals(&self) { if !self.goals.kept { return; } if let Some(p) = dsf::data::progress() { let new = p.with_extension("new"); if std::fs::write(&new, self.goals.got.text()).and_then(|_| std::fs::rename(&new, &p)).is_err() { dsf::log::note("the progress could not be written"); } } }
+    pub(crate) fn write_goals(&self) { if !self.goals.kept { return; } if let Some(p) = dsf::data::progress() { let new = p.with_extension("new"); if std::fs::write(&new, self.goals.got.text()).and_then(|_| std::fs::rename(&new, &p)).is_err() { dsf::log::note("the progress could not be written"); } } }
     /// Once a picture while the city's time runs
     pub fn seek(&mut self, dt: f64) {
         let won = self.stunts.paid(); if won > 0 { self.goals.got.money = self.goals.got.money.saturating_add(won); self.write_goals(); }
+        if self.goals.kept { (self.boost.level, self.boost.fill) = (self.goals.got.bar[0], self.goals.got.bar[1]); } // the upgrades bought; also after a new start of the car, which gives both one level
         if self.goals.purse.0 != self.goals.got.money { self.goals.purse = (self.goals.got.money, 4.); } self.goals.purse.1 -= dt; if !self.stunts.lines.is_empty() { self.goals.purse.1 = self.goals.purse.1.max(1.); }
         if self.studio.is_some() || self.above.is_some() || self.fly.is_some() { self.goals.last = None; return; }
         let now = self.car.pos; let from = self.goals.last.filter(|p| len(sub(now, *p)) < 30.).unwrap_or(now); self.goals.last = Some(now);
         let n = self.goals.got.collect(&self.media.tokens, from, now);
         if n > 0 { if let Some(s) = &self.sound { s.ui(PICKED); } self.stunts.tell(dsf::stunts::TOKEN, progress::WORTH * n as u32); let prize = progress::Prize::after(self.goals.got.tokens.len() as u32); if !prize.is_some_and(|p| self.hud.wins(p)) { let g = &self.goals.got; self.toast = (format!("Film token {} of {}    + {}", g.tokens.len(), self.media.tokens.len(), money(progress::WORTH * n as u32)), 4.); } self.write_goals(); }
-        if self.goals.got.earn(dt) { self.goals.purse.0 = self.goals.got.money; self.write_goals(); } // the rent of the garages comes every 20 s: that is not shown
+        if self.goals.got.earn(dt, self.media.offers.len(), self.police.chase) { self.goals.purse.0 = self.goals.got.money; self.write_goals(); } // the rent of the garages comes every 20 s: that is not shown
         let at = self.media.depots.iter().position(|d| { let v = sub(d.at, now); v[0].hypot(v[2]) < progress::INSIDE && v[1].abs() < 6. });
         if at != self.goals.at { self.goals.at = at; if let Some(d) = at.map(|i| self.media.depots[i].clone()) {
             let name = dsf::data::plain(&d.name);
@@ -47,8 +48,9 @@ impl Game {
         if self.goals.at != Some(i) { self.toast = ("Drive to this garage to buy it: the blue house on the map".into(), 4.); return Ok(()); }
         match self.goals.got.buy_garage(&d) { Ok(()) => { self.damage.repair(); self.toast = (format!("Garage {} is yours", dsf::data::plain(&d.name)), 4.); self.write_goals(); } Err(more) => self.toast = (format!("{} more is needed", money(more)), 4.) } Ok(())
     }
-    /// A car of the shop: buys it, or takes the bought one
+    /// A car of the shop: buys it, or takes the bought one. Past the cars: the upgrades of the bar. shortcut: they ride on Act::Offer, until main.rs has an Act of their own
     pub fn buy_car(&mut self, i: usize) -> Result<(), String> {
+        if let Some(k) = i.checked_sub(self.media.offers.len()).filter(|k| *k < 2) { match self.goals.got.buy_upgrade(k) { Ok(()) => { self.toast = ("Upgrade bought".into(), 3.); self.write_goals(); } Err(more) => self.toast = (format!("{} more is needed", money(more)), 4.) } return Ok(()); }
         let Some(o) = self.media.offers.get(i).copied() else { return Ok(()) }; let had = self.goals.got.cars.contains(&o.car); if !had && !self.goals.got.offered(&o) { return Ok(()); }
         match self.goals.got.buy_car(&o) { Ok(()) => { self.write_goals(); if !had { self.toast = ("The car is yours".into(), 3.); } self.choose(o.car, 0) } Err(more) => { self.toast = (format!("{} more is needed", money(more)), 4.); Ok(()) } }
     }

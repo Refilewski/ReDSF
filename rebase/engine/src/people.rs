@@ -244,8 +244,10 @@ impl Density {
         mix(mix(cell(a, c), cell(b, c), u), mix(cell(a, d), cell(b, d), u), v)
     }
 }
+/// The game caps the multiplied density at one. An optional share above one raises the cap.
+fn density_share(density: f64, share: f64) -> f64 { (density * share).clamp(0., share.max(1.)) }
 pub struct Crowd { pub all: Vec<Walker>, /// As in Traffic
-    pub hub: Option<V3>, pub most: usize, /* against the game's number */ share: f64, /* who shouts, where, and the event; the sound takes them away */ pub cries: Vec<(u64, V3, u32)>, looks: usize, gaits: Vec<Steps>, moves: Vec<Option<Arc<Gait>>>, voices: Vec<u32>, next: u64, rnd: Random, pub time: f64, /* the middle when nobody flies about, see ahead */ pub gaze: Option<V3>, active: HashSet<usize>, long: f64, area: Option<(V3, f64)>, dense: Option<Density>, ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> }
+    pub hub: Option<V3>, pub most: usize, /* against the game's number */ share: f64, /* seconds until the next top-up (0x55E960: every 1.5 s, measured) */ wait: f64, /* who shouts, where, and the event; the sound takes them away */ pub cries: Vec<(u64, V3, u32)>, looks: usize, gaits: Vec<Steps>, moves: Vec<Option<Arc<Gait>>>, voices: Vec<u32>, next: u64, rnd: Random, pub time: f64, /* the middle when nobody flies about, see ahead */ pub gaze: Option<V3>, active: HashSet<usize>, long: f64, area: Option<(V3, f64)>, dense: Option<Density>, ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> }
 const FIELD: f64 = 40.;
 /// How thick somebody is, m; how fast he runs, m/s; how many seconds ahead he sees a car
 // Approximate personal space from the crowd check. The original threshold is unknown.
@@ -271,7 +273,7 @@ fn glide(land: &dyn Land, p: V3, d: V3) -> V3 {
 impl Crowd {
     pub fn new(roads: &Roads, folk: &[&Figure], most: usize, dense: Option<Density>) -> Crowd {
         let mut ends: HashMap<(i32, i32), Vec<(u32, u8, f64, V3)>> = HashMap::new(); for r in 0..roads.roads.len() as u32 { for e in 0..2u8 { let s = if e == 0 { 0. } else { roads.roads[r as usize].long }; for l in roads.lanes(r, s).iter().filter(|l| l.way == 3) { let p = roads.beside(r, s, l.mid).0; ends.entry(((p[0] / FIELD).floor() as i32, (p[2] / FIELD).floor() as i32)).or_default().push((r, e, l.mid, p)); } } }
-        Crowd { all: vec![], hub: None, most, share: 1., cries: vec![], moves: folk.iter().map(|f| f.gait.clone()).collect(), voices: folk.iter().map(|f| f.cry).collect(), looks: folk.len(), gaits: folk.iter().map(|f| f.gait.as_ref().map_or(Steps { pace: 1.3, walk: 1.5, run: 3. }, |g| g.steps())).collect(), next: 1 << 20, rnd: Random(0x2545F4914F6CDD1D), time: 0., gaze: None, active: HashSet::new(), long: 0., area: None, dense, ends }
+        Crowd { all: vec![], hub: None, most, share: 1., wait: 0., cries: vec![], moves: folk.iter().map(|f| f.gait.clone()).collect(), voices: folk.iter().map(|f| f.cry).collect(), looks: folk.len(), gaits: folk.iter().map(|f| f.gait.as_ref().map_or(Steps { pace: 1.3, walk: 1.5, run: 3. }, |g| g.steps())).collect(), next: 1 << 20, rnd: Random(0x2545F4914F6CDD1D), time: 0., gaze: None, active: HashSet::new(), long: 0., area: None, dense, ends }
     }
     pub fn things(&self) -> Vec<Thing> { self.all.iter().map(|w| Thing { at: add(w.pos, [0., 0.5, 0.], 1.), long: 0.35, wide: 0.35, z: w.z, vel: mulk(w.z, w.fast) }).collect() }
     pub fn fill(&mut self, roads: &Roads, land: &dyn Land, me: Thing) { self.area = None; self.gaze = None; self.active.clear(); self.all.clear(); self.reach(roads, land, me); }
@@ -285,7 +287,7 @@ impl Crowd {
     /// Which pieces of pavement are in reach (0x56C2D0: 110 m to their nearest point, height does not count), and people at once on those that were not a moment ago, evenly along them (0x56CB80, 0x56B810)
     fn reach(&mut self, roads: &Roads, land: &dyn Land, me: Thing) {
         let hub = self.middle(&me); if self.area.is_some_and(|(p, _)| (p[0] - hub[0]).hypot(p[2] - hub[2]) < 5.) || self.looks == 0 { return; }
-        let full = self.dense.as_ref().map_or(1., |d| d.at(hub[0], hub[2])).min(1.) * self.share * 0.063 * 3.75;
+        let full = density_share(self.dense.as_ref().map_or(1., |d| d.at(hub[0], hub[2])), self.share) * 0.063 * 3.75;
         let (mut now, mut long, mut rest, mut fresh) = (HashSet::new(), 0., 0., vec![]);
         // only of roads whose middle line comes as near (0x56BB80)
         let mut close: HashMap<u32, bool> = HashMap::new(); for (r, s) in roads.around(hub[0], hub[2], 125.) { let near = close.entry(r).or_default(); if !*near { let p = roads.at(r, clamp(roads.along(r, s, [hub[0], roads.at(r, s).0[1], hub[2]]).0, 0., roads.roads[r as usize].long)).0; *near = (p[0] - hub[0]).hypot(p[2] - hub[2]) < 110.; } }
@@ -299,14 +301,14 @@ impl Crowd {
         self.active = now; self.long = long; self.area = Some((hub, long * full));
         for (on, part, dir) in fresh { if self.all.len() >= self.most { break; } self.put(roads, land, me, on, part, dir); }
     }
-    /// As long as there are fewer than the place wants, one more comes in where the filled pavement ends (0x56ED20, 0x56B4C0)
+    /// As many as the place still wants, at most one at each end of the filled pavement (0x56BB10, 0x56ED20, 0x56B4C0)
     fn add(&mut self, roads: &Roads, land: &dyn Land, me: Thing) {
         let Some((centre, target)) = self.area else { return }; if self.all.len() >= target.round() as usize || self.looks == 0 { return; }
         let inside = |p: V3| (p[0] - centre[0]).hypot(p[2] - centre[2]) < 110.; let on = |i: &usize| { let l = &roads.slabs[*i]; inside(l.a) != inside(l.b) };
         let edge: Vec<usize> = self.active.iter().filter(|i| on(i)).copied().collect(); if edge.is_empty() { return; }
         // the game lets them in at the end of a piece whose neighbour is not in reach, which may be 145 m long; here where the piece leaves the 110 m
-        let l = &roads.slabs[edge[((self.rnd.next() * edge.len() as f64) as usize).min(edge.len() - 1)]]; let from = inside(l.a); let (mut lo, mut hi) = (0., 1.); for _ in 0..12 { let k = (lo + hi) / 2.; if inside(add(l.a, sub(l.b, l.a), k)) == from { lo = k; } else { hi = k; } }
-        self.put(roads, land, me, l.on, lo, if from { -1. } else { 1. });
+        for i in edge { if self.all.len() >= target.round().min(self.most as f64) as usize { break; } let l = &roads.slabs[i]; let from = inside(l.a); let (mut lo, mut hi) = (0., 1.); for _ in 0..12 { let k = (lo + hi) / 2.; if inside(add(l.a, sub(l.b, l.a), k)) == from { lo = k; } else { hi = k; } }
+            self.put(roads, land, me, l.on, lo, if from { -1. } else { 1. }); }
     }
     /// One more on this pavement, unless something stands there
     fn put(&mut self, roads: &Roads, land: &dyn Land, me: Thing, on: On, part: f64, dir: f64) {
@@ -321,7 +323,7 @@ impl Crowd {
     }
     /// cars: what they run away from
     pub fn step(&mut self, roads: &Roads, land: &dyn Land, me: Thing, cars: &[Thing], seen: &dyn Fn(V3) -> bool, dt: f64) {
-        let dt = dt.min(0.1); self.time += dt; let hub = self.middle(&me); self.all.retain(|w| { let d = (w.pos[0] - hub[0]).hypot(w.pos[2] - hub[2]); d < 150. && (d < 90. || seen(w.pos) || d < 135.) && !(w.stuck > 6. && d > 25. && !seen(w.pos)) }); self.reach(roads, land, me); for _ in 0..3 { if self.all.len() < self.most { self.add(roads, land, me); } } self.all.truncate(self.most);
+        let dt = dt.min(0.1); self.time += dt; let hub = self.middle(&me); self.all.retain(|w| { let d = (w.pos[0] - hub[0]).hypot(w.pos[2] - hub[2]); d < 150. && (d < 90. || seen(w.pos) || d < 135.) && !(w.stuck > 6. && d > 25. && !seen(w.pos)) }); self.reach(roads, land, me); self.wait -= dt; if self.wait <= 0. { self.wait = 1.5; self.add(roads, land, me); } self.all.truncate(self.most);
         let (ends, gaits, moves, voices, cries, rnd) = (&self.ends, &self.gaits, &self.moves, &self.voices, &mut self.cries, &mut self.rnd);
         for i in 0..self.all.len() {
             let (before, rest) = self.all.split_at_mut(i);
@@ -387,7 +389,7 @@ impl Crowd {
             if w.act.is_none() && w.aside <= 0. { let (got, want, go) = (len(sub(p, w.pos)), len(step), w.fast.min(1.9) * dt); if got < want * 0.4 && want > 1e-5 { w.stuck += dt; let on = len(w.slip) <= 0.6; match &mut w.way { Way::Road { s, dir, .. } => { if on { *s -= *dir * go; } if w.stuck > 2.5 && w.stuck - dt <= 2.5 { *dir = -*dir; } } Way::Link { s, dir, .. } => { if on { *s -= *dir * go; } if w.stuck > 2.5 && w.stuck - dt <= 2.5 { *dir = -*dir; } } Way::Across { s, .. } => if on { *s = (*s - go).max(0.); } } } else { w.stuck = (w.stuck - dt).max(0.); } }
             // whoever is still in the way is not hit: he is already beside the car, on the nearest side that is free
             { let q = sub(p, me.at); let r = right(me.z); let (a, b) = (dot(q, me.z), dot(q, r)); let (la, lb) = (me.long + 0.35, me.wide + 0.35); if q[1].abs() < 2.5 && a.abs() < la && b.abs() < lb {
-                let mut ways = [(r, lb - b), (mulk(r, -1.), lb + b), (me.z, la - a), (mulk(me.z, -1.), la + a)]; ways.sort_by(|a, b| a.1.total_cmp(&b.1)); if let Some((d, l)) = ways.iter().map(|q| (norm([q.0[0], 0., q.0[2]]), q.1 + 0.02)).find(|q| free(land, p, q.0, q.1) >= q.1 - 0.01) { p = add(p, d, l); if len(me.vel) > 1.5 && w.act.is_none() { w.flee = d; w.aside = w.aside.max(0.5); w.upset = true; } }
+                let mut ways = [(r, lb - b), (mulk(r, -1.), lb + b)]; ways.sort_by(|a, b| a.1.total_cmp(&b.1)); /* only aside, never ahead of the car or behind it, as in the game (0x57A3D0; WORLD.md, "How people give way"): ahead he travelled with the bumper (Timmy, ../ReDSF-timmy4) */ if let Some((d, l)) = ways.iter().map(|q| (norm([q.0[0], 0., q.0[2]]), q.1 + 0.02)).find(|q| free(land, p, q.0, q.1) >= q.1 - 0.01) { p = add(p, d, l); if len(me.vel) > 1.5 && w.act.is_none() { w.flee = d; w.aside = w.aside.max(0.5); w.upset = true; } }
             } }
             let h = land.ground(p[0], p[2], w.pos[1] + 1.2).map_or(w.pos[1], |g| g.h); let up = clamp(h - w.pos[1], -6. * dt, 2.5 * dt); w.pos = [p[0], if (h - w.pos[1]).abs() > 2. { h } else { w.pos[1] + up }, p[2]];
             // Sliding and car displacement can finish across a wall after ground height changes.
@@ -400,5 +402,16 @@ impl Crowd {
             let gone = [w.pos[0] - was[0], 0., w.pos[2] - was[2]]; let far = len(gone).min(8. * dt); if w.act.is_none() { /* along a wall he looks where he runs */ let goal = if w.aside > 0. && far > 2. * dt { norm(gone) } else { goal }; if w.aside > 0. && far < dt { w.fast *= 1. - (dt * 10.).min(1.); } let z = norm(add(w.z, goal, (dt * 7.).min(1.))); if len(z) > 0.5 { w.z = norm([z[0], 0., z[2]]); } }
             w.phase = (w.phase + far / gaits[w.look].round(w.fast) * std::f64::consts::TAU) % std::f64::consts::TAU;
         }
+    }
+}
+
+#[cfg(test)] mod density_tests {
+    use super::density_share;
+    #[test] fn density_is_capped_after_the_multiplier() {
+        assert_eq!(density_share(1., 0.5), 0.5);
+        assert_eq!(density_share(1.5, 1.), 1.);
+        assert_eq!(density_share(2., 0.75), 1.);
+        assert!((density_share(0.8, 1.5) - 1.2).abs() < 1e-9);
+        assert_eq!(density_share(2., 1.5), 1.5);
     }
 }

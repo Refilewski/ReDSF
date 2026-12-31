@@ -19,6 +19,12 @@ fn grip(kind: i32) -> f64 {
     if kind < 0 { return 1.; }
     match kind & 127 { 2 | 3 | 4 | 7 => 0.7, 17 | 28 => 0., 20 => 0.5, 22 => 2., _ => 1. }
 }
+/// 0x8C0C50: count wheels on material 0x38 and accumulate forward travel.
+fn ground_drag_step(was: f64, forward: f64, wheels: usize, total: usize) -> f64 {
+    let travel = forward * TICK;
+    if wheels > 0 && total > 0 && travel > 0.00001 { (was + travel * (wheels as f64 / total as f64) / 50.).min(1.) }
+    else { (was - TICK / 1.5).max(0.) }
+}
 fn soft(kind: i32) -> bool { kind >= 0 && matches!(kind & 127, 2 | 3 | 4 | 7) }
 
 /// The bumps of dirt, sand and grass (0x8ABD00): one octave of the noise where the ray hits, how high by the kind of ground (0xE37564).
@@ -66,14 +72,14 @@ pub struct Vehicle {
     pub hands: Option<i32>,
     /// A real steering wheel turns the car's as it is, without the ramp for keys. foot: how far the clutch is pressed
     pub direct: bool, pub foot: f64,
-    pub tick: f64, pub react: f64, pub axle: f64, pub bal: f64, pub level: f64, pub push: [f64; 2], pub gx: f64, pub side: f64,
+    /* Only the local player has the ground-drag state */ ground_drag: Option<f64>, pub tick: f64, pub react: f64, pub axle: f64, pub bal: f64, pub level: f64, pub push: [f64; 2], pub gx: f64, pub side: f64,
     pub hits: u32, pub hit: f64, pub time: f64, pub lost: f64, pub was: V3, pub shoe: [f64; 2], pub help: f64, pub hold: f64, pub bump: f64,
     pub rear: f64, pub front: f64, pub down: usize,
     /// Torque with which the engine turns the body the other way
     pub kick: f64,
     /// Gas and brake after `pedals` in the last beat
     pub pedal: [f64; 2],
-    pub safe: Safe, pub older: Option<Safe>, pub safe_at: f64, pub rescues: u32,
+    pub safe: Safe, pub older: Option<Safe>, pub safe_at: f64, pub rescues: u32, /* the speed limiter of this step (0x8BC4D0); the game scales drag and rolling resistance by it too */ limit: f64,
     /// What the car hit in the last step: place and direction of the push, both as seen from the car, and impulse per mass for damage.
     pub blows: Vec<(V3, V3, f64, /* against a car */ bool)>,
     /// How much blows of 0.5 m/s and more have changed its speed since the cameras last looked (0x5B5C60); whoever steps the cameras empties it
@@ -117,9 +123,9 @@ impl Vehicle {
             mass: p(0), inertia: [p(15) * p(26), p(16) * p(26), p(17) * p(26)], com, sag, conv: p(361) * p(360) * RPM, // conv: shaft speed -> m/s
             gears: (0..(p(282) + 0.5).floor() as usize).map(|i| p(276 + i)).collect(), lo: add(d.min, com, -1.), hi: add(d.max, com, -1.), wheels, params: d.params.as_slice().into(),
             pos: [0.; 3], q: [0., 0., 0., 1.], vel: [0.; 3], ang: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.],
-            steer: 0., stick: 0., keys: 0., pad: 0., pad_was: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, hands: None, direct: false, foot: 0., tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
+            ground_drag: None, steer: 0., stick: 0., keys: 0., pad: 0., pad_was: 0., gear: 1, shift: 0., rpm: 0., shaft: 0., clutch: 0., open: true, auto: false, hands: None, direct: false, foot: 0., tick: 0., react: 0., axle: 0., bal: 0., level: 1., push: [0.; 2],
             gx: 0., side: 0.5, hits: 0, hit: 0., time: 0., lost: 0., was: [0.; 3], shoe: [0.; 2], help: 0., hold: 1., bump: -9., rear: 0., front: 0., down: 0, kick: 0., pedal: [0.; 2], hull: d.hull.iter().map(|p| add(*p, com, -1.)).collect(), shell: d.shell.map_or((add(d.min, com, -1.), add(d.max, com, -1.)), |s| (add(s.0, com, -1.), add(s.1, com, -1.))), spun: (-9., 0.), knock: [0.; 3], afloat: 0., rough: 1., want: Input::default(),
-            safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, blows: vec![], boost: 0., blow: 0., worn: 0., lead: false, pace: None,
+            safe: Safe { pos: [0.; 3], q: [0., 0., 0., 1.] }, older: None, safe_at: 0., rescues: 0, limit: 1., blows: vec![], boost: 0., blow: 0., worn: 0., lead: false, pace: None,
         };
         v.place(land, [0.; 3], 0.);
         v
@@ -133,11 +139,14 @@ impl Vehicle {
     }
 
     /// Heading in degrees: front = (sin h, 0, cos h)
+    /// This car is controlled by the player, as checked by 0x8B1B59.
+    pub fn player(&mut self) { self.ground_drag = Some(0.); }
     pub fn place(&mut self, land: &dyn Land, at: V3, heading: f64) {
         let a = heading * PI / 360.; let g = land.ground(at[0], at[2], at[1] + 2.);
         let y = g.map_or(at[1], |g| g.h) - self.wheels[0].refp[1] - self.sag;
         self.pos = [at[0], y, at[2]]; self.q = [0., a.sin(), 0., a.cos()]; self.vel = [0.; 3]; self.ang = [0.; 3];
         self.steer = 0.; self.stick = 0.; self.keys = 0.; self.pad_was = 0.; self.gear = 1; self.shift = 0.; self.rpm = self.p(40); self.shaft = 0.; self.clutch = 0.; self.open = true; self.auto = false;
+        if self.ground_drag.is_some() { self.ground_drag = Some(0.); }
         self.tick = 0.; self.react = 0.; self.axle = 0.; self.bal = self.p(345); self.level = 1.; self.push = [0.; 2]; self.gx = 0.; self.side = 0.5;
         self.hits = 0; self.hit = 0.; self.time = 0.; self.lost = 0.; self.was = [0.; 3]; self.shoe = [self.p(365); 2]; self.help = 0.; self.hold = 1.; self.bump = -9.;
         self.rear = 0.; self.front = 0.; self.down = 0; self.kick = 0.; self.boost = 0.; self.blow = 0.;
@@ -245,7 +254,7 @@ impl Vehicle {
 
     /// Engine, clutch and shaft, one step of 0.04 s (0x8C3CF0). Checked against the recordings: revs and shaft match in every step.
     /// v: rolling speed of the driven wheels, slip: are the tyres sliding (the game does not change gear then).
-    fn engine(&mut self, v: f64, mut gas: f64, slip: bool, locked: bool) {
+    fn engine(&mut self, v: f64, mut gas: f64, slip: bool, locked: bool, turned: bool) {
         let params = self.params.clone(); let p = |i: usize| params[i];
         let (idle, red, back, conv) = (p(40), p(42), self.gear < 0, self.conv);
         if self.auto { // after a gear change the throttle matches the revs by itself
@@ -280,12 +289,14 @@ impl Vehicle {
             self.open = self.rpm < idle || (self.shaft / rel < self.rpm) != ((conv * self.shaft).abs() < want);
             self.clutch = if self.open { 0. } else { (self.clutch + 0.01).min(1.) };
         }
+        // 0x8C33D1 opens the clutch on the beat that selects the opposite direction.
+        if turned { self.clutch = 0.; self.open = true; }
         if self.hands == Some(0) { self.clutch = 0.; self.open = true; self.auto = false; } // no gear
         if self.foot > 0.02 { self.clutch = self.clutch.min(1. - self.foot); }
         if self.rpm > red { gas *= 0.5; }
         let low = (1. - p(364)) * idle; let target = (red - low) * gas + low; let (rpm, old, rel) = (self.rpm, self.shaft, self.rel());
         let power = self.torque(rpm) * clamp((target - rpm) / (p(364) * target).max(100.) + 1., 0., 1.);
-        let x = self.speed().abs() / (p(160) * 0.447019); let k = if x < 0.9 { 1. } else if x <= 1. { 1. - ((x - 0.9) / 0.1).powi(4) * gas } else { 1. - gas }; // speed limiter
+        let x = self.speed().abs() / (p(160) * 0.447019); let k = if x < 0.9 { 1. } else if x <= 1. { 1. - ((x - 0.9) / 0.1).powi(4) * gas } else { 1. - gas }; self.limit = k; // speed limiter
         let k = k * (1. + 1.5 * self.boost) * if self.worn >= 1. { 0. } else if self.worn > 0.9 { 0.8 } else { 1. }; // the boost, and a damaged engine (0x8BEE70); that a wreck does not pull is mine
         let drag = ((rpm.abs() * p(359) + p(358)) * rpm + p(357)) * k; /* the same factor for what the engine loses, as in the game */ let (a, b) = (TICK / p(355), TICK / p(356));
         let gap = rpm - old / rel; let cap = p(570) * 0.25 * p(18) * self.clutch; let hold = if gap.abs() <= 0.1 { 0. } else { clamp(p(569) * gap, -cap, cap) / gap * sign(rel) }; // clutch (0x8C3CF0)
@@ -399,7 +410,7 @@ impl Vehicle {
     /// Pedals (0x8BC6E0, matches the recordings). S brakes at speed; below the threshold it selects reverse at once
     /// and brakes with the engine, so the car passes through zero without a jerk. W works the same way when reversing.
     fn pedals(&mut self, input: Input) -> (f64, f64) {
-        let Input { gas, brake, hand, .. } = input; let v = self.speed(); let axle = if hand { v } else { self.axle }; let was = self.gear;
+        let Input { gas, brake, hand, .. } = input; let v = self.speed(); let axle = if hand { v } else { self.axle };
         if let Some(s) = self.pace { let k = (s - self.axle) * 0.05; return (clamp(k, 0., 1.), if s.abs() < 0.1 { 1. } else { clamp(-k, 0., 1.) }); }
         if self.hands.is_some() { self.obey(); return (gas, if gas < 0.1 && brake < 0.1 && axle.abs() < 1. { 1. } else { brake }); } // the pedals do what is written on them
         let limit = self.crawl(); let fast = axle.abs(); let both = gas - brake; let ahead = self.gear > 0; let (mut drive, mut stop) = (gas, brake);
@@ -410,8 +421,7 @@ impl Vehicle {
             else if both.abs() < 0.1 && fast < 1. { drive = 0.; stop = 1.; } // standing: the game holds the brake by itself
             else { drive = both; stop = (1. - fast / limit) * clamp(0.3 - both.abs() * 4., 0., 1.); }
         }
-        if drive < 0. { self.gear = -1; } else if drive > 0. && self.gear < 0 { self.gear = 1; } // no pedal: the gear stays
-        if (self.gear < 0) != (was < 0) { self.clutch = 0.; self.open = false; self.auto = false; }
+        if drive < 0. { self.gear = -1; } else if self.gear < 0 { self.gear = 1; } // releasing reverse selects first again (0x8C340D)
         (drive.abs(), stop)
     }
 
@@ -539,6 +549,7 @@ impl Vehicle {
 
     /// The beat from the moment it is known where the wheels touch the road
     pub fn forces(&mut self, input: Input) {
+        self.limit = 1.; // engine() sets it when the engine runs
         let m = self.mass; let count = self.wheels.len(); let p4 = self.p(4);
         for i in 0..count {
             let w = &self.wheels[i]; let a = self.aim(i, self.steer);
@@ -550,7 +561,7 @@ impl Vehicle {
         let firm = self.wheels.iter().filter(|w| w.touch && w.c > p4).count(); let v = self.wheels.iter().map(|w| w.roll).sum::<f64>() / count as f64;
         self.down = self.wheels.iter().filter(|w| w.touch).count();
 
-        self.blast(input.boost); let hand = input.hand; let (gas, brake) = self.pedals(input); self.pedal = [gas, brake];
+        self.blast(input.boost); let hand = input.hand; let was_gear = self.gear; let (gas, brake) = self.pedals(input); let turned = (self.gear < 0) != (was_gear < 0); if turned { self.open = true; } self.pedal = [gas, brake];
         self.assist(input, TICK);
         let still = brake >= 0.9 && gas <= 0.1 && v.abs() < 1.; // standing on the brake: the wheels hold the car in place
         self.brakes(gas, brake, hand, input.gas.min(input.brake), v);
@@ -559,7 +570,7 @@ impl Vehicle {
         if still && self.gear > 0 { if self.hands.is_none() { self.gear = 1; } self.open = true; self.auto = true; }
         if let Some(s) = self.pace { // the wheels turn as fast as they are told (0x8BEE70)
             self.gear = if s < 0. { -1 } else { self.best(s).1.max(1) as i32 }; self.axle = s; self.shaft = s / self.conv; self.rpm = self.p(40).max(self.shaft / self.rel()); self.clutch = 1.; self.open = false; self.auto = false; self.kick = 0.;
-        } else { self.engine(road, gas, slip, still); } self.spread(road);
+        } else { self.engine(road, gas, slip, still, turned); } self.spread(road);
 
         let (mut force, mut twist, mut along, mut drag) = ([0., m * self.p(if firm > 0 { 140 } else { 141 }) * TICK, 0.], [0.; 3], 0., 0.);
         let mut push = |f: V3, r: V3| { force = add(force, f, 1.); twist = add(twist, cross(r, f), 1.); };
@@ -572,7 +583,7 @@ impl Vehicle {
             let spring = self.spring(i); let w = &mut self.wheels[i]; w.slide = (w.rim - w.roll).hypot(dot(w.vel(), w.side));
             let more = 1. + 0.2 * self.boost; /* tractionTweak (0x8BD170) */ let (fx, fy) = self.tyre(i, still); let (fx, fy) = (fx * more, fy * more); let w = &mut self.wheels[i]; w.out = [spring, fx, fy]; let w = &self.wheels[i]; let n = w.n();
             // rolling resistance (0x8BA760): along the wheel, not along the car's motion
-            let roll = -0.25 * self.p(13) / count as f64 * w.roll * w.roll.abs().min(1.);
+            let roll = -0.25 * self.p(13) / count as f64 * w.roll * w.roll.abs().min(1.) * self.limit; // times the limiter, as in the game (handling.md of driversf-forza)
             if w.share > 0. && !still { self.react += fx; } // what holds a standing car does not load the engine (+0x148)
             let pull = add([0.; 3], w.fwd(), fx); let rest = add(add(add([0.; 3], w.side, fy), w.fwd(), roll), self.sprung(n), spring);
             along += dot(pull, self.z); drag += dot(rest, self.z);
@@ -586,7 +597,11 @@ impl Vehicle {
         self.push = [along, drag]; // tyre forces along the car: lengthwise, then drag and side force of the steered wheels (+0xD64, +0xD68)
 
         let fast = len(self.vel); let top = self.speed().abs() / (self.p(160) * 0.447019);
-        let force = add(force, self.vel, -self.p(509) * fast - if top > 1. { 0.02 * m * (top - 1.).min(1.) } else { 0. });
+        let mut ground = 0.; if let Some(was) = self.ground_drag {
+            let wheels = self.wheels.iter().filter(|w| w.touch && w.ground.is_some_and(|g| g.kind >= 0 && g.kind & 127 == 0x38)).count();
+            ground = ground_drag_step(was, self.speed(), wheels, self.wheels.len()); self.ground_drag = Some(ground);
+        }
+        let force = add(force, self.vel, -(self.p(509) + ground * 0.6) * self.limit * fast - if top > 1. { 0.02 * m * (top - 1.).min(1.) } else { 0. });
         self.vel = add(self.vel, force, 1. / m);
         self.ang = add(self.ang, self.inv_inertia(twist), 1.);
         let calm = (1. - self.p(14)) * if len(self.ang) > 5. { 0.9 } else { 1. }; self.ang = self.ang.map(|x| x * calm); // damping of rotation (0x8BE990)
@@ -748,6 +763,7 @@ impl Vehicle {
             if self.down == 4 && self.y[1] > 0.7 && self.time - self.safe_at > 0.5 { self.older = Some(self.safe); self.safe = Safe { pos: self.pos, q: self.q }; self.safe_at = self.time; }
             return;
         }
+        if self.pos[1] > self.safe.pos[1] - 5. { self.lost = 0.; return; } // a gap in the ground under a jump is no fall: only what has dropped 5 m below the last safe place is caught (Timmy, ../ReDSF-timmy3/FINDINGS.md)
         self.lost += dt;
         if self.lost < 0.25 { return; }
         let s = self.older.unwrap_or(self.safe);
@@ -779,5 +795,76 @@ mod law_of_a_blow {
         near(law([1., 0., 10.], up, 10., [0.5, 0.1, 0.5]), [0.5, 0., 11.]); // half of it, and a tenth of the way in comes back
         near(law([20., 0., 10.], up, 10., [0.5, 0., 1.]), [5., 0., 10.]); // much sideways: friction times the push
         near(law([5., 0., -30.], up, 10., [0.5, 0., 1.]), [5., 0., -30.]); // the original compares squares: a push that pulls has as much friction as one that presses
+    }
+}
+
+#[cfg(test)]
+mod falls {
+    use super::*; use crate::collision::*;
+    /// Flat ground at 0, with a gap from z 0 to 20 m (Timmy's case), or nothing at all from z 0 on
+    struct Gap { void: bool } impl Land for Gap {
+        fn ground(&self, _: f64, z: f64, top: f64) -> Option<Surface> { (top >= 0. && (z < 0. || !self.void && z >= 20.)).then_some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) }
+        fn known(&self, _: f64, z: f64) -> bool { z < 0. || !self.void && z >= 20. } fn wall(&self, _: f64, _: f64, _: f64) -> Option<Wall> { None } fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&Solid> { vec![] } }
+    /// A jump over a gap flies on at its speed; a car that drives off into nothing is put back. Needs the game
+    #[test] fn a_jump_is_no_fall() {
+        let Ok(dir) = crate::data::need_game() else { return }; let c = crate::data::garage(&dir).unwrap().load(255, 0).unwrap();
+        for void in [false, true] { let land = Gap { void };
+            let mut v = Vehicle::new(&c.drive, &land); v.place(&land, [0., 0., -50.], 0.); v.rolling(40., 3); v.vel = [0., 0., 40.]; for _ in 0..240 { v.step(&land, Input::default()); }
+            v.pos = [0., 3., -0.05]; v.vel = [0., 2., 40.]; v.ang = [0.; 3]; for _ in 0..(if void { 1200 } else { 150 }) { v.step(&land, Input::default()); }
+            if void { assert_eq!(v.rescues, 1, "a fall into nothing is caught"); } else { assert!(v.rescues == 0 && v.pos[2] > 20. && v.vel[2] > 35., "the jump goes on: {:?} {:?}", v.pos, v.vel); }
+        }
+    }
+}
+
+#[cfg(test)] mod ground_drag_tests {
+    use super::*;
+    struct Ground(i32);
+    impl Land for Ground {
+        fn ground(&self, _: f64, _: f64, top: f64) -> Option<Surface> { (top >= 0.).then_some(Surface { h: 0., n: [0., 1., 0.], kind: self.0 }) }
+        fn known(&self, _: f64, _: f64) -> bool { true }
+        fn wall(&self, _: f64, _: f64, _: f64) -> Option<crate::collision::Wall> { None }
+        fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&crate::collision::Solid> { vec![] }
+    }
+    #[test] fn only_the_player_builds_ground_drag() {
+        let Ok(dir) = crate::data::need_game() else { return };
+        let car = crate::data::garage(&dir).unwrap().load(255, 0).unwrap();
+        let (mut player, mut other) = (Vehicle::new(&car.drive, &Ground(0x38)), Vehicle::new(&car.drive, &Ground(0x38)));
+        player.player();
+        for c in [&mut player, &mut other] { c.vel = [0., 0., 20.]; c.beat(&Ground(0x38), Input::default()); }
+        assert!((player.ground_drag.unwrap() - 0.016).abs() < 1e-8);
+        assert!(other.ground_drag.is_none());
+        assert!(player.vel[2] < other.vel[2]);
+        let was = player.ground_drag.unwrap(); player.beat(&Ground(5), Input::default());
+        assert!((player.ground_drag.unwrap() - (was - TICK / 1.5).max(0.)).abs() < 1e-8);
+    }
+    #[test] fn rises_by_forward_distance_and_decays_off_surface() {
+        assert!((ground_drag_step(0., 25., 2, 4) - 0.01).abs() < 1e-9);
+        assert_eq!(ground_drag_step(0.99, 100., 4, 4), 1.);
+        assert!((ground_drag_step(1., 25., 0, 4) - (1. - TICK / 1.5)).abs() < 1e-9);
+        assert_eq!(ground_drag_step(0., -25., 4, 4), 0.);
+        assert_eq!(ground_drag_step(0., 25., 0, 0), 0.);
+        let mut d = 0.; for _ in 0..50 { d = ground_drag_step(d, 25., 4, 4); }
+        assert!((d - 1.).abs() < 1e-9);
+        for _ in 0..38 { d = ground_drag_step(d, 25., 0, 4); } assert_eq!(d, 0.);
+    }
+}
+
+#[cfg(test)] mod direction_tests {
+    use super::*;
+    struct Flat;
+    impl Land for Flat {
+        fn ground(&self, _: f64, _: f64, top: f64) -> Option<Surface> { (top >= 0.).then_some(Surface { h: 0., n: [0., 1., 0.], kind: 5 }) }
+        fn known(&self, _: f64, _: f64) -> bool { true }
+        fn wall(&self, _: f64, _: f64, _: f64) -> Option<crate::collision::Wall> { None }
+        fn solids(&self, _: f64, _: f64, _: f64) -> Vec<&crate::collision::Solid> { vec![] }
+    }
+    #[test] fn reverse_opens_the_clutch_before_it_grips() {
+        let Ok(dir) = crate::data::need_game() else { return };
+        let car = crate::data::garage(&dir).unwrap().load(62, 0).unwrap();
+        let mut v = Vehicle::new(&car.drive, &Flat); v.place(&Flat, [0.; 3], 0.); v.rolling(4., 1); v.vel = mulk(v.z, 4.);
+        let brake = Input { brake: 1., ..Input::default() };
+        v.beat(&Flat, brake); assert_eq!(v.gear, -1); assert!(v.open && v.clutch == 0.);
+        v.beat(&Flat, brake); assert!(!v.open && (v.clutch - 0.1).abs() < 1e-8);
+        v.beat(&Flat, Input::default()); assert_eq!(v.gear, 1); assert!(v.open && v.clutch == 0.);
     }
 }
