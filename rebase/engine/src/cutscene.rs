@@ -17,6 +17,8 @@ mod person { pub const THERE: usize = 0; pub const ACT: usize = 1; pub const POS
 impl Key { fn f(&self, i: usize) -> f64 { f32::from_bits(self.v[i]) as f64 } }
 #[derive(Clone, Default, Debug)] pub struct Line(Vec<Key>);
 impl Line {
+    /// Its keys: the second, and the words
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = (f64, &[u32])> { self.0.iter().map(|k| (k.t, &k.v[..])) }
     /// The key that counts at this second, and how far it is to the next, eased. None after it: stays
     fn at(&self, t: f64) -> Option<(usize, Option<f64>)> {
         let n = self.0.len(); if n == 0 { return None; } let i = self.0.partition_point(|k| k.t <= t); if i == 0 { return Some((0, None)); } let i = i - 1; if i + 1 == n || self.0[i].how == 0 { return Some((i, None)); }

@@ -16,7 +16,7 @@ The user's wish of 2026-12-28: anonymous telemetry through a webhook to Discord,
 | `all` | the same, and: version, system, graphics card with driver, style and quality, size, minutes, fps | when the program ends as it should |
 
 - The question is `Page::Tell` in `menu.rs`, before the first screen, until it is answered; later under About. "Send nothing" is chosen first, so Enter without reading is a no.
-- Logs from before the yes are never sent. Of a log over 180 KB the beginning and the end go.
+- Logs from before the yes are never sent. Two exceptions, each for one log only: after a crash ReDSF asks whether that log may be sent (`after.rs`; not when crash reports go by themselves, off under About, Logs and crashes), and there the log of now can be sent by hand. Of a log over 180 KB the beginning and the end go.
 - **Taken out of a log** (`clean`): every folder of a path (only the last part stays), the names of the user and of the computer. What stays: names of files and mods, pads and wheels, what was done in the menu, the time of the start. Since 2026-12-29 also: whether the code of ReDSF is the original, the SHA-256 of the program, which mods are on or off, which of the game's files differ, known mod files beside the game, Vulkan layers (overlays).
 - There is no number for a user or a computer, so nobody can count users, only drives. Cloudflare sees the internet address, as every server does; the worker uses it only for the limit and does not pass it on.
 - What was sent is written into the log ("sent to the author of ReDSF").

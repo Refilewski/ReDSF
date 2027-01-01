@@ -42,6 +42,9 @@ fn bad(t: &str) -> bool { !t.contains(SENT) && broke(t) }
 pub fn broke(t: &str) -> bool { let last = |w: &str| t.rfind(w); t.contains(log::STOPPED) || t.contains("  CRASH: ") || t.contains("  ended with a mistake: ") || last("  HANG: ").is_some_and(|h| last("  it goes on, after ").is_none_or(|g| g < h) && last("  ended").is_none_or(|e| e < h)) }
 fn told(f: &Path, what: &str) { if let Ok(mut f) = fs::File::options().append(true).open(f) { let _ = write!(f, "           {SENT}{what}\r\n"); } }
 
+/// One log, after a yes for just this one, whatever is chosen for the others. Waits; did it arrive
+pub fn send(f: &Path) -> bool { let Ok(t) = fs::read(f) else { return false }; let ok = ready() && post(&report(&String::from_utf8_lossy(&t))).is_some_and(|c| arrived(c, Duration::from_secs(20))); if ok { told(f, "this log, with a yes for it alone"); } else { log::note("the log did not reach the author"); } ok }
+
 /// The program has to stop now: sends the log of this start, when the user wants that. Give the answer to `wait`
 pub fn stopped() -> Option<Child> { if level() < Crashes { return None; } post(&report(&String::from_utf8_lossy(&fs::read(log::path()?).ok()?))) }
 /// Until it has arrived, but not for long. When it did not, the next start tries again

@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True
         def logged(): return max((tmp / "logs").glob("*_window_*.log")).read_text("utf8", "replace")
         # an old driver: asked once, No starts the game. Then the settings for this computer, and Done keeps them
         for f in (mine, asked): f.unlink(missing_ok=True)
-        first = env | {"DSF_SETUP": "1", "DSF_DRIVER": "old"}; p = subprocess.Popen([exe], env=first, cwd=tmp); h = dialog(p.pid, "?"); said = " ".join(text(c) for c in inside(h)) if h else ""; check("an old driver is asked about", h and "http" not in said, said); h and answer(h, 7)
+        first = env | {"DSF_SETUP": "page", "DSF_DRIVER": "old"}; p = subprocess.Popen([exe], env=first, cwd=tmp); h = dialog(p.pid, "?"); said = " ".join(text(c) for c in inside(h)) if h else ""; check("an old driver is asked about", h and "http" not in said, said); h and answer(h, 7)
         h = wait(shown, 30); check("No: the game starts", h); check("the driver is remembered", asked.is_file())
         if h:
             time.sleep(float(os.environ.get("DSF_WAIT", 6))); kept = lambda: mine.read_text("utf8") if mine.is_file() else ""
@@ -75,7 +75,16 @@ with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True
             go(up, up, right); check("and stays off in another mode", not kept().startswith("look=modern") and "hold=60" not in kept(), kept()[:200]); go(up)
             [(user.PostMessageW(h, m, 0x26, l), time.sleep(.1)) for m, l in ((0x100, 0x1480001), (0x101, 0xC1480001))]; time.sleep(.3)  # up from the first row: the last one, Done
             [(user.PostMessageW(h, m, 0x0D, l), time.sleep(.1)) for m, l in ((0x100, 0x1C0001), (0x101, 0xC01C0001))]; check("Done keeps the settings", wait(lambda: "a key: Settled" in logged() and mine.is_file(), 5), logged()[-600:]); print("       ", next((l for l in logged().splitlines() if "loaded; " in l), "")[:40].strip(), "|", *[l.strip() for l in logged().splitlines() if "instead" in l or "graphics card: " in l or " fps" in l])
-        p.kill(); p.wait(); p = subprocess.Popen([exe], env=first, cwd=tmp); check("the second start asks nothing", wait(shown, 30) and not windows(p.pid, "#32770")); time.sleep(1); check("and has no first settings", "First settings" not in logged() and "Settled" not in logged())
+        p.kill(); p.wait(); p = subprocess.Popen([exe], env=first, cwd=tmp); check("the second start asks nothing", wait(shown, 30) and not windows(p.pid, "#32770")); time.sleep(1); check("and has no first settings", "First settings" not in logged() and "Settled" not in logged()); check("but the usual loading screen", "the loading screen:" in logged() and "the screen of the installation" not in logged(), logged()[-400:])
+        # the questions on the screen of the installation: it waits for them, makes the films, keeps the answers
+        p.kill(); p.wait(); [f.unlink(missing_ok=True) for f in (mine, tmp / "menu.txt", tmp / "sharper.txt", tmp / "window.txt")]; old = {f.name for f in (tmp / "logs").glob("*")}
+        p = subprocess.Popen([exe], env=env | {"DSF_SETUP": "1"}, cwd=tmp); window = lambda: next(iter(windows(p.pid, "dsf")), None); h = wait(window, 20); wait(lambda: {f.name for f in (tmp / "logs").glob("*_window_*")} - old, 20); time.sleep(15); check("it waits for the answers", h and not shown() and p.poll() is None)
+        def key(c, v): [(user.PostMessageW(h, m, v, l), time.sleep(.08)) for m, l in ((0x100, c << 16 | 1 | (c > 0xFF) << 24), (0x101, c << 16 | 0xC0000001))]; time.sleep(.15)
+        def arrow(c, v): [(user.PostMessageW(h, m, v, c << 16 | 0x1000001 | (0xC0000000 if m == 0x101 else 0)), time.sleep(.08)) for m in (0x100, 0x101)]; time.sleep(.15)
+        if h:
+            films = lambda: sorted(f.name for f in (tmp / "films-hd").glob("*")); started = time.time(); arrow(down, 0x28); arrow(left, 0x25); key(0x1C, 0x0D); arrow(down, 0x28); arrow(right, 0x27); key(0x1C, 0x0D)  # Menu: Modern; Continue; Window: a window; Install
+            check("Install starts the game", wait(shown, 60), logged()[-600:]); print(f"        {time.time() - started:.1f} s after the first answer; films: {films()}"); t = logged(); check("the answers are kept", (tmp / "menu.txt").read_text() == "modern" and (tmp / "sharper.txt").read_text() == "yes" and mine.is_file() and (tmp / "window.txt").is_file(), t[-600:])
+            check("they stood on the screen of the installation", "the screen of the installation:" in t, t[-400:]); check("no page with settings after them", "First settings" not in t); check("the films were made, whole", films() == ["menus_bg.mp4", "ubisoft.mp4"] or not shutil.which("ffmpeg"), (films(), t[-600:]))
     finally:
         if p.poll() is None: p.kill(); p.wait()
 print("OK" if not bad else f"{len(bad)} wrong"); sys.exit(bool(bad))

@@ -240,13 +240,17 @@ fn field(eye: V3) -> usize { let at = |x: f64| ((x.clamp(-4500., 4500.) * 38. / 
 fn hour_picture(a: &sky::Air) -> Result<Image, String> { let t = Image::still(sky::W as u32, sky::H as u32, 1, 1, HALF)?; let px: Vec<u16> = a.px.iter().flat_map(|c| [c[0], c[1], c[2], 1.]).map(to_half).collect(); t.send(bytes(&px), &[0], [0, 0, sky::W as u32, sky::H as u32, 1]); Ok(t) }
 /// Translates what `Screen::new` and the clouds need for this card, on several threads and without drawing anything. At the very first start that takes seconds; afterwards the card's driver has it ready. What is missing here is only slower. Nothing here is kept but the driver's own memory of it
 pub fn warm() {
+    use std::sync::atomic::Ordering::Relaxed;
     let mut all: Vec<(&[u8], Vec<u32>)> = vec![]; let mut add = |code: &'static [u8], specs: &[&[u32]]| all.extend(specs.iter().map(|s| (code, s.to_vec()))); let g = gpu();
     if g.ray { add(spv!("light.comp.trace"), &[&[]]); add(spv!("light.comp.near"), &[&[]]); add(spv!("shade.comp"), &[&[0], &[1]]); add(spv!("bounce.comp"), &[&[]]); add(spv!("shaft.comp"), &[&[]]); add(spv!("still.comp.tiled"), &[&[]]); add(spv!("calm.comp"), &[&[0, 0, 0], &[1, 0, 0], &[0, 1, 0], &[1, 1, 0], &[0, 2, 0], &[1, 2, 0], &[0, 0, 1], &[1, 0, 1]]); }
     add(spv!("light.comp"), &[&[]]); add(spv!("light.comp.day"), &[&[]]); add(spv!("light.comp.map"), &[&[]]); add(spv!("light.comp.map.day"), &[&[]]); add(spv!("still.comp"), &[&[]]); add(spv!("between.comp"), &[&[]]); add(spv!("between.comp.mend"), &[&[]]); add(spv!("send.comp"), &[&[]]); add(spv!("fsr.comp"), &[&[]]); add(spv!("cloudnoise.comp"), &[&[]]); add(spv!("clouds.comp"), &[&[0, 0], &[0, 1], &[1]]);
     add(spv!("post.comp"), &[&[0], &[1], &[2], &[3], &[4], &[5], &[6], &[7]]); add(spv!("tone.comp"), &[&[0], &[1], &[2]]); add(spv!("lens.comp"), &[&[0], &[1], &[2]]); add(spv!("flow.comp"), &[&[0], &[1], &[2], &[3]]); add(spv!("scatter.comp"), &[&[0], &[1]]); add(spv!("regen.comp"), &[&[0], &[1]]);
-    let next = std::sync::atomic::AtomicUsize::new(0); let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
-    std::thread::scope(|s| for _ in 0..n { s.spawn(|| while let Some((code, spec)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = g.compute(code, spec); }); });
+    WARMED[1].store(all.len(), Relaxed); let next = std::sync::atomic::AtomicUsize::new(0); let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
+    std::thread::scope(|s| for _ in 0..n { s.spawn(|| while let Some((code, spec)) = all.get(next.fetch_add(1, Relaxed)) { let _ = g.compute(code, spec); WARMED[0].fetch_add(1, Relaxed); }); });
 }
+static WARMED: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
+/// How many of them are done, and how many there are
+pub fn warmed() -> (usize, usize) { let [n, all] = [0, 1].map(|i| WARMED[i].load(std::sync::atomic::Ordering::Relaxed)); (n.min(all), all) }
 impl Screen {
     /// The light of a moment that was worked out elsewhere (clock.rs)
     pub fn sunrise(&mut self, x: f64, a: sky::Air, lamps: f64) -> Result<(), String> { let t = hour_picture(&a)?; self.sunned = Some((x, a, t, lamps as f32)); self.sun = Some(x); Ok(()) }
@@ -496,6 +500,15 @@ impl Screen {
 }
 #[cfg(test)] mod tests {
     use super::*;
+    /// A table marked NonWritable is not written in any finished shader, not even with the same numbers: that is not defined, and likely made Modern white on new GeForces (issue 10, `tables` in build.rs)
+    #[cfg(not(metal))] #[test] fn tables_of_the_shaders_are_not_written() {
+        let (mut seen, mut bad) = (0, vec![]); for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/target/spv")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "spv")) {
+            let b = std::fs::read(&f).unwrap(); let w: Vec<u32> = b.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect(); let (mut fixed, mut own, mut parts, mut n, mut i) = (std::collections::HashSet::new(), std::collections::HashSet::new(), std::collections::HashMap::new(), 0, 5);
+            while i < w.len() { let l = &w[i..i + (w[i] >> 16) as usize]; i += l.len(); match l[0] & 0xFFFF { 71 if l[2] == 24 => { fixed.insert(l[1]); } 59 if matches!(l[3], 6 | 7) => { own.insert(l[2]); } 65 | 66 => { parts.insert(l[2], *parts.get(&l[3]).unwrap_or(&l[3])); } 62 => { let to = parts.get(&l[1]).unwrap_or(&l[1]); if fixed.contains(to) && own.contains(to) { n += 1; } } _ => {} } } // OpDecorate NonWritable, OpVariable Private or Function, OpAccessChain, OpStore
+            seen += fixed.intersection(&own).count(); if n > 0 { bad.push(format!("{}: {n}", f.file_name().unwrap().to_string_lossy())); }
+        }
+        assert!(seen > 0, "no table found at all: does the test still look at the right thing?"); assert!(bad.is_empty(), "tables that are written: {}", bad.join(", "));
+    }
     /// The finer clouds belong to Ultra and above, also when the file was written before there was such a line; whoever has chosen Custom keeps what he saw
     #[test] fn paint_is_no_matter_of_the_level() { let mut l = Looks::new(); l.choose(3); let mut s = l.style(); assert!(s.lacquer && s.text().contains("lacquer=1")); s.lacquer = false; l.change(s); assert_eq!(l.level(), Some(3)); let mut n = Looks::new(); n.read(&l.text()); assert!(!n.style().lacquer && n.level() == Some(3)); let mut o = Looks::new(); o.read(&l.text().replace("lacquer=0\n", "")); assert!(o.style().lacquer && o.level() == Some(3)); }
     #[test] fn finer_clouds() { let read = |t: &str| { let mut l = Looks::new(); l.read(t); (l.style().finer, l.level()) }; let old = |q: usize, name: &str| Style::new().with_quality(q).text().lines().filter(|l| !l.starts_with("finer=")).fold(format!("look=modern2\n[modern2]\nlevel={name}\n"), |t, l| t + l + "\n"); for q in 0..QUALITY.len() { assert_eq!(read(&old(q, &QUALITY[q].to_lowercase())), (q > 3, Some(q)), "{}", QUALITY[q]); } assert_eq!(read(&old(3, "custom")), (true, None)); }

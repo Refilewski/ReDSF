@@ -21,31 +21,34 @@ fn voice(config: &str, language: &str) -> u32 {
 /// How loud the game plays the track of music and noises, and that of the voices (0x8501E0)
 const LOUD: [f64; 2] = [0.708, 0.891]; const NOISES: u32 = 1;
 
-struct Tape { child: Child, from: Receiver<(usize, Vec<u8>)>, next: usize, end: bool }
+/// A picture of a film, already where the card can take it: its number, its pixels, how much of its edges is there (`rims`)
+struct Still { n: usize, px: gpu::Buffer, rims: [f32; 4] }
+struct Tape { child: Child, from: Receiver<Still>, next: usize, end: bool }
 impl Drop for Tape { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
-pub struct Reel { /* the second of a film that plays by itself */ t: f64, name: String, file: PathBuf, head: Head, tape: Option<Tape>, now: Option<(usize, Vec<u8>)>, sent: Option<usize>, tex: Option<Image>, white: Option<Image>, sound: Option<Vec<i16>>, cursor: Option<usize> }
+pub struct Reel { /* the second of a film that plays by itself */ t: f64, name: String, file: PathBuf, /* a sharper copy of its pictures (sharp.rs) */ sharp: Option<PathBuf>, head: Head, tape: Option<Tape>, now: Option<Still>, sent: Option<usize>, tex: Option<Image>, white: Option<Image>, sound: Option<Vec<i16>>, cursor: Option<usize> }
 impl Reel {
     fn open(game: &Path, name: &str) -> Res<Reel> {
-        // the scenes write the path as Windows does and do not mind capitals
-        let mut file = game.to_path_buf(); for part in ["Common", "fmv"].into_iter().chain(name.split(['\\', '/'])) { file = std::fs::read_dir(&file).map_err(|e| format!("{}: {e}", file.display()))?.flatten().find(|f| f.file_name().to_string_lossy().eq_ignore_ascii_case(part)).ok_or_else(|| format!("the game has no film {name}"))?.path(); }
-        let mut b = vec![]; File::open(&file).and_then(|f| f.take(1024).read_to_end(&mut b)).map_err(|e| format!("{}: {e}", file.display()))?; let head = Head::read(&b).ok_or_else(|| format!("{name}: not a Bink film"))?; Ok(Reel { t: 0., name: name.into(), file, head, tape: None, now: None, sent: None, tex: None, white: None, sound: None, cursor: None })
+        let file = data::film_of(game, name)?;
+        let mut b = vec![]; File::open(&file).and_then(|f| f.take(1024).read_to_end(&mut b)).map_err(|e| format!("{}: {e}", file.display()))?; let head = Head::read(&b).ok_or_else(|| format!("{name}: not a Bink film"))?; Ok(Reel { t: 0., name: name.into(), file, sharp: dsf::sharp::film(name), head, tape: None, now: None, sent: None, tex: None, white: None, sound: None, cursor: None })
     }
+    /// How large its pictures are now
+    fn size(&self) -> (usize, usize) { if self.sharp.is_some() { dsf::sharp::SIZE } else { self.head.size } }
     fn start(&mut self, n: usize) -> Res<()> {
-        self.tape = None; let mut c = studio::ffmpeg(); if n > 0 { c.args(["-ss", &format!("{:.6}", (n as f64 - 0.25) / self.head.fps)]); } let size = self.head.size.0 * self.head.size.1 * 4;
-        let mut child = c.arg("-i").arg(&self.file).args(["-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(studio::trouble)?; let mut out = child.stdout.take().unwrap(); let (to, from) = sync_channel(4);
-        std::thread::spawn(move || { let mut i = n; loop { let mut px = vec![0; size]; if out.read_exact(&mut px).is_err() || to.send((i, px)).is_err() { break; } i += 1; } }); self.tape = Some(Tape { child, from, next: n, end: false }); Ok(())
+        self.tape = None; let mut c = studio::ffmpeg(); if n > 0 { c.args(["-ss", &format!("{:.6}", (n as f64 - 0.25) / self.head.fps)]); } let shape = self.size(); let size = shape.0 * shape.1 * 4;
+        let mut child = c.arg("-i").arg(self.sharp.as_ref().unwrap_or(&self.file)).args(["-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(studio::trouble)?; let mut out = child.stdout.take().unwrap(); let (to, from) = sync_channel(4);
+        std::thread::spawn(move || { let mut i = n; let mut px = vec![0; size]; loop { if out.read_exact(&mut px).is_err() { break; } let Ok(b) = gpu::Buffer::host(size as u64) else { break }; b.fill(0, &px); if to.send(Still { n: i, px: b, rims: rims(&px, shape) }).is_err() { break; } i += 1; } }); self.tape = Some(Tape { child, from, next: n, end: false }); Ok(())
     }
     /// The picture of a second of the film. wait: until it is there; otherwise the last one stays until then. False: nothing to show
     fn at(&mut self, t: f64, wait: bool) -> Res<bool> {
-        let n = (t * self.head.fps + 1e-6).floor().max(0.) as usize; if n >= self.head.frames { return Ok(false); } if self.now.as_ref().is_some_and(|x| x.0 == n) { return Ok(true); }
+        let n = (t * self.head.fps + 1e-6).floor().max(0.) as usize; if n >= self.head.frames { return Ok(false); } if self.now.as_ref().is_some_and(|x| x.n == n) { return Ok(true); }
         if self.tape.as_ref().is_none_or(|q| n < q.next || n > q.next + 90) { self.now = None; self.start(n)?; } let q = self.tape.as_mut().unwrap();
-        while q.next <= n && !q.end { let got = if wait { q.from.recv().map_err(|_| TryRecvError::Disconnected) } else { q.from.try_recv() }; match got { Ok(p) => { q.next = p.0 + 1; self.now = Some(p); } Err(TryRecvError::Empty) => break, Err(_) => q.end = true } }
-        if self.now.is_none() && q.end { return Err(format!("{}: ffmpeg gives no pictures", self.name)); } Ok(self.now.is_some())
+        while q.next <= n && !q.end { let got = if wait { q.from.recv().map_err(|_| TryRecvError::Disconnected) } else { q.from.try_recv() }; match got { Ok(p) => { q.next = p.n + 1; self.now = Some(p); } Err(TryRecvError::Empty) => break, Err(_) => q.end = true } }
+        if self.now.is_none() && q.end && self.sharp.is_some() { dsf::log::note(&format!("{}: the sharper copy gives no pictures, the game's own is shown", self.name)); (self.sharp, self.tex, self.sent) = (None, None, None); self.start(n)?; return if wait { self.at(t, true) } else { Ok(false) }; } let end = self.tape.as_ref().is_some_and(|q| q.end); if self.now.is_none() && end { return Err(format!("{}: ffmpeg gives no pictures", self.name)); } Ok(self.now.is_some())
     }
     /// The picture of now to the graphics card
     fn send(&mut self) -> Res<()> {
-        let Some((n, px)) = &self.now else { return Ok(()) }; let size = self.head.size; if self.tex.is_none() { self.tex = Some(Image::still(size.0 as u32, size.1 as u32, 1, 1, gpu::RGBA8)?); self.white = Some(Image::picture(1, 1, &[255; 4], gpu::RGBA8, false)?); self.sent = None; }
-        if self.sent != Some(*n) { gpu().wait(); self.tex.as_ref().unwrap().send(px, &[0], [0, 0, size.0 as u32, size.1 as u32, 1]); gpu().wait(); self.sent = Some(*n); } Ok(())
+        let Some(s) = &self.now else { return Ok(()) }; let size = self.size(); if self.tex.is_none() { self.tex = Some(Image::still(size.0 as u32, size.1 as u32, 1, 1, gpu::RGBA8)?); self.white = Some(Image::picture(1, 1, &[255; 4], gpu::RGBA8, false)?); self.sent = None; }
+        if self.sent != Some(s.n) { gpu().wait(); self.tex.as_ref().unwrap().lay(&s.px); gpu().wait(); self.sent = Some(s.n); } Ok(())
     }
     fn long(&self) -> f64 { self.head.frames as f64 / self.head.fps }
     /// Over the whole window; what its shape leaves over is black, or cover: the film is cut off there. Its pictures have no gaps. Between two rounds of a film the last picture stays
@@ -108,19 +111,28 @@ impl Intro {
 impl Game {
     /// Before drawing: the film behind the menu
     pub fn films(&mut self, dt: f64) -> Res<()> {
-        if !self.menu.titled() { return Ok(()); }
+        if !self.menu.filmed() { return Ok(()); }
         if self.film.is_none() { self.film = Some(Reel::open(&data::need_game()?, "cinematics\\menus_bg.bik").map_err(|e| dsf::log::note(&format!("the film behind the menu: {e}"))).ok()); }
         let wait = self.sound.is_none(); let Some(Some(r)) = &mut self.film else { return Ok(()) }; r.t = (r.t + dt) % r.long(); let t = r.t;
         if let Err(e) = r.at(t, wait) { dsf::log::note(&format!("the film behind the menu: {e}")); self.film = Some(None); return Ok(()); } r.send()
     }
     /// The film behind the main menu, on the current target
-    pub fn backdrop(&self, size: (i32, i32)) { if let (true, Some(Some(r))) = (self.menu.titled(), &self.film) { self.hud.bind(); r.fill(size, true); } }
+    pub fn backdrop(&self, size: (i32, i32)) { if let (true, Some(Some(r))) = (self.menu.filmed(), &self.film) { self.hud.bind(); r.fill(size, true); } }
+    /// Is the city wholly behind that film? Then it is not drawn. Its first pictures are: what the card has to get ready for it is ready before somebody drives
+    fn covered(&self) -> bool { self.drawn > 12 && self.menu.filmed() && self.eyes.is_none() && self.screen.sheets.is_none() && self.photo.is_none() && self.studio.is_none() && matches!(&self.film, Some(Some(r)) if r.sent.is_some()) }
+    /// `draw` for that: the film and the menu, nothing else. False: the city is needed
+    pub fn only_menu(&mut self, dt: f64) -> Res<bool> {
+        if !self.covered() { if std::mem::take(&mut self.hidden) { self.screen.cut(); } self.drawn += 1; return Ok(false); } self.hidden = true;
+        let s = self.between(); self.held = self.watch(&s); self.listen(self.held, dt); let (w, h) = self.screen.desk();
+        self.hud.ready(&self.media, self.id, w, h)?; self.menu.prepare(); let plan = self.menu.plan(self); self.menu.ready((w, h), plan, dt, self.goals.got.money)?; self.menu.badges(&self.media, (w, h), false)?; self.films(dt)?;
+        self.screen.flat(|| self.backdrop((w, h))); self.menu.look_through(self.screen.out()); self.screen.flat(|| { self.hud.bind(); self.menu.draw(self, &self.media.letters, (w, h)); }); Ok(true)
+    }
     fn reel(&mut self, name: &str) -> Res<&mut Reel> { if self.stage.reel.as_ref().is_none_or(|r| r.name != name) { self.stage.reel = Some(Reel::open(&data::need_game()?, name)?); } Ok(self.stage.reel.as_mut().unwrap()) }
     /// The film of the scene over the finished picture. While a film is recorded every picture is waited for, in the editor not
     pub fn project(&mut self) -> Res<()> {
         let Some((m, t)) = self.stage.movie.clone() else { return Ok(()) }; let wait = self.studio.is_none();
         let r = match self.reel(&m.file) { Ok(r) => r, Err(e) => return self.torn(e, wait) }; match r.at(t, wait) { Ok(true) => {} Ok(false) => return Ok(()), Err(e) => return self.torn(e, wait) }
-        r.send()?; let rims = rims(&r.now.as_ref().unwrap().1, r.head.size); let r = self.stage.reel.as_ref().unwrap(); let (Some(tex), Some(white)) = (&r.tex, &r.white) else { return Ok(()) }; let (w, h) = self.screen.desk(); let (w, h) = (w as f64, h as f64); let [x, y, wide, tall] = lies((w, h), m.part);
+        r.send()?; let rims = r.now.as_ref().unwrap().rims; let r = self.stage.reel.as_ref().unwrap(); let (Some(tex), Some(white)) = (&r.tex, &r.white) else { return Ok(()) }; let (w, h) = self.screen.desk(); let (w, h) = (w as f64, h as f64); let [x, y, wide, tall] = lies((w, h), m.part);
         let one = |tex: u32, [x, y, wide, tall]: [f64; 4], tint: [f32; 4]| if wide > 0.5 && tall > 0.5 { put(&Push { tex, screen: [w as f32, h as f32], at: [x as f32, y as f32], turn: [wide as f32, 0., 0., tall as f32], part: [0., 0., 1., 1.], tint, ..Push::default() }); };
         self.screen.flat(|| { self.hud.bind(); if m.part == [0., 0., 1., 1.] { for (at, a) in [[0., 0., x, h], [x + wide, 0., w - x - wide, h], [0., 0., w, y], [0., y + tall, w, h - y - tall]].into_iter().zip(rims) { if a > 0. { one(white.tex, at, [0., 0., 0., a]); } } } one(tex.tex, [x, y, wide, tall], [1.; 4]); }); Ok(())
     }

@@ -37,6 +37,5 @@ def skipped(h, log, p):
     press(h, ENTER); time.sleep(.3); press(h, ESC); time.sleep(.3); check("the program lives", p.poll() is None)
 
 
-run("original", whole); run("original", skipped)
-run("modern", lambda h, log, p: check("no intro in front of the modern menu", not until(lambda: "intro" in log(), 2), log()[-300:]))
+run("original", whole); run("original", skipped); run("modern", whole)
 print("OK" if not bad else f"{len(bad)} WRONG"); sys.exit(bool(bad))

@@ -149,6 +149,8 @@ impl Window {
         #[cfg(not(target_os = "android"))] { self.own(|w| w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map_or(0., |f| 1e3 / f as f64)) }
     }
     pub fn front(&self) -> bool { self.own(|w| w.has_focus()) }
+    /// The window for `system::pointer`
+    pub fn id(&self) -> isize { #[cfg(windows)] return self.handle(); #[cfg(not(windows))] 0 }
     #[cfg(windows)] fn handle(&self) -> isize { use winit::raw_window_handle::RawWindowHandle; self.own(|w| match w.window_handle().map(|h| h.as_raw()) { Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(), _ => 0 }) }
     pub fn desk(&self) -> Desk {
         #[cfg(windows)] let (size, mut m) = system::Screen::modes(self.handle());
@@ -182,7 +184,7 @@ impl Window {
     }
 }
 /// The graphics card has to let go of the window before the window goes
-impl Drop for Window { fn drop(&mut self) { gpu::gpu().shut(); } }
+impl Drop for Window { fn drop(&mut self) { gpu::raise(); gpu::gpu().shut(); } }
 /// What the screen can really show. macOS also lists modes that it refuses to set, with the same size and pace as good ones (an LG 5K has 2560x1440 at 60 Hz twice), and winit ends the program when one of them is refused
 #[cfg(not(windows))] fn modes(m: &MonitorHandle) -> Vec<VideoModeHandle> {
     #[cfg(target_os = "macos")] { use winit::platform::macos::MonitorHandleExtMacOS; let good = system::modes(m.native_id()); m.video_modes().zip(good).filter(|(v, (size, good))| *good && *size == v.size().into()).map(|(v, _)| v).collect() }

@@ -995,3 +995,11 @@ skill game+0x6ec
 0x515550 particles.trailDraw ; trails of the sparks, scale +0x94d0, colours +0x9480
 0x525BC0 particles.tyreSmoke ; event 0xB
 0x525F20 particles.archSmoke ; event 0xC
+
+# Garage service (2027-01-01), checked after xob0t's DriverSFDecomp, band5-felony-chase-getaway
+0x7F6510 garage.repair ; calls garageRepairVehicle in garagesystem.lua
+0x7F6570 garage.inRepairRange ; sets +198 only when the garage id matches the entry range
+0x7F6650 garage.canRepair ; owner state 2, cooldown elapsed or no longer than the stay, damage neither zero nor a wreck
+0x7F67B0 garage.inEntryRange ; selects the active entry at +1a4 and clears its stay timer
+0x7F65D0 garage.resetService ; clear active garage, reset stay and make repairs available
+0x7F66B0 garage.owned ; count entries with state 2

@@ -73,6 +73,8 @@ fn lamp(kind: u8, rhythm: u8, colour: u8) -> u8 {
         k => k | match colour { 6 => 0, 4 => 1, 5 => 2, 9 => 4, _ => 3 } << 5,
     }
 }
+/// Marks in the flags of a panel: which end of the car it belongs to
+pub const FRONT: u32 = 1 << 22; pub const REAR: u32 = 1 << 23;
 /// A panel with its own damage (UPVH, records with a body). role: 4 bonnet, 5 boot, 8 glass, 31-34 and 54-55 doors and wings, 35-36 bumpers, 38 the shell. over: the panel it hangs on. hinge: point, axis, limit. loose: it can come off
 #[derive(Clone, Debug)]
 pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub hinge: Option<(V3, V3, f64)>, pub mid: V3, pub half: V3, /* its lamps */ pub bulbs: Vec<Bulb>, /* the marked place where its glass bursts, and which way */ pub glass: Option<(V3, V3)> }
@@ -312,14 +314,16 @@ impl Garage {
                 let mut put = |s: V3| all.push([0, 1, 2].map(|k| mid[k] + x[k] * half[0] * s[0] + y[k] * half[1] * s[1] + z[k] * half[2] * s[2])); for a in [-1., 1.] { for b in [-1., 1.] { for c in [-1., 1.] { put([a, b, c]); } } if i < 2 { for c in [-0.5, 0., 0.5] { put([a, -1., c]); } } } }
             all };
         let shell = { let c = u32_(&h, 0x60 + 0x20) as i32; let q = boxes + c.max(0) as usize; if c >= 0 && q + 0x70 <= h.len() && u32_(&h, q + 12) > 0 { let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, q + 0x10 + o + k) as f64); let (mid, half) = (v(0x30), v(0x50)); Some(([0, 1, 2].map(|k| mid[k] - half[k]), [0, 1, 2].map(|k| mid[k] + half[k]))) } else { None } };
+        // the front structure (role 37) and all that hangs under it belong to the front, a list of roles to the rear: the program marks them while it reads a car, the files do not (0x88E310, 0x88C770)
+        let mut front = 0;
         for i in 0..records {
-            let r = 0x60 + i * 0x50; while above.last().is_some_and(|a| a.0 <= i) { above.pop(); } let (mut own, mut part) = above.last().map_or((None, None), |a| (a.1, a.2)); let int = |o: usize| u16_(&h, r + o) as i16; let (body, hinge) = (int(0x1E), int(0x1C));
+            let r = 0x60 + i * 0x50; let role = u16_(&h, r + 0x0A); if role == 37 { front = i + u16_(&h, r + 0x14) as usize; } let end = if i < front { FRONT } else if u16_(&h, r + 8) == 1 && matches!(role, 5 | 10 | 11 | 15 | 36 | 38 | 39 | 46..=49 | 72 | 73 | 80 | 81 | 115 | 124) { REAR } else { 0 }; while above.last().is_some_and(|a| a.0 <= i) { above.pop(); } let (mut own, mut part) = above.last().map_or((None, None), |a| (a.1, a.2)); let int = |o: usize| u16_(&h, r + o) as i16; let (body, hinge) = (int(0x1E), int(0x1C));
             if u16_(&h, r + 8) == 1 {
                 let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, o + k) as f64);
                 if body >= 0 && (body as usize) < byte(0x2B) {
                     let b = shapes + body as usize * 0xB0; let p = v(b + 0x30); let mid = [0, 1, 2].map(|k| -dot(v(b + k * 16), p)); let c = u32_(&h, r + 0x20) as i32; let half = if c >= 0 && boxes + c as usize + 0x70 <= h.len() { v(boxes + c as usize + 0x60) } else { [0.; 3] };
                     let hinge = if hinge >= 0 && (hinge as usize) < byte(0x2A) { let o = hinges + hinge as usize * 0x30; Some((v(o), v(o + 16), f32_(&h, o + 32) as f64)) } else { None };
-                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10), hinge, mid, half, bulbs: vec![], glass: burst(u16_(&h, r + 0x0A)) }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
+                    panels.push(Panel { role: u16_(&h, r + 0x0A), over: part, flags: u32_(&h, r + 0x10) & !(FRONT | REAR) | end, hinge, mid, half, bulbs: vec![], glass: burst(u16_(&h, r + 0x0A)) }); own = Some(panels.len() - 1); if panels[panels.len() - 1].loose() && int(0x34) >= 0 { part = own; }
                 }
                 if let Some(o) = own { of_model.entry(int(0x2A) as u8).or_insert(o as u16); } if let (Some(p), true) = (part, int(0x34) > 0) { of_slot.entry(int(0x34) as u8).or_insert(p as u16); }
             }

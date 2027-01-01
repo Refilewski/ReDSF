@@ -84,6 +84,21 @@ impl Loading {
     }
     pub fn draw(&self, w: i32, h: i32) { self.page.draw(w, h); }
 }
+/// Pictures of the game for ReDSF's own menu and its loading screens: the longer name, the sign that turns while the game saves. For the first start also what is left on the PC of the installation screen of the consoles
+pub struct Parts { pub name: Option<crate::png::Image>, pub ring: Option<crate::png::Image>, pub dot: Option<crate::png::Image>, pub car: Option<crate::png::Image>, /* INSTALLING, in the player's language */ pub word: Option<String> }
+const RING: u64 = 0x292CCDB11E211200; const DOT: u64 = 0x29D0F41B10601250; const CAR: u64 = 0x2D76B1531A5F1260; const INSTALLING: u32 = 221018;
+impl Parts {
+    /// The PC version has neither the page nor the photo of the console's screen, only its word and its sign. The car is the one of the pause menu, in nearly the same view, made silver here
+    pub fn read(game: &Path, first: bool) -> Res<Self> {
+        guarded("the pictures for the menu", || {
+            let book = Book::open(game, "Permanent", "loading")?; let of = |b: &Book, id: u64| b.pictures.get(&id).and_then(|p| p.rgba().ok());
+            let car = if first { Book::open(game, "SinglePlayer", "Pause").map_err(|e| crate::log::note(&e)).ok().and_then(|b| of(&b, CAR)).map(silver) } else { None }; let word = if first { crate::media::strings(game, crate::lang::now())?.remove(&INSTALLING) } else { None };
+            Ok(Self { name: of(&book, PLATE).and_then(|p| redriver(&p)), ring: of(&book, RING), dot: of(&book, DOT), car, word })
+        })
+    }
+}
+/// Without its colour, brighter in the dark parts, a little blue
+fn silver(mut p: crate::png::Image) -> crate::png::Image { for q in p.px.chunks_exact_mut(4) { let l = (0.3 * q[0] as f64 + 0.59 * q[1] as f64 + 0.11 * q[2] as f64) / 255.; let l = 0.1 + 0.9 * l.powf(0.62); for (c, k) in q.iter_mut().zip([0.82, 0.92, 1.]) { *c = (l * k * 255.) as u8; } } p }
 /// The page with the disclaimer and the copyright, which the game shows for 5 s (0x799B70)
 pub struct Legal { page: Layer }
 impl Legal {
@@ -99,6 +114,10 @@ impl Legal {
         let (was, now) = (ink(&old, 0, 512), ink(&new, 0, new.w)); assert!(now > was * 5 / 4 && now < was * 3 / 2, "{was} {now}"); assert!((ink(&new, MORE[0] + 14, new.w) as f64 / ink(&old, 14, 512) as f64 - 0.99).abs() < 0.02); assert_eq!(ink(&new, 0, 3), 0); assert!(ink(&new, 3, 90) > 3000);
     }
     #[test] fn the_loading_screen_has_its_parts() { let Ok(game) = crate::data::need_game() else { return }; let l = Loading::read(&game).unwrap(); assert!(l.name.is_some(), "the name on it"); for n in ["Hint_title", "Text.dummy string", "LoadingConnectingString", "Spr.Img.Loading_BG"] { assert!(l.page.stage.page.names.contains_key(n), "{n}"); } }
+    #[test] fn the_first_start_has_its_parts() {
+        let Ok(game) = crate::data::need_game() else { return }; let p = Parts::read(&game, true).unwrap(); let size = |p: &Option<crate::png::Image>| p.as_ref().map(|p| (p.w, p.h)); assert_eq!((size(&p.ring), size(&p.dot), size(&p.car)), (Some((64, 64)), Some((32, 32)), Some((1024, 512)))); assert!(p.name.is_some()); assert!(p.word.is_some_and(|w| !w.is_empty())); assert_eq!(crate::media::strings(&game, 0).unwrap()[&INSTALLING], "INSTALLING");
+        let p = Parts::read(&game, false).unwrap(); assert!(p.name.is_some() && p.car.is_none() && p.word.is_none());
+    }
     /// The arrow runs for as long as it takes
     #[test] fn the_loading_goes_on_moving() {
         let Ok(game) = crate::data::need_game() else { return }; let mut l = Loading::read(&game).unwrap(); let s = &mut l.page.stage; let mut still = 0; let mut last = s.sheet().corners; for _ in 0..300 { s.step(1. / 30.); let now = s.sheet().corners; still += (bytes(&now) == bytes(&last)) as u32; last = now; } assert!(still < 150, "{still} of 300 pictures as the one before");

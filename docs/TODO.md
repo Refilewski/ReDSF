@@ -26,7 +26,7 @@ Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, smal
 | [ ] **Money, garages, tokens** | what garages pay, upgrades, willpower for an escape | `tasks/money.md` |
 | [~] **Sound** | reverb and tunnels, boot, what is left of sirens, idling of 19 cars | `tasks/sound.md` |
 | [ ] **Picture** | smoke edge, leaves, MLAA; Modern: night glow, drops, trees, Shift by day | `tasks/picture.md` |
-| [ ] **Missions and the story** | nothing in the engine: 65 missions, 36 challenges, 50 activities, 80 dares; cutscenes in the game | `tasks/story.md` |
+| [~] **Missions and the story** | 17 of 80 dares run; missing: 65 missions, 36 challenges, 50 activities, 63 dares; cutscenes in the game | `tasks/story.md` |
 | [ ] **Split screen and online** | only after missions and traffic | `tasks/online.md` |
 | [~] **Tools for finding out** | our functions against the original's on made-up inputs, one frame of the original read draw by draw, recorder of scripts, several originals at once, a local model | `tasks/tools.md` |
 

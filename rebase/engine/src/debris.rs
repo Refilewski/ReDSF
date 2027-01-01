@@ -75,10 +75,12 @@ impl Debris {
         let q = &self.now; if q.bits.is_empty() { return; } let mut order: Vec<(f64, &Bit)> = q.bits.iter().map(|b| (len(sub(b.p, eye)), b)).collect(); order.sort_by(|a, b| b.0.total_cmp(&a.0));
         #[repr(C)] #[derive(Clone, Copy)] struct One { p: [f32; 3], kind: u32, size: [f32; 2], turn: f32, /* the field now, the next one, how far on the way there */ field: [f32; 2], row: f32, next: f32, tint: [f32; 4], v: [f32; 3] }
         #[repr(C)] #[derive(Clone, Copy)] struct Kind { tex: u32, cut: [u32; 2], how: u32, shade: [f32; 2] }
-        let kinds: Vec<Kind> = q.all.iter().map(|e| Kind { tex: self.tex[e.pic].tex, cut: e.cut, how: (e.axial || e.trail) as u32 | (e.lit as u32) << 1 | (e.soft as u32) << 2 | ((self.shines && e.shines) as u32) << 3, shade: e.shade.map(|v| v as f32) }).collect(); let all: Vec<One> = order.iter().map(|(_, b)| { let e = &q.all[b.kind]; let s = b.shown(e); One { p: b.p.map(|v| v as f32), kind: b.kind as u32, size: s.size.map(|v| v as f32), turn: s.turn as f32, field: s.field.map(|v| v as f32), row: s.row as f32, next: s.next as f32, tint: s.tint.map(|v| v as f32), v: b.v.map(|v| v as f32) } }).collect();
+        let kinds: Vec<Kind> = q.all.iter().map(|e| Kind { tex: self.tex[e.pic].tex, cut: e.cut, how: (e.axial || e.trail) as u32 | (e.lit as u32) << 1 | (e.soft as u32) << 2 | ((self.shines && e.shines) as u32) << 3, shade: shade(e.shade) }).collect(); let all: Vec<One> = order.iter().map(|(_, b)| { let e = &q.all[b.kind]; let s = b.shown(e); One { p: b.p.map(|v| v as f32), kind: b.kind as u32, size: s.size.map(|v| v as f32), turn: s.turn as f32, field: s.field.map(|v| v as f32), row: s.row as f32, next: s.next as f32, tint: s.tint.map(|v| v as f32), v: b.v.map(|v| v as f32) } }).collect();
         #[repr(C)] #[derive(Clone, Copy)] struct Push { f: u64, bits: u64, kinds: u64 } let g = gpu(); g.bind(&self.pipe); g.push(&Push { f, bits: g.put(bytes(&all)).2, kinds: g.put(bytes(&kinds)).2 }); g.draw(4, all.len() as u32);
     }
 }
+/// How the program hands the shadow of a lit effect to its shader: range and factor of the file (0x520F60)
+fn shade([range, factor]: [f64; 2]) -> [f32; 2] { [((1. - range) * 4. - 2.) as f32, (1. - factor) as f32] }
 struct Shown { size: [f64; 2], turn: f64, field: [f64; 2], row: f64, next: f64, tint: [f64; 4] }
 impl Bit {
     /// How it looks now, as the game's shader works it out (basicParticles.fx): one number for all that differs between bits
@@ -101,6 +103,8 @@ impl Bit {
         let [x, y, z] = axes([0., 0., 5.]); assert_eq!((x, y, z), ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.])); assert_eq!(throw(Effect { most: 30, ..plain() }, [0.; 3], [0., 1., 0.], [0.; 3], 0.3).bits.len(), 30);
         let mut f = throw(plain(), [0.; 3], [0., 1., 0.], [0.; 3], 0.); f.step(0.3, [300., 0., 0.]); assert!(f.bits.is_empty(), "nobody is there to see it"); let f = throw(Effect { drag: 1., ..plain() }, [0., 50., 0.], [1., 0., 0.], [0.; 3], 1.); assert!(f.bits.iter().all(|b| b.v[0] < 1.3 && b.v[0] > 1.), "the air slows it");
     }
+    /// The pair that the card held in the running game for glass (range 1, factor 0), and the one of a lamp's glass
+    #[test] fn shade_as_on_the_card() { assert_eq!(shade([1., 0.]), [-2., 1.]); let [x, y] = shade([0.8, 0.2]); assert!((x + 1.2).abs() < 1e-6 && (y - 0.8).abs() < 1e-6); }
     /// The scale of a blow holds for how many and for the most of them; the last effect takes the colour; a scrape that goes on stays one source
     #[test] fn a_blow_has_its_scale() {
         let mut f = throw(plain(), [0., 50., 0.], [0., 1., 0.], [0.; 3], 0.); f.all.push(plain()); f.events.insert(8, vec![0, 1]); f.sources.clear(); let b = Blast { many: 0.067, tint: Some([0.5; 3]), fast: 2., ..Blast::new(8, [0., 50., 0.], [0., 1., 0.], [0.; 3]) }; f.blast(&b, &Edge); f.step(0.05, [0., 50., 0.]);

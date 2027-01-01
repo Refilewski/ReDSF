@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::Path};
 pub struct Glyph { pub from: [f64; 4], pub at: [f64; 2], pub step: f64 }
 pub struct Font { pub sheet: Image, pub glyphs: HashMap<u32, Glyph> }
 #[derive(Clone, Default, Debug)]
-pub struct Label { pub make: String, pub model: String, pub year: String, pub badge: Option<Glyph>, pub plate: Option<Glyph>, /* the same two as letters of the font of badges */ pub signs: [String; 2], /* speed, strength, drift: 0-1, shown in Shift */ pub rates: [f64; 3] }
+pub struct Label { pub card: Option<String>, pub make: String, pub model: String, pub year: String, pub badge: Option<Glyph>, pub plate: Option<Glyph>, /* the same two as letters of the font of badges */ pub signs: [String; 2], /* speed, strength, drift: 0-1, shown in Shift */ pub rates: [f64; 3] }
 /// Moods of the game: name in its scripts; for the menu, when the game uses it (chaptermoods.lua, missionmoods.lua); its sky (moodgroups.lua)
 pub const MOODS: [(&str, &str, &str); 19] = [("Coma", "Story: most of the game", "Dreamy"), ("ClearDay", "Before the crash: clear day", "ClearDay2"), ("JericohLite", "Chapter 8: Jericho", "Dreamy"), ("JericohFull", "Jericho takes over", "Dreamy"), ("Frozen", "Something weird: frozen city", "Chapter62"), ("LastChapter", "Epilogue", "ClearDay2"), ("Fog", "Fog", "ClearDay2"),
     ("Challenge_Escape", "Challenge: escape", "Desert2"), ("Challenge_WhiteStripe", "Challenge: white stripe", "Chapter6"), ("Challenge_Bullitt", "Challenge: Bullitt", "Chapter6"), ("Challenge_LAConnexion", "Challenge: LA connection", "Chapter6"), ("Challenge_Blues", "Challenge: Blues", "Dreamy"), ("Challenge_Cannonball", "Challenge: Cannonball", "Chapter6"),
@@ -19,7 +19,8 @@ const TABLES: [[u8; 3]; 29] = [[0x07, 0xcd, 0xd7], [0x09, 0xa4, 0xd8], [0x35, 0x
 /// A dome of the sky as light: half precision RGBA, 2048 x 512, from 72 degrees above the horizon (`dome` in common.glsl) down to it. turn: where it starts, in turns; sun: direction of its brightest place; clear: 64 x 64, the same light without the painted clouds, from the horizon up to 90 degrees
 pub struct Sky { pub name: &'static str, pub px: Vec<u16>, pub clear: Vec<u16>, pub turn: f32, pub sun: [f32; 3] }
 /// moods: in the order of MOODS, with the colour table (16^3, RGBA, blue slowest); noise: 128 x 128, one channel; spots: how much each window pane differs, spots on the ground
-pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, /* what comes out of an exhaust */ pub fumes: Image, /* what flies off hit things: debris.rs */ pub bits: crate::effects::Effects, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub events: Vec<Event>, /* their signs, in the order of ON_MAP; empty when the game has none */ pub badges: Vec<crate::map::Emblem>, pub offers: Vec<Offer>, /* the game's signs of a token: over the street, on the small map */ pub token: [crate::map::Emblem; 2], /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
+mod departures;
+pub struct Media { pub departures: departures::Departures, pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, /* what comes out of an exhaust */ pub fumes: Image, /* what flies off hit things: debris.rs */ pub bits: crate::effects::Effects, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub markers: Option<[crate::map::hotspot::Layer; 2]>, pub events: Vec<Event>, /* their signs, in the order of ON_MAP; empty when the game has none */ pub badges: Vec<crate::map::Emblem>, pub offers: Vec<Offer>, /* the game's signs of a token: over the street, on the small map */ pub token: [crate::map::Emblem; 2], /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
 
 /// The pictures of a pad's buttons as letters of every font, from here on: "Input Prompts" by Kenney (CC0, www.kenney.nl), 9 beside each other, 64 x 64
 pub const ICONS: u32 = 0xE000; pub const SIGNS: u32 = 54; pub const SIGN: f64 = 64.;
@@ -64,7 +65,7 @@ impl Made {
 /// Runs a script that only builds tables of constants. Numbers become text, vector(x, y, z, w) a table with the keys 1 to 4
 fn script(b: &[u8]) -> Res<Made> { made(b, false) }
 /// loose: other calls count for nothing, and it ends without a mistake where the tables end and a real program begins
-fn made(b: &[u8], loose: bool) -> Res<Made> {
+fn constants(b: &[u8]) -> Res<(usize,Vec<u32>,Vec<Value>)> {
     if !b.starts_with(b"\x1bLuaQ") || b[6] != 1 || b[7..11] != [4, 4, 4, 4] { return Err("not a compiled script of the game".into()); }
     let mut at = 12; let string = |at: &mut usize| { let n = u32_(b, *at) as usize; *at += 4 + n; if n == 0 { String::new() } else { text(&b[*at - n..*at]) } };
     string(&mut at); at += 8; let stack = b[at + 3] as usize; at += 4; let n = u32_(b, at) as usize; let code: Vec<u32> = (0..n).map(|i| u32_(b, at + 4 + i * 4)).collect(); at += 4 + n * 4; let n = u32_(b, at); at += 4; let mut k = vec![];
@@ -72,6 +73,10 @@ fn made(b: &[u8], loose: bool) -> Res<Made> {
         let kind = b[at]; at += 1;
         k.push(match kind { 0 => Value::Nil, 1 => { at += 1; Value::Text((b[at - 1] != 0).to_string()) } 3 => { at += b[10] as usize; Value::Text(if b[10] == 4 { f32_(b, at - 4).to_string() } else { f64::from_bits(u64_(b, at - 8)).to_string() }) } 4 => Value::Text(string(&mut at)), t => return Err(format!("a constant of an unknown type {t}")) });
     }
+    Ok((stack,code,k))
+}
+fn made(b: &[u8], loose: bool) -> Res<Made> {
+    let (stack,code,k) = constants(b)?;
     let mut r = vec![Value::Nil; stack.max(2)]; let mut tables: Vec<Vec<(String, Value)>> = vec![]; let mut names = HashMap::new();
     for i in code {
         let (op, a, c, b, bx) = (i & 63, (i >> 6 & 255) as usize, (i >> 14 & 511) as usize, (i >> 23) as usize, (i >> 14) as usize); let rk = |r: &[Value], x: usize| if x & 256 != 0 { k[x & 255].clone() } else { r[x].clone() };
@@ -112,7 +117,7 @@ fn tokens(b: &[u8]) -> Res<Vec<Token>> {
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Way { Speed, Chase, Stunt }
 #[derive(Clone, Debug)] pub struct Event { pub at: [f64; 3], pub kind: Kind, pub way: Way }
 /// The pictures of what is not done yet (newGadgetID, gadgetID in targetstyles.lua), in the order of `Event::sign`
-pub const ON_MAP: [u16; 7] = [300, 301, 302, 285, 282, 287, 288];
+pub const ON_MAP: [u16; 9] = [300, 301, 302, 285, 282, 287, 288, 200, 251];
 impl Event {
     /// iconType of the game's scripts. The scripts know no other
     fn named(icon: &str, at: [f64; 3]) -> Option<Event> {
@@ -205,10 +210,12 @@ impl Media {
         let mut offers: Vec<Offer> = stats.iter().filter_map(|(id, s)| { let n = |k: &str| s.get(k)?.parse::<f64>().ok(); (s.get("Selectable").is_some_and(|v| v == "true")).then_some(())?; Some(Offer { car: *id, price: n("Price").filter(|p| *p > 0.)? as u32, garage: n("UnlockedInGarage").unwrap_or(0.) as u32 }) }).collect(); offers.sort_by_key(|o| (o.price, o.car)); let token = crate::map::emblems(game).unwrap_or_else(|e| { or("the signs of a token", e); [0, 1].map(|_| crate::map::Emblem { image: Image { w: 1, h: 1, px: vec![0; 4] }, reach: 1., veil: None }) });
         let labels = stats.into_iter().map(|(id, s)| {
             let said = |k: &str| s.get(k).and_then(|v| v.strip_prefix("ID:")).and_then(|n| n.parse().ok()).and_then(|n: u32| texts.get(&n)).cloned().unwrap_or_default(); let plate = |k: &str| s.get(k).and_then(|v| v.parse().ok()).and_then(|n: u32| plates.glyphs.get(&n)).copied().filter(|g| g.from[2] > 0. && g.from[3] > 0.);
-            (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model"), signs: ["Manufacturer", "Model"].map(|k| s.get(k).and_then(|v| v.parse().ok()).and_then(char::from_u32).map(String::from).unwrap_or_default()), rates: ["Speed", "Strength", "Drift"].map(|k| s.get(k).and_then(|v| v.parse().ok()).unwrap_or(0.)) })
+            (id, Label { card: s.get("Picture1").cloned(), make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model"), signs: ["Manufacturer", "Model"].map(|k| s.get(k).and_then(|v| v.parse().ok()).and_then(char::from_u32).map(String::from).unwrap_or_default()), rates: ["Speed", "Strength", "Drift"].map(|k| s.get(k).and_then(|v| v.parse().ok()).unwrap_or(0.)) })
         }).collect();
         let heights = ["Zap", "TopZap2", "TopZap3", "TopZap4"].iter().map(|m| { let (air, i) = mood(&made, m)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>().unwrap_or_else(|e| { or("moods of Shift", e); vec![] });
-        Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: signed(font("Agency")?)?, plates: plates.sheet, arrows, smoke, fumes, bits, garages: garages(&scripts)?, tokens, depots, events, badges: crate::map::gadgets(game, &ON_MAP).unwrap_or_else(|e| { or("the signs on the map", e); vec![] }), offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
+        let departures = part("garages\\data\\data.lua").and_then(|loc| departures::Departures::read(loc,part("garagesystem.lua")?,part("challengeprogression.lua")?))
+            .unwrap_or_else(|e| { #[cfg(test)] eprintln!("Garage exit bindings: {e}"); or("garage exits",e); Default::default() });
+        Ok(Media { departures, spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: signed(font("Agency")?)?, plates: plates.sheet, arrows, smoke, fumes, bits, garages: garages(&scripts)?, tokens, depots, markers: crate::map::hotspot::read(game).map_err(|e| or("garage lights", e)).ok(), events, badges: crate::map::gadgets(game, &ON_MAP).unwrap_or_else(|e| { or("the signs on the map", e); vec![] }), offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
     }
 }
 #[cfg(test)] mod tests {

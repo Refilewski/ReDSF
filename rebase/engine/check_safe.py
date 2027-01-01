@@ -3,6 +3,7 @@
 A crash made on purpose; the next start asks; No changes nothing; Yes leaves out the rays, says so in the title and stays on; switched off under About the user's own settings are back.
 The question comes only to somebody at the screen, so the window shows up there for some seconds. A copy of the program runs from a folder of its own: no Discord, nothing is sent, the user's settings stay alone.
 """
+import http.server, json, threading
 import ctypes, os, shutil, subprocess, sys, tempfile, time
 from ctypes import wintypes
 from pathlib import Path
@@ -60,6 +61,20 @@ with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True)
         p = start(); h = drawn(); check("they stay on without a question", h and "Safe options" in title(h) and "unstable the last time" not in log())
         press(h, ENTER); time.sleep(.5); menu(h, "About"); press(h, DOWN, DOWN, ENTER); again = until(lambda: next((w for w in windows(exe, "dsf") if w != h and "fps" in title(w)), None), 40)
         check("switched off under About: starts again with the user's own settings", again and "Safe options" not in title(again) and not kept.exists(), (again and title(again), log()[-300:])); again and user.PostMessageW(again, 0x10, 0, 0); until(lambda: not windows(exe, "dsf"), 15)
+        (tmp / "car-colours-150.png").unlink(); p = start(DSF_BREAK="card", DSF_SAFE="0"); box = until(lambda: p.poll() is not None or next((h for h in windows(exe, "#32770") if "graphics driver stopped" in words(h)), None), 60); said = words(box) if box and box is not True else ""
+        if said: user.PostMessageW(box, 0x10, 0, 0)
+        ended(p); t = log(); check("the card is lost while the cars are photographed: one message, and the program ends", said and "the graphics card stopped" in t and "ended with a mistake" in t and "streets stay empty" not in said + t and "loaded; " not in t, (said, t[-900:]))
+        (tmp / "car-colours-150.png").write_bytes(b""); p = start(); q = question(20); check("and the next start asks about safe options", q); q and user.PostMessageW(q, 0x111, 7, 0); h = drawn(); check("No: it starts", h); close(h, p)
+        # after a crash: may this one log be sent, and shall it go on from the place where somebody was driving (after.rs)
+        got = []
+        class Author(http.server.BaseHTTPRequestHandler):
+            def do_POST(self): got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"])))); self.send_response(204); self.end_headers()
+            def log_message(self, *a): pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Author); threading.Thread(target=server.serve_forever, daemon=True).start(); there = {"DSF_TELEMETRY": f"http://127.0.0.1:{server.server_port}/"}; place = tmp / "last-place.txt"; (tmp / "telemetry.txt").write_text("nothing"); yes = lambda q, n=6: q and user.PostMessageW(q, 0x111, n, 0)
+        spot = "62,0,0,0,0,0,1,0,0,0,1,0,0,0,1,-432.7,41.3,2009.1,0,0,0"; crash(); place.write_text(spot); p = start(**there); r = question(20); yes(r, 7); q = question(20, "be sent to its author"); yes(q); w = question(20, "where the game stopped"); yes(w); h = drawn()
+        until(lambda: got, 15); t = log(); check("after a crash: the one log is sent after a yes, without folders", q and len(got) == 1 and got[0]["kind"] == "crash" and "PANIC" in got[0]["log"] and str(tmp) not in got[0]["log"], [g.get("kind") for g in got]); check("and the drive goes on from the same place", r and w and h and "goes on from the last place" in t and not any("CRASH" in l or "PANIC" in l for l in t.splitlines()), t[-500:])
+        check("while driving the place is kept", until(lambda: place.is_file() and place.read_text().startswith("62."), 15)); close(h, p); check("a good end forgets it", not place.exists())
+        crash(); place.write_text("62,0,broken"); p = start(**there); yes(question(20), 7); yes(question(20, "be sent to its author"), 7); h = drawn(); check("a no sends nothing, and a damaged place is left out", h and len(got) == 1 and "where the game stopped" not in log(), (len(got), log()[-400:])); close(h, p)
     finally:
         if p and p.poll() is None: p.kill()
         for h in windows(exe, "dsf"): user.PostMessageW(h, 0x10, 0, 0)

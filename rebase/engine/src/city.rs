@@ -119,8 +119,8 @@ impl Planes {
 }
 
 impl City {
-    /// tell: hears how much is done, 0-1
-    pub fn load(map: Arc<Map>, jobs: Arc<Jobs>, tell: &mut dyn FnMut(f64)) -> Res<City> {
+    /// tell: hears how much of the textures is done, 0-1, then (true) of the shapes
+    pub fn load(map: Arc<Map>, jobs: Arc<Jobs>, tell: &mut dyn FnMut(bool, f64)) -> Res<City> {
         let g = gpu(); let n = map.cells.len();
         // every texture of the city, about 220 MB: read on several threads, sent to the graphics card on this one
         let mut srgb: HashMap<u64, bool> = HashMap::new(); for m in &map.materials { for (i, k) in SLOTS.into_iter().enumerate() { let t = m.slot(i); if t != 0 { *srgb.entry(t).or_default() |= k.starts_with("g_texDiffuse"); } } }
@@ -129,7 +129,7 @@ impl City {
         let (mut tex, mut pictures) = (HashMap::new(), vec![white]); let (send, files) = sync_channel::<(usize, Res<Dds>)>(32); let mut bad = None;
         std::thread::scope(|s| {
             for t in 0..8 { let (send, want, map) = (send.clone(), &want, &map); s.spawn(move || for i in (t..want.len()).step_by(8) { if send.send((i, if i < shared { crate::mods::texture(want[i].0.min(!want[i].0)) } else { None }.map_or_else(|| map.texture(want[i].1), Ok))).is_err() { break; } }); } drop(send);
-            for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 120 + 1) == 0 { tell(0.6 * done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
+            for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 120 + 1) == 0 { tell(false, done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
         });
         if let Some(e) = bad { return Err(e); }
         let maps = crate::maps::Maps::new()?;
@@ -145,15 +145,17 @@ impl City {
 
         let own = map.materials.iter().map(|m| SLOT.map(|i| { let u = m.slot(i); (u, if let (4, true, Some(c)) = (i, m.wet(), &clouds) { c.tex } else { tex.get(&u).copied().unwrap_or(!0) }) })).collect();
 
-        tell(0.6);
+        tell(true, 0.);
         pictures.extend(clouds); pictures.extend(maps.pictures);
         // the plain shapes of the whole city, in one buffer. Places in the list of pieces: n for the full detail, 2n for these, the car
-        let rays = g.ray; let baked = jobs::all(n * 2, |i| map.plain(i / 2, if i % 2 == 0 { Shells::Always } else { Shells::Far }).map(|m| bake(m, &kinds, rays))).into_iter().collect::<Res<Vec<_>>>()?; let all = Buffer::new(baked.iter().map(|b| b.data.len() as u64).sum())?;
+        let rays = g.ray; let baked = jobs::all(n * 2, |i| map.plain(i / 2, if i % 2 == 0 { Shells::Always } else { Shells::Far }).map(|m| bake(m, &kinds, rays))).into_iter().collect::<Res<Vec<_>>>()?; let all = Buffer::new(baked.iter().map(|b| b.data.len() as u64).sum())?; tell(true, 0.4);
         let (pieces, lit_buf, mats) = (Buffer::new(((n + CARS) * 3 + 1 + n + WRECKS + GUESTS) as u64 * size_of::<Entry>() as u64)?, Buffer::new(size_of_val(&lit[..]) as u64)?, Buffer::new(size_of_val(&materials[..]) as u64)?); g.write(&lit_buf, 0, bytes(&lit)); g.write(&mats, 0, bytes(&materials));
         let (mut at, mut entries, mut plain) = (0, vec![Entry::default(); (n + CARS) * 3 + 1], vec![]);
         for (i, b) in baked.into_iter().enumerate() { let mut p = b.piece; (p.buf, p.base) = (all.buf, all.at); p.at = at; p.split = p.split.map(|s| s + at); g.breathe()?; g.write(&all, at, &b.data); entries[n + i] = p.entry(all.at, i / 2); at += b.data.len() as u64; plain.push(p); }
-        let b = bake(around, &kinds, false); let hills = Buffer::new(b.data.len() as u64)?; g.write(&hills, 0, &b.data); let mut around = b.piece; (around.buf, around.base) = (hills.buf, hills.at); entries[(n + CARS) * 3] = around.entry(hills.at, n + 1); g.write(&pieces, 0, bytes(&entries)); g.wait(); if g.ray { for p in &mut plain { p.build(all.at)?; } g.wait(); Accel::press(&mut plain.iter_mut().filter_map(|p| p.accel.as_mut()).collect::<Vec<_>>())?; }
-        tell(0.95); let mut plain = plain.into_iter(); let cells: Vec<Cell> = map.cells.iter().map(|c| Cell { min: c.min, plain: [plain.next().unwrap(), plain.next().unwrap()], near: Near::None }).collect();
+        let b = bake(around, &kinds, false); let hills = Buffer::new(b.data.len() as u64)?; g.write(&hills, 0, &b.data); let mut around = b.piece; (around.buf, around.base) = (hills.buf, hills.at); entries[(n + CARS) * 3] = around.entry(hills.at, n + 1); g.write(&pieces, 0, bytes(&entries)); g.wait(); if g.ray { 
+            // in portions of a few ms: in one piece it held the card for 260 ms, and the loading screen with it
+            let (each, mut sent) = (at / 48 + 1, 0); for p in &mut plain { p.build(all.at)?; if p.at > sent + each { sent = p.at; g.flush()?; tell(true, 0.4 + 0.5 * sent as f64 / at as f64); } } g.wait(); Accel::press(&mut plain.iter_mut().filter_map(|p| p.accel.as_mut()).collect::<Vec<_>>())?; }
+        let mut plain = plain.into_iter(); let cells: Vec<Cell> = map.cells.iter().map(|c| Cell { min: c.min, plain: [plain.next().unwrap(), plain.next().unwrap()], near: Near::None }).collect();
         let at = cells.iter().enumerate().map(|(i, c)| (cell_key(c.min[0] + 1., c.min[1] + 1.), i)).collect(); let (send, back) = channel(); let (vs, fs) = (spv!("city.vert"), spv!("city.frag"));
         // the street lamps for the night, in squares of 32 m: for each square where its list starts, the lists of all that reach it, then the places
         let list_ = map.lamps()?; let heads = list_.clone(); const N: usize = 320; let mut squares: Vec<Vec<u32>> = vec![vec![]; N * N]; for (i, p) in list_.iter().enumerate() { let at = |x: f32, d: f32| ((x + d) / 32.).floor() as i32 + 160; for z in at(p[2], -30.)..=at(p[2], 30.) { for x in at(p[0], -30.)..=at(p[0], 30.) { if (0..N as i32).contains(&x) && (0..N as i32).contains(&z) { squares[z as usize * N + x as usize].push(i as u32); } } } }

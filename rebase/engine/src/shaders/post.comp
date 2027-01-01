@@ -33,9 +33,13 @@ vec3 flare(vec2 q){
 // very bright colours go towards white. Warm light, slightly cool shadows; hardly any grain and a soft edge instead of the frame. All of it is our own
 // The colours of the finished picture, chosen in the menu (GRADES in render.rs): tint of the shadows and of the bright parts, contrast, saturation, how much black is lifted, how much darker strong colours get, as on film. All of it is our own
 struct Grade { vec3 low; float contrast; vec3 high; float full, lift, dense; };
-const Grade GRADES[5]=Grade[5](Grade(vec3(1.),1.,vec3(1.),1.,0.,0.),Grade(vec3(.97,1.,1.03),1.06,vec3(1.045,1.,.935),.98,.0015,.16),Grade(vec3(1.05,1.,.93),.96,vec3(1.07,1.,.85),.86,.007,.10),Grade(vec3(.84,1.,1.10),1.12,vec3(1.07,1.,.91),1.02,.0005,.14),Grade(vec3(.98,1.,1.02),1.16,vec3(1.01,1.,.98),.45,.001,0.));
+// Chosen by "if" and not read from a table by number: on an RTX 5080 the picture was white until "Natural" was chosen, the only one that never read it (issue 10; the likely reason: tables() in build.rs)
+Grade chosen(int i){
+  if(i==1) return Grade(vec3(.97,1.,1.03),1.06,vec3(1.045,1.,.935),.98,.0015,.16); if(i==2) return Grade(vec3(1.05,1.,.93),.96,vec3(1.07,1.,.85),.86,.007,.10);
+  if(i==3) return Grade(vec3(.84,1.,1.10),1.12,vec3(1.07,1.,.91),1.02,.0005,.14); return Grade(vec3(.98,1.,1.02),1.16,vec3(1.01,1.,.98),.45,.001,0.);
+}
 vec3 graded(vec3 c, int i){
-  if(i<=0) return c; Grade g=GRADES[min(i,4)]; float l=max(luma(c),1e-5), to_=min(.18*pow(l/.18,g.contrast),l>.18?1.-(1.-l)*pow(max((1.-l)/.82,0.),g.contrast-1.):1.); c*=to_/l; // contrast around middle grey; at the top it bends into white
+  if(i<=0) return c; Grade g=chosen(i); float l=max(luma(c),1e-5), left=max(1.-l,0.), to_=min(.18*pow(l/.18,g.contrast),l>.18?1.-left*pow(max(left/.82,1e-5),g.contrast-1.):1.); /* never pow(0,below 0), which is not defined: "The seventies" at full white */ c*=to_/l; // contrast around middle grey; at the top it bends into white
   vec3 t=mix(g.low,g.high,smoothstep(.02,.45,to_)); c*=t/luma(t); float top=max(c.r,max(c.g,c.b)), least=min(c.r,min(c.g,c.b)); c=mix(vec3(luma(c)),c,g.full); c*=1.-g.dense*(top-least)/max(top,1e-4)*smoothstep(0.,.25,top); return clamp(c*(1.-g.lift)+g.lift,0.,1.);
 }
 float over_=0.; // how much brighter than white, 0-1, only for a screen in HDR

@@ -32,6 +32,8 @@ impl Stunts {
     fn line(&mut self, text: u32, n: u32, metres: bool) { match self.lines.iter_mut().find(|l| l.text == text && l.left.is_none()) { Some(l) => l.n = n, None => self.lines.push(Line { text, n, metres, left: None }) } }
     fn end(&mut self, text: u32) { for l in self.lines.iter_mut().filter(|l| l.text == text && l.left.is_none()) { l.left = Some(2.); } }
     fn once(&mut self, text: u32, n: u32) { self.owed += n; self.lines.push(Line { text, n, metres: false, left: Some(2.5) }); }
+    /// How far the drift and the jump that run now have gone, in metres. For the missions
+    pub fn running(&self, at: V3) -> [Option<f64>; 2] { [self.drift, self.jump.map(|from| len(sub(at, from)))] }
     /// A drift or a jump is over: a point for each metre, and more for a long one
     fn long(&mut self, text: u32, far: f64, out: &mut Vec<Heard>) { if far <= 1. { self.lines.retain(|l| l.text != text || l.left.is_some()); } else { self.end(text); self.owed += far as u32; let more = extra(far); if more > 0 { self.once(BONUS, more); } out.push(Heard::Stop); } }
     /// Time goes on

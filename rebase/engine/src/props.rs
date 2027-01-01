@@ -73,7 +73,7 @@ fn place(exe: &[u8], a: u32) -> Option<usize> { let pe = u32_(exe, 0x3C) as usiz
 /// A table out of the player's own Driver.exe, by its address in the running game (version 1.04)
 pub fn table(game: &Path, a: u32, n: usize) -> Res<Vec<u8>> { let exe = crate::bundle::read(&game.join("Driver.exe")).map_err(|e| format!("Driver.exe: {e}"))?; if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err("Driver.exe is not a program for Windows".into()); } guarded("Driver.exe", || { let at = place(&exe, a).ok_or("Driver.exe has no such table")?; Ok(exe.get(at..at + n).ok_or("Driver.exe is too short")?.to_vec()) }) }
 /// The numbers of models that cutscenes use for their things: 178 keys and beside them the models (0xF33960 and 0xF333D0, 0x82C380), read from the player's own Driver.exe
-fn models(exe: &[u8]) -> Res<HashMap<u32, Uid>> {
+pub(crate) fn models(exe: &[u8]) -> Res<HashMap<u32, Uid>> {
     const MANY: usize = 178; let bad = || "Driver.exe is not the version 1.04 whose list of things we know".to_string(); if exe.len() < 0x400 || &exe[..2] != b"MZ" { return Err(bad()); }
     guarded("Driver.exe", || {
         let place = |a| place(exe, a);

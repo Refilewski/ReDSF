@@ -32,7 +32,7 @@ pub const PICTURE: &str = "graphics-safe.txt";
 /// Before the card is opened. goes_on: the program has started itself again, so nothing is asked
 pub fn begin(goes_on: bool) {
     let there = |f: Option<PathBuf>| f.is_some_and(|f| f.exists()); let said = env::var("DSF_SAFE").ok(); let mut on = said.as_deref().map_or_else(|| there(note()), |s| s != "0"); let mut wide = there(wordy()) || env::var("DSF_DETAIL").is_ok_and(|s| s != "0");
-    if !goes_on && said.is_none() && env::var_os("DSF_ASIDE").is_none() { if let Some(t) = log::path().and_then(before).filter(|t| unstable(t)) {
+    if !goes_on && said.is_none() && env::var_os("DSF_ASIDE").is_none() { if let Some(t) = last().map(|l| l.1).filter(|t| unstable(t)) {
         log::note("the last start ended badly"); wide = true; // so the next log says more, whatever the answer is
         let less = !no_mods() && modded(&t) && crate::system::ask(MODS); if less { env::set_var("DSF_NO_MODS", "1"); log::note("without mods this once"); } // one thing at a time: if it was the mods, the picture can stay
         /* a phone begins with the least there is, and has asked about the log already (system/android.rs) */ if !less && !on && !cfg!(target_os = "android") && crate::system::ask(QUESTION) { on = true; if let Err(e) = choose(true) { log::note(&format!("safe options cannot be kept: {e}")); } }
@@ -40,10 +40,11 @@ pub fn begin(goes_on: bool) {
     wide |= on; ON.store(on, Relaxed); DETAIL.store(wide, Relaxed); if on || wide { log::note(&format!("safe options: {on}, detailed log: {wide}")); }
     detail(|| format!("the computer: {} {}, {} threads, {}", env::consts::OS, env::consts::ARCH, std::thread::available_parallelism().map_or(0, |n| n.get()), env::var("PROCESSOR_IDENTIFIER").unwrap_or_default()));
 }
-/// The log of the start of the window before this one
-fn before(now: &Path) -> Option<String> {
+/// The log of the start of the window before this one, and what it says. Not one of a test
+pub fn last() -> Option<(PathBuf, String)> { before(log::path()?).filter(|l| !l.1.contains("  DSF_ASIDE=")) }
+fn before(now: &Path) -> Option<(PathBuf, String)> {
     let all = fs::read_dir(now.parent()?).ok()?.flatten().map(|e| e.path()).filter(|p| p != now && p.extension().is_some_and(|e| e == "log") && p.file_name().is_some_and(|n| n.to_string_lossy().contains("_window_")));
-    Some(String::from_utf8_lossy(&fs::read(all.max()?).ok()?).into_owned())
+    let last = all.max()?; let t = String::from_utf8_lossy(&fs::read(&last).ok()?).into_owned(); Some((last, t))
 }
 /// Did it end badly, and could the card have to do with it. A mistake before the card was open (no game, no Vulkan) does not get better with safe options
 fn unstable(t: &str) -> bool { !t.contains("  DSF_ASIDE=") && crate::telemetry::broke(t) && (t.contains("graphics card: ") || t.contains("Vulkan: ")) }
@@ -64,7 +65,7 @@ pub fn name(code: &[u8]) -> &'static str { NAMES.lock().unwrap_or_else(|e| e.int
     }
     #[test] fn looks_at_the_last_start_only() {
         let d = env::temp_dir().join(format!("redsf-safe-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); let f = |n: &str, t: &str| { let p = d.join(n); fs::write(&p, t).unwrap(); p };
-        f("2026-12-28_10-00-00_window_9.log", "old"); f("2026-12-29_09-00-00_window_7.log", "last"); f("2026-12-29_09-30-00_film_8.log", "film"); let now = f("2026-12-29_10-00-00_window_1.log", "now"); let t = before(&now); fs::remove_dir_all(&d).unwrap(); assert_eq!(t.as_deref(), Some("last"));
+        f("2026-12-28_10-00-00_window_9.log", "old"); f("2026-12-29_09-00-00_window_7.log", "last"); f("2026-12-29_09-30-00_film_8.log", "film"); let now = f("2026-12-29_10-00-00_window_1.log", "now"); let t = before(&now); fs::remove_dir_all(&d).unwrap(); assert_eq!(t.map(|l| l.1).as_deref(), Some("last"));
     }
     #[test] fn sees_mods_in_a_log() { assert!(modded("    0.000  asked for: \r\n    0.100  mod my car: 1 car\r\n")); assert!(!modded("    0.100  mod bad refused: A mod may hold no programs: a.exe\r\n    0.200  model 1\r\n")); assert!(!modded("    0.000  asked for: --mod check\r\n")); }
     #[test] fn the_question_is_translated() { for q in [QUESTION, MODS] { assert!(include_str!("words.txt").lines().any(|l| l.starts_with(&format!("{q} | ")))); } }

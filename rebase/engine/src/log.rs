@@ -3,7 +3,6 @@
 //! It also writes down panics and crashes, with the same list of functions. Names of the engine's own functions need ReDSF.pdb next to the program.
 use std::{fs::{self, File}, io::Write, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed}, Mutex, OnceLock}, time::{Duration, Instant}};
 
-const KEPT: usize = 20; // files; older ones are removed at a start
 const LONG: [u64; 2] = [30_000, 5000]; // ms without a picture that count as a hang: while loading (the driver builds the shaders of a new version then), and later
 #[cfg(all(windows, target_arch = "x86_64"))] const DEEP: usize = 48; // functions in a list
 struct Log { file: Mutex<File>, path: PathBuf }
@@ -40,7 +39,7 @@ pub fn start(kind: &str) {
     std::panic::set_hook(Box::new(move |i| {
         note(&format!("PANIC: {i}\n{}", here())); old(i); if thread() != THREAD.load(Relaxed) || TRIES.get() > 0 { return; } // somebody else deals with it
         // The program ends here and now. Tidying up after a mistake would wait for the graphics card, for ever if it was the card's work that was cut short
-        note(STOPPED); let sends = crate::telemetry::stopped(); rest(); if window { let text = format!("ReDSF had to stop because of a mistake in the program:\n{i}\n\nIt is written down in:\n{}", self::path().map_or(String::new(), |p| p.display().to_string())); if cfg!(target_os = "macos") { crate::system::complain(&text); /* only the main thread may */ } else { let _ = std::thread::spawn(move || crate::system::complain(&text)).join(); } } crate::telemetry::wait(sends); crate::system::end(101)
+        note(STOPPED); let sends = crate::telemetry::stopped(); rest(); if window { let text = format!("ReDSF had to stop because of a mistake in the program:\n{i}\n\nIt is written down in:\n{}", self::path().map_or(String::new(), |p| p.display().to_string())); if cfg!(target_os = "macos") { crate::system::complain(&text); crate::after::mistake(); /* only the main thread may */ } else { let _ = std::thread::spawn(move || { crate::system::complain(&text); crate::after::mistake(); }).join(); } } crate::telemetry::wait(sends); crate::system::end(101)
     })); watch();
 }
 thread_local! { static TRIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
@@ -49,7 +48,7 @@ pub fn tried<T>(f: impl FnOnce() -> T) -> T { TRIES.set(TRIES.get() + 1); let r 
 /// Only files that `start` has named, of the same kind: a night of recordings does not push out the logs of the window
 fn tidy(dir: &Path, kind: &str) {
     let mut all: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "log") && p.file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with("20") && n.matches('_').count() == 3 && n.contains(&format!("_{kind}_")) })).collect();
-    all.sort(); let n = all.len(); for p in all.iter().take((n + 1).saturating_sub(KEPT)) { let _ = fs::remove_file(p); }
+    all.sort(); let n = all.len(); for p in all.iter().take((n + 1).saturating_sub(if kind == "window" { crate::after::KEPT[crate::after::logs().kept] } else { 20 })) { let _ = fs::remove_file(p); }
 }
 
 /// The guard begins: the thread that called `start` has to call `beat` again and again
@@ -150,8 +149,8 @@ use stack::{here, of, thread, watch};
         let l = here(); assert!(l.contains("finds_the_function"), "{l}");
     }
     #[test] fn removes_only_its_own() {
-        let d = std::env::temp_dir().join(format!("redsf-log-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); for i in 0..KEPT + 5 { fs::write(d.join(format!("2026-12-27_10-00-{i:02}_window_1.log")), "").unwrap(); } fs::write(d.join("mine.log"), "").unwrap(); fs::write(d.join("2026-12-26_10-00-00_film_1.log"), "").unwrap(); fs::write(d.join("20 notes.txt"), "").unwrap(); tidy(&d, "window");
-        let mut left: Vec<String> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(); left.sort(); fs::remove_dir_all(&d).unwrap(); assert_eq!(left.len(), KEPT - 1 + 3); assert!(left.contains(&"mine.log".into()) && left.contains(&"20 notes.txt".into()) && left[1].contains("film") && left[2].contains("10-00-06"), "{left:?}");
+        let d = std::env::temp_dir().join(format!("redsf-log-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); for i in 0..20 + 5 { fs::write(d.join(format!("2026-12-27_10-00-{i:02}_window_1.log")), "").unwrap(); } fs::write(d.join("mine.log"), "").unwrap(); fs::write(d.join("2026-12-26_10-00-00_film_1.log"), "").unwrap(); fs::write(d.join("20 notes.txt"), "").unwrap(); tidy(&d, "window");
+        let mut left: Vec<String> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(); left.sort(); fs::remove_dir_all(&d).unwrap(); assert_eq!(left.len(), 20 - 1 + 3); assert!(left.contains(&"mine.log".into()) && left.contains(&"20 notes.txt".into()) && left[1].contains("film") && left[2].contains("10-00-06"), "{left:?}");
     }
 }
 

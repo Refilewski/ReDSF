@@ -1,6 +1,6 @@
 # Missions, the story, everything to play
 
-Old chapter: 1.10. Facts: ../missions.md.
+Historical planning notes below describe the earlier engine. What is built: the last chapter. Facts: ../missions.md.
 
 Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `ScriptsCompetitive`, `ScriptsSplitScreen`):
 
@@ -9,7 +9,7 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 | Story | 65 missions and tutorials in a prologue, 7 chapters, a finale and an epilogue | none; the script of the first one runs to its end alone, without the engine (`../missions.md`) |
 | Challenges | 36: 12 races, 7 stunts, 5 time trials, 2 escapes, 2 drifts, 8 action (13 of them out of films, for the tokens) | none |
 | Activities | 50: 12 takedowns, 10 races, 10 stunts, 9 checkpoints, 5 team races, 4 escapes | none |
-| Dares | 80: 49 stunts, 31 of speed | none |
+| Dares | 80: 49 stunts, 31 of speed | 17, from the menu |
 | Film tokens | 130 | all 130, they only pay money |
 | Garages | 10 | all 10, without upgrades |
 | Moods | 19 | all 19; outside the story only by hand |
@@ -27,18 +27,9 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [ ] Cutscenes (the reader is there, `../film.md`; what is missing: the list in the film engine below, step 6), then the whole story
 - [ ] With it: several saves and copies of them, difficulty, cars that are locked
 
-## Pull request 13: the original scripts inside the engine (masterpasta2009; looked at 2027-01-01)
+## Pull request 13 (masterpasta2009, Lewis Vigus)
 
-The user: "wez daj to codexowi 30% do zobaczenia [...] trzeba ogarnac to jakos lepiej ale przynajmniej jakis start to jest potem ty to przejmiesz od codexa". Not in `main`. Codex worked in `../ReDSF-codex-pr13` (branch `pr13`, changes not committed) and stopped at its limit in the middle, without a report; its log is `../codex-pr13.log`.
-
-- What it is: a second Lua 5.1 in the engine runs the game's own mission scripts from the player's copy, with stand-ins for the engine's functions. +4538 lines, base 54f9edc. It touches 13 files that are changed here too, among them `main.rs`, `menu.rs`, `hud.rs`, `goals.rs`.
-- **"180/180" and "80/80" in the request prove only that a mission starts.** Codex switched the simulation and the making of challenges off, and all three audits still passed (from its log, not repeated by us).
-- Codex changed: errors of Lua no longer jump through Rust, a pointer to freed memory, two names of Lua without prefix, scripts without files and system, tests without the game are "ignored" and no longer green, audits that count the ticks.
-- Run by us on its state: 209 tests without the game pass; with the game 23 of 27. The four that fail:
-  - [ ] `audit_mission_startup`, `audit_mission_motion`: 179 of 180, "MP takedown" stops by itself (a mode for several players)
-  - [ ] `drive_opening_card` (new, by Codex): "Exposition 01 Forty Adam Thirty" does not go on to "Exposition pre crash chase" in 150 s. The cause is not known; the drive in the test may be wrong too
-  - [ ] `drive_prologue_dare` (new, by Codex): dare 402 stops at the first crash, `scoring.lua:413` compares with nil
-- [ ] Next: these two, then onto our `main`, dares first. Nothing was played in the window yet
+Rewritten and merged by hand on 2027-01-01: what was good (reading the game's scripts, roads, rays) is in, see the last chapter. Its audits "180/180" and "80/80" proved only that a mission starts. The speed it gave to the scripts was 2.236 times too high; the same mistake is still in `rebase/missions/world.lua`. The request is still open on GitHub: nothing was answered there.
 
 ## How dares could be built (proposed 2026-12-31, not agreed to)
 
@@ -49,3 +40,29 @@ For them: played in free driving, without scripts of missions, cutscenes or acto
 3. First kinds: jump, drift, speed, near miss, distance. 4. Sign, panel, timer, reward, saving. 5. The other kinds, each with a script in `rebase/compare/plays`.
 
 Finished when one dare of each kind says "won" and "lost" in the same second of the same drive in the original and in ours.
+
+
+## Missions in the engine
+
+`src/missions/` runs the game's own scripts, read from the player's copy, in a Lua 5.1 of their own beside the Luau of the mods (Luau cannot read the game's compiled scripts). Begun by masterpasta2009 (Lewis Vigus) in pull request 13, rewritten on 2027-01-01.
+
+| File | For |
+|---|---|
+| `mod.rs` | what the game asks for: dares, steps, blows, results |
+| `lua.rs`, `bridge.c`, `prefix.h` | the only unsafe code: every call into Lua is protected, no panic and no longjmp crosses the border |
+| `scripts.rs`, `natives.rs`, `world.rs` | the packages, the engine's names in them, roads and rays |
+| `host.lua`, `dares.lua`, `markers.lua` | the engine as the scripts see it |
+| `markers.rs`, `../map/gates.rs`, `../hud/gates.rs` | the yellow gates |
+| `../playing.rs` | the hooks in the game: menu, task, blows, money |
+
+**A function of the engine that is not built stops the mission and is named.** `host.lua` lists which may be missing because they only show, play or record something. A dare with a condition that is not built is not offered: 17 of 80 are (`missions::tests::what_is_not_built_says_so` prints them).
+
+- [ ] The same drive of dare 402 in the original and in ours: when it is won, when lost, which blow counts (ours: speed times mass against 4000)
+- [ ] When the original takes a gate as passed; ours: over its line, within half of the road
+- [ ] A dare pays once, also after a new start (`Progress::won`); the scripts themselves forget what was won, and the menu does not show it
+- [ ] Nobody played a dare in the window yet, nor in traffic
+- [ ] The game's panel for a dare, its screen of the result, the hint to try again
+- [ ] Conditions for the other 63: overtakes, things smashed, near vehicles, camera, boost, other cars
+- [ ] Missions: `RaceManager`, other drivers, cutscenes, spawning
+
+To look at: `--shot x.png --dare 402 --gas 1`, `--shot x.png --course SpeedRoute --gate 1 --before 45`.

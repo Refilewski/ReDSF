@@ -82,6 +82,34 @@ impl Shift {
     fn slope(&self) -> f64 { self.up.atan2(self.back.max(1.)) }
     /// The height that is shown: it comes after the wanted one
     fn shown(&self) -> f64 { self.late.map_or(self.up, |l| (self.up + l[1] - self.eye[1]).max(0.)) }
+    /// Action point set by teleportVehicleAfterFade. The requested level 2
+    /// is absent in free driving here. Use the first open aerial level.
+    pub fn garage_exit(&mut self, at: V3, heading: f64) {
+        self.level = 1;
+        self.stage = Stage::Above;
+        self.follow = false;
+        self.pick = None;
+        self.yaw = heading.to_radians();
+        self.up = LEVELS[1].up;
+        self.back = LEVELS[1].back;
+        self.hold = Some(at);
+        self.spot = at;
+        self.floor = at[1];
+        self.eye = add(at, ahead(self.yaw, 0.), -self.back);
+        self.go = [0.; 2];
+        self.steer = [0.; 2];
+        self.push = [0.; 2];
+        self.ride = None;
+        self.road = None;
+        self.edge = None;
+        self.aim = None;
+        self.last = None;
+        self.late = None;
+        self.lean = 0.;
+        self.lift = 0.;
+        self.settle();
+        self.there = true;
+    }
     pub fn still(&self) -> bool { self.stage == Stage::Above && self.there }
     fn count(&self) -> f64 { rank(if self.there || self.ride.is_some() { self.up } else { self.shown() }) }
     /// The place it looks at

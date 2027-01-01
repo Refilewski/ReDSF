@@ -15,6 +15,7 @@ const POSITION: u32 = 0; const NORMAL: u32 = 5; const UV0: u32 = 8; const UV1: u
 /// Where a material takes its light from: read from the names of the constants in its GPU program
 pub mod light { pub const VERTEX: i32 = 0; pub const WALLS: i32 = 1; pub const TOP: i32 = 2; pub const ONE_SAMPLE: i32 = 3; pub const UNLIT: i32 = 4; pub const OPEN_SKY: i32 = 5; pub const FAR: i32 = 6; } // FAR: the hills and the sea around the city, with one light map of their own
 
+pub mod gates;
 pub struct Material { pub uid: Uid, pub path: String, pub light: i32, pub leaf: bool, pub shadowed: bool, pub window: bool, pub stained: bool, pub even: bool, pub masked: bool, pub shaped: bool, values: Values } // leaf: leaves turned towards the camera; shadowed, window, stained: the game's program for it uses the shadow map, reflects a picture, has spots of the size of a street; even: does not look at where the sun is, only at the light; masked: the texture says where the fine detail lies; shaped: its alpha is only the shape, the shine and the mask are in red map (grass)
 impl Material {
     /// The first number of a value
@@ -246,7 +247,7 @@ impl Map {
     /// The same as `detail` in two parts: what stays, and what can be knocked over
     pub fn parted(&self, cell: usize) -> Res<(Mesh, Mesh)> {
         let c = &self.cells[cell]; if !c.detail { return Ok(Default::default()); }
-        guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let (falls, stays): (Vec<_>, Vec<_>) = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?).into_iter().partition(|q| self.falls.contains_key(&q.model)); Ok((self.bake(c.min, &mut stays.iter(), &own)?, self.bake(c.min, &mut falls.iter(), &own)?)) })
+        guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let (falls, stays): (Vec<_>, Vec<_>) = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?).into_iter().partition(|q| q.model == hotspot::GATE || self.falls.contains_key(&q.model)); Ok((self.bake(c.min, &mut stays.iter(), &own)?, self.bake(c.min, &mut falls.iter(), &own)?)) })
     }
     /// Everything that stands in a cell, in full detail
     pub fn detail(&self, cell: usize) -> Res<Mesh> {
@@ -294,7 +295,7 @@ impl Map {
             for uid in &part.subs {
                 let Some(sub) = own.subs.get(uid).or_else(|| self.lib.subs.get(uid)) else { continue }; let &n = self.by.get(&sub.material).ok_or("a shape without its material")?; let mat = &self.materials[n]; if mat.path.starts_with("occluder") { continue; }
                 if !cache.contains_key(uid) { cache.insert(*uid, self.local(own, sub, mat)?); } let (verts, tri, leaf) = &cache[uid];
-                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if q.n & WRECK != 0 || self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
+                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if q.n & WRECK != 0 || q.model == hotspot::GATE || self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
                 let centre = if *leaf { mat.number("g_fTreeCenterAltitude", 0.) } else { 0. }; let middle: [f32; 3] = std::array::from_fn(|k| (m[3][k] + centre * m[1][k]) as f32); let wide = from_half(to_half(tall));
                 let shade = mat.four("g_vec4ColourVariation", [0.; 4]).map(|x| x as f32); let tree = (t[3][0] + 10. * t[3][1] + t[3][2]).rem_euclid(1.); let turn = mat.four("g_vec4GeomVariation", [0.; 4]).map(|x| x as f32); let bend = mat.number("g_fQuadRotationCompensation", 0.) as f32;
                 // leaves: from the middle of the crown, in a tree of size 1, and the largest of these numbers in whole metres
@@ -433,6 +434,7 @@ impl Around {
 }
 /// The models behind the numbers the scripts call gadgetID. The list "UID Lookup" in media/NonCityGadgets.fchunk: how many, 8 bytes, then the numbers (2 bytes each), then the models in the same order (8 bytes each). Confirmed: 289 and 290 are TOKENS
 pub fn gadgets(game: &Path, numbers: &[u16]) -> Res<Vec<Emblem>> { let all = gadget_models(game)?; signs(game, &numbers.iter().map(|n| all.get(n).copied().ok_or_else(|| format!("the game has no sign {n}"))).collect::<Res<Vec<_>>>()?) }
+pub mod hotspot;
 fn gadget_models(game: &Path) -> Res<HashMap<u16, Uid>> {
     let b = std::fs::read(game.join("media/NonCityGadgets.fchunk")).map_err(|e| e.to_string())?; const HEAD: &[u8] = b"UID Lookup>>>>"; let at = b.windows(HEAD.len()).position(|w| w == HEAD).ok_or("no list of the signs")? + 40;
     guarded("The list of the signs", || { let n = u32_(&b, at) as usize; let (ids, models) = (at + 12, at + 12 + 2 * n); Ok((0..n).map(|i| (u16::from_le_bytes([b[ids + 2 * i], b[ids + 2 * i + 1]]), u64_(&b, models + 8 * i))).collect()) })

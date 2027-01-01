@@ -50,7 +50,7 @@ impl Cull {
             gpu().run(&self.hiz, &push, (to.w >> i).max(1), (to.h >> i).max(1));
         }
     }
-    fn go(&self, p: &Pipe, all: impl Iterator<Item = (u64, u64, u64, usize)>, f: u64, hiz: u32) { let g = gpu(); g.bind(p); for (list, cmds, counts, n) in all { g.push(&Push { f, list, cmds, n: n as u32, hiz, counts }); g.dispatch(n.div_ceil(GROUP) as u32, 1, 1); } }
+    fn go(&self, p: &Pipe, all: impl Iterator<Item = (u64, u64, u64, usize)>, f: u64, hiz: u32) { let g = gpu(); g.bind(p); let mut all = all.peekable(); while let Some((list, cmds, counts, n)) = all.next() { g.push(&Push { f, list, cmds, n: n as u32, hiz, counts }); let n = n.div_ceil(GROUP) as u32; if all.peek().is_some() { g.part(n, 1, 1); } else { g.dispatch(n, 1, 1); } } }
     /// (address of the chunks, of the commands, of how many each group has, how many chunks). hiz: !0 in the first round. A barrier has to follow
     pub fn chunks(&self, all: impl Iterator<Item = (u64, u64, u64, usize)>, f: u64, hiz: u32) {
         let Some(table) = &self.together else { return self.go(&self.chunks, all, f, hiz) };

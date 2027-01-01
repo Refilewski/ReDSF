@@ -30,6 +30,8 @@ fn fault() -> String { unsafe { CStr::from_ptr(mt_fault()) }.to_string_lossy().i
 fn made(o: Obj) -> Result<u64, String> { if o.is_null() { Err(fault()) } else { Ok(o as u64) } }
 
 pub fn bytes<T: Copy>(v: &[T]) -> &[u8] { unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) } }
+/// Metal does not tell it
+pub fn gone() -> bool { false }
 pub fn ok(r: VkResult, what: &str) -> Result<(), String> { if r >= 0 { Ok(()) } else { Err(format!("{what} failed ({r})")) } }
 
 enum Trash { Resource(u64), Buffer(u64, u64), Image(Vec<u64>, u32, Vec<u32>), Other(u64) }
@@ -45,6 +47,8 @@ pub fn about() -> String { GPU.get().map(|g| g.about.clone()).unwrap_or_default(
 /// Panics when used before `start`
 pub fn gpu() -> &'static Gpu { GPU.get().expect("Metal is not started") }
 
+/// See gpu.rs: here the loading screen has no thread of its own
+pub fn raise() {}
 pub fn start(_: Option<RawDisplayHandle>) -> Result<(), String> {
     let mut name = [0 as c_char; 128]; let (mut rays, mut memory, mut fx) = (0, 0, false); if !unsafe { mt_start(name.as_mut_ptr(), name.len(), &mut rays, &mut memory, &mut fx) } { return Err(fault()); }
     let list = |n: u32| { let b = unsafe { mt_buffer(n as u64 * 8) }; (b.obj as u64, b.map as usize) }; let lists = [list(TEXTURES), list(STORES)]; if lists.iter().any(|l| l.0 == 0) { return Err("no memory".into()); } unsafe { mt_lists(lists[0].0 as Obj, lists[1].0 as Obj); }
@@ -82,6 +86,8 @@ impl Gpu {
     /// Sends what is written so far and waits until it is done
     pub fn flush(&self) -> Result<(), String> { self.submit(true)?; { let mut l = self.lock(); let n = l.now; l.frames[n].marks.clear(); } self.begin(); self.lock().fault.take().map_or(Ok(()), Err) }
     pub fn idle(&self) { let now = self.lock().now; let all: Vec<u64> = { let mut l = self.lock(); (0..FRAMES).filter(|i| *i != now).flat_map(|i| std::mem::take(&mut l.frames[i].sent)).collect() }; for c in all { unsafe { mt_done(c as Obj); } } }
+    /// Are the shaders still to be translated? Here the system keeps them by itself
+    pub fn cold(&self) -> bool { false }
     /// For loading: `flush`, but only when a lot waits to be sent
     pub fn breathe(&self) -> Result<(), String> { let full = { let l = self.lock(); l.frames[l.now].used > ARENA / 2 }; if full { self.flush() } else { Ok(()) } }
     /// The window that `end` shows pictures in
@@ -157,6 +163,7 @@ impl Gpu {
     /// Not here (`counted`): the commands behind the last one draw nothing, so all of them may be taken
     pub fn draw_counted(&self, from: VkBuffer, at: u64, _: u64, n: u32, stride: u32) { self.draw_list(from, at, n, stride); }
     pub fn draw_list(&self, from: VkBuffer, start: u64, n: u32, stride: u32) { let (b, at) = self.lock().index; unsafe { mt_draw_list(b as Obj, at, from as Obj, start, n, stride); } }
+    pub fn part(&self, x: u32, y: u32, z: u32) { self.dispatch(x, y, z); }
     pub fn dispatch(&self, x: u32, y: u32, z: u32) { if x * y * z > 0 { unsafe { mt_dispatch(x, y, z); } } }
     /// A compute pass over so many pixels, in groups of 8x8, with a barrier after it
     pub fn run<T: Copy>(&self, p: &Pipe, v: &T, w: u32, h: u32) { self.bind(p); self.push(v); self.dispatch(w.div_ceil(8), h.div_ceil(8), 1); self.wait(); }
@@ -215,7 +222,9 @@ impl Image {
         let store = if store { (0..levels).map(|l| { let mut one = id; if levels > 1 { views.push(unsafe { mt_level(image as Obj, l, &mut one) } as u64); } g.slot(1, one) }).collect() } else { vec![] }; Ok(Image { image, tex, store, w, h, levels, views, format })
     }
     /// Sends the pixels of some versions, the largest first: offsets into data. `wait` is up to the caller
-    pub fn send(&self, data: &[u8], levels: &[usize], [x, y, w, h, d]: [u32; 5]) { let (b, o, _) = gpu().put(data); for (l, at) in levels.iter().enumerate() { unsafe { mt_fill_picture(b as Obj, o + *at as u64, self.image as Obj, l as u32, x, y, (w >> l).max(1), (h >> l).max(1), d); } } }
+    pub fn send(&self, data: &[u8], levels: &[usize], part: [u32; 5]) { let (b, o, _) = gpu().put(data); self.copied(b, o, levels, part); }
+    pub fn lay(&self, from: &Buffer) { self.copied(from.buf, 0, &[0], [0, 0, self.w, self.h, 1]); }
+    fn copied(&self, b: VkBuffer, o: u64, levels: &[usize], [x, y, w, h, d]: [u32; 5]) { for (l, at) in levels.iter().enumerate() { unsafe { mt_fill_picture(b as Obj, o + *at as u64, self.image as Obj, l as u32, x, y, (w >> l).max(1), (h >> l).max(1), d); } } }
     /// Everything into another picture, also of another size
     pub fn copy(&self, to: &Image) { self.cut([0, 0, self.w, self.h], to); }
     /// A part of it into the whole of another picture. from: x, y, width, height

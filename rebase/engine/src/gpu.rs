@@ -4,13 +4,19 @@
 use crate::vk::*; use winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use std::{ffi::{c_char, c_void, CStr, CString}, fs, path::PathBuf, ptr::{null, null_mut}, sync::{atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
 
-pub const FRAMES: usize = 2; const ARENA: u64 = 48 << 20; const BLOCK: u64 = 128 << 20; const TEXTURES: u32 = 16384; const STORES: u32 = 512; const MARKS: u32 = 256; pub const PUSH: usize = 128;
+pub const FRAMES: usize = 2; const ARENA: u64 = 48 << 20; const SMALL: u64 = 1 << 20; const BLOCK: u64 = 128 << 20; const TEXTURES: u32 = 16384; const STORES: u32 = 512; const MARKS: u32 = 256; /* kept free of the marks of single shaders, for the parts of the picture */ const NAMED: u32 = 64; pub const PUSH: usize = 128;
 const ALL: u64 = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 /// A compiled shader, put in the exe by build.ps1
 #[macro_export] macro_rules! spv { ($n:literal) => { $crate::safe::named($n, &include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/target/spv/", $n, ".spv"))[..]) }; }
 
 pub fn bytes<T: Copy>(v: &[T]) -> &[u8] { unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) } }
-pub fn ok(r: VkResult, what: &str) -> Result<(), String> { if r >= 0 { Ok(()) } else { Err(format!("Vulkan: {what} failed ({r})")) } }
+/// VK_ERROR_DEVICE_LOST
+const LOST: VkResult = -4; static GONE: AtomicBool = AtomicBool::new(false);
+/// The driver has given the card up: nothing can be drawn any more in this start
+pub fn gone() -> bool { GONE.load(Relaxed) }
+/// DSF_BREAK=card, for check_safe.py: the card counts as lost with the first picture of the city
+fn broken() -> bool { static ON: OnceLock<bool> = OnceLock::new(); *ON.get_or_init(|| std::env::var("DSF_BREAK").is_ok_and(|s| s == "card")) }
+pub fn ok(r: VkResult, what: &str) -> Result<(), String> { if r == LOST { GONE.store(true, Relaxed); } if r >= 0 { Ok(()) } else { Err(format!("Vulkan: {what} failed ({r})")) } }
 
 /// Where something lies in a block of memory
 #[derive(Clone, Copy, Default)] struct Place { block: usize, at: u64, size: u64 }
@@ -18,8 +24,15 @@ pub fn ok(r: VkResult, what: &str) -> Result<(), String> { if r >= 0 { Ok(()) } 
 const NEAR: u64 = 1024;
 struct Block { memory: VkDeviceMemory, kind: u32, picture: bool, map: usize, free: Vec<(u64, u64)>, size: u64 }
 enum Trash { Buffer(VkBuffer, Place), Image(VkImage, Vec<VkImageView>, Place, u32, Vec<u32>), Accel(VkAccelerationStructureKHR), Pipe(VkPipeline) }
-#[derive(Default)] struct Frame { pool: VkCommandPool, cmds: Vec<VkCommandBuffer>, part: usize, fence: VkFence, ready: [VkSemaphore; 2], sent: bool, trash: Vec<Trash>, arena: (VkBuffer, u64, usize), used: u64, queries: VkQueryPool, marks: Vec<&'static str> }
-#[derive(Default)] struct Inner { blocks: Vec<Block>, frames: Vec<Frame>, now: usize, slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, /* the compute shader bound last, and pictures whose times were written down */ runs: &'static str, listed: u32, scratch: Option<Buffer>, scratch_used: u64, late: Option<Flat>, fault: Option<String>, gate: Vec<(VkSemaphore, u64)>, shown: Option<Instant>, every: Duration }
+#[derive(Default)] struct Frame { pool: VkCommandPool, cmds: Vec<VkCommandBuffer>, part: usize, fence: VkFence, ready: [VkSemaphore; 2], sent: bool, trash: Vec<Trash>, arena: (VkBuffer, u64, usize), used: u64, queries: VkQueryPool, marks: Vec<&'static str>, /* bytes in the arena */ room: u64 }
+#[derive(Default)] struct Inner { blocks: Vec<Block>, /* FRAMES of the program and as many of a second thread that draws, see `aside` */ frames: Vec<Frame>, nows: [usize; 2], slots: [(u32, Vec<u32>); 2], times: Vec<(&'static str, f64)>, /* the compute shader bound last, and pictures whose times were written down */ runs: &'static str, listed: u32, scratch: Option<Buffer>, scratch_used: u64, late: Option<Flat>, fault: Option<String>, gate: Vec<(VkSemaphore, u64)>, shown: Option<Instant>, every: Duration }
+impl Inner { /// The frame this thread writes now
+    fn now(&self) -> usize { let l = LINE.get(); l * FRAMES + self.nows[l] } }
+thread_local! { /* 1: this thread draws the loading screen while the program loads */ static LINE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+/// What has to end before the program itself shows a picture: the loading screen, which has the window until then
+type Curtain = Box<dyn FnOnce() + Send>; static CURTAIN: Mutex<Option<Curtain>> = Mutex::new(None);
+pub fn curtain(f: Curtain) { *CURTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(f); }
+pub fn raise() { let f = CURTAIN.lock().unwrap_or_else(|e| e.into_inner()).take(); if let Some(f) = f { f(); } }
 /// A picture to be shown in the window
 #[derive(Clone, Copy)] struct Flat { image: VkImage, w: u32, h: u32, tex: u32 }
 /// The card and its driver in words, once there is one. Also after a mistake, when nothing may be asked of the card any more
@@ -30,7 +43,7 @@ fn driver(vendor: u32, v: u32) -> String { match vendor { 0x10DE => format!("{}.
 
 pub struct Gpu {
     pub i: Instance, pub d: Device, pub vk: VkInstance, pub phys: VkPhysicalDevice, /* who made the card */ pub vendor: u32, pub dev: VkDevice, pub queue: VkQueue, family: u32, types: VkPhysicalDeviceMemoryProperties, pub about: String, pub ray: bool, /* the card can take many draws at once from a buffer (cull.rs) */ pub many: bool, /* and how many from there too */ pub counted: bool, pub lag: bool, pub share: bool, /* can a window have the screen alone */ whole: bool, pub luid: [u8; 8], /* which bits of its clock count */ clock: u64, /* pictures and buffers may not lie in the same block of memory */ apart: bool, tick: f64, align: u64, /* sizes of ray structures, see Accel::measure */ press: [VkQueryPool; 2],
-    pub layout: VkPipelineLayout, set: VkDescriptorSet, ready: (VkPipelineCache, AtomicUsize), inner: Mutex<Inner>, window: Mutex<Option<Surface>>,
+    pub layout: VkPipelineLayout, set: VkDescriptorSet, ready: (VkPipelineCache, AtomicUsize), /* bytes of shaders kept from the last start */ born: usize, inner: Mutex<Inner>, /* only one thread at a time may give the card work. Not `inner`: showing a picture can wait for the screen */ lane: Mutex<()>, /* says that the screen has let go of a picture */ free: VkFence, window: Mutex<Option<Surface>>, /* how large it is, said without waiting for who draws in it */ space: std::sync::atomic::AtomicU64,
 }
 static GPU: OnceLock<Gpu> = OnceLock::new();
 static WRONG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -153,14 +166,16 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let ready = ready(&d, dev); let v = p.driverVersion; let about = format!("{}, Vulkan {}.{}.{}{}", text(&p.deviceName), p.apiVersion >> 22, p.apiVersion >> 12 & 0x3FF, p.apiVersion & 0xFFF, if can { ", ray tracing" } else { "" }) + &format!(", driver {}", driver(p.vendorID, v)); let _ = ABOUT.set(about.clone());
     let press = [0; 2].map(|_: u64| { let mut q = 0; if can { d.vkCreateQueryPool(dev, &VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, queryCount: Accel::PRESS as u32, ..Default::default() }, null(), &mut q); } q });
     if !clock > 0 && clock > 0 || p.limits.bufferImageGranularity > NEAR { crate::log::note(&format!("the card: clock of {} bits, pictures and buffers {} bytes apart", clock.count_ones(), p.limits.bufferImageGranularity)); }
-    let g = Gpu { clock, apart: p.limits.bufferImageGranularity > NEAR, press, i, d, vk, phys, dev, queue, family, types, about, vendor: p.vendorID, ray: can, many: many > 0, counted: counted > 0, lag, share, whole, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, ready, inner: Mutex::default(), window: Mutex::default() };
+    crate::log::note(&format!("the card draws from lists it fills itself: {}, with their length from there too: {}", many > 0, counted > 0));
+    let mut free = 0; d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut free);
+    let g = Gpu { clock, apart: p.limits.bufferImageGranularity > NEAR, press, i, d, vk, phys, dev, queue, family, types, about, vendor: p.vendorID, ray: can, many: many > 0, counted: counted > 0, lag, share, whole, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, born: ready.1.load(Relaxed), ready, inner: Mutex::default(), lane: Mutex::default(), free, window: Mutex::default(), space: Default::default() };
     if tells { let p = unsafe { proc(dev, c"vkGetDeviceFaultInfoEXT".as_ptr()) }; if !p.is_null() { let _ = ASK.set(unsafe { std::mem::transmute::<*const c_void, AskFault>(p) }); } }
     let _ = GPU.set(g); let g = gpu();
-    for _ in 0..FRAMES {
-        let mut f = Frame::default(); let info = VkCommandPoolCreateInfo { queueFamilyIndex: family, ..Default::default() }; ok(g.d.vkCreateCommandPool(dev, &info, null(), &mut f.pool), "commands")?;
+    for i in 0..FRAMES * 2 {
+        let mut f = Frame { room: if i < FRAMES { ARENA } else { SMALL }, ..Frame::default() }; let info = VkCommandPoolCreateInfo { queueFamilyIndex: family, ..Default::default() }; ok(g.d.vkCreateCommandPool(dev, &info, null(), &mut f.pool), "commands")?;
         g.more(&mut f)?;
         g.d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut f.fence); f.ready = [g.semaphore(), g.semaphore()]; let info = VkQueryPoolCreateInfo { queryType: VK_QUERY_TYPE_TIMESTAMP, queryCount: MARKS, ..Default::default() }; g.d.vkCreateQueryPool(dev, &info, null(), &mut f.queries);
-        let a = Buffer::host(ARENA)?; f.arena = (a.buf, a.at, a.map); std::mem::forget(a); g.lock().frames.push(f);
+        let a = Buffer::host(f.room)?; f.arena = (a.buf, a.at, a.map); std::mem::forget(a); g.lock().frames.push(f);
     }
     g.begin()
 }
@@ -192,7 +207,7 @@ impl Gpu {
     // Never reset a fence, reuse a command pool or free a frame's images after a failed wait.
     fn completed(&self, l: &Inner, r: VkResult, what: &str) -> Result<(), String> {
         if r == 0 { return Ok(()); }
-        if r < 0 { self.lost(l, r); }
+        if r == LOST { GONE.store(true, Relaxed); } if r < 0 { self.lost(l, r); }
         Err(format!("Vulkan: {what} failed ({r})"))
     }
     /// The card does not answer any more: writes down once which part of a picture it did not finish, and what the driver says about it
@@ -219,7 +234,7 @@ impl Gpu {
     fn semaphore(&self) -> VkSemaphore { let mut s = 0; self.d.vkCreateSemaphore(self.dev, &VkSemaphoreCreateInfo::default(), null(), &mut s); s }
     /// Room for one more part of a frame. How many there are depends on the settings: FSR, DLSS 5, a generated picture and the picture that waits for its turn each cut the frame
     fn more(&self, f: &mut Frame) -> Result<(), String> { let info = VkCommandBufferAllocateInfo { commandPool: f.pool, commandBufferCount: 1, ..Default::default() }; let mut c = Default::default(); ok(self.d.vkAllocateCommandBuffers(self.dev, &info, &mut c), "commands")?; f.cmds.push(c); Ok(()) }
-    pub fn cmd(&self) -> VkCommandBuffer { let l = self.lock(); let f = &l.frames[l.now]; f.cmds[f.part] }
+    pub fn cmd(&self) -> VkCommandBuffer { let l = self.lock(); let f = &l.frames[l.now()]; f.cmds[f.part] }
 
     // ---- memory
     /// back: the processor reads from it. Only cached memory is quick for that, from the ordinary kind a picture of 1080p took 29 ms
@@ -255,16 +270,16 @@ impl Gpu {
     // ---- frames
     /// Starts writing commands. Waits for the frame before the last one
     fn begin(&self) -> Result<(), String> {
-        let mut l = self.lock(); let now = l.now;
+        let mut l = self.lock(); let now = l.now();
         if l.frames[now].sent {
-            let fence = l.frames[now].fence;
-            self.completed(&l, self.d.vkWaitForFences(self.dev, 1, &fence, 1, !0), "waiting for a frame")?;
+            let fence = l.frames[now].fence; drop(l); let r = self.d.vkWaitForFences(self.dev, 1, &fence, 1, !0); l = self.lock(); // another thread may go on meanwhile
+            self.completed(&l, r, "waiting for a frame")?;
             ok(self.d.vkResetFences(self.dev, 1, &fence), "resetting a frame fence")?;
             l.frames[now].sent = false;
         }
         let f = &mut l.frames[now];
         let mut times = vec![]; let n = if self.clock > 0 { f.marks.len() } else { 0 }; let mut t = vec![0u64; n]; if n > 1 && self.d.vkGetQueryPoolResults(self.dev, f.queries, 0, n as u32, n * 8, t.as_mut_ptr().cast(), 8, VK_QUERY_RESULT_64_BIT as u32) == 0 { /* else some of them are missing, and the difference would be nonsense */ times = (1..n).map(|i| (f.marks[i], (t[i].wrapping_sub(t[i - 1]) & self.clock) as f64 * self.tick / 1e6)).collect(); }
-        f.marks.clear(); f.used = 0; let trash = std::mem::take(&mut f.trash); f.part = 0; let (pool, queries) = (f.pool, f.queries); if !times.is_empty() { l.times = times; if crate::safe::detailed() && l.listed < 5 { l.listed += 1; let t = format!("picture {} on the card, ms: {}", l.listed, l.times.iter().map(|t| format!("{} {:.2}", t.0, t.1)).collect::<Vec<_>>().join(", ")); crate::log::note(&t); } }
+        f.marks.clear(); f.used = 0; let trash = std::mem::take(&mut f.trash); f.part = 0; let (pool, queries) = (f.pool, f.queries); if !times.is_empty() && LINE.get() == 0 { l.times = times; if crate::safe::detailed() && l.listed < 5 { l.listed += 1; let t = format!("picture {} on the card, ms: {}", l.listed, l.times.iter().map(|t| format!("{} {:.2}", t.0, t.1)).collect::<Vec<_>>().join(", ")); crate::log::note(&t); } }
         for t in trash { match t {
             Trash::Buffer(b, p) => { self.d.vkDestroyBuffer(self.dev, b, null()); Self::give(&mut l, p); } Trash::Accel(a) => self.d.vkDestroyAccelerationStructureKHR(self.dev, a, null()), Trash::Pipe(p) => self.d.vkDestroyPipeline(self.dev, p, null()),
             Trash::Image(i, views, p, tex, store) => { for v in views { self.d.vkDestroyImageView(self.dev, v, null()); } self.d.vkDestroyImage(self.dev, i, null()); Self::give(&mut l, p); if tex != !0 { l.slots[0].1.push(tex); } l.slots[1].1.extend(store); }
@@ -278,35 +293,41 @@ impl Gpu {
     }
     /// last: of this frame, else more commands follow
     fn submit(&self, wait: Option<VkSemaphore>, tell: Option<(VkSemaphore, u64)>, last: bool) -> Result<(), String> {
-        let mut l = self.lock(); let gate = std::mem::take(&mut l.gate); let now = l.now; let f = &mut l.frames[now]; let cmd = f.cmds[f.part]; self.d.vkEndCommandBuffer(cmd); let c = VkCommandBufferSubmitInfo { commandBuffer: cmd, ..Default::default() }; let s = |(s, value)| VkSemaphoreSubmitInfo { semaphore: s, value, stageMask: ALL, ..Default::default() }; let (w, t): (Vec<_>, Vec<_>) = (wait.map(|w| (w, 0)).into_iter().chain(gate).map(s).collect(), tell.into_iter().map(s).collect());
+        let mut l = self.lock(); let gate = std::mem::take(&mut l.gate); let now = l.now(); let f = &mut l.frames[now]; let cmd = f.cmds[f.part]; self.d.vkEndCommandBuffer(cmd); let c = VkCommandBufferSubmitInfo { commandBuffer: cmd, ..Default::default() }; let s = |(s, value)| VkSemaphoreSubmitInfo { semaphore: s, value, stageMask: ALL, ..Default::default() }; let (w, t): (Vec<_>, Vec<_>) = (wait.map(|w| (w, 0)).into_iter().chain(gate).map(s).collect(), tell.into_iter().map(s).collect());
         let info = VkSubmitInfo2 { waitSemaphoreInfoCount: w.len() as u32, pWaitSemaphoreInfos: w.as_ptr(), commandBufferInfoCount: 1, pCommandBufferInfos: &c, signalSemaphoreInfoCount: t.len() as u32, pSignalSemaphoreInfos: t.as_ptr(), ..Default::default() };
-        let r = self.d.vkQueueSubmit2(self.queue, 1, &info, if last { f.fence } else { 0 });
+        let fence = if last { f.fence } else { 0 }; drop(l); let r = { let _l = self.lane(); self.d.vkQueueSubmit2(self.queue, 1, &info, fence) }; l = self.lock();
+        let r = if broken() && l.frames[now].marks.contains(&"shapes") { LOST } else { r };
         self.completed(&l, r, "drawing (the graphics driver stopped)")?;
         let f = &mut l.frames[now]; if last { f.sent = true; } else { f.part += 1; if f.part == f.cmds.len() { self.more(f)?; } drop(l); self.open(); } Ok(())
     }
     /// Sends what is written so far and waits until it is done
     pub fn flush(&self) -> Result<(), String> {
         self.submit(None, None, true)?;
-        let r = self.d.vkQueueWaitIdle(self.queue);
-        { let mut l = self.lock(); self.completed(&l, r, "waiting for the graphics queue")?; let n = l.now; l.frames[n].marks.clear(); }
-        self.begin()
+        { let mut l = self.lock(); let n = l.now(); l.frames[n].marks.clear(); }
+        self.begin() // waits for the fence, which comes after everything sent before it
+    }
+    /// No shaders were kept from an earlier start: the first ones take seconds
+    pub fn cold(&self) -> bool { self.born == 0 }
+    /// What f draws goes into frames of their own, so this thread may show pictures while the program's thread loads. One such thread at a time; until it returns only it may show pictures (`curtain`)
+    pub fn aside(&self, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        LINE.set(1); let r = self.begin().and_then(|_| f()).and_then(|_| (0..FRAMES).try_for_each(|_| self.end(None))); LINE.set(0); r
     }
     /// For loading: `flush`, but only when a lot waits to be sent
-    pub fn breathe(&self) -> Result<(), String> { let full = { let l = self.lock(); l.frames[l.now].used > ARENA / 2 }; if full { self.flush() } else { Ok(()) } }
+    pub fn breathe(&self) -> Result<(), String> { let full = { let l = self.lock(); l.frames[l.now()].used > ARENA / 2 }; if full { self.flush() } else { Ok(()) } }
     /// The window that `end` shows pictures in
     pub fn window(&self, s: Surface) { *self.window.lock().unwrap_or_else(|e| e.into_inner()) = Some(s); }
     /// How large the window is now; has to be said before every picture for it
-    pub fn room(&self, w: u32, h: u32) { if let Some(s) = self.window.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { s.room = (w, h); } }
+    pub fn room(&self, w: u32, h: u32) { self.space.store((w as u64) << 32 | h as u64, Relaxed); }
     /// The window goes: nothing is shown in it any more
-    pub fn shut(&self) { let s = self.window.lock().unwrap_or_else(|e| e.into_inner()).take(); if let Some(s) = s { self.d.vkQueueWaitIdle(self.queue); if s.chain != 0 { self.d.vkDestroySwapchainKHR(self.dev, s.chain, null()); } self.i.vkDestroySurfaceKHR(self.vk, s.s, null()); } }
+    pub fn shut(&self) { let s = self.window.lock().unwrap_or_else(|e| e.into_inner()).take(); if let Some(s) = s { self.idle(); if s.chain != 0 { self.d.vkDestroySwapchainKHR(self.dev, s.chain, null()); } self.i.vkDestroySurfaceKHR(self.vk, s.s, null()); } }
     /// twice: two pictures come in every frame. paper: how bright white is on a screen in HDR, 0: an ordinary picture
     pub fn sync(&self, sync: Sync, twice: bool, paper: u32) { if let Some(s) = self.window.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { if (s.sync.2 > 0) != (paper > 0) { s.made = None; } s.sync = (sync, twice, paper); } }
     /// Does the window show light in HDR now? Windows has to have it on for that screen
     pub fn bright(&self) -> bool { self.window.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.wide) }
     /// Sends what is written so far together with a picture for the window
     fn show(&self, i: Flat, last: bool) -> Result<(), String> {
-        let ready = { let l = self.lock(); l.frames[l.now].ready[last as usize] }; let mut w = self.window.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = w.as_mut() { if let Some(n) = s.next(ready)? { s.copy(n, i)?; self.stamp("to the window"); self.submit(Some(ready), Some((s.done[n as usize], 0)), last)?; return s.present(n); } } self.submit(None, None, last)
+        let ready = { let l = self.lock(); l.frames[l.now()].ready[last as usize] }; let mut w = self.window.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = w.as_mut() { let q = self.space.load(Relaxed); if q > 0 { s.room = ((q >> 32) as u32, q as u32); } if let Some(n) = s.next(ready)? { s.copy(n, i)?; self.stamp("to the window", MARKS); self.submit(Some(ready), Some((s.done[n as usize], 0)), last)?; return s.present(n); } } self.submit(None, None, last)
     }
     /// Shows the picture that waits for its turn. What the graphics card has to do is cut in two there, so the picture appears between the two halves
     pub fn second(&self) { let late = self.lock().late.take(); if let Some(i) = late { self.mark("until the real picture"); if let Err(e) = self.submit(None, None, false).and_then(|_| self.show(i, false)) { self.lock().fault = Some(e); } } }
@@ -318,9 +339,9 @@ impl Gpu {
     pub fn after(&self, from: &Gate, n: u64) { self.lock().gate.push((from.0, n)); }
     /// Ends the frame, shows the picture in the window, starts the next one. With a picture made between the last one and this: that one is shown now, the real one when the graphics card is halfway through the next frame
     pub fn end(&self, show: Option<(&Image, Option<&Image>)>) -> Result<(), String> {
-        self.second(); if let Some(e) = self.lock().fault.take() { return Err(e); } let flat = |i: &Image| Flat { image: i.image, w: i.w, h: i.h, tex: i.tex };
+        let main = LINE.get() == 0; if main { if show.is_some() { raise(); } self.second(); if let Some(e) = self.lock().fault.take() { return Err(e); } } let flat = |i: &Image| Flat { image: i.image, w: i.w, h: i.h, tex: i.tex };
         match show { None => self.submit(None, None, true)?, Some((i, None)) => self.show(flat(i), true)?, Some((i, Some(between))) => { self.show(flat(between), true)?; let mut l = self.lock(); l.late = Some(flat(i)); let t = Instant::now(); if let Some(s) = l.shown.replace(t) { let d = (t - s).min(Duration::from_millis(200)); l.every = if l.every.is_zero() { d } else { (l.every * 7 + d) / 8 }; } } }
-        { let mut l = self.lock(); l.now = (l.now + 1) % FRAMES; } self.begin()?; crate::log::alive(); Ok(())
+        { let mut l = self.lock(); let i = LINE.get(); l.nows[i] = (l.nows[i] + 1) % FRAMES; } self.begin()?; if main { crate::log::alive(); } Ok(())
     }
     /// Radeon Anti-Lag 2: the driver waits a little before the keys are read, so that they are as fresh as possible. input: just before reading the keys, else just before showing the picture
     pub fn fresh(&self, on: bool, input: bool, frame: u64) {
@@ -337,12 +358,12 @@ impl Gpu {
     /// How long the parts of a finished frame took on the graphics card, in ms
     pub fn times(&self) -> Vec<(&'static str, f64)> { self.lock().times.clone() }
     /// Writes the card's clock when everything so far is done. None: there is no more room in this frame
-    fn stamp(&self, name: &'static str) -> Option<u32> { let (cmd, q, n) = { let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; if f.marks.len() as u32 == MARKS { return None; } f.marks.push(name); (f.cmds[f.part], f.queries, f.marks.len() as u32 - 1) }; if self.clock > 0 { self.d.vkCmdWriteTimestamp2(cmd, ALL, q, n); } Some(n) }
+    fn stamp(&self, name: &'static str, most: u32) -> Option<u32> { let (cmd, q, n) = { let mut l = self.lock(); let now = l.now(); let f = &mut l.frames[now]; if f.marks.len() as u32 >= most { return None; } f.marks.push(name); (f.cmds[f.part], f.queries, f.marks.len() as u32 - 1) }; if self.clock > 0 { self.d.vkCmdWriteTimestamp2(cmd, ALL, q, n); } Some(n) }
     /// For the detailed log: the shader that runs now gets a mark of its own, so `lost` can name it
-    fn step(&self) { if crate::safe::detailed() { let name = self.lock().runs; self.stamp(name); } }
+    fn step(&self) { if crate::safe::detailed() { let name = self.lock().runs; self.stamp(name, MARKS - NAMED); } }
     /// Everything since the last mark counts as `name`
     pub fn mark(&self, name: &'static str) {
-        let Some(n) = self.stamp(name) else { return };
+        let Some(n) = self.stamp(name, MARKS) else { return };
         let half = { let l = self.lock(); let sum = |n: usize| l.times.iter().take(n).map(|t| t.1).sum::<f64>(); l.late.is_some() && sum(n as usize) * 2. >= sum(MARKS as usize) }; if half { self.second(); }
     }
     /// Everything written before is finished and can be seen by everything after
@@ -355,8 +376,8 @@ impl Gpu {
     // ---- data on its way to the graphics card
     /// Bytes for this frame only: buffer, offset, address
     pub fn put(&self, data: &[u8]) -> (VkBuffer, u64, u64) {
-        let mut l = self.lock(); let now = l.now; let f = &mut l.frames[now]; let at = f.used.next_multiple_of(self.align);
-        if at + data.len() as u64 <= ARENA { f.used = at + data.len() as u64; unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), (f.arena.2 + at as usize) as *mut u8, data.len()); } return (f.arena.0, at, f.arena.1 + at); }
+        let mut l = self.lock(); let now = l.now(); let f = &mut l.frames[now]; let at = f.used.next_multiple_of(self.align);
+        if at + data.len() as u64 <= f.room { f.used = at + data.len() as u64; unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), (f.arena.2 + at as usize) as *mut u8, data.len()); } return (f.arena.0, at, f.arena.1 + at); }
         drop(l); let b = Buffer::host(data.len() as u64).expect("no memory"); b.fill(0, data); (b.buf, 0, b.at) // thrown away with this frame
     }
     pub fn write(&self, to: &Buffer, at: u64, data: &[u8]) { if data.is_empty() { return; } let (b, o, _) = self.put(data); let c = VkBufferCopy { srcOffset: o, dstOffset: at, size: data.len() as u64 }; self.d.vkCmdCopyBuffer(self.cmd(), b, to.buf, 1, &c); }
@@ -381,7 +402,8 @@ impl Gpu {
         let mut p = 0; let r = self.d.vkCreateGraphicsPipelines(self.dev, self.ready.0, 1, &info, null(), &mut p); for m in [v, f] { self.d.vkDestroyShaderModule(self.dev, m, null()); } ok(r, "a shader")?; Ok(Pipe(p, VK_PIPELINE_BIND_POINT_GRAPHICS, ""))
     }
     /// Everything that was sent is done
-    pub fn idle(&self) { self.d.vkQueueWaitIdle(self.queue); }
+    fn lane(&self) -> MutexGuard<'_, ()> { self.lane.lock().unwrap_or_else(|e| e.into_inner()) }
+    pub fn idle(&self) { let _l = self.lane(); self.d.vkQueueWaitIdle(self.queue); }
     /// So many points, so many times
     pub fn draw(&self, points: u32, times: u32) { self.d.vkCmdDraw(self.cmd(), points, times, 0, 0); }
     /// So many points, from this one on
@@ -394,7 +416,9 @@ impl Gpu {
     pub fn draw_list(&self, from: VkBuffer, at: u64, n: u32, stride: u32) { self.d.vkCmdDrawIndexedIndirect(self.cmd(), from, at, n, stride); }
     /// The same with how many of them there are from a buffer too, no more than n
     pub fn draw_counted(&self, from: VkBuffer, at: u64, count: u64, n: u32, stride: u32) { self.d.vkCmdDrawIndexedIndirectCount(self.cmd(), from, at, from, count, n, stride); }
-    pub fn dispatch(&self, x: u32, y: u32, z: u32) { self.d.vkCmdDispatch(self.cmd(), x, y, z); self.step(); }
+    pub fn dispatch(&self, x: u32, y: u32, z: u32) { self.part(x, y, z); self.step(); }
+    /// One of many of the same shader without a barrier between them: together they get one mark in the detailed log, from a `dispatch` at the end
+    pub fn part(&self, x: u32, y: u32, z: u32) { self.d.vkCmdDispatch(self.cmd(), x, y, z); }
     /// All of a buffer into another
     pub fn copy(&self, from: &Buffer, to: &Buffer) { let c = VkBufferCopy { srcOffset: 0, dstOffset: 0, size: from.size.min(to.size) }; self.d.vkCmdCopyBuffer(self.cmd(), from.buf, to.buf, 1, &c); }
     pub fn bind(&self, p: &Pipe) { if crate::safe::detailed() && !p.2.is_empty() { self.lock().runs = p.2; } self.d.vkCmdBindPipeline(self.cmd(), p.1, p.0); }
@@ -414,7 +438,7 @@ impl Gpu {
 pub struct Look<'a> { pub vs: &'a [u8], pub fs: &'a [u8], pub colours: &'a [VkFormat], pub test: bool, pub write: bool, pub cull: bool, pub blend: bool, pub strip: bool, pub samples: i32, pub cover: bool }
 impl Default for Look<'_> { fn default() -> Self { Look { vs: &[], fs: &[], colours: &[], test: true, write: true, cull: true, blend: false, strip: false, samples: 1, cover: false } } }
 pub struct Pipe(VkPipeline, VkPipelineBindPoint, /* what a compute shader is called */ &'static str);
-impl Drop for Pipe { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; l.frames[n].trash.push(Trash::Pipe(self.0)); } }
+impl Drop for Pipe { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now(); l.frames[n].trash.push(Trash::Pipe(self.0)); } }
 
 /// at: address for the shaders
 /// Shaders made by others (nrd.rs). They do not know the one list: their pictures are bound one by one, before each of them
@@ -446,7 +470,7 @@ impl Bound {
     /// After the last one
     pub fn end(&self) { let g = gpu(); g.own(g.cmd()); }
 }
-impl Drop for Bound { fn drop(&mut self) { let g = gpu(); let (d, v) = (&g.d, g.dev); d.vkQueueWaitIdle(g.queue); for &p in &self.pipes { d.vkDestroyPipeline(v, p, null()); } for p in self.pools { d.vkDestroyDescriptorPool(v, p, null()); } d.vkDestroyPipelineLayout(v, self.layout, null()); for s in self.sets { d.vkDestroyDescriptorSetLayout(v, s, null()); } for s in self.smp { d.vkDestroySampler(v, s, null()); } } }
+impl Drop for Bound { fn drop(&mut self) { let g = gpu(); let (d, v) = (&g.d, g.dev); g.idle(); for &p in &self.pipes { d.vkDestroyPipeline(v, p, null()); } for p in self.pools { d.vkDestroyDescriptorPool(v, p, null()); } d.vkDestroyPipelineLayout(v, self.layout, null()); for s in self.sets { d.vkDestroyDescriptorSetLayout(v, s, null()); } for s in self.smp { d.vkDestroySampler(v, s, null()); } } }
 
 pub struct Buffer { pub buf: VkBuffer, pub at: u64, pub size: u64, place: Place, map: usize }
 /// Which buffers there are and which were just given back, with the place in the source that made them: a wrong address says nothing by itself
@@ -475,7 +499,7 @@ impl Buffer {
     pub fn fill(&self, at: u64, data: &[u8]) { assert!(self.map > 0 && at + data.len() as u64 <= self.size); unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), (self.map + at as usize) as *mut u8, data.len()); } }
     pub fn read(&self) -> &[u8] { assert!(self.map > 0); unsafe { std::slice::from_raw_parts(self.map as *const u8, self.size as usize) } }
 }
-impl Drop for Buffer { fn drop(&mut self) { { let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner()); if let Some((n, l)) = k.live.remove(&self.at) { if k.gone.len() == 2048 { k.gone.pop_front(); } k.gone.push_back((self.at, n, l)); } } let mut l = gpu().lock(); let n = l.now; l.frames[n].trash.push(Trash::Buffer(self.buf, self.place)); } }
+impl Drop for Buffer { fn drop(&mut self) { { let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner()); if let Some((n, l)) = k.live.remove(&self.at) { if k.gone.len() == 2048 { k.gone.pop_front(); } k.gone.push_back((self.at, n, l)); } } let mut l = gpu().lock(); let n = l.now(); l.frames[n].trash.push(Trash::Buffer(self.buf, self.place)); } }
 
 pub const DEPTH: VkFormat = VK_FORMAT_D32_SFLOAT; pub const HALF: VkFormat = VK_FORMAT_R16G16B16A16_SFLOAT; pub const RGBA8: VkFormat = VK_FORMAT_R8G8B8A8_UNORM; pub const SRGB8: VkFormat = VK_FORMAT_R8G8B8A8_SRGB; pub const R8: VkFormat = VK_FORMAT_R8_UNORM;
 /// tex: its number for reading in shaders; store: numbers for writing, one for each smaller version
@@ -501,8 +525,11 @@ impl Image {
         Ok(Image { image, view, tex, store, w, h, levels, views, place, format })
     }
     /// Sends the pixels of some versions, the largest first: offsets into data. `wait` is up to the caller
-    pub fn send(&self, data: &[u8], levels: &[usize], [x, y, w, h, d]: [u32; 5]) {
-        let g = gpu(); let (b, o, _) = g.put(data); let r: Vec<_> = levels.iter().enumerate().map(|(l, at)| VkBufferImageCopy { bufferOffset: o + *at as u64, bufferRowLength: 0, bufferImageHeight: 0, imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: l as u32, baseArrayLayer: 0, layerCount: 1 }, imageOffset: VkOffset3D { x: x as i32, y: y as i32, z: 0 }, imageExtent: VkExtent3D { width: (w >> l).max(1), height: (h >> l).max(1), depth: d } }).collect();
+    pub fn send(&self, data: &[u8], levels: &[usize], part: [u32; 5]) { let (b, o, _) = gpu().put(data); self.copied(b, o, levels, part); }
+    /// The whole picture from a buffer that is filled already, by any thread: nothing waits for the copying here. The buffer may be dropped at once
+    pub fn lay(&self, from: &Buffer) { self.copied(from.buf, 0, &[0], [0, 0, self.w, self.h, 1]); }
+    fn copied(&self, b: VkBuffer, o: u64, levels: &[usize], [x, y, w, h, d]: [u32; 5]) {
+        let g = gpu(); let r: Vec<_> = levels.iter().enumerate().map(|(l, at)| VkBufferImageCopy { bufferOffset: o + *at as u64, bufferRowLength: 0, bufferImageHeight: 0, imageSubresource: VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: l as u32, baseArrayLayer: 0, layerCount: 1 }, imageOffset: VkOffset3D { x: x as i32, y: y as i32, z: 0 }, imageExtent: VkExtent3D { width: (w >> l).max(1), height: (h >> l).max(1), depth: d } }).collect();
         g.d.vkCmdCopyBufferToImage(g.cmd(), b, self.image, VK_IMAGE_LAYOUT_GENERAL, r.len() as u32, r.as_ptr());
     }
     /// Everything into another picture, also of another size
@@ -546,7 +573,7 @@ impl Image {
         g.d.vkCmdCopyImageToBuffer(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, b.buf, 1, &r); g.wait(); crate::log::spent(crate::log::Spent::Card, || g.flush())?; Ok(crate::log::spent(crate::log::Spent::Copy, || b.read().to_vec()))
     }
 }
-impl Drop for Image { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; if l.late.as_ref().is_some_and(|f| f.image == self.image) { l.late = None; crate::log::note("the picture that waited for its turn went with the old ones"); } // new settings replace the pictures: showing this one afterwards crashed in the driver
+impl Drop for Image { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now(); if l.late.as_ref().is_some_and(|f| f.image == self.image) { l.late = None; crate::log::note("the picture that waited for its turn went with the old ones"); } // new settings replace the pictures: showing this one afterwards crashed in the driver
     let t = Trash::Image(self.image, std::mem::take(&mut self.views), self.place, self.tex, std::mem::take(&mut self.store)); l.frames[n].trash.push(t); } }
 
 // ---- ray tracing
@@ -554,7 +581,7 @@ impl Drop for Image { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.n
 #[derive(Clone, Copy)] pub struct Shape { pub points: u64, pub stride: u64, pub last: u32, pub index: u64, pub count: u32, pub solid: bool }
 /// Something rays can hit. at: address
 pub struct Accel { pub at: u64, handle: VkAccelerationStructureKHR, _buf: Buffer }
-impl Drop for Accel { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now; l.frames[n].trash.push(Trash::Accel(self.handle)); } }
+impl Drop for Accel { fn drop(&mut self) { let mut l = gpu().lock(); let n = l.now(); l.frames[n].trash.push(Trash::Accel(self.handle)); } }
 /// Where a thing stands (rows of a 3x4 matrix), its number for the shaders, which rays see it
 #[derive(Clone, Copy)] pub struct Stand { pub m: [f32; 12], pub id: u32, pub mask: u8, pub at: u64 }
 
@@ -636,7 +663,7 @@ impl Shared {
     pub fn fill(&self, from: &Image) { self.change(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true); self.blit(from, true); self.change(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, false); }
     pub fn read(&self, to: &Image) { self.change(VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true); self.blit(to, false); self.change(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, false); }
 }
-impl Drop for Shared { fn drop(&mut self) { let g = gpu(); g.d.vkQueueWaitIdle(g.queue); g.d.vkDestroyImage(g.dev, self.image, null()); g.d.vkFreeMemory(g.dev, self.memory, null()); } }
+impl Drop for Shared { fn drop(&mut self) { let g = gpu(); g.idle(); g.d.vkDestroyImage(g.dev, self.image, null()); g.d.vkFreeMemory(g.dev, self.memory, null()); } }
 /// A fence of Direct3D 12: it counts up, each side waits for a number of the other
 pub struct Gate(VkSemaphore);
 impl Gate {
@@ -645,7 +672,7 @@ impl Gate {
         let r = ok(g.d.vkCreateSemaphore(g.dev, &i, null(), &mut s.0), "a shared fence").and_then(|_| ok(g.d.vkImportSemaphoreWin32HandleKHR(g.dev, &VkImportSemaphoreWin32HandleInfoKHR { semaphore: s.0, handleType: VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT, handle: h, ..Default::default() }), "a shared fence")); crate::system::close(h); r.map(|_| s)
     }
 }
-impl Drop for Gate { fn drop(&mut self) { let g = gpu(); g.d.vkQueueWaitIdle(g.queue); g.d.vkDestroySemaphore(g.dev, self.0, null()); } }
+impl Drop for Gate { fn drop(&mut self) { let g = gpu(); g.idle(); g.d.vkDestroySemaphore(g.dev, self.0, null()); } }
 
 // ---- the window
 const PHONE: bool = cfg!(target_os = "android");
@@ -674,11 +701,13 @@ impl Surface {
         let want = match self.sync.0 { Sync::Screen => VK_PRESENT_MODE_FIFO_KHR, Sync::Newest => VK_PRESENT_MODE_MAILBOX_KHR, Sync::Now => VK_PRESENT_MODE_IMMEDIATE_KHR }; let mode = if modes.contains(&want) { want } else { VK_PRESENT_MODE_FIFO_KHR };
         let mut n = 0; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, null_mut()); let mut f = vec![VkSurfaceFormatKHR::default(); n as usize]; g.i.vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, self.s, &mut n, f.as_mut_ptr()); let light = f.iter().find(|f| self.sync.2 > 0 && f.format == HALF && f.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT).copied(); self.wide = light.is_some(); if self.wide { crate::log!("the window shows HDR"); } let f = light.or(f.iter().find(|f| [VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM].contains(&f.format) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR).or(f.first()).copied()).ok_or("The window has no picture format")?;
         let most = if c.maxImageCount == 0 { 8 } else { c.maxImageCount }; let old = self.chain; let only = alone(); let whole = VkSurfaceFullScreenExclusiveInfoEXT { fullScreenExclusive: if only { VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT } else { VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT }, ..Default::default() }; let i = VkSwapchainCreateInfoKHR { pNext: if g.whole { (&raw const whole).cast() } else { null() }, surface: self.s, minImageCount: ((c.minImageCount + 1).max(3) + self.sync.1 as u32).min(most), imageFormat: f.format, imageColorSpace: f.colorSpace, imageExtent: e, imageArrayLayers: 1, imageUsage: VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32, preTransform: if PHONE && c.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR as u32 != 0 { VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR } else { c.currentTransform }, /* a phone that is held across turns the picture itself */ compositeAlpha: if c.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR as u32 != 0 { VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR } else { 1 << c.supportedCompositeAlpha.trailing_zeros() }, presentMode: mode, clipped: 1, oldSwapchain: old, ..Default::default() };
-        g.d.vkQueueWaitIdle(g.queue); let mut h = 0; ok(g.d.vkCreateSwapchainKHR(g.dev, &i, null(), &mut h), "the window")?; if old != 0 { g.d.vkDestroySwapchainKHR(g.dev, old, null()); } self.chain = h; self.size = (e.width, e.height); self.made = Some((self.sync.0, self.sync.1, only)); crate::log::note(&format!("the window: {}x{}, way of showing {mode}, twice {}, HDR {}, the screen alone {}", e.width, e.height, self.sync.1, self.wide, only && g.whole));
+        g.idle(); let mut h = 0; ok(g.d.vkCreateSwapchainKHR(g.dev, &i, null(), &mut h), "the window")?; if old != 0 { g.d.vkDestroySwapchainKHR(g.dev, old, null()); } self.chain = h; self.size = (e.width, e.height); self.made = Some((self.sync.0, self.sync.1, only)); crate::log::note(&format!("the window: {}x{}, way of showing {mode}, twice {}, HDR {}, the screen alone {}", e.width, e.height, self.sync.1, self.wide, only && g.whole));
         let mut n = 0; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, null_mut()); self.images = vec![0; n as usize]; g.d.vkGetSwapchainImagesKHR(g.dev, h, &mut n, self.images.as_mut_ptr()); while self.done.len() < n as usize { self.done.push(g.semaphore()); } Ok(true)
     }
     fn next(&mut self, ready: VkSemaphore) -> Result<Option<u32>, String> {
-        for _ in 0..3 { if (self.chain == 0 || self.made != Some((self.sync.0, self.sync.1, alone())) || self.free && self.size != self.room) && !self.make()? { return Ok(None); } let mut n = 0; match gpu().d.vkAcquireNextImageKHR(gpu().dev, self.chain, !0, ready, 0, &mut n) { VK_ERROR_OUT_OF_DATE_KHR => self.made = None, VK_ERROR_SURFACE_LOST_KHR if PHONE => return Ok(None), r => { ok(r, "the window")?; return Ok(Some(n)); } } } Ok(None)
+        for _ in 0..3 { if (self.chain == 0 || self.made != Some((self.sync.0, self.sync.1, alone())) || self.free && self.size != self.room) && !self.make()? { return Ok(None); } let mut n = 0; let g = gpu(); let fence = if LINE.get() == 1 { g.free } else { 0 }; match g.d.vkAcquireNextImageKHR(g.dev, self.chain, !0, ready, fence, &mut n) { VK_ERROR_OUT_OF_DATE_KHR => self.made = None, VK_ERROR_SURFACE_LOST_KHR if PHONE => return Ok(None), r => { ok(r, "the window")?;
+            // the one queue does everything in its order: work that waits for the screen would hold up all that the loading sends behind it, 40 ms each time. So the thread waits, not the card
+            if fence != 0 { ok(g.d.vkWaitForFences(g.dev, 1, &fence, 1, !0), "waiting for the window")?; ok(g.d.vkResetFences(g.dev, 1, &fence), "waiting for the window")?; } return Ok(Some(n)); } } } Ok(None)
     }
     fn copy(&mut self, n: u32, mut from: Flat) -> Result<(), String> {
         let g = gpu(); if self.wide {
@@ -687,7 +716,7 @@ impl Surface {
         } let to = self.images[n as usize]; g.wait(); g.change(to, 0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); let part = VkImageSubresourceLayers { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT as u32, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 }; let end = |w, h| VkOffset3D { x: w as i32, y: h as i32, z: 1 };
         let b = VkImageBlit { srcSubresource: part, srcOffsets: [VkOffset3D::default(), end(from.w, from.h)], dstSubresource: part, dstOffsets: [VkOffset3D::default(), end(self.size.0, self.size.1)] }; g.d.vkCmdBlitImage(g.cmd(), from.image, VK_IMAGE_LAYOUT_GENERAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR); g.change(to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR); Ok(())
     }
-    fn present(&mut self, n: u32) -> Result<(), String> { let g = gpu(); let p = VkPresentInfoKHR { waitSemaphoreCount: 1, pWaitSemaphores: &self.done[n as usize], swapchainCount: 1, pSwapchains: &self.chain, pImageIndices: &n, ..Default::default() }; match g.d.vkQueuePresentKHR(g.queue, &p) { VK_SUBOPTIMAL_KHR | VK_ERROR_SURFACE_LOST_KHR if PHONE => Ok(()), /* it says so because of the turning, always; a window that is gone comes back in win.rs */ VK_ERROR_OUT_OF_DATE_KHR | VK_SUBOPTIMAL_KHR => { self.made = None; Ok(()) } r => ok(r, "the window") } }
+    fn present(&mut self, n: u32) -> Result<(), String> { let g = gpu(); let p = VkPresentInfoKHR { waitSemaphoreCount: 1, pWaitSemaphores: &self.done[n as usize], swapchainCount: 1, pSwapchains: &self.chain, pImageIndices: &n, ..Default::default() }; let r = { let _l = g.lane(); g.d.vkQueuePresentKHR(g.queue, &p) }; match r { VK_SUBOPTIMAL_KHR | VK_ERROR_SURFACE_LOST_KHR if PHONE => Ok(()), /* it says so because of the turning, always; a window that is gone comes back in win.rs */ VK_ERROR_OUT_OF_DATE_KHR | VK_SUBOPTIMAL_KHR => { self.made = None; Ok(()) } r => ok(r, "the window") } }
 }
 #[cfg(test)] mod tests {
     use super::*;
@@ -697,12 +726,25 @@ impl Surface {
         crate::cull::check_on_card();
         if g.ray { for code in [spv!("bounce.comp"), spv!("light.comp.trace"), spv!("shade.comp")] { g.compute(code, &[0]).unwrap(); } }
         for _ in 0..4 { for m in ["one", "two", "three"] { g.mark(m); g.wait(); } g.end(None).unwrap(); } assert!(g.times().iter().all(|t| (0. ..1e5).contains(&t.1)), "{:?}", g.times()); if g.clock > 0 { assert_eq!(g.times().len(), 2); }
+        two_threads_draw();
         // the detailed log knows each shader by its name
         let p = g.compute(spv!("calm.comp"), &[0, 0, 0]).unwrap(); crate::safe::DETAIL.store(true, Relaxed); for _ in 0..4 { g.mark("one"); g.bind(&p); g.dispatch(0, 0, 0); g.mark("two"); g.end(None).unwrap(); } crate::safe::DETAIL.store(false, Relaxed); if g.clock > 0 { assert_eq!(g.times().iter().map(|t| t.0).collect::<Vec<_>>(), ["calm.comp", "two"]); }
+        // hundreds of small shaders leave room for the names of the parts, and many of the same kind together get one mark
+        crate::safe::DETAIL.store(true, Relaxed); for _ in 0..4 { g.mark("one"); g.bind(&p); for _ in 0..1000 { g.dispatch(0, 0, 0); } g.mark("shapes"); g.end(None).unwrap(); } if g.clock > 0 { assert_eq!(g.times().last().unwrap().0, "shapes"); }
+        for _ in 0..4 { g.mark("one"); g.bind(&p); for _ in 0..1000 { g.part(0, 0, 0); } g.dispatch(0, 0, 0); g.mark("two"); g.end(None).unwrap(); } crate::safe::DETAIL.store(false, Relaxed); if g.clock > 0 { assert_eq!(g.times().iter().map(|t| t.0).collect::<Vec<_>>(), ["calm.comp", "two"]); }
         g.mark("sent"); g.d.vkEndCommandBuffer(g.cmd());
         assert!(g.completed(&g.lock(), 2, "wait").is_err()); // timeout
         assert_eq!(g.completed(&g.lock(), -1, "wait").unwrap_err(), "Vulkan: wait failed (-1)");
+        assert!(!gone()); assert!(g.completed(&g.lock(), LOST, "wait").is_err() && gone()); GONE.store(false, Relaxed); assert!(ok(LOST, "the window").is_err() && gone()); GONE.store(false, Relaxed);
         assert!(TOLD.load(Relaxed)); assert_eq!(mistakes(), 0);
+    }
+    /// A second thread draws while the first one sends and throws away: neither waits for the other, nothing is mixed up
+    fn two_threads_draw() {
+        let g = gpu(); let over = AtomicBool::new(false); let n = AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            s.spawn(|| g.aside(|| { let out = Image::target(64, 64, 1, RGBA8)?; while !over.load(Relaxed) { g.pass(&[(&out, true)], None, || {}); let (b, o, _) = g.put(&[7; 64]); let to = Buffer::new(64)?; g.d.vkCmdCopyBuffer(g.cmd(), b, to.buf, 1, &VkBufferCopy { srcOffset: o, dstOffset: 0, size: 64 }); g.end(None)?; n.fetch_add(1, Relaxed); } Ok(()) }).unwrap());
+            for i in 0..200u32 { let px: Vec<u8> = (0..64 * 64 * 4).map(|k| (k as u32 * 31 + i) as u8).collect(); let p = Image::picture(64, 64, &px, RGBA8, false).unwrap(); if i % 3 == 0 { g.flush().unwrap(); } if i % 20 == 0 { assert_eq!(p.read().unwrap(), px); } } while n.load(Relaxed) < 50 { std::thread::yield_now(); } over.store(true, Relaxed);
+        }); assert_eq!(mistakes(), 0);
     }
     /// A file of shaders that is whole is taken, one that is cut short, changed, empty or from something else is not
     #[test] fn only_a_whole_file() {

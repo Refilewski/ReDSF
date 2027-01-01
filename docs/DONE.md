@@ -58,6 +58,8 @@ All of it is ours; the original has nothing like it.
 | Lamps break when their panel is hurt over 0.1 at their place, throw glass in their colour and go dark, 2026-12-31; built for other cars and replays too, not looked at there. In the recorded crash of the Challenger the same four | measured (one car), program | `tasks/crash.md` |
 | Scraping takes the paint off and does not dent, blows dent and take no paint off, 2026-12-31: two recorded steps within 0.0004 | measured, program | `tasks/crash.md` |
 | Look of dents and scratches after the game's own shader, in every style, 2026-12-31. Not put beside the original's picture | program | `tasks/crash.md` |
+| Shards and the puff of glass are lit by the city's light map and the sun of the mood, no longer a flat 0.9, 2027-01-01 | program, pictures beside the original | `tasks/crash.md` |
+| A blow spreads by the size of the collision box, parts of the front and rear take the dents of their structure (the bonnet stays shut), the windscreen bursts with the same blow, 2027-01-01. The mirror still stays whole | measured: 14 blows of one car within 0.0042, the formula on 17 parts to 2e-7 | `tasks/crash.md` |
 | Blows between a heavy and a light car: at most 4000 more than the lighter one (was 6931.7); wheels of one axle pair by place, right for six wheels. Both found by Timmy, 2026-12-31 | files, program | `WORLD.md` |
 | The bar fills again from the moment the ram is let go, also during the throw (2026-12-30, Timmy's patch) | measured: `both.py boost --again`, the gap to the game's recording stays within 0.32 points from 6.4 to 7.8 s | `../ReDSF-timmy3/FINDINGS.md`, `main.rs` `step` |
 | During charge, excess speed is corrected against the lower of the car top speed and 71.5264 m/s (2026-12-30) | program: 0x7ABA83 and 0x8CFAD0; unit tests cover the car and global limits and charge-only correction, `try.py --built ram_limit` passes. High-speed original comparison not measured yet | `WORLD.md`, "The ram" |
@@ -77,6 +79,7 @@ All of it is ours; the original has nothing like it.
 |---|---|---|
 | Glass of a car that bursts: at the third stage of cracks the game's four effects of `EParticleEvent_glassSmash` at the marker of that panel, with the game's sound; also the traffic's cars | program, files; a test goes through all 150 cars; not compared side by side | `WORLD.md`, "Glass" |
 | `both.py` compares only the damage taken during a script (2026-12-31) | `GameVehicleResource.resetDamage` (0x6518E0, 0x8D7020) zeroes physicsCar +0x11C8, read in the program. `D.put` repaired before the car was put against the wall, so kept runs began with 0.005 to 0.020. The repair now also comes right before the first order, and a damaged start is printed and subtracted: on `blow --again` the end differs by 0.002 instead of 0.022. The repair was not run in the game yet | `compare.md` |
+| Pushing a car costs health only in the first blows, 1.15 is for cars and 1.0 for walls (2027-01-01). | measured: 0.1727 in the first steps, then nothing in 1.3 s of pressing | `tasks/crash.md` |
 | How much a blow does, which parts take it, when they come loose and fall off, three states of cracks in the glass | program, one blow measured | `WORLD.md`, "Damage" |
 | Dented shapes, hinges and bodies of the parts; the sheet of dents and scratches | files | `WORLD.md`, "Damage" |
 | Bollards, bins, lamp posts, shelters, hydrants fall over and break into the game's own 335 pieces | files | `WORLD.md`, "Things that fall over" |
@@ -141,6 +144,9 @@ All of it is ours; the original has nothing like it.
 | The small map fades in over 20 frames when it appears, its key over 7.5 | files (scene `minimap_show`); not compared side by side | `WORLD.md`, "The map" |
 | Pause in free driving, with "Menu: Original" (a switch of its own, not the Mode; all other pages in the look of the game's list of keys, with every setting of ours). The PC page, layout, button animation and quit confirmation, by Timmy (the user's ChatGPT), 2026-12-31 | files; the way in, the rows and the confirmation measured beside the running game: same places and the same time within a picture. Sound, mouse and pad not compared | `tasks/interface.md` |
 | "Menu: Original" from the start: film of Ubisoft and Reflections, legal screen, loading screen, main menu, map of the pause menu, signs of 50 activities, 80 dares and the challenges on the maps and in Shift, sounds of the map, 2027-01-01 | files; places of rows, signs and streets laid over photos of the running game; `check_intro.py` in the real window. Not compared by ear, not tried with a pad | `tasks/interface.md` |
+| Modern menu in the style of the game (name, climbing titles with two yellow lines, capitals, a bar that runs to the chosen row, keys drawn as keys), its loading screen, and the screen of the installation at the very first start, 2027-01-01 | pictures in 4:3, 16:9, 21:9 and four languages; `check_first_start.py`; not compared 1:1: the PC has no such page | `tasks/interface.md` |
+| Installation with questions in two steps, loading that moves evenly with a true bar, the start, film and song of the original in the Modern menu too, panes of glass, sharper films and menu pictures with the game's own as a fallback, 2027-01-01 | `check_first_start.py`, `check_intro.py`, `check_window.py`; tests in `install.rs`, `ahead.rs`, `sharp.rs`, `menu.rs`; the sharper pictures are not 1:1, by choice | `tasks/interface.md` |
+| Logs and crashes: what is written down can be chosen, one log goes to the author after a yes, after a crash the drive goes on from the same place (2027-01-01) | `check_safe.py`, `check_telemetry.py`, unit tests of `after.rs`; the question right after a mistake not tried | `after.rs`, `telemetry.md` |
 | Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
 | HINT shines at the beginning of a chase and every 180 s, with its sound and the game's hint | read in the scripts and the page, a test of ours and pictures; not measured in the running game | `WORLD.md`, "Hints" |
 | A hint is shown as long as its key is held, folds up by the same scene backwards, its two sounds of closing | read in the scripts and the page, a test of ours; not measured in the running game | `WORLD.md`, "Hints" |
@@ -162,6 +168,7 @@ All of it is ours; the original has nothing like it.
 | The sign's second layer: smears, blue splashes, specks; clear when nearer than 4.5 m | files (material and mesh), its movement and the clearness measured in the running game 2026-12-30; the look compared side by side, not by numbers | `WORLD.md`, the same chapter |
 | Money for drifts, jumps, overtaking, near misses, boost, turns and rolls | program | `WORLD.md`, the same chapter |
 | What the garages pay: 100 a minute a garage, 150 a full tenth of the cars owned, 75 below, every 20 s, nothing in a chase (2026-12-31, without the upgrade and the 45 minutes) | program, not measured | `WORLD.md`, "What the garages pay in the game" |
+| Garages: blue ring, repair, entry from the road and from Shift, purchase, the original pages, sounds, quieter songs, 20 exits with the barrier, 2027-01-01. Left: `tasks/money.md` | files, program; not measured beside the game | `tasks/money.md` |
 
 ## Sound and music
 
@@ -170,6 +177,13 @@ All of it is ours; the original has nothing like it.
 | Engine and exhaust of 150 cars, 19 of them out of grains | files, the game's own rules | `WORLD.md`, "Sound and music" |
 | Tyres, springs, hits, scraping, horns, voices of people, the parts of the city, menu | files | `WORLD.md` |
 | 76 songs of free driving with artist and title | files | `WORLD.md` |
+
+## Missions
+
+| What | How it is known | Document |
+|---|---|---|
+| 17 of the 80 dares, run by the game's own scripts: 402 driven to the end with our physics, won and lost. Begun by masterpasta2009 (pull request 13) | tests without a window; **not compared with the running game** | `tasks/story.md` |
+| The yellow gate of a checkpoint: gate, column, number, sign on the map, sound | the game's models and scripts, `Driver.exe`; **not compared with the running game** | `tasks/story.md` |
 
 ## Read, but not in the engine
 
@@ -187,6 +201,7 @@ All of it is ours; the original has nothing like it.
 
 - **An APK for Android, 2026-12-31**: the engine as an app with the game's files inside, for the owner of the copy only: fingers, sound, home and back, a question after a crash with the log to share. Tried only on the virtual phone with Android 16: 60 fps there says nothing about a real one (`SYSTEMS.md`, "ReDSF as an app for Android")
 - **Bug: the program crashed when switched to night** (GitHub issue 5, Radeon RX 6800S): the reporter wrote on 2026-12-30 that it works in 0.1.4 and 0.1.5. So the guard of 0.1.4 (a shader read data ahead) was enough. The issue was closed on 2026-12-30
+- **Release 0.1.8**, 2027-01-01, Windows x64 and Linux x64, both built here; Linux without its tests, at the user's wish. No files for ARM64. Tests before it: 326 of the library, 28 of the program, all groups of `test.py`; left red: `police` (31 of 48, as in 0.1.7) and `distances` (`tasks/tools.md`)
 - **Release 0.1.7** published on 2026-12-31 as the latest, from daa7d31, all three files built here: Windows x64 (the packed program passed the first start and the crash test), Windows ARM64 (never started) and Linux x64 (Ubuntu 22.04 in Docker; 249 tests, a picture on lavapipe). No Linux ARM64. `check police` and `distances` fail, police named in the notes. Not announced on Discord
 - **Pull requests 9 and 12** closed on 2026-12-31 without a merge: what was good is in 0.1.7, with Lewis Vigus and naymapl named in the commit, the notes and the README
 - **Release 0.1.6** published on 2026-12-30 as the latest, all four systems, from 6182c03 (run 52767021789; Windows x64 built here): people, blows, ramps, Shift, "Beyond the original". Not tried on Linux, ARM64 or an NVIDIA card. Not announced in `#announcements`

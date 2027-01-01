@@ -34,6 +34,27 @@ inv = max(S, 1); A = 1 if S >= 1, else sat(alpha + S); mask = min(A, sat(blue + 
 
 **Smoke of tyres** (recorded): 0x15 handbrake; 0xB rate 7±1, at most 100, 0.75 of the car's speed (0x525BC0); 0xC wheel arch 500/s, at most 180, -0.1 of the speed (0x525F20). How hot, 0x877720: 0xB to max(0, (smoke-.6)/.4), .03 up and .045 down; 0xC to max(0, (smoke-.5)/.5), .01 up and .2 down.
 
+## Pushing a car, and the glass (2027-01-01)
+
+The user: "jak wjezdzam w jakies auto caly czas to zabiera mi hp i nie wiem jakos particlesy szyby dalej w grze mi nie siedza nie wiem cyz wgl takie byly".
+
+**Health while pushing: fixed in the code.** `Damage::pass`, `hurts`, `end`, constants `MET`, `HELD`, `PARTS` in `damage.rs`; `crumple` in `main.rs`. In the running game a crash into a car cost 0.1727 in its first steps (11.30, 6.96, 4.18, 0.57 m/s), then 1.3 s of pressing cost nothing. Rule 0x8826A0, 0x87FBA0, 0x87FC80: a contact counts its ticks of 1/120 s, is remembered for 80 and costs nothing after 10; a blow above 5 m/s begins anew; against scenery only contacts at the side are held. The factor 1.15 is for cars, scenery has 1.0: ours had it the other way round, so the first blow against a car costs about 15 % more than before and a wall 13 % less.
+Ran after the change: the tests of `damage`, a build, pictures. Since then all lib tests, `try.py` (23 scripts) and `both.py --again blow wall pressure` ran: after the three the damage is 0.006, 0.007 and 0 less than in the game. Not in ours: the factor up to 1.4 for a car hit in its side (+0x82F4), the table of classes (+0x7990), sliding along a wall at 20 m/s (0x87FC80).
+
+**The glass is in the game** (measured: 13.5 m/s again and again into the wall at -412.25, 1989.42, 209.1, Challenger, pictures from the same eye). The same effect as ours: shards and a puff. Corrected on 2027-01-01, each measured in the running game:
+
+- [x] **Light, the cause of "nie siedza"** (`debris.vert`): the city's light map from above and the sun of the mood in place of a flat 0.9. From the file to the card (0x520F60): x = (1 - range) * 4 - 2, y = 1 - factor. Test `shade_as_on_the_card`
+- [x] **How a blow spreads** (`Damage::blow`). The size of the car is that of the box it collides with (1.864 x 1.061 x 4.698 for the Challenger), not of what is seen. With it the formula of 0x8858F0 gives what the game gave to 17 recorded parts, to 2e-7. A blow on a wall hits one corner of that box, not the middle
+- [x] **Parts of the front and the rear** (0x88E310, 0x88C770, 0x8831F0): the program marks them by their role (the bits in the files are never set), and after a blow they take the dents of the structure under them (role 37; rear 39 or 38). So the bonnet stays shut
+- [x] Cracks count at most 0.2 more a blow on each side. The windscreen bursts with the 13th blow, as in the game. Test `a_wall_as_recorded`: 14 recorded blows, front within 0.0004, windscreen within 0.0042
+
+Left:
+
+- [ ] The mirror breaks in the game, ours stays whole (pictures)
+- [ ] Shards fly on with the car in the game; ours take the speed of the car, but it stood still in our pictures, so this was not compared
+
+To look again: `ReDSF.exe --shot FILE --size 800x450 --car 62 --at "-417.48,1979.88,209.1" --eye "-421.32372,42.8,1980.65277,0.95052,-0.20937,-0.22953,38.05573" --style "look=original" --hit "0.932,-0.546,2.013,-0.17,0.078,-0.982,13.5;..." --frames 14 --every 2 --bare`. `--eye` is new: the camera of a picture of the original. `--then` does not move the pieces, `--frames` does. Scripts, recordings and pictures of the original: `rebase/compare/out/crash-2027-01-01` (not in git).
+
 ## To do, each stage useful alone
 
 - [~] 1. Events 1 and 4: `crash.rs`, `../DONE.md`. Left:
@@ -49,7 +70,7 @@ inv = max(S, 1); A = 1 if S >= 1, else sat(alpha + S); mask = min(A, sat(blue + 
   - the light on the road of a broken lamp: not looked at, neither in the game nor in ours
   - our picture of dents and scratches was not put beside the original's
 - [ ] 5. Dust and pieces above 15 m/s: record first. Smoke of tyres
-- [~] 6. From `../ReDSF-timmy5` and `timmy6`: 4000 in place of 6931.7 and the pairs of wheels are in. Not checked: brakes of the Gallardo (p239), dents that grow by at most 0.2 a step. Not checked either: whether the game puts the wheels of a file in another order before it pairs them by number (most files are not in that order; ours pairs by place)
+- [~] 6. From `../ReDSF-timmy5` and `timmy6`: 4000 in place of 6931.7 and the pairs of wheels are in. Not checked: brakes of the Gallardo (p239). The limit of 0.2 is in, for cracks. Not checked either: whether the game puts the wheels of a file in another order before it pairs them by number (most files are not in that order; ours pairs by place)
 - [x] 7. `WORLD.md`, `FORMATS.md`, `PICTURE.md` corrected
 
 Tests: the numbers above (59.189, 79/23, 20/33, the example of v', the four of the scratches), nothing at a weak blow without sliding, bare metal only from scraping.

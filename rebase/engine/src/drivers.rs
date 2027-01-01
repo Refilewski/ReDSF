@@ -53,6 +53,8 @@ pub fn suggest(c: &Card, look: usize, fingers: bool) -> usize {
     if fingers || c.kind == 4 { return 0; } let own = c.kind == 2;
     if look == 2 { match c.room { r if own && c.rays && r >= 11_000 => 3, r if own && c.rays && r >= 7_500 => 2, _ if own => 1, _ => 0 } } else { match c.room { r if own && r >= 3_500 => 3, _ if own => 2, _ => 1 } }
 }
+/// The quality for the small pictures of the cars, always in Modern: High as ever, less where the card begins with less, the least with safe options
+pub fn photos(c: Option<&Card>, fingers: bool, safe: bool) -> usize { if safe { 0 } else { c.map_or(3, |c| suggest(c, 2, fingers).min(3)) } }
 /// The first settings are a guess from the name plate; the city behind the menu then shows what the card can do at the size of this screen. While its pictures take too long the quality goes down, step by step, until the player sets it
 #[derive(Default)] pub struct Tune { /* the quality is the program's, not the player's */ pub free: bool, pub on: bool, seen: Vec<f64>, wait: u32 }
 /// So much of the 16.7 ms of 60 pictures a second may go before the drive begins, which costs more than the view over the bay [ms]
@@ -88,6 +90,10 @@ impl Tune {
         let of = |kind, rays, room| [0, 1, 2].map(|look| suggest(&card("a", AMD, 4, 300, kind, rays, room), look, false));
         assert_eq!([of(2, true, 16304), of(2, true, 8192), of(2, false, 4096), of(2, false, 2048), of(1, true, 16000), of(4, false, 32000)], [[3, 3, 3], [3, 3, 2], [3, 3, 1], [2, 2, 1], [1, 1, 0], [0, 0, 0]]);
         assert_eq!(suggest(&card("Adreno", 0x5143, 3, 300, 1, false, 8000), 0, true), 0);
+    }
+    #[test] fn the_photos_ask_no_more_than_the_first_settings() {
+        let of = |kind, rays, room| photos(Some(&card("a", INTEL, 3, 215, kind, rays, room)), false, false);
+        assert_eq!([of(1, false, 8080), of(2, false, 6000), of(2, true, 8192), of(2, true, 16304)], [0, 1, 2, 3]); assert_eq!([photos(None, false, false), photos(None, false, true)], [3, 0]);
     }
     /// The questions have all languages, also with names in them
     #[test] fn every_question_is_translated() {

@@ -14,7 +14,7 @@ type H = *mut c_void;
 
 #[link(name = "user32")] extern "system" {
     fn MonitorFromWindow(h: H, f: u32) -> H; fn GetMonitorInfoW(m: H, i: *mut MONITORINFO) -> i32;
-    fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, z: i32, f: u32) -> i32; fn GetForegroundWindow() -> H;
+    fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, z: i32, f: u32) -> i32; fn GetForegroundWindow() -> H; fn GetCursorPos(p: *mut [i32; 2]) -> i32; fn ScreenToClient(h: H, p: *mut [i32; 2]) -> i32; fn GetAsyncKeyState(k: i32) -> i16; fn GetSystemMetrics(i: i32) -> i32;
     fn EnumDisplayDevicesW(of: *const u16, i: u32, d: *mut DEVICE, f: u32) -> i32; fn EnumDisplaySettingsW(name: *const u16, i: u32, m: *mut DEVMODE) -> i32; fn ChangeDisplaySettingsExW(name: *const u16, m: *const DEVMODE, h: H, f: u32, p: *mut c_void) -> i32;
 }
 #[link(name = "gdi32", kind = "raw-dylib")] extern "system" {
@@ -91,6 +91,8 @@ impl Screen {
 /// Windows gives the resolution back by itself when a program ends, also after a crash; this does it at once
 impl Drop for Screen { fn drop(&mut self) { self.give_back(); } }
 
+/// Where the mouse is in a window now, and is its first button down. From any thread; None: the window is not in front
+pub fn pointer(window: isize) -> Option<((i32, i32), bool)> { unsafe { let h = window as H; let mut p = [0; 2]; if h.is_null() || GetForegroundWindow() != h || GetCursorPos(&mut p) == 0 || ScreenToClient(h, &mut p) == 0 { return None; } let swapped = GetSystemMetrics(23) != 0; Some(((p[0], p[1]), GetAsyncKeyState(1 + swapped as i32) < 0)) } }
 /// Gives up the rights of an administrator, for this program only: the Vulkan loader does not look for the checking layer in a program that has them
 pub fn modest() { unsafe {
     let lib = LoadLibraryW(wide("advapi32.dll").as_ptr()); let (open, set) = (GetProcAddress(lib, c"OpenProcessToken".as_ptr()), GetProcAddress(lib, c"SetTokenInformation".as_ptr())); if open.is_null() || set.is_null() { return; }

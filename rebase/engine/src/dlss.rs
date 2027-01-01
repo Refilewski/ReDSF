@@ -95,7 +95,7 @@ fn level(scale: f64) -> i32 { if scale >= 0.99 { 5 } else if scale >= 0.62 { 2 }
         }
     }
     const FLAGS: i32 = 1 | 1 << 1 | 1 << 3 | 1 << 6; // light beyond white, movement as large as the drawn picture, 1 is near and 0 endlessly far, finds the exposure by itself
-    impl Drop for Dlss { fn drop(&mut self) { unsafe { if !self.it.is_null() { let g = gpu(); g.d.vkQueueWaitIdle(g.queue); NVSDK_NGX_VULKAN_ReleaseFeature(self.it); } if !self.p.is_null() { NVSDK_NGX_VULKAN_DestroyParameters(self.p); } } } }
+    impl Drop for Dlss { fn drop(&mut self) { unsafe { if !self.it.is_null() { let g = gpu(); g.idle(); NVSDK_NGX_VULKAN_ReleaseFeature(self.it); } if !self.p.is_null() { NVSDK_NGX_VULKAN_DestroyParameters(self.p); } } } }
     /// Measured with the C++ compiler and NVIDIA's headers
     #[cfg(test)] #[test] fn as_large_as_in_c() { use std::mem::{offset_of, size_of}; assert_eq!([size_of::<Picture>(), offset_of!(Picture, format), offset_of!(Picture, kind), offset_of!(Picture, write), size_of::<Info>(), offset_of!(Info, own), offset_of!(Info, log), size_of::<Ask>(), offset_of!(Ask, who), offset_of!(Ask, folder)], SIZES); }
     #[cfg(test)] const SIZES: [usize; 10] = [56, 36, 48, 52, 40, 16, 24, 56, 8, 40];

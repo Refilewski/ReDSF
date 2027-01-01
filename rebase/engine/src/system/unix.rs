@@ -28,6 +28,8 @@ pub fn close(_: *mut c_void) {}
 pub fn end(code: u32) -> ! { unsafe { _exit(code as c_int) } }
 /// Only Windows needs it
 pub fn modest() {}
+/// Only Windows answers this for a thread that does not own the window
+pub fn pointer(_: isize) -> Option<((i32, i32), bool)> { None }
 pub fn read_at(f: &File, to: &mut [u8], at: u64) -> io::Result<usize> { f.read_at(to, at) }
 /// The other end of a socket in the folder for such things. Discord from Flatpak or Snap has a folder of its own in there
 pub fn pipe(name: &str) -> io::Result<File> {

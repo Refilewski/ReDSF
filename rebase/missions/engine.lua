@@ -55,6 +55,7 @@ function engine.library(lib)
         if verb == "get" and memory[what] ~= nil then return memory[what] end
         engine.stubbed = engine.stubbed or {}
         engine.stubbed[full] = true
+        if engine.unbuilt then engine.unbuilt(full) end -- ReDSF itself: says what is missing (rebase/engine/src/missions/host.lua)
         return answer
       end
       return cache[name]

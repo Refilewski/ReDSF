@@ -737,7 +737,7 @@ fn pressure(d: &Drive) -> Res {
             if !press || i % 240 == 0 {
                 let dv = len(sub(c.vel, v));
                 println!("{name} {:.3}s contacts {contacts} blows {hits} damage {:.8} dv {dv:.6}", i as f64 * STEP, damage.total);
-                ok &= contacts > 0 && if name == "50 km/h" { hits == 1 && (damage.total - 0.025*1.15*0.074568*dv).abs() < 1e-8 } else { hits == 0 };
+                ok &= contacts > 0 && if name == "50 km/h" { hits == 1 && (damage.total - 0.025*0.074568*dv).abs() < 1e-8 } else { hits == 0 };
             }
         }
     }

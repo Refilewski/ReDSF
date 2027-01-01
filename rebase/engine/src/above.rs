@@ -91,6 +91,11 @@ impl Game {
 
     /// For the picture: the light on the car that is meant: where, how bright, and how far it reaches
     pub fn marks(&self) -> ([f32; 4], f32) {
+        if self.goals.service.flash > 0. && self.above.is_none() {
+            // GameVehicleResource.zapFlash on repair. Duration and curve are provisional.
+            let [x,y,z] = self.me().at.map(|x| x as f32);
+            return ([x,y,z,self.goals.service.flash as f32], 6.);
+        }
         let Some(a) = &self.above else { return Default::default() }; let much = a.shift.much(); let f = |p: V3, k: f64| [p[0] as f32, p[1] as f32, p[2] as f32, k as f32]; let high = a.shift.high(); let rest = if self.frozen { 0. } else { self.traffic.rest() };
         let pick = a.shift.pick.and_then(|id| if id == OWN { Some(self.me().at) } else { self.traffic.cars.iter().find(|c| c.id == id).map(|c| add(add(c.pos, c.vel(), rest), c.z, (c.size.lo[2] + c.size.hi[2]) / 2.)) }).map_or([0.; 4], |p| f(p, much * a.glow));
         (pick, mix(6., 13., clamp(high / 350., 0., 1.)) as f32)

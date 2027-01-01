@@ -6,7 +6,7 @@ use std::{collections::{HashMap, HashSet}, path::Path, sync::Arc};
 
 /// Pixels in a unit of a screen 1280 x 720: all of the page is seen, or it covers all of the window and its edge is cut off
 fn unit(w: i32, h: i32, cover: bool) -> f64 { let (a, b) = (w as f64 / WIDE, h as f64 / TALL); if cover { a.max(b) } else { a.min(b) } }
-pub mod atlas; mod list; mod pause; pub mod title;
+pub mod garage; pub mod atlas; mod list; mod pause; pub mod title;
 pub use list::{Around, Hit, Line, List}; pub use pause::Pause;
 
 const NONE: u32 = u32::MAX; pub const WIDE: f64 = 1280.; pub const TALL: f64 = 720.;
@@ -105,7 +105,8 @@ impl Page {
 }
 impl Book {
     fn open(game: &Path, package: &str, block: &str) -> Res<Book> {
-        let s = Pack::open(&game.join(format!("media/GUI_{package}.fchunk")))?; let said = media::strings(game, crate::lang::now())?; let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
+        let path = if package == "TakeARide" { game.join("Install/menusmaster.sp") } else { game.join(format!("media/GUI_{package}.fchunk")) };
+        let s = Pack::open(&path)?; let said = media::strings(game, crate::lang::now())?; let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
         for e in crate::pack::root(&s)? {
             let p = s.part(&e)?; e.walk(&p, "SDFD", &mut |q| { if q.name(&p)? == block { sdf = Some(Block::new(&q.read(&p)?)?); } Ok(()) })?;
             e.walk(&p, "TEXC", &mut |t| { if let (Some(u), Some(d)) = (t.kid(&p, "UIDC")?, t.kid(&p, "DXTC")?) { pictures.insert(u64_(&u.read(&p)?, 0), Dds { bytes: d.read(&p)?.into_owned() }); } Ok(()) })?;
@@ -171,7 +172,7 @@ impl Book {
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes: self.meshes.clone(), fonts: self.fonts.clone(), pictures: self.pictures.clone(), ids, texts })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).chain([244010, 246466, 243856, 246689, 246472, 246471, 246690]).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes: self.meshes.clone(), fonts: self.fonts.clone(), pictures: self.pictures.clone(), ids, texts })
     }
 }
 /// The number of a font is made of its name: CRC-32 that begins with 0
@@ -293,12 +294,15 @@ impl Stage {
     /// Sends the pictures that are needed for the first time. Outside of drawing
     pub fn ready(&mut self, s: &Sheet) -> Res<()> {
         if self.pipe.is_none() { self.pipe = Some(gpu().graphics(&Look { vs: spv!("scene.vert"), fs: spv!("scene.frag"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, ..Look::default() })?); }
-        let mut new = false; for u in s.draws.iter().filter_map(|d| d.uid).chain(s.masks.iter().filter_map(|m| m.1)) { if u == SIGNS && !self.tex.contains_key(&u) { let p = crate::media::icons()?; self.tex.insert(u, Image::picture(p.w, p.h, &p.px, RGBA8, true)?); new = true; } if !self.tex.contains_key(&u) { if let Some(d) = self.page.pictures.get(&u) { let i = match Image::compressed(d, false)? { Some(i) => i, None => match d.rgba() { Ok(p) => Image::picture(p.w, p.h, &p.px, RGBA8, true)?, Err(e) => { crate::log::note(&format!("the interface: {e}")); Image::picture(1, 1, &[0; 4], RGBA8, false)? } } }; self.tex.insert(u, i); new = true; } } } if new { gpu().wait(); } Ok(())
+        let mut new = false; for u in s.draws.iter().filter_map(|d| d.uid).chain(s.masks.iter().filter_map(|m| m.1)) { if u == SIGNS && !self.tex.contains_key(&u) { let p = crate::media::icons()?; self.tex.insert(u, Image::picture(p.w, p.h, &p.px, RGBA8, true)?); new = true; } if !self.tex.contains_key(&u) { if let Some(d) = self.page.pictures.get(&u) { let i = match if crate::sharp::on() && d.w().max(d.h()) <= 1024 { None } else { Image::compressed(d, false)? } { Some(i) => i, None => match d.rgba().map(crate::sharp::picture) { Ok(p) => Image::picture(p.w, p.h, &p.px, RGBA8, true)?, Err(e) => { crate::log::note(&format!("the interface: {e}")); Image::picture(1, 1, &[0; 4], RGBA8, false)? } } }; self.tex.insert(u, i); new = true; } } } if new { gpu().wait(); } Ok(())
     }
     /// On the current target, over the finished picture
     pub fn draw(&self, s: &Sheet, w: i32, h: i32) { self.draw_as(s, w, h, unit(w, h, false)); }
     fn draw_as(&self, s: &Sheet, w: i32, h: i32, k: f64) {
-        let Some(pipe) = &self.pipe else { return }; if s.draws.is_empty() { return; } let g = gpu(); g.bind(pipe); let k = k as f32; let number = |u: Option<u64>| u.map_or(Some(NONE), |u| self.tex.get(&u).map(|i| i.tex)); let (_, _, at) = g.put(bytes(&s.corners));
+        self.draw_bound(s, w, h, k, None);
+    }
+    fn draw_bound(&self, s: &Sheet, w: i32, h: i32, k: f64, surface: Option<(u64,u32)>) {
+        let Some(pipe) = &self.pipe else { return }; if s.draws.is_empty() { return; } let g = gpu(); g.bind(pipe); let k = k as f32; let number = |u: Option<u64>| u.map_or(Some(NONE), |u| surface.filter(|p| p.0 == u).map(|p| p.1).or_else(|| self.tex.get(&u).map(|i| i.tex))); let (_, _, at) = g.put(bytes(&s.corners));
         for d in &s.draws { let Some(tex) = number(d.uid) else { continue }; let masks: Vec<f32> = d.masks.iter().filter_map(|m| { let (n, u) = &s.masks[*m]; Some((n, number(*u)?)) }).flat_map(|(n, t)| n.iter().copied().chain([f32::from_bits(t)])).collect(); let m = if masks.is_empty() { at } else { g.put(bytes(&masks)).2 };
             g.push(&Push { at, masks: m, screen: [w as f32, h as f32], k, tex, count: masks.len() as u32 / 11, light: d.light as u32 }); g.draw_from(d.from as u32, d.n as u32); }
     }

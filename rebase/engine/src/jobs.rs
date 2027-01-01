@@ -16,6 +16,9 @@ impl Jobs {
 /// Work that may come a little later while the player drives: on a quarter of the cores, at least one, so that the picture and the driver keep the others
 pub fn aside(job: impl FnOnce() + Send + 'static) { static ALL: std::sync::OnceLock<Jobs> = std::sync::OnceLock::new(); ALL.get_or_init(|| Jobs::new((cores() / 4).max(1))).add(move || { if !ASIDE.replace(true) { behind(); } job() }); }
 /// This thread runs only where a core has nothing more urgent. Without it one core gave the dents whole slices of time: 8 of 3936 pictures over 8 ms in crashes, before none
+/// This thread goes before the others, for what has to move evenly while every core is busy
+#[cfg(windows)] pub fn ahead() { #[link(name = "kernel32")] unsafe extern "system" { fn GetCurrentThread() -> isize; fn SetThreadPriority(thread: isize, level: i32) -> i32; } unsafe { SetThreadPriority(GetCurrentThread(), 2); } }
+#[cfg(not(windows))] pub fn ahead() {}
 #[cfg(windows)] fn behind() { #[link(name = "kernel32")] unsafe extern "system" { fn GetCurrentThread() -> isize; fn SetThreadPriority(thread: isize, level: i32) -> i32; } unsafe { SetThreadPriority(GetCurrentThread(), -2); } }
 #[cfg(not(windows))] fn behind() {}
 thread_local! { static ASIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }

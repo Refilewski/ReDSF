@@ -35,7 +35,7 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.2 or newer; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.7) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.8) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -106,8 +106,8 @@ Traffic, people, night and rain cost more. The small card inside the processor d
 | **Traffic and people** | roads, lanes, models, speeds, walks and jumps aside from the game; how many people walk at each place | how drivers follow, overtake and cross is ours |
 | **Police** | when a chase begins and ends | barricades, helicopter, voices, a price for being caught; finding the way and ramming are ours |
 | **Interface** | speed, badges, boost bar, small map, signs of Shift, with the game's animations | main menu, pause menu, large map |
-| **City life** | 130 film tokens, 10 garages, money for driving well, 76 songs | upgrades in the garages, the challenges behind the tokens |
-| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 80 dares; the game's cutscenes play only in the film editor |
+| **City life** | 130 film tokens, 10 garages, money for driving well, 76 songs | the challenges behind the tokens and in the garages; the garages were read from the files and not measured beside the game |
+| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 63 of 80 dares (17 can be played, run by the game's own scripts); the game's cutscenes play only in the film editor |
 | **Several players** | nothing | split screen, 11 modes online |
 
 After that come things the original never had: very wide screens, your own music, better surfaces for Modern. No dates.

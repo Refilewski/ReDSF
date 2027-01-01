@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         press(h, ESC)
         car = lambda: (title(h).split("|") + [""])[1]
         was, n = car(), len(done())
-        press(h, ESC, *[UP] * 5, ENTER)
+        press(h, ESC, *[UP] * 6, ENTER)
         until(lambda: "Go(Cars)" in done()[n:], 5)
         press(h, DOWN, ENTER)
         until(lambda: any(act.startswith("Go(Make(") for act in done()[n:]), 5)
@@ -123,12 +123,12 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         time.sleep(3)  # Let the descent finish before trying the old driving keys.
         n, was = len(done()), look(); press(h, F2, 0x2E, 0x13, 0x25, 0x26, 0x2F, 0x23, 0x31, 0x58); check("our old keys do nothing", done()[n:] == [] and look() == was, done()[n:])
         n = len(done())
-        for row in MAIN[4:9] + SETTINGS + MAIN[10:12]: menu(h, row); press(h, ESC, ESC, *[ESC] * (row in SETTINGS))
-        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Settings Graphics", "Settings Resolution", "Settings Music", "Settings Controls", "Settings View", "Settings Language", "Mods", "About") for x in (*[f"Go({q})" for q in p.split()], "Close")], done()[n:])
+        for row in MAIN[4:10] + SETTINGS + MAIN[11:13]: menu(h, row); press(h, ESC, ESC, *[ESC] * (row in SETTINGS))
+        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "Dares", "World", "Create", "Settings Graphics", "Settings Resolution", "Settings Music", "Settings Controls", "Settings View", "Settings Language", "Mods", "About") for x in (*[f"Go({q})" for q in p.split()], "Close")], done()[n:])
         n = len(done()); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC)
         time.sleep(5)  # Let the clock run before checking for lighting errors.
         menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); check("time passes, then stands again", done()[n:] == ["Go(World)", "Loud(6, 10)", "Close", "Go(World)", "Loud(6, 0)", "Close"] and p.poll() is None and "light of the hour" not in log(p), done()[n:])
-        press(h, ESC); click(h, 200, 426); click(h, 200, 146); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look())
+        press(h, ESC); click(h, 200, 454); click(h, 200, 146); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look())
         n = len(done()); press(h, ESC, ESC, ESC)
         until(lambda: "Close" in done()[n:], 5)
         print("      " + title(h))
@@ -151,9 +151,9 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
     if nr.is_dir(): env["DSF_NR_DIR"] = str(nr)
     p = subprocess.Popen([exe], env=env, cwd=tmp)
     try:
-        want = r"DLSS 5 [\d.]+ ms" if nr.is_dir() else "fps"; h = drawn(p, want)
+        want = r"DLSS 5 [\d.]+ ms" if nr.is_dir() else "fps"; h = drawn(p, "fps"); h and press(h, ENTER); h = drawn(p, want)
         check("the best settings draw", h and re.search(want, title(h)), h and title(h)); seen = set()
-        press(h, ENTER); end = time.monotonic() + 6
+        end = time.monotonic() + 6
         # Observe the best settings for the full interval, even after six distinct titles.
         while time.monotonic() < end and p.poll() is None: seen.add(title(h)); time.sleep(.25)
         text = log(p); check("and go on drawing", p.poll() is None and len(seen) > 5 and "PANIC" not in text and "HANG" not in text, f"{len(seen)} titles; {text[-900:]}"); print("      " + title(h))
@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         check("changing the quality again and again while it draws", p.poll() is None and "CRASH" not in log(p), log(p)[-900:])
         # the other look of the menu, while the city keeps its own. The switch is the last row of the settings. Then the first page of the game, Settings, Graphics as its list, the button Back and the switch again
         n = len(done()); chosen = Path(tmp) / "menu.txt"; none = not chosen.exists(); press(h, ESC, UP, RIGHT); until(lambda: read(chosen) == "original", 5); time.sleep(1); was = (read(chosen), look()); press(h, ESC); time.sleep(.5)
-        press(h, DOWN, DOWN, DOWN, ENTER, ENTER); time.sleep(.5); click(h, 484, 589); time.sleep(.3); press(h, *[DOWN] * 6, LEFT); until(lambda: read(chosen) == "modern", 5)
+        press(h, DOWN, DOWN, DOWN, ENTER, ENTER); time.sleep(.5); click(h, 484, 589); time.sleep(.3); press(h, *[DOWN] * 7, LEFT); until(lambda: read(chosen) == "modern", 5)
         check("the menu of the game and back, the look of the city stays", none and was == ("original", "modern2") and read(chosen) == "modern" and look() == "modern2" and done()[n:] == ["Ui(1)", "Go(Settings)", "Go(Graphics)", "Ui(0)"], (none, was, read(chosen), done()[n:]))
     finally:
         if p.poll() is None: p.kill(); p.wait()
