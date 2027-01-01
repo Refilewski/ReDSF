@@ -110,7 +110,7 @@ One post in `#driver-ui` for each row, and one pinned post with the whole table.
 
 **welcome**
 
-> **ReDSF** is a fan-made engine for the PC version of Driver: San Francisco (2011). It reads the files of your own copy and lets you drive around the whole city. There are no missions yet. Most of the code is written by an AI (Claude) that I direct.
+> **ReDSF** is a fan-made engine for the PC version of Driver: San Francisco (2011). It reads the files of your own copy and lets you drive around the whole city. There is no story yet, but the game's 80 small dares can be played. Most of the code is written by an AI (Claude) that I direct.
 >
 > Download: https://github.com/Refilewski/ReDSF/releases/latest
 >

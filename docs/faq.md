@@ -1,6 +1,6 @@
 # Questions people ask about ReDSF
 
-From the questions under the user's post on Reddit and the user's own answers there (2026-12-28), brought up to date for 0.1.3. No names of the people who asked. The bot puts each question into `#faq` on Discord as one message and corrects it when this file changes (`tools/redsf_bot.py`).
+From the questions under the user's post on Reddit and the user's own answers there (2026-12-28), brought up to date for 0.1.9. No names of the people who asked. The bot puts each question into `#faq` on Discord as one message and corrects it when this file changes (`tools/redsf_bot.py`).
 
 ### Do I need the original game?
 
@@ -12,7 +12,7 @@ It changes nothing. ReDSF is a program of its own that only reads the game's fol
 
 ### Is there a story mode? Will there be one?
 
-There are no missions and no story yet. It is the hard part: the original script of the first mission already runs to its end, but separately and without graphics, and a whole game of cutscenes and mission logic comes after that. Realistically that is years of work, so I do not promise it.
+There are no missions and no story yet. Since 0.1.9 all 80 small dares of the game can be played, run by its own scripts. The story is the hard part: the original script of the first mission already runs to its end, but separately and without graphics, and a whole game of cutscenes and mission logic comes after that. Realistically that is years of work, so I do not promise it.
 
 ### Was this made with AI?
 
@@ -24,7 +24,7 @@ A newer graphics card than the original: Vulkan 1.2 or newer with an up-to-date 
 
 ### Does it run on NVIDIA or Intel cards?
 
-Yes, on the ones it was tried on: 0.1.3 ran on a GeForce RTX 4080 (Modern with ray tracing, 2560x1440, 90 fps) and on an Intel HD Graphics 630 (Original at the lowest quality, 1920x1080, 25 fps). An RTX 5070 stopped at the start with 0.1.2 r1; whether 0.1.3 repaired it is not known yet. If you try it, please say how it went in the forum does-it-run, also when everything works.
+Yes, on the ones it was tried on: 0.1.3 ran on a GeForce RTX 4080 (Modern with ray tracing, 2560x1440, 90 fps) and on an Intel HD Graphics 630 (Original at the lowest quality, 1920x1080, 25 fps). An RTX 5070 stopped at the start with 0.1.2 r1; whether 0.1.3 repaired it is not known yet. 0.1.8 ran on an RTX 3050 laptop under Linux at more than 50 fps (Modern, High, 1920x1080), but the card stopped once after a picture in the photo mode. On an RTX 5060 Ti and 5080 Modern was a white screen; 0.1.8 may have repaired it, nobody has confirmed that yet. If you see it, set Colour grade to Natural: that helped on the 5080. If you try it, please say how it went in the forum does-it-run, also when everything works.
 
 ### Do I need a processor with AVX2?
 
@@ -32,7 +32,7 @@ No, any 64-bit processor should start it. It was not tried on an old one, so how
 
 ### Does it work on Linux?
 
-There is a Linux version since 0.1.2, for x64 and ARM64. 0.1.3 runs on a laptop with an Intel HD Graphics 630: 25 fps in Original at the lowest quality, 1920x1080. In Debian under WSL, where the processor draws, white dots were seen on the road.
+There is a Linux version since 0.1.2; the newest file for ARM64 is in 0.1.6. 0.1.8 ran on a laptop with a GeForce RTX 3050 at more than 50 fps (Modern, High, 1920x1080). The file of 0.1.9 was built but not tested. 0.1.3 runs on a laptop with an Intel HD Graphics 630: 25 fps in Original at the lowest quality, 1920x1080. In Debian under WSL, where the processor draws, white dots were seen on the road.
 
 ### Will there be a macOS version?
 

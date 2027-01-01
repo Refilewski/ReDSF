@@ -138,14 +138,15 @@ def questions():
     for part in re.split(r"(?m)^### ", (ROOT / "docs/faq.md").read_text("utf8").replace("\r", ""))[1:]: ask, _, text = part.partition("\n"); yield FAQ, [], ask.strip(), f"**{ask.strip()}**\n{text.strip()}"
 
 
-TRIED = {"windows-x64.zip": ("Windows x64", "for most people; tried on Radeon cards"), "windows-arm64.zip": ("Windows ARM64", "nobody has driven with it yet"), "linux-x64.tar.gz": ("Linux x64", "never tried on a real graphics card"), "linux-arm64.tar.gz": ("Linux ARM64", "nobody has driven with it yet")}  # as in README.md, "Start"
+TRIED = {"windows-x64.zip": ("Windows x64", "for most people; tried on Radeon cards"), "windows-arm64.zip": ("Windows ARM64", "nobody has driven with it yet", "0.1.7"), "linux-x64.tar.gz": ("Linux x64", "0.1.8 ran on an RTX 3050 laptop, 0.1.9 was not tested"), "linux-arm64.tar.gz": ("Linux ARM64", "nobody has driven with it yet", "0.1.6")}  # as in README.md, "Start"; last: the release with the newest file, when the latest one has none
 
 
 def download(release):
     """#download, one message that follows the latest release on GitHub"""
     files = []
-    for end, (system, tried) in TRIED.items():
+    for end, (system, tried, *older) in TRIED.items():
         if a := next((a for a in release["assets"] if a["name"].endswith(end)), None): files.append(f"- **[{system}]({a['browser_download_url']})** ({a['size'] / 1e6:.0f} MB): {tried}")
+        elif older: files.append(f"- {system}: no new file, the last one is in [{older[0]}](<https://github.com/Refilewski/ReDSF/releases/tag/v{older[0]}>); {tried}")
     if len(files) != len(TRIED): sys.exit("The latest release has not all the files that TRIED names")
     yield GET, [], "Download", f"# {release['name']}\n" + "\n".join(files) + f"""
 
@@ -154,7 +155,7 @@ def download(release):
 2. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu, which also lists all keys.
 
-It needs a graphics card with Vulkan 1.3 and a new driver; the Modern look also needs ray tracing. The program is not signed, so Windows may warn about it.
+It needs a graphics card with Vulkan 1.2 or newer and a new driver; the Modern look also needs ray tracing. The program is not signed, so Windows may warn about it.
 
 What is new and what does not work: <{release['html_url']}>
 Take it only from GitHub: <https://github.com/Refilewski/ReDSF/releases>"""
