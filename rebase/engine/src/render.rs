@@ -238,6 +238,15 @@ impl Storm {
 fn field(eye: V3) -> usize { let at = |x: f64| ((x.clamp(-4500., 4500.) * 38. / 9000. + 19.) * 0.5) as usize; at(eye[2]) * 20 + at(eye[0]) }
 /// The sky of sky.rs as a picture for the shaders
 fn hour_picture(a: &sky::Air) -> Result<Image, String> { let t = Image::still(sky::W as u32, sky::H as u32, 1, 1, HALF)?; let px: Vec<u16> = a.px.iter().flat_map(|c| [c[0], c[1], c[2], 1.]).map(to_half).collect(); t.send(bytes(&px), &[0], [0, 0, sky::W as u32, sky::H as u32, 1]); Ok(t) }
+/// Translates what `Screen::new` and the clouds need for this card, on several threads and without drawing anything. At the very first start that takes seconds; afterwards the card's driver has it ready. What is missing here is only slower. Nothing here is kept but the driver's own memory of it
+pub fn warm() {
+    let mut all: Vec<(&[u8], Vec<u32>)> = vec![]; let mut add = |code: &'static [u8], specs: &[&[u32]]| all.extend(specs.iter().map(|s| (code, s.to_vec()))); let g = gpu();
+    if g.ray { add(spv!("light.comp.trace"), &[&[]]); add(spv!("light.comp.near"), &[&[]]); add(spv!("shade.comp"), &[&[0], &[1]]); add(spv!("bounce.comp"), &[&[]]); add(spv!("shaft.comp"), &[&[]]); add(spv!("still.comp.tiled"), &[&[]]); add(spv!("calm.comp"), &[&[0, 0, 0], &[1, 0, 0], &[0, 1, 0], &[1, 1, 0], &[0, 2, 0], &[1, 2, 0], &[0, 0, 1], &[1, 0, 1]]); }
+    add(spv!("light.comp"), &[&[]]); add(spv!("light.comp.day"), &[&[]]); add(spv!("light.comp.map"), &[&[]]); add(spv!("light.comp.map.day"), &[&[]]); add(spv!("still.comp"), &[&[]]); add(spv!("between.comp"), &[&[]]); add(spv!("between.comp.mend"), &[&[]]); add(spv!("send.comp"), &[&[]]); add(spv!("fsr.comp"), &[&[]]); add(spv!("cloudnoise.comp"), &[&[]]); add(spv!("clouds.comp"), &[&[0, 0], &[0, 1], &[1]]);
+    add(spv!("post.comp"), &[&[0], &[1], &[2], &[3], &[4], &[5], &[6], &[7]]); add(spv!("tone.comp"), &[&[0], &[1], &[2]]); add(spv!("lens.comp"), &[&[0], &[1], &[2]]); add(spv!("flow.comp"), &[&[0], &[1], &[2], &[3]]); add(spv!("scatter.comp"), &[&[0], &[1]]); add(spv!("regen.comp"), &[&[0], &[1]]);
+    let next = std::sync::atomic::AtomicUsize::new(0); let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
+    std::thread::scope(|s| for _ in 0..n { s.spawn(|| while let Some((code, spec)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = g.compute(code, spec); }); });
+}
 impl Screen {
     /// The light of a moment that was worked out elsewhere (clock.rs)
     pub fn sunrise(&mut self, x: f64, a: sky::Air, lamps: f64) -> Result<(), String> { let t = hour_picture(&a)?; self.sunned = Some((x, a, t, lamps as f32)); self.sun = Some(x); Ok(()) }

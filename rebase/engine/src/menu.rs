@@ -1,15 +1,15 @@
 //! The menu inside the game: style and quality of the picture, cars, places, the free camera. Drawn like the instruments, over the finished picture, with the game's lettering.
 //! Rows are made anew from the state of the game whenever they are needed, so nothing here can disagree with it.
-use dsf::{progress::money, controls::{self, Action, GROUPS}, data, gpu::*, hud::{flat, premultiplied, put, Push}, lang::{self, say}, media::{self, Font, Glyph, Media, MOODS}, render::{self, Style}, sky, telemetry::{self, Level}, update::{self, Can, Do as Renew, Step}, system, win::{self, key, Desk, Event, Show, Way, Window}}; use crate::{crew::{self, Part}, icons, logo::Logo, photo, studio::{self, Do}, Game}; use dsf::{cast, film};
+use dsf::{progress::money, controls::{self, Action, GROUPS}, data, gpu::*, hud::{flat, premultiplied, put, Push}, lang::{self, say}, media::{self, Font, Glyph, Media, MOODS}, scenes::{atlas::Press, title::{Door, Loading, Title}, Around, Hit, Line, List}, render::{self, Style}, sky, telemetry::{self, Level}, update::{self, Can, Do as Renew, Step}, system, win::{self, key, Desk, Event, Show, Way, Window}}; use crate::{crew::{self, Part}, icons, logo::Logo, photo, studio::{self, Do}, Game}; use dsf::{cast, film};
 
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Page { Start, Main, Create, Graphics, More, Resolution, Sizes, World, Cars, Make(usize), Garages, Shop, Mods, Beyond, Places, View, Controls, Keys, Buttons, Wheel, About, Language, Music, Film, Shot, Reel, New, Cast, Scenes, Photo, Tell, Update, Setup }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Page { Start, Main, Settings, /* what stands in the main menu of the game besides the settings */ Extras, /* the city's pages, for the first page of the game, which has no room for them */ City, Info, PauseMap, Quit, Create, Graphics, More, Resolution, Sizes, World, Cars, Make(usize), Garages, Shop, Mods, Beyond, Places, View, Controls, Keys, Buttons, Wheel, About, Language, Music, Film, Shot, Reel, New, Cast, Scenes, Photo, Tell, Update, Setup }
 impl Page {
     /// For --menu and --remote; a number is a make
-    pub fn named(n: &str) -> Option<Page> { Some(match n { "start" => Page::Start, "main" | "fly" => Page::Main, "create" => Page::Create, "graphics" => Page::Graphics, "more" => Page::More, "resolution" => Page::Resolution, "sizes" => Page::Sizes, "world" => Page::World, "cars" => Page::Cars, "garages" => Page::Garages, "shop" => Page::Shop, "mods" => Page::Mods, "beyond" => Page::Beyond, "places" => Page::Places, "view" => Page::View, "controls" => Page::Controls, "keys" => Page::Keys, "buttons" => Page::Buttons, "wheel" => Page::Wheel, "about" => Page::About, "music" => Page::Music, "language" => Page::Language, "film" => Page::Film, "shot" => Page::Shot, "reel" => Page::Reel, "new" => Page::New, "cast" => Page::Cast, "scenes" => Page::Scenes, "photo" => Page::Photo, "tell" => Page::Tell, "update" => Page::Update, "setup" => Page::Setup, n => Page::Make(n.parse().ok()?) }) }
-    fn title(self, g: &Game) -> String { match self { Page::Start | Page::Main => "ReDSF", Page::Create => "Photo and film", Page::Graphics => "Graphics", Page::More => "Advanced", Page::Resolution => "Resolution and window", Page::Sizes => "Resolution", Page::World if g.studio.is_some() => "Time and weather", Page::World => "Weather and traffic", Page::Cars => "Cars", Page::Make(i) => return makes(g).get(i).map_or(String::new(), |m| m.0.into()), Page::Garages => "Garages", Page::Shop => "Cars for sale", Page::Mods => "Mods", Page::Beyond => "Beyond the original", Page::Places => "Places", Page::View => "View and instruments", Page::Controls => "Controls", Page::Keys => "Keys", Page::Buttons => "Buttons of the pad", Page::Wheel => "Steering wheel", Page::About => "About", Page::Music => "Sound and music", Page::Language => "Language of the texts", Page::Film => "Film", Page::Shot => "This shot", Page::Reel => "Format and sound", Page::New => "New film", Page::Cast => "Cars and people", Page::Scenes => "Cutscenes of the game", Page::Photo => "Photo mode", Page::Tell => "Help ReDSF", Page::Update => "New version", Page::Setup => "First settings" }.into() }
+    pub fn named(n: &str) -> Option<Page> { Some(match n { "start" => Page::Start, "main" | "fly" => Page::Main, "settings" => Page::Settings, "city" => Page::City, "map" => Page::PauseMap, "extras" => Page::Extras, "info" => Page::Info, "create" => Page::Create, "graphics" => Page::Graphics, "more" => Page::More, "resolution" => Page::Resolution, "sizes" => Page::Sizes, "world" => Page::World, "cars" => Page::Cars, "garages" => Page::Garages, "shop" => Page::Shop, "mods" => Page::Mods, "beyond" => Page::Beyond, "places" => Page::Places, "view" => Page::View, "controls" => Page::Controls, "keys" => Page::Keys, "buttons" => Page::Buttons, "wheel" => Page::Wheel, "about" => Page::About, "music" => Page::Music, "language" => Page::Language, "film" => Page::Film, "shot" => Page::Shot, "reel" => Page::Reel, "new" => Page::New, "cast" => Page::Cast, "scenes" => Page::Scenes, "photo" => Page::Photo, "tell" => Page::Tell, "update" => Page::Update, "setup" => Page::Setup, n => Page::Make(n.parse().ok()?) }) }
+    fn title(self, g: &Game) -> String { match self { Page::Start | Page::Main => "ReDSF", Page::Settings => "Settings", Page::Extras => "Extras", Page::City => "Car and city", Page::Info => "Information", Page::PauseMap => "Map", Page::Quit => "Quit to main menu", Page::Create => "Photo and film", Page::Graphics => "Graphics", Page::More => "Advanced", Page::Resolution => "Resolution and window", Page::Sizes => "Resolution", Page::World if g.studio.is_some() => "Time and weather", Page::World => "Weather and traffic", Page::Cars => "Cars", Page::Make(i) => return makes(g).get(i).map_or(String::new(), |m| m.0.into()), Page::Garages => "Garages", Page::Shop => "Cars for sale", Page::Mods => "Mods", Page::Beyond => "Beyond the original", Page::Places => "Places", Page::View => "View and instruments", Page::Controls => "Controls", Page::Keys => "Keys", Page::Buttons => "Buttons of the pad", Page::Wheel => "Steering wheel", Page::About => "About", Page::Music => "Sound and music", Page::Language => "Language of the texts", Page::Film => "Film", Page::Shot => "This shot", Page::Reel => "Format and sound", Page::New => "New film", Page::Cast => "Cars and people", Page::Scenes => "Cutscenes of the game", Page::Photo => "Photo mode", Page::Tell => "Help ReDSF", Page::Update => "New version", Page::Setup => "First settings" }.into() }
 }
 /// What a row does. Carried out by Game::act and the main loop
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Act { None, Close, Exit, Full, Twin, Vr, Centre, Go(Page), Look(usize), Level(usize), Custom, /* the first settings: what suits the card, and that they are done */ Advised, Settled, Set(Style), Wish(Show), Apply, Reset, Best, Keep, Car(usize), Depot(usize), Offer(usize), Mod(usize), Mods, /* `beyond::ALL` */ Beyond(usize), Paint(i32), Body(i32), Place(usize), Flip, Start, Blink(i8), Record, Folder, Safe, Detail, Discord, Language(usize), Tell(Level), Renew(Renew), Fly, Shift, Camera, Mph, Gears, Gear(i32), Depth, Force(usize), /* the speed of the mouse, 1-100 % */ Mouse(usize), Teach, Untaught, /* a new key for an action: asked for, pressed, not wanted; all as they came */ Key(Action), Keyed(u16), Unkeyed, Keys, Effects, Map, Bare, Loud(usize, usize), Song(usize), Skip(i32), Pause, Mixed, Film(Do), Photo(photo::Do) }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Act { None, /* a key of the game's map */ Chart(Press), Close, Exit, Full, Twin, Vr, Centre, Go(Page), Look(usize), Level(usize), Custom, /* the first settings: what suits the card, and that they are done */ Advised, Settled, Set(Style), Wish(Show), Apply, Reset, Best, Keep, Car(usize), Depot(usize), Offer(usize), Mod(usize), Mods, /* `beyond::ALL` */ Beyond(usize), Paint(i32), Body(i32), Place(usize), Flip, Start, Blink(i8), Record, Folder, Safe, Detail, Discord, Language(usize), Tell(Level), Renew(Renew), Fly, Shift, Camera, Mph, Gears, Gear(i32), Depth, Force(usize), /* the speed of the mouse, 1-100 % */ Mouse(usize), Teach, Untaught, /* a new key for an action: asked for, pressed, not wanted; all as they came */ Key(Action), Keyed(u16), Unkeyed, Keys, Effects, Map, Bare, /* the menu itself: 0 ReDSF's own, 1 as in the game */ Ui(usize), Loud(usize, usize), Song(usize), Skip(i32), Pause, Mixed, Film(Do), Photo(photo::Do) }
 /// A row with a picture is a tile: the badge of a make, or a car by its number in the list
 #[derive(Clone, Copy)] enum Pic { Badge(Option<Glyph>), Car(usize) }
 /// side: what left and right do; fill: how far a slider is; head: only a title, without words a gap
@@ -25,6 +25,13 @@ fn switch(text: &str, on: bool, act: Act) -> Row { Row { on: Some(on), side: Som
 fn choice(text: &str, value: &str, i: usize, n: usize, act: impl Fn(usize) -> Act) -> Row { let n = n.max(1); Row { side: Some([act((i + n - 1) % n), act((i + 1) % n)]), ..row(text, value, act((i + 1) % n)) } }
 /// The same with an end on both sides
 fn slider(text: &str, value: &str, i: usize, n: usize, act: impl Fn(usize) -> Act) -> Row { Row { fill: Some(i as f64 / (n - 1) as f64), all: (0..n).map(&act).collect(), side: Some([act(i.saturating_sub(1)), act((i + 1).min(n - 1))]), ..row(text, value, act((i + 1).min(n - 1))) } }
+
+/// The rows in the player's language; songs and languages keep their names
+fn spoken(mut rows: Vec<Row>) -> Vec<Row> { for r in rows.iter_mut().filter(|r| !matches!(r.enter, Act::Song(_) | Act::Language(_))) { (r.text, r.value) = (say(&r.text), say(&r.value)); } for r in &mut rows { r.tip = say(&r.tip); if matches!(r.enter, Act::Language(_)) { r.value = say(&r.value); } } rows }
+/// The same row for the list of the game
+fn line(r: &Row) -> Line { Line { name: r.text.clone(), value: r.value.clone(), head: r.head, info: r.info, dim: r.dim, sides: r.side.is_some(), on: r.on } }
+/// Which menu: it has nothing to do with the look of the city
+fn face(g: &Game) -> Row { let i = g.menu.original as usize; choice("Menu", ["Modern", "Original"][i], i, 2, Act::Ui).tip("Modern: made for ReDSF. Original: as in the game. The city stays as it is") }
 
 /// The size that belongs to a way to stand on the screen
 fn measure(s: Show, d: &Desk) -> String { match (s.way, s.size) { (_, Some((w, h))) => format!("{w} x {h}"), (Way::Window, None) => "Maximised".into(), _ => format!("{} x {}", d.size.0, d.size.1) } }
@@ -52,11 +59,26 @@ fn larger(s: Style) -> Row {
 /// Day and night in the styles that know nothing between
 fn daylight(s: Style) -> Row { choice("Time of day", if s.night() { "Night" } else { "Day" }, s.night() as usize, 2, |i| { let mut s = s; s.hour = i * sky::NIGHT; Act::Set(s) }) }
 /// The first screen and the menu while driving have the same pages in the same order: what to drive and where, then the settings
-fn doors(g: &Game) -> Vec<Row> {
+/// Where to drive and in what
+fn city(g: &Game) -> Vec<Row> {
     let s = g.looks.style(); let hour = if s.rich { sky::HOURS[s.hour].1 } else if s.night() { "Night" } else { "Day" };
-    vec![gap(), row("Cars", &g.name(), Act::Go(Page::Cars)).tip(&format!("{} cars, their paint and body", g.cars.len())), row("Garages", &format!("{}, tokens {} / {}", money(g.goals.got.money), g.goals.got.tokens.len(), g.media.tokens.len()), Act::Go(Page::Garages)).tip("Your money, garages, bought cars and film tokens"), row("Places", "", Act::Go(Page::Places)).tip("Other parts of the city"), row("Weather and traffic", &format!("{hour}, {}", SORTS[s.sort()].to_lowercase()), Act::Go(Page::World)).tip("Time of day, rain, snow, fog, cars and people"), gap(),
-        row("Graphics", &format!("{}, {}", render::LOOKS[g.looks.now].1, g.looks.level().map_or("Custom", |q| render::QUALITY[q])), Act::Go(Page::Graphics)).tip("How the city looks and how fast it runs"), row("Sound and music", &playing(g), Act::Go(Page::Music)).tip("How loud, and the songs of the game"), row("Controls", g.pad.as_ref().map_or("Keyboard", |p| &p.0), Act::Go(Page::Controls)).tip("Keys, pad, steering wheel, gears"), row("View and instruments", "", Act::Go(Page::View)).tip("Camera, speed, map, the bar of the boost, VR"), row("Language", lang::ALL[lang::now()].1, Act::Go(Page::Language)).tip("The texts of the menu and of the game"),
-        row("Mods", &match dsf::mods::on().len() { 0 => "None".into(), n => format!("{n} on") }, Act::Go(Page::Mods)).tip("Textures, driving and places made by others"), row("About", "", Act::Go(Page::About)).tip("The car, the city and this computer"), row("Exit", "", Act::Exit)]
+    vec![row("Cars", &g.name(), Act::Go(Page::Cars)).tip(&format!("{} cars, their paint and body", g.cars.len())), row("Garages", &format!("{}, tokens {} / {}", money(g.goals.got.money), g.goals.got.tokens.len(), g.media.tokens.len()), Act::Go(Page::Garages)).tip("Your money, garages, bought cars, film tokens and the boost"), row("Places", "", Act::Go(Page::Places)).tip("Other parts of the city"), row("Weather and traffic", &format!("{hour}, {}", SORTS[s.sort()].to_lowercase()), Act::Go(Page::World)).tip("Time of day, rain, snow, fog, cars and people")]
+}
+/// What can be done with the car now
+fn now(g: &Game) -> Vec<Row> {
+    let mut r = vec![]; if g.above.is_some() { r.push(row("Back to your car", &g.controls.name(Action::Home), Act::Flip).tip("Down from Shift, into the car you came from")); } else { r.extend([row("Shift", &g.controls.name(Action::Shift), Act::Shift).tip("Up over the city, and down into another car"), row("Repair the car", "", Act::Flip).tip("Back on its wheels and without dents")]); }
+    r.push(row("Back to start", g.places.get(g.place).map_or("", |p| &p.name), Act::Start).tip("Puts the car back where this drive began")); r
+}
+fn others() -> Vec<Row> { vec![row("Mods", &match dsf::mods::on().len() { 0 => "None".into(), n => format!("{n} on") }, Act::Go(Page::Mods)).tip("Textures, driving and places made by others"), row("About", "", Act::Go(Page::About)).tip("The car, the city and this computer")] }
+/// Everything that can be set, one row for a kind
+fn settings(g: &Game) -> Vec<Row> {
+    vec![row("Graphics", &format!("{}, {}", render::LOOKS[g.looks.now].1, g.looks.level().map_or("Custom", |q| render::QUALITY[q])), Act::Go(Page::Graphics)).tip("How the city looks and how fast it runs"),
+        row("Resolution and window", &shown(g.shown, &g.desk, g.screen.desk()), Act::Go(Page::Resolution)).tip("Fullscreen, borderless or windowed, V-Sync, HDR"),
+        row("Sound and music", &playing(g), Act::Go(Page::Music)).tip("How loud, and the songs of the game"), row("Controls", g.pad.as_ref().map_or("Keyboard", |p| &p.0), Act::Go(Page::Controls)).tip("Keys, pad, steering wheel, gears"),
+        row("View and instruments", "", Act::Go(Page::View)).tip("Camera, speed, map, VR"), row("Language", lang::ALL[lang::now()].1, Act::Go(Page::Language)).tip("The texts of the menu and of the game"), face(g)]
+}
+fn doors(g: &Game) -> Vec<Row> {
+    let mut r = vec![gap()]; r.extend(city(g)); r.extend([gap(), row("Settings", "", Act::Go(Page::Settings)).tip("Graphics, sound, keys, camera, language, the menu itself")]); r.extend(others()); r.push(row("Exit", "", Act::Exit)); r
 }
 /// The keys or buttons, a part of the list after the other; more: what no action stands for
 fn keys(all: Vec<(Action, &'static str, String)>, more: &[(&str, &str, &str)], one: impl Fn(Action, &str, &str) -> Row) -> Vec<Row> { GROUPS.iter().flat_map(|part| std::iter::once(head(part)).chain(all.iter().filter(|a| a.0.group() == *part).map(|a| one(a.0, a.1, &a.2))).chain(more.iter().filter(|m| m.0 == *part).map(|m| info(m.1, m.2))).collect::<Vec<_>>()).collect() }
@@ -65,11 +87,28 @@ const START: usize = 8; // gaps above the first screen's own rows, for the name
 const FIRST: f64 = 132.; const STEP: f64 = 28.; const TALL: f64 = 504.; const WIDE: f64 = 468.; const LEFT: f64 = 40.; // in units of a screen 720 high
 /// Rows end at END, values at VEND, whatever the leaning edge of the panel does; from VALUE on a click changes a value; BAR: the line of a slider, from where, how long
 const END: f64 = 456.; const VEND: f64 = END - 18.; const VALUE: f64 = 262.; const BAR: (f64, f64) = (VALUE + 16., VEND - VALUE - 16.);
-pub struct Menu { pub open: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, /* the user's own badges for this window: how many times the game's size, and the thread that still reads them */ large: (usize, Option<std::thread::JoinHandle<Result<dsf::png::Image, String>>>), icons: Option<Image>, /* the thread that reads them: width, height, pixels */ reading: Option<std::thread::JoinHandle<Result<(usize, usize, Vec<u8>), String>>>, /* the name in its two sizes: on the first screen, at the top of the menu */ logos: [Option<Logo>; 2], asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
+pub struct Menu { pub open: bool, /* the map is the game's own, with its keys */ pub chart: bool, pause: Option<Box<dsf::scenes::Pause>>, /* the game's main menu, and whether the first page is drawn with it now */ title: Option<Box<Title>>, main: Option<bool>, classic: bool, /* the player's choice: the menu as in the game, whatever the picture looks like */ pub original: bool, /* the one the first page was opened with */ root: Option<bool>, /* every page but the first one in the look of the game */ list: Option<Box<List>>, /* the game's files could not be read: ReDSF's own menu */ broken: bool, page: Page, at: usize, before: Vec<(Page, usize)>, sheet: Image, white: Image, badges: Image, /* the user's own badges for this window: how many times the game's size, and the thread that still reads them */ large: (usize, Option<std::thread::JoinHandle<Result<dsf::png::Image, String>>>), icons: Option<Image>, /* the thread that reads them: width, height, pixels */ reading: Option<std::thread::JoinHandle<Result<(usize, usize, Vec<u8>), String>>>, /* the name in its two sizes: on the first screen, at the top of the menu */ logos: [Option<Logo>; 2], asked: bool, last: (Page, usize), /* how far the list is scrolled; None: a page just opened */ top: Option<f64>, mouse: (i32, i32) }
 impl Menu {
-    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, large: (0, None), white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, reading: None, logos: [None, None], asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
+    pub fn new(m: &Media) -> Result<Menu, String> { let sheet = |s: &dsf::png::Image| Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true); Ok(Menu { open: false, chart: false, pause: None, title: None, main: None, classic: false, original: false, root: None, list: None, broken: false, page: Page::Main, at: 0, before: vec![], sheet: sheet(&m.letters.sheet)?, badges: sheet(&m.plates)?, large: (0, None), white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, icons: None, reading: None, logos: [None, None], asked: false, last: (Page::Start, 0), top: None, mouse: (-1, -1) }) }
     /// Draws the name anew for another size of the window. Before `draw`, outside of drawing
-    pub fn ready(&mut self, size: (i32, i32)) -> Result<(), String> { if !self.open { return Ok(()); } let i = match self.page { Page::Start => 0, Page::Main => 1, _ => return Ok(()) }; let tall = NAME[i] * unit(size); if self.logos[i].as_ref().is_none_or(|l| !l.suits(tall)) { self.logos[i] = Some(Logo::new(tall)?); } Ok(()) }
+    pub fn ready(&mut self, size: (i32, i32), plan: Option<(Around, Vec<Line>)>, dt: f64, money: u32) -> Result<(), String> {
+        if !self.open { return Ok(()); }
+        if let (Some((around, lines)), true) = (plan, self.listed()) {
+            let point = self.page_cursor().then(|| { let k = unit(size).max(f64::EPSILON); [self.mouse.0 as f64 / k, self.mouse.1 as f64 / k] });
+            if let Some(l) = &mut self.list { return l.ready(dt, &around, &lines, self.at, size, point); }
+        }
+        if self.titled() {
+            let point = self.page_cursor().then(|| { let k = unit(size).max(f64::EPSILON); [self.mouse.0 as f64 / k, self.mouse.1 as f64 / k] });
+            if let Some(t) = &mut self.title { return t.ready(dt, self.at, &say("Settings").to_uppercase(), point); }
+        }
+        if self.original_page() {
+            let point = self.page_cursor().then(|| {
+                let k = unit(size).max(f64::EPSILON);
+                [self.mouse.0 as f64 / k, self.mouse.1 as f64 / k]
+            });
+            if let Some(p) = &mut self.pause { return p.ready(dt, self.at, money, point); }
+        }
+        let i = match self.page { Page::Start => 0, Page::Main => 1, _ => return Ok(()) }; let tall = NAME[i] * unit(size); if self.logos[i].as_ref().is_none_or(|l| !l.suits(tall)) { self.logos[i] = Some(Logo::new(tall)?); } Ok(()) }
     /// A sharper sheet of the makers' badges, when the user has one: `badges.png` among the program's own files, the game's sheet (1024 x 500) made larger, everything at its old place.
     /// It is brought to the size this window needs, on a thread of its own; until then, and without the file, the game's stand there. Before `draw`; wait: at once, for a picture
     pub fn badges(&mut self, m: &Media, size: (i32, i32), wait: bool) -> Result<(), String> {
@@ -92,16 +131,103 @@ impl Menu {
     }
     fn take(&mut self) { if !self.asked && !cfg!(target_os = "android") { self.asked = true; if let Some(Err(e)) = std::env::current_exe().ok().map(|exe| std::process::Command::new(exe).arg("--icons").spawn()) { dsf::log::note(&format!("the pictures of the cars: {e}")); } } }
     /// The first screen of the program, with the city behind it
-    pub fn begin(&mut self) { (self.open, self.page, self.at, self.top) = (true, Page::Start, 0, None); self.before.clear(); self.go(Page::Start, &[]); self.before.clear(); self.at = START; }
+    pub fn begin(&mut self) { self.classic = false; (self.open, self.page, self.at, self.top) = (true, Page::Start, 0, None); self.before.clear(); self.go(Page::Start, &[]); self.before.clear(); self.at = START; self.anew(); }
+    /// The first screen begins again: the main menu of the game comes in
+    pub fn anew(&mut self) { self.main = None; if self.titled() { self.at = 0; } }
+    /// Is this the main menu of the game
+    pub fn titled(&self) -> bool { self.open && self.original && self.page == Page::Start && self.title.is_some() }
     /// Is the program still at its first screen: then the camera looks at the city, except while a car is being chosen
     pub fn starting(&self) -> bool { self.first() && !self.cars() }
     /// The first screen or a page opened from it, also the one with the cars: nobody has driven yet, and the game's song for the menu plays
     pub fn first(&self) -> bool { self.open && (self.page == Page::Start || self.before.first().is_some_and(|b| b.0 == Page::Start)) }
-    pub fn show(&mut self, page: Page) { (self.open, self.page, self.at, self.top) = (true, Page::Main, 0, None); self.before.clear(); if matches!(page, Page::Film | Page::Photo) { self.page = page; } else if page != Page::Main { self.go(page, &[]); } }
-    pub fn go(&mut self, page: Page, rows: &[Row]) { self.before.push((self.page, self.at)); self.page = page; self.top = None; let first = |f: &dyn Fn(&Row) -> bool| rows.iter().position(f); self.at = first(&|r| page == Page::Sizes && r.value == "Chosen").or_else(|| first(&|r| matches!(page, Page::Sizes | Page::Language) && r.value == "In use")).or_else(|| first(&|r| r.pic.is_some() && !r.value.is_empty())).or_else(|| first(&|r| r.pic.is_some())).or_else(|| first(&|r| !r.still())).unwrap_or(0); } // among tiles: the car that is being driven
+    /// Once a picture, before `plan`: reads the game's menu when it is wanted for the first time, and changes the first page when the player has chosen the other look
+    pub fn prepare(&mut self) {
+        if !self.open { return; }
+        if self.original && self.list.is_none() && !self.broken {
+            match data::need_game().and_then(|game| List::read(&game)) {
+                Ok(l) => self.list = Some(Box::new(l)),
+                Err(e) => { dsf::log::note(&e); self.broken = true; }
+            }
+            match data::need_game().and_then(|game| { let mut t = Title::read(&game)?; t.speak(&dsf::media::strings(&game, dsf::lang::now())?); Ok(t) }) { Ok(t) => self.title = Some(Box::new(t)), Err(e) => dsf::log::note(&e) }
+        }
+        if self.page == Page::Main && self.root != Some(self.original) { self.choose_root(); }
+        if self.page == Page::Start && self.main != Some(self.titled()) { let now = self.titled(); self.main = Some(now); self.at = if now { 0 } else { START }; self.last = (self.page, self.at); if let Some(t) = &mut self.title { t.open(); } }
+    }
+    /// Is this page drawn as a list of the game
+    fn listed(&self) -> bool { self.original && self.list.is_some() && !self.original_page() && !self.titled() && self.page != Page::PauseMap }
+    /// What the list of the game has to show now, in the player's language
+    pub fn plan(&self, g: &Game) -> Option<(Around, Vec<Line>)> {
+        if !self.open || !self.listed() { return None; }
+        let rows = spoken(self.rows(g));
+        // where the choice is about the picture, the city behind it has to be seen
+        let seen = matches!(self.page, Page::Start | Page::Graphics | Page::More | Page::Setup | Page::World | Page::Cars | Page::Make(_) | Page::Film | Page::Shot | Page::Reel | Page::New | Page::Cast | Page::Scenes | Page::Photo);
+        let mut tip = rows.get(self.at).filter(|r| !r.still()).map_or(String::new(), |r| r.tip.clone());
+        let more = if self.cars() { let c = &g.car; say(&format!("{:.0} kg    {} gears    {:.0} km/h", c.mass, c.gears.len(), c.p(160) * 1.609)) } else if matches!(self.page, Page::Graphics | Page::More | Page::Setup) { say(&g.fps) } else { String::new() };
+        if !more.is_empty() { if !tip.is_empty() { tip += "    "; } tip += &more; }
+        let around = Around { page: format!("{:?}", self.page), title: say(&self.page.title(g)), above: self.before.last().map_or(String::new(), |b| say(&b.0.title(g))), tip, back: !self.before.is_empty(), shade: seen.then_some(if matches!(self.page, Page::Film | Page::Shot | Page::Reel | Page::New | Page::Cast | Page::Scenes | Page::Photo) { 0.3 } else { 0.5 }) };
+        Some((around, rows.iter().map(line).collect()))
+    }
+    /// Up or down in the list of the game. Text above the first choice and below the last one is scrolled to
+    fn browse(&mut self, by: i32, rows: &[Row]) {
+        let lines: Vec<Line> = rows.iter().map(line).collect(); let (page, at) = (format!("{:?}", self.page), self.at); let Some(l) = &mut self.list else { return };
+        l.sync(&page, &lines, at); let end = !(if by < 0 { &rows[..at.min(rows.len())] } else { rows.get(at + 1..).unwrap_or(&[]) }).iter().any(|r| !r.still());
+        if !l.seen(at) || end && l.more(by) { l.scroll(by); return; } self.step(by, rows);
+    }
+    fn choose_root(&mut self) {
+        self.classic = false;
+        self.root = Some(self.original);
+        self.at = 0;
+        self.top = None;
+        if !self.original { return; }
+        if self.pause.is_none() {
+            match data::need_game().and_then(|game| dsf::scenes::Pause::read(&game)) {
+                Ok(p) => self.pause = Some(Box::new(p)),
+                Err(e) => { dsf::log::note(&e); return; }
+            }
+        }
+        if let Some(p) = &mut self.pause {
+            self.classic = true;
+            self.mouse = (-1, -1);
+            self.at = p.initial();
+            p.open(false);
+        }
+    }
+    fn original_page(&self) -> bool { self.classic && matches!(self.page, Page::Main | Page::Quit) }
+    pub fn page_cursor(&self) -> bool {
+        self.open && (self.original_page() || self.titled() || self.listed()) && self.mouse.0 >= 0 && self.mouse.1 >= 0 && !system::fingers()
+    }
+    pub fn pause_map(&self) -> bool { self.open && self.page == Page::PauseMap }
+    pub fn classic(&self) -> bool { self.open && self.classic }
+    pub fn speak(&mut self, words: &std::collections::HashMap<u32, String>) { if let Some(p) = &mut self.pause { p.speak(words); } if let Some(l) = &mut self.list { l.speak(words); } if let Some(t) = &mut self.title { t.speak(words); } }
+    /// For a picture: everything has come in
+    pub fn still_title(&mut self) { if let Some(t) = &mut self.title { t.still(self.at); } }
+    pub fn still_pause(&mut self, money: u32) {
+        if self.original_page() { if let Some(p) = &mut self.pause { p.still(self.at, money); } }
+    }
+    pub fn show(&mut self, page: Page) { self.classic = false; (self.open, self.page, self.at, self.top) = (true, Page::Main, 0, None); self.before.clear(); if page == Page::Main { self.choose_root(); if self.classic { self.last = (self.page, self.at); } } if matches!(page, Page::Film | Page::Photo) { self.page = page; } else if page != Page::Main { self.go(page, &[]); } }
+    pub fn go(&mut self, page: Page, rows: &[Row]) {
+        if self.page == Page::Quit && page == Page::Main { self.back(); return; }
+        if self.page == Page::Quit && page == Page::Start { self.begin(); return; }
+        if page == Page::Quit {
+            if let Some(p) = &mut self.pause {
+                self.before.push((self.page, self.at));
+                p.confirm(true);
+                self.page = page;
+                self.at = p.rows().position(|(id, _)| id == "default").unwrap_or(0);
+                self.last = (page, self.at);
+            }
+            return;
+        }
+        self.before.push((self.page, self.at)); self.page = page; self.top = None; let first = |f: &dyn Fn(&Row) -> bool| rows.iter().position(f); self.at = first(&|r| page == Page::Sizes && r.value == "Chosen").or_else(|| first(&|r| matches!(page, Page::Sizes | Page::Language) && r.value == "In use")).or_else(|| first(&|r| r.pic.is_some() && !r.value.is_empty())).or_else(|| first(&|r| r.pic.is_some())).or_else(|| first(&|r| !r.still())).unwrap_or(0); if self.classic { self.last = (page, self.at); } } // among tiles: the car that is being driven
     /// The sound of what has just changed: another row, or a page left
     pub fn heard(&mut self) -> Option<u32> { let (now, was) = ((self.page, self.at), self.last); self.last = now; if !self.open || now == was { None } else if now.0 == was.0 { Some(if matches!(now.0, Page::Make(_)) { dsf::sound::SHUFFLE } else { dsf::sound::MOVE }) } else { Some(dsf::sound::BACK) } }
-    fn back(&mut self) -> Act { self.top = None; match self.before.pop() { Some((p, at)) => { (self.page, self.at) = (p, at); Act::None } None => Act::Close } }
+    fn back(&mut self) -> Act { self.top = None; match self.before.pop() { Some((p, at)) => {
+            if self.classic && p == Page::Main {
+                if let Some(root) = &mut self.pause {
+                    if self.page == Page::Quit { root.confirm(false); } else { root.open(true); }
+                }
+            }
+            (self.page, self.at) = (p, at); Act::None } None => Act::Close } }
     /// A size was chosen from the list: back to the page before, on its Apply
     pub fn sized(&mut self) { if self.page == Page::Sizes { self.back(); self.at = 2; } }
     /// What may be sent was chosen: back to where the question came from
@@ -117,16 +243,41 @@ impl Menu {
     /// Is a car being chosen: then the camera shows it from all sides
     pub fn cars(&self) -> bool { self.open && matches!(self.page, Page::Cars | Page::Make(_)) }
 
-    pub fn rows(&self, g: &Game) -> Vec<Row> { Menu::page(self.page, g) }
+    pub fn rows(&self, g: &Game) -> Vec<Row> {
+        if let (true, Some(t)) = (self.titled(), &self.title) { return t.rows().map(|(d, name, shut)| if shut { info(&name, "") } else { row(&name, "", match d { Door::Story => Act::Close, Door::Settings => Act::Go(Page::Settings), Door::Extras => Act::Go(Page::Extras), _ => Act::Exit }) }).collect(); }
+        if self.original_page() {
+            if let Some(p) = &self.pause {
+                return p.rows().map(|(id, label)| {
+                    let act = match id {
+                        "Map" => Act::Go(Page::PauseMap),
+                        "Resume" => Act::Close,
+                        "Replays" => Act::Go(Page::Create),
+                        "Options" => Act::Go(Page::Settings),
+                        "QuitToMainMenu" => Act::Go(Page::Quit),
+                        "default" => Act::Go(Page::Main),
+                        "Text.PauseMenu_Popup_Yes" => Act::Go(Page::Start),
+                        // No campaign investigation or online sharing in ReDSF.
+                        _ => return info(label, ""),
+                    };
+                    row(label, "", act)
+                }).collect();
+            }
+        }
+        let mut rows = Menu::page(self.page, g); if self.listed() { for r in &mut rows { r.pic = None; } } rows
+    }
     pub fn page(page: Page, g: &Game) -> Vec<Row> {
         let s = g.looks.style(); let all = &mut { s }; 
         match page {
             Page::Start => { let mut r: Vec<Row> = (0..START).map(|_| gap()).collect(); r.push(row("Drive", "", Act::Close).tip("Into the city")); r.extend(doors(g)); r }
+            Page::Extras => { let mut r = city(g); r.push(gap()); r.extend(others()); r }
+            Page::PauseMap | Page::Quit => vec![],
             Page::Main => {
                 let mut r = vec![row("Resume", "", Act::Close)]; if g.fly.is_some() { r.push(row("Back to the car", &g.controls.name(Action::View), Act::Fly).tip("Leaves the free camera")); }
-                if g.above.is_some() { r.push(row("Back to your car", &g.controls.name(Action::Home), Act::Flip).tip("Down from Shift, into the car you came from")); } else { r.extend([row("Shift", &g.controls.name(Action::Shift), Act::Shift).tip("Up over the city, and down into another car"), row("Repair the car", "", Act::Flip).tip("Back on its wheels and without dents")]); }
-                r.push(row("Back to start", g.places.get(g.place).map_or("", |p| &p.name), Act::Start).tip("Puts the car back where this drive began")); let mut d = doors(g); d.insert(5, row("Photo and film", if g.tape.is_some() { "Recording" } else { "" }, Act::Go(Page::Create)).tip("Photo mode, free camera, film editor")); r.extend(d); r
+                r.extend(now(g)); let mut d = doors(g); d.insert(5, row("Photo and film", if g.tape.is_some() { "Recording" } else { "" }, Act::Go(Page::Create)).tip("Photo mode, free camera, film editor")); r.extend(d); r
             }
+            // the first page of the game has only this door: the rest stands behind the settings, so that switching the menu moves nothing above
+            Page::Settings => { let mut r = settings(g); if g.menu.classic { r.push(row("Car and city", "", Act::Go(Page::City)).tip("Shift, repair, cars, garages, places, weather")); r.extend(others()); } r }
+            Page::City => { let mut r = vec![head("Now")]; r.extend(now(g)); r.push(head("City")); r.extend(city(g)); r }
             Page::Create => {
                 let mut r = vec![if g.vr { locked("Photo mode", "Not in VR") } else { row("Photo mode", "", Act::Photo(photo::Do::Open)).tip("Time stands still: camera, blur, light and weather for a picture") }, row(if g.fly.is_some() { "Back from the free camera" } else { "Free camera" }, "", Act::Fly).tip(&format!("Flies through the city without the car; {} goes back", g.controls.name(Action::View))),
                     head("Film"), row("Film editor", "", Act::Film(Do::Open)).tip("Cameras, cuts and light for a drive that was kept"), row("Keep the last minute", "", Act::Film(Do::Keep)).tip("Saves the last minute of driving for the film editor"), head("Compare with the game"), Row { side: None, ..switch("Record the drive", g.tape.is_some(), Act::Record) }.tip("Writes how the car moves into a file, for tests")];
@@ -135,9 +286,9 @@ impl Menu {
             Page::Graphics => {
                 let film = g.studio.is_some(); let q = if film { g.looks.same(false) } else { g.looks.level() }; let set = |f: &dyn Fn(&mut Style)| { let mut s = s; f(&mut s); Act::Set(s) }; let n = render::QUALITY.len(); let ways = Style::ways();
                 let level = slider("Quality", q.map_or("Custom", |q| render::QUALITY[q]), q.unwrap_or(n), n + 1, |i| if i == n { if film { Act::None } else { Act::Custom } } else if film { Act::Set(g.looks.at(i)) } else { Act::Level(i) }).tip("Potato is the fastest; for Max speed does not count");
-                let free = q.is_none() || film; let mut r = vec![choice("Mode", render::LOOKS[g.looks.now].1, g.looks.now, 3, Act::Look).tip("Each mode keeps its own settings"), level, gap(),
-                    choice("Anti-aliasing", &if s.auto { format!("Auto ({})", render::EDGES[s.edges]) } else { render::EDGES[s.edges].into() }, if s.auto { 0 } else { ways.iter().position(|w| *w == s.edges).map_or(0, |i| i + 1) }, ways.len() + 1, |i| set(&|s| { s.auto = i == 0; if i > 0 { s.edges = ways[i - 1]; } })).tip("Auto takes what suits the mode and the quality"), switch("Frame generation", s.twice, set(&|s| s.twice = !s.twice)).tip("A made up picture between two real ones, for one more of delay")]; if s.rich { r.push(switch("Natural car paint", s.lacquer, set(&|s| s.lacquer = !s.lacquer)).tip("Off: cars shine like metal in the shade too, as before")); } if !film { r.push(holds(s)); } r.push(gap());
-                r.push(if free { row("Advanced", "", Act::Go(Page::More)).tip("Every setting on its own") } else { locked("Advanced", "Only with Custom").tip("Choose Custom as the quality to open it") }); if !film { r.push(row("Resolution and window", &shown(g.shown, &g.desk, g.screen.desk()), Act::Go(Page::Resolution)).tip("Fullscreen, borderless or windowed, V-Sync, HDR")); } r
+                let free = q.is_none() || film; let mut r = vec![choice("Mode", render::LOOKS[g.looks.now].1, g.looks.now, 3, Act::Look).tip("Each mode keeps its own settings"), level, head("Speed")]; if !film { r.push(holds(s)); } r.push(switch("Frame generation", s.twice, set(&|s| s.twice = !s.twice)).tip("A made up picture between two real ones, for one more of delay"));
+                r.extend([head("Picture"), choice("Anti-aliasing", &if s.auto { format!("Auto ({})", render::EDGES[s.edges]) } else { render::EDGES[s.edges].into() }, if s.auto { 0 } else { ways.iter().position(|w| *w == s.edges).map_or(0, |i| i + 1) }, ways.len() + 1, |i| set(&|s| { s.auto = i == 0; if i > 0 { s.edges = ways[i - 1]; } })).tip("Auto takes what suits the mode and the quality")]); if s.rich { r.push(switch("Natural car paint", s.lacquer, set(&|s| s.lacquer = !s.lacquer)).tip("Off: cars shine like metal in the shade too, as before")); } r.push(gap());
+                r.push(if free { row("Advanced", "", Act::Go(Page::More)).tip("Every setting on its own") } else { locked("Advanced", "Only with Custom").tip("Choose Custom as the quality to open it") }); r
             }
             Page::Resolution => {
                 let (w, all) = (g.wish, g.desk.sizes(g.wish.way)); let way = win::WAYS.iter().position(|x| x.0 == w.way).unwrap_or(0); let at = all.iter().position(|x| *x == w.size).unwrap_or(0); let set = |f: &dyn Fn(&mut Style)| { let mut s = s; f(&mut s); Act::Set(s) }; let size = measure(w, &g.desk);
@@ -153,9 +304,9 @@ impl Menu {
             }
             Page::More => {
                 let set = |f: &dyn Fn(&mut Style)| { let mut s = s; f(&mut s); Act::Set(s) }; let q = g.looks.same(g.studio.is_none()); let n = render::QUALITY.len(); let size = render::SCALES.iter().enumerate().min_by(|a, b| (a.1 - s.scale).abs().total_cmp(&(b.1 - s.scale).abs())).map_or(0, |a| a.0); let gens = if dsf::fsr::there().1 { 4 } else { 3 };
-                let mut r = vec![choice("Start from", q.map_or("My own", |q| render::QUALITY[q]), q.unwrap_or(n - 1), n, |i| Act::Set(g.looks.at(i))), head("Speed"), slider("Drawn size", &format!("{:.0} %", s.scale * 100.), size, render::SCALES.len(), |i| set(&|s| s.scale = render::SCALES[i])), slider("Full detail up to", &format!("{:.0} m", render::FAR[s.view]), s.view, render::FAR.len(), |i| set(&|s| s.view = i)).tip("Simple blocks stand behind it. 900 m: as in the game"), slider("Number of rays", render::DETAILS[s.detail.min(3)], s.detail, 4, |i| set(&|s| s.detail = i)), choice("Generated frames by", render::GENS[s.gen.min(gens - 1)], s.gen.min(gens - 1), gens, |i| set(&|s| s.gen = i))];
+                let mut r = vec![choice("Start from", q.map_or("My own", |q| render::QUALITY[q]), q.unwrap_or(n - 1), n, |i| Act::Set(g.looks.at(i))), head("Speed"), slider("Drawn size", &format!("{:.0} %", s.scale * 100.), size, render::SCALES.len(), |i| set(&|s| s.scale = render::SCALES[i])), slider("Full detail up to", &format!("{:.0} m", render::FAR[s.view]), s.view, render::FAR.len(), |i| set(&|s| s.view = i)).tip("Simple blocks stand behind it. 900 m: as in the game"), choice("Generated frames by", render::GENS[s.gen.min(gens - 1)], s.gen.min(gens - 1), gens, |i| set(&|s| s.gen = i))];
                 let mut flips = |names: &[&str], r: &mut Vec<Row>| for name in names { let Some(i) = render::SWITCHES.iter().position(|w| w.0 == *name) else { continue }; if *name == "neural" && !dsf::regen::there() || *name == "nrd" && (!dsf::nrd::there() || s.simple) || !s.rich && !["rays", "antilag", "frame", "large", "simple"].contains(name) { continue; } let mut t = s; t.flip(i); let w = render::SWITCHES[i]; r.push(switch(w.1, *(w.2)(all), Act::Set(t))); };
-                flips(&["antilag", "simple"], &mut r); r.push(head("Light and surfaces")); flips(&["rays", "paths", "shafts", "clouds", "finer", "neural", "nrd", "maps", "relief", "large"], &mut r);
+                flips(&["antilag", "simple"], &mut r); r.push(head("Light")); flips(&["rays"], &mut r); r.push(slider("Number of rays", render::DETAILS[s.detail.min(3)], s.detail, 4, |i| set(&|s| s.detail = i))); flips(&["paths", "neural", "nrd", "shafts"], &mut r); if s.rich { r.push(head("Sky")); } flips(&["clouds", "finer"], &mut r); r.push(head("Surfaces")); flips(&["large", "maps", "relief"], &mut r);
                 r.push(head("Picture")); if s.rich { r.push(choice("Colours", render::FILMS[s.film], s.film, render::FILMS.len(), |i| set(&|s| s.film = i))); if s.film == 3 { r.push(choice("Colour grade", render::GRADES[s.grade], s.grade, render::GRADES.len(), |i| set(&|s| s.grade = i))); } } flips(&["blur", "focus", "flare", "fringe", "sharp", "frame"], &mut r); r.push(switch("Exposure and glow", g.effects, Act::Effects));
                 r.extend([head("DLSS 5"), switch("DLSS 5", s.nr, set(&|s| s.nr = !s.nr)), slider("Strength", &format!("{}x", render::POWERS[s.power]), s.power, render::POWERS.len(), |i| set(&|s| s.power = i))]);
                 if g.studio.is_none() { r.extend([head("All of them at once"), row("Best settings", if s.rich && g.best(s) == s { "on" } else { "" }, Act::Best), row("Keep these as the best", "", Act::Keep), row("Everything as it came", "", Act::Reset)]); } r
@@ -218,7 +369,9 @@ impl Menu {
                 r.extend([head("Change the film"), row("Cut here in two", "X", d(Do::Cut)), row("A new shot after this one", "", d(Do::Add)), row("Take this shot out", "Del", d(Do::Drop)), row("Undo", "Z", d(Do::Undo))]); r
             }
             Page::Garages => {
-                let q = &g.goals.got; let mut r = vec![info("Money", &money(q.money)), info("Film tokens", &format!("{} of {}", q.tokens.len(), g.media.tokens.len())), row("Cars for sale", &if q.garages.is_empty() { "Needs a garage".into() } else { format!("{} yours", q.cars.len()) }, Act::Go(Page::Shop)).tip("The game's prices. Every garage brings more cars"), head("Garages")];
+                let q = &g.goals.got; let mut r = vec![info("Money", &money(q.money)), info("Film tokens", &format!("{} of {}", q.tokens.len(), g.media.tokens.len())), row("Cars for sale", &if q.garages.is_empty() { "Needs a garage".into() } else { format!("{} yours", q.cars.len()) }, Act::Go(Page::Shop)).tip("The game's prices. Every garage brings more cars")];
+                let up = |k: usize| { let n = g.goals.got.bar[k]; let now = if n == 0 { "None".to_string() } else { format!("Level {n}") }; match dsf::progress::UPGRADES[k].get(n) { Some(&p) => row(["Size of the bar", "Filling of the bar"][k], &format!("{now}    Buy: {}", money(p)), Act::Offer(g.media.offers.len() + k)), None => row(["Size of the bar", "Filling of the bar"][k], &now, Act::None) } };
+                r.extend([head("Boost"), up(0).tip(&format!("Bought with money: a full bar lasts longer    {:.1} s", g.boost.lasts())), up(1).tip("Bought with money: the bar fills faster")]); r.push(head("Garages"));
                 r.extend(g.media.depots.iter().enumerate().map(|(i, d)| { let (own, here) = (q.garages.contains(&d.id), g.goals.at == Some(i)); let price = if d.price == 0 { "Free".into() } else { money(d.price) }; row(&data::plain(&d.name), &if own { "Yours".into() } else if here { format!("Buy: {price}") } else { price }, Act::Depot(i)).tip(if own { "Go there: the car is repaired" } else if here { "You are here" } else { "Drive there to buy it" }) })); r
             }
             Page::Shop => { let q = &g.goals.got; let r: Vec<Row> = g.media.offers.iter().enumerate().filter(|(_, o)| q.cars.contains(&o.car) || q.offered(o)).filter_map(|(i, o)| { let c = g.cars.iter().find(|c| c.id == o.car)?; Some(row(&c.full(), &if q.cars.contains(&o.car) { "Yours".into() } else { money(o.price) }, Act::Offer(i)).tip(&format!("You have {}", money(q.money)))) }).collect(); if r.is_empty() { vec![head("Buy a garage first")] } else { r } }
@@ -232,8 +385,7 @@ impl Menu {
             Page::View => {
                 let mut r = vec![Row { side: Some([Act::Camera; 2]), ..row("Camera", if g.vr { ["Driver's seat", "Behind the car"][g.behind as usize] } else { ["Chase", "Bonnet", "Bumper", "Driver's eyes"][g.camera] }, Act::Camera) }, Row { side: None, ..switch("VR headset", g.vr, Act::Vr) }.tip("The program starts again")]; if g.vr { r.push(row("Centre the view", "", Act::Centre)); }
                 r.extend([head("Instruments"), switch("Map and speed", !g.clean, Act::Bare), Row { side: Some([Act::Mph; 2]), ..row("Speed in", if g.hud.mph { "mph" } else { "km/h" }, Act::Mph) }, Row { side: Some([Act::Map; 2]), ..row("Minimap", if g.hud.wide { "Far (3x)" } else { "Near" }, Act::Map) }.tip(&format!("Far shows three times as much of the city; while driving hold {}", g.controls.name(Action::Map)))]);
-                let up = |k: usize| { let n = g.goals.got.bar[k]; let now = if n == 0 { "None".to_string() } else { format!("Level {n}") }; match dsf::progress::UPGRADES[k].get(n) { Some(&p) => row(["Size of the bar", "Filling of the bar"][k], &format!("{now}    Buy: {}", money(p)), Act::Offer(g.media.offers.len() + k)), None => row(["Size of the bar", "Filling of the bar"][k], &now, Act::None) } };
-                r.extend([head("Boost"), up(0).tip(&format!("Bought with money: a full bar lasts longer    {:.1} s", g.boost.lasts())), up(1).tip("Bought with money: the bar fills faster")]); r
+                r
             }
             Page::Controls => vec![Row { side: Some([Act::Gears; 2]), ..row("Gears", if g.hands[0] > 0. { "By hand" } else { "Automatic" }, Act::Gears) }.tip(&format!("By hand: {} up, {} down", g.controls.name(Action::GearUp), g.controls.name(Action::GearDown))),
                 head("Keyboard"), row("Keys", "", Act::Go(Page::Keys)).tip("What every key does, and other keys for it"), match &g.board { Some(n) => switch("Depth of the keys", g.hands[2] > 0., Act::Depth).tip(&format!("{n}: how far a key is down counts")), None => locked("Depth of the keys", "No such keyboard").tip("For keyboards with Hall effect") },
@@ -247,7 +399,12 @@ impl Menu {
             }
             Page::Buttons => match &g.pad { Some((_, kind)) => keys(g.controls.buttons(*kind), &[], |_, what, b| info(what, b)), None => vec![head("No pad found")] },
             Page::Language => { static HERE: std::sync::LazyLock<Vec<bool>> = std::sync::LazyLock::new(|| data::need_game().map_or(vec![], |d| (0..lang::ALL.len()).map(|i| media::speaks(&d, i)).collect())); lang::ALL.iter().enumerate().map(|(i, l)| row(l.1, if i == lang::now() { "In use" } else { "" }, Act::Language(i)).tip(if HERE.get(i) == Some(&false) { "Not in this copy of the game: only the menu changes" } else { "The texts of the menu and of the game" })).collect() }
-            Page::About => { let mut r = vec![info("ReDSF", env!("CARGO_PKG_VERSION")), gap()]; r.extend(g.about().lines().map(|l| if l.is_empty() { gap() } else { info(l, "") })); r.push(gap()); if let Some(t) = lent() { r.push(info(&t, "")); r.push(gap()); } if !dsf::bundle::whole() { r.push(row("Choose the folder of the game", "", Act::Folder)); } if dsf::discord::ready() { r.push(switch("Status on Discord", g.discord.on, Act::Discord)); } r.push(row("First settings", "", Act::Go(Page::Setup)).tip("The questions of the first start again")); r.push(switch("Safe options", dsf::safe::on(), Act::Safe).tip("Without ray tracing and extras of the card, for when it crashes. The program starts again")); r.push(switch("Detailed log", dsf::safe::detailed(), Act::Detail).tip("Writes down every step on the graphics card, in the folder logs")); if telemetry::ready() { r.push(row("Sent to the author", telemetry::level().name(), Act::Go(Page::Tell)).tip("Crash reports and a few numbers, only if you want")); } if let Some(v) = update::version() { r.push(row("New version", &v, Act::Go(Page::Update)).tip("What is on GitHub, and the update")); } r.push(switch("Look for new versions", update::on(), Act::Renew(Renew::Look)).tip("Asks GitHub at every start. Nothing is downloaded without a yes")); if let Some(v) = update::before() { r.push(row("Back to the version before", &v, Act::Renew(Renew::Back)).tip("The program starts again. Settings and saves stay")); } r }
+            Page::About => {
+                let mut r = vec![info("ReDSF", env!("CARGO_PKG_VERSION")), head("Updates")]; if let Some(v) = update::version() { r.push(row("New version", &v, Act::Go(Page::Update)).tip("What is on GitHub, and the update")); } r.push(switch("Look for new versions", update::on(), Act::Renew(Renew::Look)).tip("Asks GitHub at every start. Nothing is downloaded without a yes")); if let Some(v) = update::before() { r.push(row("Back to the version before", &v, Act::Renew(Renew::Back)).tip("The program starts again. Settings and saves stay")); }
+                r.push(head("When something does not work")); r.push(row("First settings", "", Act::Go(Page::Setup)).tip("The questions of the first start again")); r.push(switch("Safe options", dsf::safe::on(), Act::Safe).tip("Without ray tracing and extras of the card, for when it crashes. The program starts again")); r.push(switch("Detailed log", dsf::safe::detailed(), Act::Detail).tip("Writes down every step on the graphics card, in the folder logs")); if telemetry::ready() { r.push(row("Sent to the author", telemetry::level().name(), Act::Go(Page::Tell)).tip("Crash reports and a few numbers, only if you want")); }
+                r.push(head("Program")); if dsf::discord::ready() { r.push(switch("Status on Discord", g.discord.on, Act::Discord)); } if !dsf::bundle::whole() { r.push(row("Choose the folder of the game", "", Act::Folder)); } r.push(row("Information", "", Act::Go(Page::Info)).tip("The car, the city and this computer")); r
+            }
+            Page::Info => { let mut r = vec![]; r.extend(g.about().lines().map(|l| if l.is_empty() { gap() } else { info(l, "") })); if let Some(t) = lent() { r.push(info(&t, "")); r.push(gap()); } r }
             Page::Update => {
                 let v = update::version().unwrap_or_default(); let mut r = vec![info("Your version", env!("CARGO_PKG_VERSION")), info("On GitHub", &v), gap()]; let page = row("Open the page on GitHub", "", Act::Renew(Renew::Page)).tip("What is new in it"); let hide = |t: &str| row(t, "", Act::Renew(Renew::No)); let never = row("Never show again", "", Act::Renew(Renew::Never)).tip("Can be changed at any time under About");
                 match (update::step(), update::can()) {
@@ -264,11 +421,11 @@ impl Menu {
             Page::Setup => {
                 let mut r = vec![info("The city behind the menu shows every change.", ""), info("All of it can be changed later.", ""), head("Picture")]; let n = render::QUALITY.len();
                 if g.advice().is_some() { r.push(switch("Set by itself", g.fitting.free, Act::Advised).tip("The quality for this card and this screen. The mode is yours to choose")); }
-                r.push(choice("Mode", render::LOOKS[g.looks.now].1, g.looks.now, 3, Act::Look).tip("Original: as in 2011. Console: as on the consoles. Modern: new light"));
+                r.push(choice("Mode", render::LOOKS[g.looks.now].1, g.looks.now, 3, Act::Look).tip("Original: as in 2011. Console: as on the consoles. Modern: new light")); 
                 let q = g.looks.level(); r.push(slider("Quality", q.map_or("Custom", |q| render::QUALITY[q]), q.unwrap_or(n - 1), n, Act::Level).tip("Lower when the city moves in jerks"));
                 r.push(holds(s)); r.push(larger(s));
                 if !system::fingers() { r.push(row("Resolution and window", &shown(g.shown, &g.desk, g.screen.desk()), Act::Go(Page::Resolution)).tip("Fullscreen, borderless or windowed, V-Sync, HDR")); }
-                r.extend([head("Game"), row("Language", lang::ALL[lang::now()].1, Act::Go(Page::Language)).tip("The texts of the menu and of the game"), row("Weather and traffic", "", Act::Go(Page::World)).tip("Fewer cars and people help a slow processor"), row("Sound and music", "", Act::Go(Page::Music)).tip("How loud, and the songs of the game"), row("Controls", g.pad.as_ref().map_or("Keyboard", |p| &p.0), Act::Go(Page::Controls)).tip("Keys, pad, steering wheel, gears"), gap(), row("Done", "", Act::Settled).tip("These settings stay; Graphics and the others change them again")]); r
+                r.extend([head("Game"), face(g), row("Language", lang::ALL[lang::now()].1, Act::Go(Page::Language)).tip("The texts of the menu and of the game"), row("Weather and traffic", "", Act::Go(Page::World)).tip("Fewer cars and people help a slow processor"), row("Sound and music", "", Act::Go(Page::Music)).tip("How loud, and the songs of the game"), row("Controls", g.pad.as_ref().map_or("Keyboard", |p| &p.0), Act::Go(Page::Controls)).tip("Keys, pad, steering wheel, gears"), gap(), row("Done", "", Act::Settled).tip("These settings stay; Graphics and the others change them again")]); r
             }
             // the first answer sends nothing: pressing Enter without reading is no yes
             Page::Tell => {
@@ -289,6 +446,17 @@ impl Menu {
         let all = places(rows); let now = self.top(&all); let was = (self.page, self.at); let act = self.press(k, rows); if self.page == was.0 && self.at != was.1 { self.top = Some(scroll(&all, self.at, now)); } act
     }
     fn press(&mut self, k: u16, rows: &[Row]) -> Act {
+        if self.titled() && matches!(k, key::ESC | key::BACK) { return Act::None; } // nothing lies before the main menu
+        if self.pause_map() && self.chart {
+            return match k { key::ESC | key::BACK => self.back(), key::Q => Act::Chart(Press::Filter), key::F | key::ENTER | key::SPACE | key::ENTER2 => Act::Chart(Press::Zoom), key::I => Act::Chart(Press::In), key::K => Act::Chart(Press::Out), key::E => Act::Chart(Press::Streets), _ => Act::None };
+        }
+        if self.listed() {
+            match k {
+                key::UP | key::W => { self.browse(-1, rows); return Act::None; } key::DOWN | key::S => { self.browse(1, rows); return Act::None; }
+                // a choice that is not seen yet is no answer
+                key::ENTER | key::SPACE | key::ENTER2 | key::LEFT | key::A | key::RIGHT | key::D => { let (lines, page, at) = (rows.iter().map(line).collect::<Vec<_>>(), format!("{:?}", self.page), self.at); if let Some(l) = &mut self.list { l.sync(&page, &lines, at); if !l.seen(at) && !rows.iter().all(Row::still) { while !l.seen(at) && l.more(1) { l.scroll(1); } return Act::None; } } } _ => {}
+            }
+        }
         let tile = rows.get(self.at).is_some_and(|r| r.pic.is_some()); let side = |i: usize| rows.get(self.at).and_then(|r| r.side).map_or(Act::None, |s| s[i]);
         match k {
             key::UP | key::W => { self.line(-1, rows); Act::None } key::DOWN | key::S => { self.line(1, rows); Act::None } key::LEFT | key::A if tile => { self.step(-1, rows); Act::None } key::RIGHT | key::D if tile => { self.step(1, rows); Act::None } key::LEFT | key::A => side(0), key::RIGHT | key::D => side(1),
@@ -302,8 +470,16 @@ impl Menu {
         let all = places(rows); let top = self.top(&all); if x > WIDE + 20. { return None; }
         all.iter().position(|q| { let v = q[1] - top; v > -1. && v + q[3] < TALL + 1. && x >= q[0] && x < q[0] + q[2] && y - FIRST >= v && y - FIRST < v + q[3] }).filter(|i| !rows[*i].still())
     }
+    /// The whole window black
+    /// The keys beside the game's map
+    pub fn chart_keys(&self, g: &Game, size: (i32, i32)) {
+        let p = self.pen(&g.media.letters, size); let from = dsf::scenes::atlas::Atlas::aside(size.0, size.1);
+        let names: [String; 10] = match g.controls.pad { Some(kind) => { let i = |n: u16| controls::icon(controls::PAD + n, kind); [i(9), i(7), String::new(), String::new(), String::new(), i(0), String::new(), String::new(), i(10), i(1)] } None => ["Q", "Up", "Down", "Left", "Right", "F", "I", "K", "E", "Esc"].map(String::from) };
+        for (n, [x, y]) in names.iter().zip(dsf::scenes::atlas::Atlas::keys()) { if !n.is_empty() { p.plate(n, x + from[0], y + from[1], 30., 1.); } } if g.controls.pad.is_none() { p.text("/", 0.911 * 1280. + from[0], 0.801 * 720. + 7. + from[1], 17., 40., white(0.8)); }
+    }
     /// The wheel: scrolls a list longer than the screen and leaves the mouse where it is; in a short one it moves the choice
     pub fn wheel(&mut self, by: i32, size: (i32, i32), rows: &[Row]) {
+        if self.pause_map() { return; } if self.listed() { let was = self.at; self.browse(by, rows); if (self.at as i32 - was as i32).signum() == -by.signum() { self.at = was; } return; }
         let all = places(rows); if high(&all) <= TALL { let was = self.at; self.line(by, rows); if (self.at as i32 - was as i32).signum() != by.signum() { self.at = was; } return; }
         let top = roll(&all, self.top(&all), by as f64 * 3. * STEP); self.top = Some(top);
         let k = unit(size); if let Some(i) = self.under(self.mouse.0 as f64 / k, self.mouse.1 as f64 / k, rows) { self.at = i; return; }
@@ -312,14 +488,35 @@ impl Menu {
     /// The mouse: moves the choice, and with a click does what the row does. On a slider it sets the place that was clicked, left of the middle of another value: one back. The list never moves under the mouse
     pub fn point(&mut self, x: i32, y: i32, size: (i32, i32), click: bool, rows: &[Row]) -> Act {
         if !click && self.mouse == (x, y) { return Act::None; } self.mouse = (x, y); // Windows also tells of a mouse that did not move: the choice of the keys stays
-        let k = unit(size); let (x, y) = (x as f64 / k, y as f64 / k); if click && x <= WIDE + 20. && y < FIRST - 14. { return if self.before.is_empty() { Act::None } else { self.back() }; }
+        let k = unit(size); let (x, y) = (x as f64 / k, y as f64 / k);
+        if self.pause_map() { if !click { return Act::None; } let by = dsf::scenes::atlas::Atlas::aside(size.0, size.1); return match Press::hit(x - by[0], y - by[1]) { _ if !self.chart => self.back(), Some(Press::Back) => self.back(), Some(d) => Act::Chart(d), None => Act::None }; }
+        if self.titled() { let Some(i) = self.title.as_ref().and_then(|t| t.hit(x, y)).filter(|&i| rows.get(i).is_some_and(|r| !r.still())) else { return Act::None }; self.at = i; return if click { rows[i].enter } else { Act::None }; }
+        if self.original_page() {
+            if let Some(i) = self.pause.as_ref().and_then(|p| p.hit(x, y)).filter(|&i| rows.get(i).is_some_and(|r| !r.still())) {
+                self.at = i;
+                if click { return rows[i].enter; }
+            }
+            return Act::None;
+        }
+        if self.listed() {
+            let Some(hit) = self.list.as_ref().and_then(|l| l.hit(x, y)) else { return Act::None };
+            let i = match hit { Hit::Back => return if click { self.back() } else { Act::None }, Hit::Up | Hit::Down => { if click { self.browse(if hit == Hit::Up { -1 } else { 1 }, rows); } return Act::None; } Hit::Row(i) | Hit::Less(i) | Hit::More(i) => i };
+            let Some(r) = rows.get(i).filter(|r| !r.still()) else { return Act::None }; self.at = i; let page = format!("{:?}", self.page); if let Some(l) = &mut self.list { l.pointed(&page, i); }
+            return match (hit, r.side) { _ if !click => Act::None, (Hit::Less(_), Some(s)) => s[0], (Hit::More(_), Some(s)) => s[1], _ => r.enter };
+        }
+        if click && x <= WIDE + 20. && y < FIRST - 14. { return if self.before.is_empty() { Act::None } else { self.back() }; }
         let Some(at) = self.under(x, y, rows) else { return Act::None }; let all = places(rows); let top = self.top(&all); self.top = Some(top); self.at = at; if !click { return Act::None; }
         let r = &rows[at]; let Some(s) = r.side.filter(|_| x > VALUE) else { return r.enter }; let (from, wide) = BAR;
         if r.all.len() > 1 && x > from && x < from + wide { return r.all[((x - from) / wide * (r.all.len() - 1) as f64).round() as usize]; } s[(x > (VALUE + END) / 2.) as usize]
     }
 
     pub fn draw(&self, g: &Game, letters: &Font, size: (i32, i32)) {
-        let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let mut rows = self.rows(g); for r in rows.iter_mut().filter(|r| !matches!(r.enter, Act::Song(_) | Act::Language(_))) { (r.text, r.value) = (say(&r.text), say(&r.value)); } for r in &mut rows { r.tip = say(&r.tip); if matches!(r.enter, Act::Language(_)) { r.value = say(&r.value); } } let all = places(&rows); let top = self.top(&all);
+        if let (true, Some(t)) = (self.titled(), &self.title) { t.draw(size.0, size.1); return; }
+        if self.original_page() {
+            if let Some(p) = &self.pause { p.draw(size.0, size.1); return; }
+        }
+        if self.listed() { if let Some(l) = &self.list { l.draw(size.0, size.1); return; } }
+        let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: letters }; let rows = spoken(self.rows(g)); let all = places(&rows); let top = self.top(&all);
         const INK: [f32; 4] = [0.05, 0.05, 0.06, 1.]; let from = self.before.last().map(|b| b.0);
         p.side(-60., WIDE + 84., [0.02, 0.022, 0.03, 0.86]); p.side(WIDE + 30., 4., GOLD); if self.page == Page::Start { name(&p, self.logos[0].as_ref()); } else { if let Some(b) = from { p.arrow(LEFT, 32.5, -1., GOLD); p.text(&say(&b.title(g)), LEFT + 14., 38., 11., 300., GOLD); } match &self.logos[1] { Some(l) if self.page == Page::Main => p.logo(l, 84.), _ => p.text(&say(&self.page.title(g)), LEFT, 84., NAME[1], WIDE - LEFT, white(1.)) } p.slab(LEFT, 100., 90., 4., 2., GOLD); }
         for (i, (r, q)) in rows.iter().zip(&all).enumerate() {
@@ -421,23 +618,27 @@ const GOLD: [f32; 4] = [0.98, 0.66, 0.07, 1.]; fn white(a: f32) -> [f32; 4] { [1
 const NAME: [f64; 2] = [76., 34.];
 fn name(p: &Pen, logo: Option<&Logo>) { if let Some(l) = logo { p.logo(l, 176.); } p.slab(LEFT, 196., 210., 5., 2., GOLD); p.text(&say("Driver: San Francisco, in a new engine"), LEFT, 226., 13., 400., white(0.7)); }
 /// What the window shows while the city is read
-pub struct Splash<'a> { win: Option<&'a Window>, letters: Font, sheet: Image, white: Image, pipe: Pipe, /* the picture and the letters of the name, both as large as the window is now */ made: std::cell::RefCell<(Logo, Image)> }
+pub struct Splash<'a> { /* the game's own loading screen, with the menu in its look */ page: Option<std::cell::RefCell<Loading>>, win: Option<&'a Window>, letters: Font, sheet: Image, white: Image, pipe: Pipe, /* the picture and the letters of the name, both as large as the window is now */ made: std::cell::RefCell<(Logo, Image)>, /* what it said and when */ last: std::cell::RefCell<(String, std::time::Instant)>, /* how many pictures, the longest wait for one */ count: std::cell::Cell<(u32, f64)> }
+impl Drop for Splash<'_> { fn drop(&mut self) { let (n, long) = self.count.get(); dsf::log::note(&format!("the loading screen: {n} pictures, the longest wait for one {:.0} ms", long * 1e3)); } }
 impl<'a> Splash<'a> {
-    pub fn new(game: &std::path::Path, win: Option<&'a Window>, size: (i32, i32)) -> Result<Splash<'a>, String> {
+    pub fn new(game: &std::path::Path, win: Option<&'a Window>, size: (i32, i32), original: bool) -> Result<Splash<'a>, String> {
+        let page = if original { Loading::read(game).map_err(|e| dsf::log::note(&e)).ok().map(std::cell::RefCell::new) } else { None };
         let letters = media::letters(game)?; let s = &letters.sheet; let (w, h) = win.map_or(size, |w| w.size());
-        Ok(Splash { win, made: std::cell::RefCell::new(Self::made((w, h))?), sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, letters })
+        Ok(Splash { count: Default::default(), last: std::cell::RefCell::new((String::new(), std::time::Instant::now())), page, win, made: std::cell::RefCell::new(Self::made((w, h))?), sheet: Image::picture(s.w, s.h, &premultiplied(&s.px), RGBA8, true)?, white: Image::picture(1, 1, &[255; 4], RGBA8, false)?, pipe: flat()?, letters })
     }
     fn made((w, h): (i32, i32)) -> Result<(Logo, Image), String> { let (w, h) = (w.max(16), h.max(16)); Ok((Logo::new(NAME[0] * unit((w, h)))?, Image::target(w as u32, h as u32, 1, RGBA8)?)) }
     pub fn read(&self) -> Result<Vec<u8>, String> { self.made.borrow().1.read() }
-    /// part: how much is done, 0-1. Closing the window ends the program here too
+    /// part: how much is done, 0-1. Closing the window ends the program here too. May be called as often as one likes: the same words are drawn at most 60 times a second
     pub fn show(&self, text: &str, part: f64) {
+        { let mut l = self.last.borrow_mut(); if l.0 == text && l.1.elapsed().as_secs_f64() < 1. / 60. { return; } let (n, long) = self.count.get(); self.count.set((n + 1, if n > 0 { l.1.elapsed().as_secs_f64().max(long) } else { 0. })); *l = (text.into(), std::time::Instant::now()); }
         dsf::log::stage(text.split(':').next().unwrap_or(text));
         if self.win.is_some_and(|w| w.events().iter().any(|e| matches!(e, Event::Close))) { dsf::system::leave(0); }
         gpu().wait();
         // on Linux the window may get its real size only after it is shown (large screen, scaling): a picture of the first size would be stretched into coarse blocks
         if let Some((w, h)) = self.win.map(|w| w.size()).filter(|s| s.0 >= 16 && s.1 >= 16) { let old = { let m = self.made.borrow(); (m.1.w as i32, m.1.h as i32) }; if old != (w, h) { match Self::made((w, h)) { Ok(m) => { self.made.replace(m); } Err(e) => dsf::log!("loading screen: {e}") } } }
-        let made = self.made.borrow(); let (logo, out) = (&made.0, &made.1); let size = (out.w as i32, out.h as i32); gpu().pass(&[(out, true)], None, || {
-            gpu().bind(&self.pipe); let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: &self.letters }; let wide = size.0 as f64 / p.k;
+        let made = self.made.borrow(); let (logo, out) = (&made.0, &made.1); let size = (out.w as i32, out.h as i32);
+        let game = self.page.as_ref().filter(|p| p.borrow_mut().ready(&say(text).to_uppercase(), &lent().map_or(String::new(), |t| say(&t)), size).map_err(|e| dsf::log::note(&e)).is_ok()); gpu().pass(&[(out, true)], None, || {
+            if let Some(p) = game { p.borrow().draw(size.0, size.1); return; } gpu().bind(&self.pipe); let p = Pen { k: unit(size), screen: [size.0 as f32, size.1 as f32], sheet: self.sheet.tex, white: self.white.tex, f: &self.letters }; let wide = size.0 as f64 / p.k;
             p.slab(0., 0., wide, p.high(), 0., [0.02, 0.022, 0.03, 1.]); for i in 0..9 { let x = wide - 520. + i as f64 * 62.; p.side(x, 34., [0.98, 0.66, 0.07, 0.012 + 0.012 * i as f32]); } // stripes of a road
             name(&p, Some(logo)); p.text(&say(text), LEFT, 640., 13., 600., white(0.75)); p.slab(LEFT, 656., wide - 2. * LEFT, 4., 0., white(0.12)); p.slab(LEFT, 656., (wide - 2. * LEFT) * part.clamp(0., 1.), 4., 0., GOLD); if let Some(t) = lent() { p.text(&say(&t), LEFT, 690., 10., 600., white(0.45)); }
         }); if self.win.is_some() { if let Err(e) = gpu().end(Some((out, None))) { dsf::log!("{e}"); } }

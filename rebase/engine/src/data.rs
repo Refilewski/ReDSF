@@ -49,6 +49,11 @@ pub fn hands() -> [f64; 4] { let t = own("controls.txt").and_then(|f| fs::read_t
 pub fn keys() -> Option<String> { fs::read_to_string(own("keys.txt")?).ok() }
 pub fn keep_keys(text: &str) -> Result<(), String> { let f = own("keys.txt").ok_or("the program does not know where it is")?; fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display())) }
 pub fn keep_hands(v: [f64; 4]) { if let Some(f) = own("controls.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
+/// Is the menu the one of the game: the player's choice, next to the program. Without it ReDSF's own
+pub fn old_menu() -> bool { own("menu.txt").and_then(|f| fs::read_to_string(f).ok()).is_some_and(|t| t.trim() == "original") }
+/// Was there a choice between the two menus
+pub fn menu_chosen() -> bool { own("menu.txt").is_some_and(|f| f.exists()) }
+pub fn keep_menu(original: bool) { if let Some(f) = own("menu.txt") { let _ = fs::write(f, if original { "original" } else { "modern" }); } }
 /// The level of the boost's bar, 0-3 (boost.rs)
 pub fn bar() -> usize { crate::system::program().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
 pub fn keep_loudness(v: [f64; 7]) { if let Some(f) = own("sound.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }

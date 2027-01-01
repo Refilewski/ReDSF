@@ -129,7 +129,7 @@ impl City {
         let (mut tex, mut pictures) = (HashMap::new(), vec![white]); let (send, files) = sync_channel::<(usize, Res<Dds>)>(32); let mut bad = None;
         std::thread::scope(|s| {
             for t in 0..8 { let (send, want, map) = (send.clone(), &want, &map); s.spawn(move || for i in (t..want.len()).step_by(8) { if send.send((i, if i < shared { crate::mods::texture(want[i].0.min(!want[i].0)) } else { None }.map_or_else(|| map.texture(want[i].1), Ok))).is_err() { break; } }); } drop(send);
-            for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 12 + 1) == 0 { tell(0.6 * done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
+            for (done, (i, d)) in files.into_iter().enumerate() { if done % (want.len() / 120 + 1) == 0 { tell(0.6 * done as f64 / want.len() as f64); } match d.and_then(|d| { g.breathe()?; Image::compressed(&d, want[i].2) }) { Err(e) => bad = Some(e), Ok(None) => {} Ok(Some(t)) => { if i < shared { tex.insert(want[i].0, t.tex); } else { let l = &mut lit[want[i].0 as usize / 2]; *if want[i].0 % 2 == 0 { &mut l.top } else { &mut l.walls } = t.tex; } pictures.push(t); } } }
         });
         if let Some(e) = bad { return Err(e); }
         let maps = crate::maps::Maps::new()?;

@@ -2,7 +2,12 @@
 //! A page has objects (pictures, flat meshes, texts, one hanging on another) and scenes: curves that move them, 60 frames a second. The game starts scenes, gives texts to objects and sets some scenes to a frame (a bar is a scene as long as the bar).
 //! The same in Python, slower, as a pattern: ../ui/draw.py. The layout of the records was described by the makers of MenusMaster (no licence: facts only, none of their code) and checked on all six packages (../ui/check.py).
 use crate::{gpu::*, media, pack::*, progress::Prize, spv};
-use std::{collections::{HashMap, HashSet}, path::Path};
+use std::{collections::{HashMap, HashSet}, path::Path, sync::Arc};
+
+/// Pixels in a unit of a screen 1280 x 720: all of the page is seen, or it covers all of the window and its edge is cut off
+fn unit(w: i32, h: i32, cover: bool) -> f64 { let (a, b) = (w as f64 / WIDE, h as f64 / TALL); if cover { a.max(b) } else { a.min(b) } }
+pub mod atlas; mod list; mod pause; pub mod title;
+pub use list::{Around, Hit, Line, List}; pub use pause::Pause;
 
 const NONE: u32 = u32::MAX; pub const WIDE: f64 = 1280.; pub const TALL: f64 = 720.;
 type V2 = [f64; 2]; type M2 = [f64; 4]; // a turn: a point is a row in front of it
@@ -32,8 +37,8 @@ impl Block {
 }
 
 fn argb(c: u32) -> [f64; 4] { [16, 8, 0, 24].map(|s| (c >> s & 255) as f64 / 255.) }
-enum What { Nothing, Picture { uid: Option<u64>, uv: [f32; 8], colours: [[f64; 4]; 4], light: bool }, Shape(u64), Words { font: String, text: String, colour: [f64; 4], side: f64, scale: V2 } }
-struct Object { name: String, parent: Option<usize>, link: u32, place: V2, anchor: Option<V2>, lean: f64, angle: f64, scale: V2, size: V2, part: Option<V2>, beside: V2, tint: [f64; 4], op: u32, fixed: Option<([f64; 4], u32)>, what: What }
+#[derive(Clone)] enum What { Nothing, Picture { uid: Option<u64>, uv: [f32; 8], colours: [[f64; 4]; 4], light: bool }, Shape(u64), Words { font: String, text: String, colour: [f64; 4], side: f64, scale: V2 } }
+#[derive(Clone)] struct Object { name: String, parent: Option<usize>, link: u32, place: V2, anchor: Option<V2>, lean: f64, angle: f64, scale: V2, size: V2, part: Option<V2>, beside: V2, tint: [f64; 4], op: u32, fixed: Option<([f64; 4], u32)>, what: What }
 struct Step { object: usize, /* the mask it is a part of, or is seen through */ writes: u32, through: u32 }
 
 /// Keys: frame, value, shape (0 tension, 1 Hermite, 2 straight, 3 step, 4 Bezier), four numbers of the shape. Outside of them: 0 nothing, 1 stays, 2 again, 3 to and fro, 4 again and further, 5 goes straight on
@@ -84,17 +89,23 @@ impl Font {
         let long = if out.is_empty() { pen } else { (pen - self.gap).max(0.) }; (out, long)
     }
     fn lay(&self, t: &str, scale: V2, wide: Option<f64>) -> (Vec<(Vec<(Glyph, V2)>, f64)>, V2) {
-        let mut rows = vec![]; for part in t.lines() { let mut now = String::new(); for word in part.split(' ') { let new = if now.is_empty() { word.to_string() } else { format!("{now} {word}") }; if wide.is_some_and(|w| !now.is_empty() && self.line(&new).1 * scale[0] > w) { rows.push(self.line(&now)); now = word.into(); } else { now = new; } } rows.push(self.line(&now)); }
+        let mut rows = vec![]; let t = t.replace("\r\n", "\n").replace('\r', "\n"); /* some of the game's texts end a line with \r alone */ for part in t.lines() { let mut now = String::new(); for word in part.split(' ') { let new = if now.is_empty() { word.to_string() } else { format!("{now} {word}") }; if wide.is_some_and(|w| !now.is_empty() && self.line(&new).1 * scale[0] > w) { rows.push(self.line(&now)); now = word.into(); } else { now = new; } } rows.push(self.line(&now)); }
         let n = rows.len() as f64; let long = rows.iter().map(|r| r.1).fold(0., f64::max); (rows, [long * scale[0], (n * self.tall + (n - 1.).max(0.) * self.lead) * scale[1]])
     }
 }
 
 /// One page of a package with everything its objects need
-pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: HashMap<u64, Vec<[f32; 6]>>, fonts: HashMap<String, Font>, pictures: HashMap<u64, Dds>, /* the number of the game's text on an object */ ids: HashMap<usize, u32>, /* texts that the program gives to objects itself */ texts: HashMap<u32, String> }
+pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: Arc<HashMap<u64, Vec<[f32; 6]>>>, fonts: Arc<HashMap<String, Font>>, pictures: Arc<HashMap<u64, Dds>>, /* the number of the game's text on an object */ ids: HashMap<usize, u32>, /* texts that the program gives to objects itself */ texts: HashMap<u32, String> }
+// A menu can stack several pages from a single block. Read the models, fonts and textures only once.
+struct Book { block: Block, said: HashMap<u32, String>, meshes: Arc<HashMap<u64, Vec<[f32; 6]>>>, fonts: Arc<HashMap<String, Font>>, pictures: Arc<HashMap<u64, Dds>> }
 impl Page {
-    pub fn read(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> { guarded(&format!("the interface, {page}"), || Page::open(game, package, block, page)) }
-    fn open(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> {
-        let s = Pack::open(&game.join(format!("media/GUI_{package}.fchunk")))?; let said = media::strings(game, crate::lang::now())?; let mut ids = HashMap::new(); let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
+    pub fn read(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> {
+        guarded(&format!("the interface, {page}"), || Book::open(game, package, block)?.page(page))
+    }
+}
+impl Book {
+    fn open(game: &Path, package: &str, block: &str) -> Res<Book> {
+        let s = Pack::open(&game.join(format!("media/GUI_{package}.fchunk")))?; let said = media::strings(game, crate::lang::now())?; let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
         for e in crate::pack::root(&s)? {
             let p = s.part(&e)?; e.walk(&p, "SDFD", &mut |q| { if q.name(&p)? == block { sdf = Some(Block::new(&q.read(&p)?)?); } Ok(()) })?;
             e.walk(&p, "TEXC", &mut |t| { if let (Some(u), Some(d)) = (t.kid(&p, "UIDC")?, t.kid(&p, "DXTC")?) { pictures.insert(u64_(&u.read(&p)?, 0), Dds { bytes: d.read(&p)?.into_owned() }); } Ok(()) })?;
@@ -109,7 +120,17 @@ impl Page {
         } }
         let f = Pack::open(&game.join("media/Fonts.fchunk"))?; let mut fonts = HashMap::new();
         for e in crate::pack::root(&f)?.iter().filter(|e| e.is("PCKG")) { let t = e.down(&f, &["MDXN", "DRSP", "TEXC"])?; pictures.insert(u64_(&t.down(&f, &["UIDC"])?.read(&f)?, 0), Dds { bytes: t.down(&f, &["DXTC"])?.read(&f)?.into_owned() }); let k = e.down(&f, &["NONR", "FNTD"])?; let d = k.read(&f)?; fonts.insert(format!("{:08x}", u32_(&d, 12)), Font::new(&d)); }
-        let s = sdf.ok_or_else(|| format!("no block {block}"))?; let list = s.need(s.root + 0x1b4)?; let at = (0..s.u(s.root + 0x1b0) as usize).filter_map(|i| s.ptr(list + 4 * i)).find(|p| s.text(s.ptr(*p)) == page).ok_or_else(|| format!("no page {page}"))?;
+        Ok(Book { block: sdf.ok_or_else(|| format!("no block {block}"))?, said, meshes: Arc::new(meshes), fonts: Arc::new(fonts), pictures: Arc::new(pictures) })
+    }
+    fn address(&self, page: &str) -> Res<usize> {
+        let s = &self.block;
+        let list = s.need(s.root + 0x1b4)?; (0..s.u(s.root + 0x1b0) as usize).filter_map(|i| s.ptr(list + 4 * i)).find(|p| s.text(s.ptr(*p)) == page).ok_or_else(|| format!("no page {page}"))
+    }
+    fn page(&self, page: &str) -> Res<Page> {
+        let s = &self.block;
+        let said = &self.said;
+        let at = self.address(page)?;
+        let mut ids = HashMap::new();
         // objects
         let places: Vec<usize> = (0..s.b.len() / 4).map(|i| i * 4).filter(|a| s.marks[a / 4] > 1 && s.kind(*a).starts_with("CObject") && !s.kind(*a).contains("::") && a + 0x118 < s.b.len() && s.ptr(a + 0x10) == Some(at)).collect(); let number: HashMap<usize, usize> = places.iter().enumerate().map(|(i, a)| (*a, i)).collect();
         let objects: Vec<Object> = places.iter().map(|&a| {
@@ -131,7 +152,7 @@ impl Page {
             if s.ptr(a + 0xe8).is_some() || deep > 8 { return Ok(()); } /* a camera of its own: 3D, not drawn yet */ let mode = s.u(a + 0x118); let writes = if (3..=10).contains(&mode) { 1 << (mode - 3) } else { 0 };
             for slot in if s.u(a + 0x14) & 0x400 != 0 { [0xe0, 0xe4] } else { [0xd8, 0xdc] } { let l = s.need(s.need(a + slot)? + 8)?; for n in s.chain(s.ptr(l + 4), 4) { add(s, number, s.need(n + 8)?, writes, deep + 1, order)?; } } Ok(())
         }
-        for g in s.chain(s.ptr(top + 4), 12) { if s.text(s.ptr(g)) == "D" { for sub in s.chain(s.ptr(g + 8), 24) { for n in s.chain(s.ptr(sub + 4), 4) { add(&s, &number, s.need(n + 8)?, 0, 0, &mut order)?; } } } }
+        for g in s.chain(s.ptr(top + 4), 12) { if s.text(s.ptr(g)) == "D" { for sub in s.chain(s.ptr(g + 8), 24) { for n in s.chain(s.ptr(sub + 4), 4) { add(s, &number, s.need(n + 8)?, 0, 0, &mut order)?; } } } }
         // animations
         let mut scenes = HashMap::new();
         for a in s.ptr(at + 0xc4).map_or(vec![], |q| s.chain(s.ptr(q + 12), 0x28)) {
@@ -143,13 +164,14 @@ impl Page {
                     let curve = match (s.ptr(t + 4), s.ptr(t + 8)) {
                         (None, Some(v)) if form == 5 || form == 6 => Curve { keys: vec![key(0., if form == 6 { s.f(v) } else { s.u(v) as f64 }, 3, [0.; 4])], before: 1, after: 1 },
                         (Some(m), _) if matches!(s.kind(m), "CChannelAnimatorSingleValue" | "CChannelAnimatorInt") => { let whole = s.kind(m) == "CChannelAnimatorInt"; let e = s.need(s.need(m + 0x14)? + 12)?; Curve { keys: s.chain(s.ptr(e + 4), 4).iter().map(|&q| key(s.f(q + 12), if whole { s.u(q + 24) as f64 } else { s.f(q + 24) }, s.u(q + 20), if whole { [0.; 4] } else { std::array::from_fn(|i| s.f(q + 28 + 4 * i)) })).collect(), before: s.u(e + 16), after: s.u(e + 20) } }
-                        _ => continue, // another picture or text: 1785 of 61515 in the game, not played yet
+                        // Named keys need a resource lookup. Pause checks its constant names against the bindings below.
+                        _ => continue,
                     }; scene.tracks.push((o, s.u(t + 12), curve));
                 }
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes, fonts, pictures, ids, texts })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes: self.meshes.clone(), fonts: self.fonts.clone(), pictures: self.pictures.clone(), ids, texts })
     }
 }
 /// The number of a font is made of its name: CRC-32 that begins with 0
@@ -165,9 +187,9 @@ struct On { name: String, frame: f64, goes: bool, again: bool, shift: V2 }
 #[derive(Default)] pub struct Sheet { corners: Vec<[f32; 8]>, draws: Vec<Draw>, /* 10 numbers and its picture */ masks: Vec<([f32; 10], Option<u64>)> }
 
 /// Plays the scenes of a page. A scene that came to its end stays as it is until it is stopped
-pub struct Stage { page: Page, on: Vec<On>, said: HashMap<usize, String>, hidden: HashSet<usize>, pipe: Option<Pipe>, tex: HashMap<u64, Image> }
+pub struct Stage { page: Page, on: Vec<On>, said: HashMap<usize, String>, hidden: HashSet<usize>, channels: HashMap<(usize, u32), f64>, pipe: Option<Pipe>, tex: HashMap<u64, Image> }
 impl Stage {
-    pub fn new(page: Page) -> Stage { Stage { page, on: vec![], said: HashMap::new(), hidden: HashSet::new(), pipe: None, tex: HashMap::new() } }
+    pub fn new(page: Page) -> Stage { Stage { page, on: vec![], said: HashMap::new(), hidden: HashSet::new(), channels: HashMap::new(), pipe: None, tex: HashMap::new() } }
     pub fn has(&self, scene: &str) -> bool { self.page.scenes.contains_key(scene) }
     pub fn plays(&self, scene: &str) -> bool { self.on.iter().any(|o| o.name == scene) }
     fn put(&mut self, scene: &str, frame: f64, goes: bool, again: bool) { let shift = self.on.iter().find(|o| o.name == scene).map_or([0.; 2], |o| o.shift); self.stop(scene); if self.has(scene) { self.on.push(On { name: scene.into(), frame, goes, again, shift }); } }
@@ -183,6 +205,13 @@ impl Stage {
         let whole = || vec![text.to_string()]; let Some(o) = self.page.names.get(object).map(|i| &self.page.objects[*i]) else { return whole() }; let (What::Words { font, scale, .. }, Some(p)) = (&o.what, o.part) else { return whole() }; let Some(f) = self.page.fonts.get(font) else { return whole() };
         let mut rows: Vec<String> = vec![]; for w in text.split([' ', '\n']).filter(|w| !w.is_empty()) { match rows.last_mut() { Some(l) if f.line(&format!("{l} {w}")).1 * scale[0] <= p[0] * WIDE => { l.push(' '); l.push_str(w); } _ => rows.push(w.into()) } } if rows.is_empty() { return whole(); } rows.chunks(lines).map(|c| c.join("\n")).collect()
     }
+    /// A copy of an object of another page of the same block, by itself and seen whenever "Main" is. The last one is drawn on top
+    fn borrow(&mut self, from: &Page, object: &str, name: &str) -> Res<()> {
+        let mut o = from.names.get(object).map(|i| from.objects[*i].clone()).ok_or_else(|| format!("no {object}"))?; o.name = name.into(); o.parent = None; let i = self.page.objects.len(); self.page.objects.push(o); self.page.names.insert(name.into(), i); self.page.order.push(Step { object: i, writes: 0, through: 0 });
+        self.page.scenes.get_mut("Main").ok_or("no Main")?.members.push(i); Ok(())
+    }
+    /// How wide the text of an object is now
+    fn wide(&self, i: usize) -> f64 { self.words(i, &|i, c, other| self.channels.get(&(i, c)).copied().unwrap_or(other)).map_or(0., |w| w.2[0]) }
     pub fn stop(&mut self, scene: &str) { self.on.retain(|o| o.name != scene); }
     /// Moves what a scene shows, in units of the 1280x720 screen: the corners of a wider window
     pub fn shift(&mut self, scene: &str, by: V2) { if let Some(o) = self.on.iter_mut().find(|o| o.name == scene) { o.shift = by; } }
@@ -198,6 +227,11 @@ impl Stage {
     pub fn hide_all(&mut self, begin: &str) { for (i, o) in self.page.objects.iter().enumerate() { if o.name.starts_with(begin) { self.hidden.insert(i); } } }
     /// Another place for an object, where the files alone do not give the game's picture
     pub fn lay(&mut self, object: &str, place: V2) { if let Some(&o) = self.page.names.get(object) { self.page.objects[o].place = place; } }
+    /// Moves an object in every scene, also where its place is on a curve; in parts of the page
+    pub fn nudge(&mut self, object: &str, by: V2) {
+        let Some(&o) = self.page.names.get(object) else { return }; for k in 0..2 { self.page.objects[o].place[k] += by[k]; }
+        for s in self.page.scenes.values_mut() { for (i, c, k) in &mut s.tracks { if *i == o && *c < 2 { for q in &mut k.keys { q.1 += by[*c as usize]; } } } }
+    }
     /// Place, size and turn of an object that the program moves and no scene does
     pub fn pose(&mut self, object: &str, place: V2, scale: f64, angle: f64) { if let Some(&o) = self.page.names.get(object) { let o = &mut self.page.objects[o]; (o.place, o.scale, o.angle) = (place, [scale; 2], angle); } }
     /// How bright an object is, 1: as in the file. Only for what no scene colours
@@ -208,6 +242,8 @@ impl Stage {
     pub fn sheet(&self) -> Sheet {
         let p = &self.page; let mut values = HashMap::new(); let mut shown: HashMap<usize, V2> = HashMap::new();
         for o in &self.on { let s = &p.scenes[&o.name]; for m in &s.members { shown.insert(*m, o.shift); } for (i, c, k) in &s.tracks { values.insert((*i, *c), k.at(o.frame)); } }
+        // Menu actions run after scene evaluation. A placement or selection colour can replace even a fixed key.
+        values.extend(self.channels.iter().map(|(&k, &v)| (k, v)));
         let of = |o: usize, c: u32, other: f64| values.get(&(o, c)).copied().unwrap_or(other); let mut spots: Vec<Option<Spot>> = vec![None; p.objects.len()]; let mut out = Sheet::default(); let mut masks: HashMap<u32, Vec<usize>> = HashMap::new();
         for s in &p.order {
             let i = s.object; let Some(&shift) = shown.get(&i) else { continue }; let o = &p.objects[i]; if of(i, 62, 1.) == 0. || std::iter::successors(Some(i), |i| p.objects[*i].parent).take(99).any(|i| self.hidden.contains(&i)) { continue; }
@@ -260,8 +296,9 @@ impl Stage {
         let mut new = false; for u in s.draws.iter().filter_map(|d| d.uid).chain(s.masks.iter().filter_map(|m| m.1)) { if u == SIGNS && !self.tex.contains_key(&u) { let p = crate::media::icons()?; self.tex.insert(u, Image::picture(p.w, p.h, &p.px, RGBA8, true)?); new = true; } if !self.tex.contains_key(&u) { if let Some(d) = self.page.pictures.get(&u) { let i = match Image::compressed(d, false)? { Some(i) => i, None => match d.rgba() { Ok(p) => Image::picture(p.w, p.h, &p.px, RGBA8, true)?, Err(e) => { crate::log::note(&format!("the interface: {e}")); Image::picture(1, 1, &[0; 4], RGBA8, false)? } } }; self.tex.insert(u, i); new = true; } } } if new { gpu().wait(); } Ok(())
     }
     /// On the current target, over the finished picture
-    pub fn draw(&self, s: &Sheet, w: i32, h: i32) {
-        let Some(pipe) = &self.pipe else { return }; if s.draws.is_empty() { return; } let g = gpu(); g.bind(pipe); let k = (w as f64 / WIDE).min(h as f64 / TALL) as f32; let number = |u: Option<u64>| u.map_or(Some(NONE), |u| self.tex.get(&u).map(|i| i.tex)); let (_, _, at) = g.put(bytes(&s.corners));
+    pub fn draw(&self, s: &Sheet, w: i32, h: i32) { self.draw_as(s, w, h, unit(w, h, false)); }
+    fn draw_as(&self, s: &Sheet, w: i32, h: i32, k: f64) {
+        let Some(pipe) = &self.pipe else { return }; if s.draws.is_empty() { return; } let g = gpu(); g.bind(pipe); let k = k as f32; let number = |u: Option<u64>| u.map_or(Some(NONE), |u| self.tex.get(&u).map(|i| i.tex)); let (_, _, at) = g.put(bytes(&s.corners));
         for d in &s.draws { let Some(tex) = number(d.uid) else { continue }; let masks: Vec<f32> = d.masks.iter().filter_map(|m| { let (n, u) = &s.masks[*m]; Some((n, number(*u)?)) }).flat_map(|(n, t)| n.iter().copied().chain([f32::from_bits(t)])).collect(); let m = if masks.is_empty() { at } else { g.put(bytes(&masks)).2 };
             g.push(&Push { at, masks: m, screen: [w as f32, h as f32], k, tex, count: masks.len() as u32 / 11, light: d.light as u32 }); g.draw_from(d.from as u32, d.n as u32); }
     }

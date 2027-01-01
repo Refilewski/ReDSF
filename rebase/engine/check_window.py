@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         press(h, *[UP] * 5, LEFT, LEFT)
         until(lambda: "level=ultra" in part("modern2") and "detail=3" in part("own modern2"), 5)
         check("down to Ultra; what was set in Custom is kept", "level=ultra" in part("modern2") and "detail=3" in part("own modern2"), saved.read_text())
-        press(h, *[DOWN] * 6, ENTER, RIGHT)
+        press(h, ESC, DOWN, ENTER, RIGHT)
         check("nothing changes before Apply", not window_file.exists())
         press(h, DOWN, DOWN, ENTER)
         until(lambda: stands() == ["way=full", "size=auto"], 5)
@@ -123,13 +123,13 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         time.sleep(3)  # Let the descent finish before trying the old driving keys.
         n, was = len(done()), look(); press(h, F2, 0x2E, 0x13, 0x25, 0x26, 0x2F, 0x23, 0x31, 0x58); check("our old keys do nothing", done()[n:] == [] and look() == was, done()[n:])
         n = len(done())
-        for row in MAIN[4:16]: menu(h, row); press(h, ESC, ESC)
-        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Graphics", "Music", "Controls", "View", "Language", "Mods", "About") for x in (f"Go({p})", "Close")], done()[n:])
+        for row in MAIN[4:9] + SETTINGS + MAIN[10:12]: menu(h, row); press(h, ESC, ESC, *[ESC] * (row in SETTINGS))
+        check("every page opens from the menu", done()[n:] == [x for p in ("Cars", "Garages", "Places", "World", "Create", "Settings Graphics", "Settings Resolution", "Settings Music", "Settings Controls", "Settings View", "Settings Language", "Mods", "About") for x in (*[f"Go({q})" for q in p.split()], "Close")], done()[n:])
         n = len(done()); menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC)
         time.sleep(5)  # Let the clock run before checking for lighting errors.
         menu(h, "Weather and traffic"); press(h, DOWN, ENTER, ESC, ESC); check("time passes, then stands again", done()[n:] == ["Go(World)", "Loud(6, 10)", "Close", "Go(World)", "Loud(6, 0)", "Close"] and p.poll() is None and "light of the hour" not in log(p), done()[n:])
-        press(h, ESC); click(h, 200, 426); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look())
-        n = len(done()); press(h, ESC, ESC)
+        press(h, ESC); click(h, 200, 426); click(h, 200, 146); click(h, 400, 146); check("the mouse opens Graphics and changes the style", look() != "modern2", look())
+        n = len(done()); press(h, ESC, ESC, ESC)
         until(lambda: "Close" in done()[n:], 5)
         print("      " + title(h))
         menu(h, "Cars"); until(lambda: any("Choosing a car" in json.dumps(m[1]) for m in told), 15); press(h, ESC, ESC)  # Discord takes a change only every 5 s
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         until(lambda: done()[-1:] == ["Close"], 5); check("beyond the original: all off at first, on and off again, kept", none and on == ["free-mouse", "sunny-start"] and read(extra) == "" and done()[n:] == ["Go(Mods)", "Go(Beyond)", "Beyond(0)", "Beyond(2)", "Beyond(2)", "Beyond(0)", "Close"], (none, on, done()[n:]))
         menu(h, "Sound and music"); click(h, 358, 172); point(h, 200, 200); point(h, 200, 172); press(h, RIGHT)
         user.PostMessageW(h, 0x20A, (-240 & 0xFFFF) << 16, 0)  # The click is queued after the wheel for the same window.
-        click(h, 200, 594); press(h, ESC, ESC)
+        click(h, 200, 594); press(h, ESC, ESC, ESC)
         press(h, ESC, UP, ENTER)
         try: check("Exit in the menu ends the program", p.wait(5) == 0)
         except subprocess.TimeoutExpired: check("Exit in the menu ends the program", False)
@@ -163,6 +163,10 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
             press(h, DOWN, LEFT, LEFT, RIGHT, RIGHT, UP); time.sleep(.25 + n % 5 * .03)
             if p.poll() is not None: break
         check("changing the quality again and again while it draws", p.poll() is None and "CRASH" not in log(p), log(p)[-900:])
+        # the other look of the menu, while the city keeps its own. The switch is the last row of the settings. Then the first page of the game, Settings, Graphics as its list, the button Back and the switch again
+        n = len(done()); chosen = Path(tmp) / "menu.txt"; none = not chosen.exists(); press(h, ESC, UP, RIGHT); until(lambda: read(chosen) == "original", 5); time.sleep(1); was = (read(chosen), look()); press(h, ESC); time.sleep(.5)
+        press(h, DOWN, DOWN, DOWN, ENTER, ENTER); time.sleep(.5); click(h, 484, 589); time.sleep(.3); press(h, *[DOWN] * 6, LEFT); until(lambda: read(chosen) == "modern", 5)
+        check("the menu of the game and back, the look of the city stays", none and was == ("original", "modern2") and read(chosen) == "modern" and look() == "modern2" and done()[n:] == ["Ui(1)", "Go(Settings)", "Go(Graphics)", "Ui(0)"], (none, was, read(chosen), done()[n:]))
     finally:
         if p.poll() is None: p.kill(); p.wait()
     p = subprocess.Popen([exe], env={**env, "DSF_BREAK": "1"}, cwd=tmp, stderr=subprocess.DEVNULL)

@@ -27,6 +27,19 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 - [ ] Cutscenes (the reader is there, `../film.md`; what is missing: the list in the film engine below, step 6), then the whole story
 - [ ] With it: several saves and copies of them, difficulty, cars that are locked
 
+## Pull request 13: the original scripts inside the engine (masterpasta2009; looked at 2027-01-01)
+
+The user: "wez daj to codexowi 30% do zobaczenia [...] trzeba ogarnac to jakos lepiej ale przynajmniej jakis start to jest potem ty to przejmiesz od codexa". Not in `main`. Codex worked in `../ReDSF-codex-pr13` (branch `pr13`, changes not committed) and stopped at its limit in the middle, without a report; its log is `../codex-pr13.log`.
+
+- What it is: a second Lua 5.1 in the engine runs the game's own mission scripts from the player's copy, with stand-ins for the engine's functions. +4538 lines, base 54f9edc. It touches 13 files that are changed here too, among them `main.rs`, `menu.rs`, `hud.rs`, `goals.rs`.
+- **"180/180" and "80/80" in the request prove only that a mission starts.** Codex switched the simulation and the making of challenges off, and all three audits still passed (from its log, not repeated by us).
+- Codex changed: errors of Lua no longer jump through Rust, a pointer to freed memory, two names of Lua without prefix, scripts without files and system, tests without the game are "ignored" and no longer green, audits that count the ticks.
+- Run by us on its state: 209 tests without the game pass; with the game 23 of 27. The four that fail:
+  - [ ] `audit_mission_startup`, `audit_mission_motion`: 179 of 180, "MP takedown" stops by itself (a mode for several players)
+  - [ ] `drive_opening_card` (new, by Codex): "Exposition 01 Forty Adam Thirty" does not go on to "Exposition pre crash chase" in 150 s. The cause is not known; the drive in the test may be wrong too
+  - [ ] `drive_prologue_dare` (new, by Codex): dare 402 stops at the first crash, `scoring.lua:413` compares with nil
+- [ ] Next: these two, then onto our `main`, dares first. Nothing was played in the window yet
+
 ## How dares could be built (proposed 2026-12-31, not agreed to)
 
 For them: played in free driving, without scripts of missions, cutscenes or actors; the rules are read (`../missions.md`, "Dares and activities"); jump, drift, near miss and overtaking are counted already (`stunts.rs`), money, signs and saving exist (`goals.rs`, `progress.rs`); the list of 80 can come from the player's own copy (`media.rs` reads tables out of compiled scripts). Activities and challenges need the same chain of conditions. Against: players ask for the story first.

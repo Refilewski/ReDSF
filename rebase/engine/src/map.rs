@@ -419,11 +419,29 @@ impl V {
 #[derive(Clone)] pub struct Veil { pub corners: Vec<[f32; 8]>, pub pictures: [crate::png::Image; 3] }
 /// The game's two signs of a film token, over the street and on the small map (289 and 290 in targetstyles.lua): flat models with coloured corners
 const TOKENS: [Uid; 2] = [0x2D48F77060211210, 0x2D48F8737A211210];
-pub fn emblems(game: &Path) -> Res<[Emblem; 2]> {
+pub fn emblems(game: &Path) -> Res<[Emblem; 2]> { signs(game, &TOKENS)?.try_into().map_err(|_| "they are not there".into()) }
+/// The picture of the whole city from above and its light, for the map of the pause menu. A pair of its own in MegaMesh.sp, beside the one of the far ground; no material names it, and compared with the running game's map it is this one. Every place: xz * 9.3005954e-5 + 0.5
+pub struct Around { pub colour: Dds, pub light: Dds }
+const FROM_ABOVE: [Uid; 2] = [0x2AC6B99EF4491250, 0x2AC6B924F2491250];
+impl Around {
+    pub fn read(game: &Path) -> Res<Around> {
+        let p = Pack::open(&game.join("Install/MegaMesh.sp"))?; guarded("the picture of the city", || {
+            let mut pictures = HashMap::new(); for e in root(&p)? { e.walk(&p, "TEXC", &mut |t| { pictures.insert(u64_(&t.down(&p, &["UIDC"])?.read(&p)?, 0), t.down(&p, &["DXTC"])?); Ok(()) })?; }
+            let one = |uid: Uid| -> Res<Dds> { Ok(Dds { bytes: pictures.get(&uid).ok_or("a picture of the city is missing")?.read(&p)?.into_owned() }) }; Ok(Around { colour: one(FROM_ABOVE[0])?, light: one(FROM_ABOVE[1])? })
+        })
+    }
+}
+/// The models behind the numbers the scripts call gadgetID. The list "UID Lookup" in media/NonCityGadgets.fchunk: how many, 8 bytes, then the numbers (2 bytes each), then the models in the same order (8 bytes each). Confirmed: 289 and 290 are TOKENS
+pub fn gadgets(game: &Path, numbers: &[u16]) -> Res<Vec<Emblem>> { let all = gadget_models(game)?; signs(game, &numbers.iter().map(|n| all.get(n).copied().ok_or_else(|| format!("the game has no sign {n}"))).collect::<Res<Vec<_>>>()?) }
+fn gadget_models(game: &Path) -> Res<HashMap<u16, Uid>> {
+    let b = std::fs::read(game.join("media/NonCityGadgets.fchunk")).map_err(|e| e.to_string())?; const HEAD: &[u8] = b"UID Lookup>>>>"; let at = b.windows(HEAD.len()).position(|w| w == HEAD).ok_or("no list of the signs")? + 40;
+    guarded("The list of the signs", || { let n = u32_(&b, at) as usize; let (ids, models) = (at + 12, at + 12 + 2 * n); Ok((0..n).map(|i| (u16::from_le_bytes([b[ids + 2 * i], b[ids + 2 * i + 1]]), u64_(&b, models + 8 * i))).collect()) })
+}
+fn signs(game: &Path, wanted: &[Uid]) -> Res<Vec<Emblem>> {
     let p = Pack::open(&game.join("media/NonCityGadgets.fchunk"))?;
-    guarded("The signs of a token", || {
+    guarded("The signs of the map", || {
         for e in root(&p)? {
-            if e.kid(&p, "NONR")?.is_none() { continue; } let l = Library::read(&p, e)?; if TOKENS.iter().any(|t| !l.parts.contains_key(t)) { continue; } let (mut pictures, mut laid) = (HashMap::new(), HashMap::new());
+            if e.kid(&p, "NONR")?.is_none() { continue; } let l = Library::read(&p, e)?; if wanted.iter().any(|t| !l.parts.contains_key(t)) { continue; } let (mut pictures, mut laid) = (HashMap::new(), HashMap::new());
             e.walk(&p, "TEXC", &mut |t| { pictures.insert(u64_(&t.down(&p, &["UIDC"])?.read(&p)?, 0), t.down(&p, &["DXTC"])?); Ok(()) })?; e.walk(&p, "MACO", &mut |m| { let (_, uid, _, v) = material(&p, m)?; laid.insert(uid, ["g_texDiffuseMap", "g_texNormalTex", "g_texNoiseTex"].map(|n| v.get(n).map_or(0, |v| u64_(&v.1, 0)))); Ok(()) })?;
             let one = |uid: &Uid| -> Res<Emblem> {
                 let (mut all, mut reach, mut veil) = (vec![], 0f64, None);
@@ -436,7 +454,7 @@ pub fn emblems(game: &Path) -> Res<[Emblem; 2]> {
                     let pic = match laid.get(&s.material).and_then(|t| pictures.get(&t[0])) { Some(t) => Some(Dds { bytes: t.read(&p)?.into_owned() }.rgba()?), None => None }; all.push((deep, (threes, pic)));
                 }
                 all.sort_by(|a, b| a.0.total_cmp(&b.0)); let all: Vec<_> = all.into_iter().map(|a| a.1).collect(); Ok(Emblem { image: crate::canvas::models(256, reach, &all), reach, veil })
-            }; return Ok([one(&TOKENS[0])?, one(&TOKENS[1])?]);
+            }; return wanted.iter().map(one).collect();
         } Err("they are not there".into())
     })
 }
@@ -472,6 +490,8 @@ fn packed_way(w: u32) -> [f64; 3] {
     q[largest] = (1. - q.iter().map(|v| v * v).sum::<f64>()).max(0.).sqrt(); let [x, y, z, w] = q; [2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]
 }
 #[cfg(test)] mod throw_tests { use super::*; use crate::math::len;
+    #[test] fn the_city_from_above() { let Ok(game) = crate::data::need_game() else { return }; let a = Around::read(&game).unwrap(); let (c, l) = (a.colour.rgba().unwrap(), a.light.rgba().unwrap()); assert_eq!([c.w, c.h, l.w, l.h], [2048; 4]); let mean = |p: &crate::png::Image, k: usize| p.px.chunks_exact(4).map(|p| p[k] as f64).sum::<f64>() / (2048. * 2048. * 255.); assert!((mean(&c, 2) - 0.299).abs() < 0.01 && mean(&l, 2) < 0.01 && (mean(&l, 1) - 0.664).abs() < 0.01); }
+    #[test] fn signs_have_their_numbers() { let Ok(game) = crate::data::need_game() else { return }; let all = gadget_models(&game).unwrap(); assert_eq!([289, 290].map(|n| all[&n]), TOKENS); }
     #[test] fn places_and_ways() { let b = |x: u16, y: u16, z: u16, h: u8| { let mut o = [x.to_le_bytes(), y.to_le_bytes(), z.to_le_bytes()].concat(); o.extend([h, 0]); o }; assert_eq!(packed_place(&b(0x7E00 + 42, 0x7E00 - 84, 0x7E00, 8)), [1., -2., 0.]); assert_eq!(packed_place(&b(0xEF00 + 22, 0x1000 | 0x514 + 26, 0xEF00, 0))[..2], [1., 2.]);
         let rest = 511 << 18 | 255 << 9 | 255; assert!((packed_way(3 << 30 | rest)[2] - 1.).abs() < 1e-9, "no turn looks along z"); assert!((packed_way(1 << 30 | rest)[2] + 1.).abs() < 1e-9, "half a turn around y looks back"); }
     /// The whole table: every place is in or near its thing and every way as long as 1. Needs the game

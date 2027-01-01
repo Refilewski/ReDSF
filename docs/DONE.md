@@ -139,6 +139,8 @@ All of it is ours; the original has nothing like it.
 | What | How it is known | Document |
 |---|---|---|
 | The small map fades in over 20 frames when it appears, its key over 7.5 | files (scene `minimap_show`); not compared side by side | `WORLD.md`, "The map" |
+| Pause in free driving, with "Menu: Original" (a switch of its own, not the Mode; all other pages in the look of the game's list of keys, with every setting of ours). The PC page, layout, button animation and quit confirmation, by Timmy (the user's ChatGPT), 2026-12-31 | files; the way in, the rows and the confirmation measured beside the running game: same places and the same time within a picture. Sound, mouse and pad not compared | `tasks/interface.md` |
+| "Menu: Original" from the start: film of Ubisoft and Reflections, legal screen, loading screen, main menu, map of the pause menu, signs of 50 activities, 80 dares and the challenges on the maps and in Shift, sounds of the map, 2027-01-01 | files; places of rows, signs and streets laid over photos of the running game; `check_intro.py` in the real window. Not compared by ear, not tried with a pad | `tasks/interface.md` |
 | Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
 | HINT shines at the beginning of a chase and every 180 s, with its sound and the game's hint | read in the scripts and the page, a test of ours and pictures; not measured in the running game | `WORLD.md`, "Hints" |
 | A hint is shown as long as its key is held, folds up by the same scene backwards, its two sounds of closing | read in the scripts and the page, a test of ours; not measured in the running game | `WORLD.md`, "Hints" |

@@ -5,7 +5,8 @@ from ctypes import wintypes
 user = ctypes.windll.user32; user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # otherwise Windows scales the places of the clicks
 user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t)
 UP, DOWN, LEFT, RIGHT, ENTER, ESC, F2, W, B, E, Z, SPACE, SHIFT, CTRL, ALT, M = 0x148, 0x150, 0x14B, 0x14D, 0x1C, 0x01, 0x3C, 0x11, 0x30, 0x12, 0x2C, 0x39, 0x2A, 0x1D, 0x38, 0x32
-MAIN = ["Resume", "Shift", "Repair the car", "Back to start", "Cars", "Garages", "Places", "Weather and traffic", "Photo and film", "Graphics", "Sound and music", "Controls", "View and instruments", "Language", "Mods", "About", "Exit"]  # the menu while driving
+MAIN = ["Resume", "Shift", "Repair the car", "Back to start", "Cars", "Garages", "Places", "Weather and traffic", "Photo and film", "Settings", "Mods", "About", "Exit"]  # the menu while driving
+SETTINGS = ["Graphics", "Resolution and window", "Sound and music", "Controls", "View and instruments", "Language"]
 bad = []
 
 
@@ -29,7 +30,11 @@ def press(h, *keys, hold=.03):
         l = (k & 0xFF) << 16 | (k >> 8 & 1) << 24 | 1; user.PostMessageW(h, 0x100, 0, l); time.sleep(hold); user.PostMessageW(h, 0x101, 0, l | 3 << 30); time.sleep(.05)
 
 
-def menu(h, row): press(h, ESC, *[DOWN] * MAIN.index(row), ENTER); time.sleep(.2)
+def menu(h, row):
+    """Opens a page from the city; a page of the settings needs one ESC more on the way back"""
+    press(h, ESC, *[DOWN] * MAIN.index("Settings" if row in SETTINGS else row), ENTER)
+    if row in SETTINGS: press(h, *[DOWN] * SETTINGS.index(row), ENTER)
+    time.sleep(.2)
 
 
 def click(h, x, y): at = y << 16 | x; user.PostMessageW(h, 0x200, 0, at); user.PostMessageW(h, 0x201, 1, at); user.PostMessageW(h, 0x202, 0, at); time.sleep(.15)

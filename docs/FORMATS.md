@@ -325,6 +325,11 @@ Read in the program (0x81E730, 0x81ED10) and confirmed: our reader (`engine/src/
 - Which card belongs to which car: `vehicleStats[id]` in the script `vehiclestats.lua`, `Picture1` (card), `Picture2` and `Picture3` (large and small sign), 146 cars. Without a card: 123, 131, 277, 289, 302.
 - **The paint on the card is written nowhere** that we have found: it is only in the picture. `FIRST` in `engine/src/cars.rs` has it as a number of the paint, compared by the colour of the body and by eye; where a car has no paint quite like its card, the nearest one was taken.
 
+## Signs of the map by number: `media/NonCityGadgets.fchunk` (2027-01-01)
+
+Confirmed on the file. After the text "UID Lookup" + 40 bytes: how many (244), 8 bytes, the numbers the scripts use (2 bytes each), then their models (8 bytes each). 300, 301, 302: challenges of speed, chase, stunt; 285, 282, 287: activities; 288: dares; 289, 290: film tokens.
+The ground of the map in the pause menu is a second pair of 2048² pictures in `Install/MegaMesh.sp`, 0x2AC6B99EF4491250 (colour) and 0x2AC6B924F2491250 (light); no material names them, confirmed by laying them over the running game's map. The pair of the distant hills beside it is another one. Middle of the map: +x right, +z down, 0.1625 and 0.2756 pixels a metre on a screen 1280 wide (measured).
+
 ## Signs of a film token: `media/NonCityGadgets.fchunk` (2026-12-29)
 
 Two flat models with coloured corners: 0x2D48F77060211210 over the street, 0x2D48F8737A211210 on the small map. Attributes: place 0, colour 19, place on the picture 8; the picture is `g_texDiffuseMap` of the material. `map.rs`, `emblems`, paints both when the game starts. Found by naymapl (pull request 4).

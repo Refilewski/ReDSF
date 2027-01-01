@@ -4,11 +4,17 @@
 //! The yellow bar is the state of the car, the grey one the boost.
 //! The speed, the state of the car and the boost are the game's own scenes (scenes.rs) with the game's movement; what is painted here for them is only for a game without that file.
 //! What does not move is painted once into textures; the map itself is drawn by a shader (sprite.frag).
-use crate::{canvas::*, scenes::{self, Stage}, progress::{self, Prize, Progress}, gpu::*, math::*, media::{Font, Media}, pack::Res, spv, system};
+use crate::{canvas::*, scenes::{self, atlas::{self, Atlas}, Stage}, progress::{self, Prize, Progress}, gpu::*, math::*, media::{Font, Kind, Media}, pack::Res, spv, system};
 use std::f64::consts::{PI, TAU};
 
 const Y: f64 = 69.6; const R: f64 = 88.4; const TOP: f64 = 37.5; const ME: f64 = 107.; // on its own 270 wide canvas: centre and radius, flat top, height of the player's arrow
 
+/// The streets of the large map are greyer than those of the small one: 171 of 255 in the running game
+const ROAD: f32 = 0.67;
+/// The alleys on it, before ROAD: measured in the running game
+const ALLEY: [f32; 3] = [0.98, 0.58, 0.27];
+/// How far the sign of a thing to do goes from its middle on a screen 1280 wide; near: 1 on the map from near by
+fn badge(kind: Kind, near: f64) -> f64 { match kind { Kind::Challenge => 12.4 + 6. * near, Kind::Activity => 10.2 + 5. * near, Kind::Dare => 5. + 2.5 * near } }
 /// A texture and its place on the screen in pixels
 struct Sprite { tex: Image, x: f64, y: f64, w: f64, h: f64 }
 impl Sprite { fn new(c: &Canvas, x: f64, y: f64) -> Res<Sprite> { Ok(Sprite { tex: upload(c.w, c.h, &c.bytes())?, x, y, w: c.w as f64, h: c.h as f64 }) } }
@@ -27,7 +33,7 @@ fn f<const N: usize>(v: [f64; N]) -> [f32; N] { v.map(|x| x as f32) }
 
 struct Ready { size: (i32, i32), car: u32, mph: bool, panel: Sprite, digits: Vec<Sprite>, /* gears by hand, not in the game: R, N, 1 and so on */ gears: Vec<Sprite>, /* full bars of the boost and of the car's state, drawn over the empty ones on the panel as far as they go */ bars: [Sprite; 2], key: Sprite, /* on the map: a patrol car, a car of the chase and the red around it */ dots: [Sprite; 3], /* the middle of the picture in Shift: the ring, nothing to take */ aims: [Sprite; 2], /* the bar while it burns, and its spark */ hot: Sprite, spark: Sprite, house: Sprite, drop: Sprite, north: Sprite, /* indicators, left and right: not in the game */ turns: [Sprite; 2] }
 /// A sign in the city: its middle in parts of the screen, its radius in parts of the height, how clear it is, how far away (what is nearer covers it; 0: nothing does)
-pub struct Sign { pub at: [f64; 2], pub r: f64, pub a: f64, pub house: bool, pub deep: f64 }
+pub struct Sign { pub at: [f64; 2], pub r: f64, pub a: f64, pub house: bool, pub deep: f64, /* one of media::ON_MAP */ pub event: Option<usize> }
 /// The map: a disc cut off flat at the top. In units of the 1280x720 screen: its middle across, middle and radius of the disc, the flat top, the player's arrow; how high its camera stands above the player in metres, sine of how far that leans forward, how strongly it narrows (units); size of the signs.
 /// Unfolded it is the same dial, only larger. Everything is the game's: places and sizes from the scene expand_map (GUI_SinglePlayer, 15 frames), the camera as measured in the running game while it unfolds (0x75AB20 moves it along with the size of the picture)
 #[derive(Clone, Copy)] struct Dial { x: f64, /* middle of the picture: the arrow stands there on the small map, and north is counted from there */ mid: f64, y: f64, r: f64, top: f64, me: f64, up: f64, lean: f64, focus: f64, signs: f64 }
@@ -52,7 +58,7 @@ impl Dial {
 }
 /// How clear the white of the speedometer is, measured on two pictures of the game, over a bright and a dark street; and of its unlit segments
 const LIT: f32 = 0.48; const UNLIT: f32 = 0.09;
-pub struct Hud { /* beyond the original: `Prize::clearer` */ pub clear: bool, /* HINT is to begin to shine */ shines: bool, /* the game's own instruments, what they show in this frame, whether they are on (boost; speed), the state of the car before, was it burning */ stage: Option<Stage>, /* the hint: how far it is unfolded, in frames of the game's scene; its title, its parts, how long it stays in all */ note: (f64, String, Vec<String>, f64), /* is the map's key the drawn TAB */ pub tab: bool, /* in Shift: the sign in the middle (0 none, 1 the ring, 2 nothing to take) and the model on the card */ zapped: (u8, Option<u32>), sheet_: scenes::Sheet, lit: [bool; 2], was: (f64, bool), /* police cars after the player; those that only drive about */ pub cops: Vec<V3>, pub patrols: Vec<V3>, /* the boost or the ram is on */ pub burning: bool, /* how far the map is unfolded, 0-1; is it held open */ pub open: f64, pub opens: bool, /* frames since the map appeared, up to 20 */ pub fresh: f64, chart: Pipe, streets: Option<Streets>, /* signs of a token: over the street, on the map */ token: [Image; 2], /* the layer before the first of them (map::Veil): its drawing, three pictures, its corners in parts of the sign's radius; seconds it has moved */ veil: Option<(Pipe, [Image; 3], Vec<[f32; 8]>)>, beat: f64, /* what the panel has to show next */ prize: Option<Prize>, plain: Pipe, arrows: Image, ready: Option<Ready>, pub mph: bool, pub wide: bool }
+pub struct Hud { /* signs of what can be done, media::ON_MAP */ badges: Vec<Image>, /* the map of the pause menu; torn: the game's files for it could not be read */ pub atlas: Option<Box<Atlas>>, torn: bool, /* which signs it shows, and Shift too: atlas::FILTERS */ pub filter: usize, /* is that map open; which way the keys pull it */ pub charted: bool, pub pan: [f64; 2], /* beyond the original: `Prize::clearer` */ pub clear: bool, /* HINT is to begin to shine */ shines: bool, /* the game's own instruments, what they show in this frame, whether they are on (boost; speed), the state of the car before, was it burning */ stage: Option<Stage>, /* the hint: how far it is unfolded, in frames of the game's scene; its title, its parts, how long it stays in all */ note: (f64, String, Vec<String>, f64), /* is the map's key the drawn TAB */ pub tab: bool, /* in Shift: the sign in the middle (0 none, 1 the ring, 2 nothing to take) and the model on the card */ zapped: (u8, Option<u32>), sheet_: scenes::Sheet, lit: [bool; 2], was: (f64, bool), /* police cars after the player; those that only drive about */ pub cops: Vec<V3>, pub patrols: Vec<V3>, /* the boost or the ram is on */ pub burning: bool, /* how far the map is unfolded, 0-1; is it held open */ pub open: f64, pub opens: bool, /* frames since the map appeared, up to 20 */ pub fresh: f64, chart: Pipe, streets: Option<Streets>, /* signs of a token: over the street, on the map */ token: [Image; 2], /* the layer before the first of them (map::Veil): its drawing, three pictures, its corners in parts of the sign's radius; seconds it has moved */ veil: Option<(Pipe, [Image; 3], Vec<[f32; 8]>)>, beat: f64, /* what the panel has to show next */ prize: Option<Prize>, plain: Pipe, arrows: Image, ready: Option<Ready>, pub mph: bool, pub wide: bool }
 
 fn level(d: V3) -> [f64; 2] { let l = d[0].hypot(d[2]); if l > 0. { [d[0] / l, d[2] / l] } else { [0., 1.] } }
 /// A letter as a shape, `px` high, its middle at x and the baseline at y
@@ -73,11 +79,11 @@ impl Hud {
         let a = &media.arrows;
         let [street, small] = &media.token; let sign = |e: &crate::map::Emblem| Image::picture(e.image.w, e.image.h, &premultiplied(&e.image.px), RGBA8, true); let chart = gpu().graphics(&Look { vs: spv!("sprite.vert"), fs: spv!("sprite.frag.chart"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, strip: true, ..Look::default() })?;
         let veil = match &street.veil { Some(v) => { let of = |i: &crate::png::Image| Image::picture(i.w, i.h, &i.px, RGBA8, true); let [a, b, c] = &v.pictures; let r = street.reach as f32; Some((gpu().graphics(&Look { vs: spv!("sprite.vert.veil"), fs: spv!("sprite.frag.veil"), colours: &[RGBA8], test: false, write: false, cull: false, blend: true, ..Look::default() })?, [of(a)?, of(b)?, of(c)?], v.corners.iter().map(|c| { let mut c = *c; c[0] /= r; c[1] /= r; c }).collect())) } None => None };
-        Ok(Hud { veil, beat: 0., clear: false, shines: false, note: (0., String::new(), vec![], 0.), tab: true, stage: None, zapped: (0, None), sheet_: Default::default(), lit: [false; 2], was: (1., false), cops: vec![], patrols: vec![], burning: false, open: 0., opens: false, fresh: 20., chart, streets: None, token: [sign(street)?, sign(small)?], prize: None, plain: flat()?, arrows: upload(a.w, a.h, &premultiplied(&a.px))?, ready: None, mph: false, wide: false })
+        Ok(Hud { badges: media.badges.iter().map(sign).collect::<Res<_>>()?, atlas: None, torn: false, filter: 0, charted: false, pan: [0.; 2], veil, beat: 0., clear: false, shines: false, note: (0., String::new(), vec![], 0.), tab: true, stage: None, zapped: (0, None), sheet_: Default::default(), lit: [false; 2], was: (1., false), cops: vec![], patrols: vec![], burning: false, open: 0., opens: false, fresh: 20., chart, streets: None, token: [sign(street)?, sign(small)?], prize: None, plain: flat()?, arrows: upload(a.w, a.h, &premultiplied(&a.px))?, ready: None, mph: false, wide: false })
     }
     /// The game's own instruments instead of ours. None: ours
     /// The language has changed: the game's texts anew, and what is drawn once
-    pub fn speak(&mut self, all: &std::collections::HashMap<u32, String>) { if let Some(s) = &mut self.stage { s.speak(all); } self.ready = None; }
+    pub fn speak(&mut self, all: &std::collections::HashMap<u32, String>) { self.atlas = None; if let Some(s) = &mut self.stage { s.speak(all); } self.ready = None; }
     pub fn play(&mut self, stage: Option<Stage>) { self.stage = stage; self.lit = [false; 2]; self.zapped = (0, None); self.ready = None; if let Some(s) = &mut self.stage { for n in 1..4 { s.hide(&format!("sp_resource_bar_move_{n}"), true); s.hide_all(&format!("sp_use_{n}_")); } s.hide("focus_button", true); /* the font has no keys of a keyboard: `keys` */ /* the bar of several players */ s.hide_all("resource_use_"); s.lay("SP_resource_bar_colour_4", [0.294531, 0.8905]); /* in the file almost two units lower than its frame: a light dot under the right end, which the game does not show; why not is unknown */ } }
     /// One frame of them, before drawing. on: the bar of the boost, the speed and the state of the car; much: both bars; whole: at the top of Shift the place the player looks at, how high the eye is and which way it looks; aimed: in Shift, are cars chosen at this height, and which model is meant
     pub fn live(&mut self, media: &Media, dt: f64, on: [bool; 2], whole: Option<(V3, f64, f64)>, aimed: Option<(bool, Option<u32>)>, (w, h): (i32, i32), car: u32, kmh: f64, much: [f64; 2], card: Option<&(String, String, f64)>) -> Res<()> {
@@ -134,7 +140,7 @@ impl Hud {
     fn tinted(&self, screen: [f64; 2], tex: &Image, [x, y]: [f64; 2], r: f64, a: f64, light: f64) { let c = (light * a) as f32; put(&Push { tex: tex.tex, screen: f(screen), at: f([x - r, y - r]), turn: f([2. * r, 0., 0., 2. * r]), part: [0., 0., 1., 1.], tint: [c, c, c, a.max(0.004) as f32], ..Push::default() }); }
     /// Signs of tokens and garages over the city
     /// depth: how near everything in the picture is, in `Image::tex`
-    pub fn signs(&self, w: i32, h: i32, all: &[Sign], depth: Option<u32>) { let Some(r) = &self.ready else { return }; self.bind(); let screen = [w as f64, h as f64]; for s in all { let least = 7. * h as f64 / 720.; let q = s.r * h as f64; let at = [s.at[0] * w as f64, s.at[1] * h as f64]; if s.house { self.tinted(screen, &r.house.tex, at, q.clamp(least, h as f64 * 0.12), s.a, 1.); } else { let c = s.a as f32; let depth = depth.filter(|_| s.deep > 0.); put(&Push { tex: self.token[0].tex, screen: f(screen), at: f([at[0] - q, at[1] - q]), turn: f([2. * q, 0., 0., 2. * q]), part: [0., 0., 1., 1.], tint: [c, c, c, c.max(0.004)], wide: depth.map_or(0, |d| d + 1), zoom: (crate::render::NEAR / s.deep.max(0.01)) as f32, ..Push::default() });
+    pub fn signs(&self, w: i32, h: i32, all: &[Sign], depth: Option<u32>) { let Some(r) = &self.ready else { return }; self.bind(); let screen = [w as f64, h as f64]; for s in all { let least = 7. * h as f64 / 720.; let q = s.r * h as f64; let at = [s.at[0] * w as f64, s.at[1] * h as f64]; if let Some(t) = s.event { if let Some(t) = self.badges.get(t) { self.tinted(screen, t, at, q, s.a, 1.); } } else if s.house { self.tinted(screen, &r.house.tex, at, q.clamp(least, h as f64 * 0.12), s.a, 1.); } else { let c = s.a as f32; let depth = depth.filter(|_| s.deep > 0.); put(&Push { tex: self.token[0].tex, screen: f(screen), at: f([at[0] - q, at[1] - q]), turn: f([2. * q, 0., 0., 2. * q]), part: [0., 0., 1., 1.], tint: [c, c, c, c.max(0.004)], wide: depth.map_or(0, |d| d + 1), zoom: (crate::render::NEAR / s.deep.max(0.01)) as f32, ..Push::default() });
         if let Some((pipe, t, corners)) = &self.veil { gpu().bind(pipe); let from = gpu().put(bytes(corners)).2; gpu().push(&Waves { from, screen: f(screen), at: f(at), r: q as f32, clear: c, time: self.beat as f32, near: (crate::render::NEAR / s.deep.max(0.01)) as f32, tex: [self.token[0].tex, t[0].tex, t[1].tex, t[2].tex], depth: depth.map_or(0, |d| d + 1), rest: 0 }); gpu().draw(corners.len() as u32, 1); self.bind(); } } } }
     /// The streets the game shows on its map
     pub fn chart(&mut self, s: crate::map::Streets) -> Res<()> { self.streets = Some(Streets::new(s)?); Ok(()) }
@@ -154,10 +160,34 @@ impl Hud {
         // tokens: only close ones on the small map, the game's first level of that ability
         for t in media.tokens.iter().filter(|t| !got.tokens.contains(&t.id)) { if !open && (t.at[0] - pos[0]).hypot(t.at[2] - pos[2]) > progress::NEAR { continue; } if let (q, true) = on(t.at) { self.tinted(screen, &self.token[1], q.map(|v| v * k), TOKEN * k * d.signs, clear, 1.); } }
         for p in &self.patrols { if let (q, true) = on(*p) { put(&r.dots[0], q, 1.); } } for p in &self.cops { put(&r.dots[1], on(*p).0, 1.); }
+        for e in media.events.iter().filter(|e| atlas::wanted(self.filter, e)) { if let (q, true) = on(e.at) { if let Some(t) = self.badges.get(e.sign()) { self.tinted(screen, t, q.map(|v| v * k), badge(e.kind, 0.) * k * d.signs, clear, 1.); } } }
         if open { for g in &media.depots { if let (q, true) = on(g.at) { put(&r.house, q, 1.); } } }
         let home = media.garages.iter().map(|q| q.1).min_by(|a, b| (a[0] - pos[0]).hypot(a[1] - pos[2]).total_cmp(&(b[0] - pos[0]).hypot(b[1] - pos[2]))); if let Some(q) = home { let (at, inside) = on([q[0], pos[1], q[1]]); if !open || !inside { put(&r.house, at, 1.); } }
         let n = Dial { me: d.mid, ..d }.held([-look[0], look[1]], true).0; let a = (n[1] - d.mid).atan2(n[0] - d.x); let (c, s) = (a.cos(), a.sin()); let e = r.drop.w * d.signs; self.dim(clear, screen, &r.drop.tex, [e * c, e * s, -e * s, e * c], [n[0] * k - (e * c - e * s) / 2., n[1] * k - (e * s + e * c) / 2.], [0., 0., 1., 1.]); put(&r.north, n, 1.);
         self.arrow(screen, [d.x * k, d.me * k], look, front, k * d.signs, clear); if self.tab && self.folded() { self.dim((self.fresh / 7.5).min(1.), screen, &r.key.tex, [r.key.w, 0., 0., r.key.h], [left + r.key.x, r.key.y], [0., 0., 1., 1.]); }
+    }
+    /// The game's map of the pause menu, when its files can be read: from now on `atlas` is there. at: over which place it opens
+    pub fn unfold(&mut self, game: &std::path::Path, words: &std::collections::HashMap<u32, String>, at: V3) {
+        if self.atlas.is_none() && !self.torn { match crate::map::Around::read(game).and_then(|a| Atlas::read(game, &a, words)) { Ok(a) => self.atlas = Some(Box::new(a)), Err(e) => { self.torn = true; crate::log::note(&format!("the map of the pause menu: {e}")); } } }
+        if let Some(a) = &mut self.atlas { a.open([at[0], at[2]]); }
+    }
+    /// What a key does on that map
+    pub fn chart_key(&mut self, d: atlas::Press) { if d == atlas::Press::Filter { self.filter = (self.filter + 1) % atlas::FILTERS.len(); } else if let Some(a) = &mut self.atlas { a.act(d); } }
+    /// The map moves on; before any drawing. home: the place it comes back to; me: where the player is, and which way it looks
+    pub fn spread(&mut self, dt: f64, home: V3, me: V3, front: V3, w: i32, h: i32) -> Res<()> {
+        let pan = self.pan; let Some(a) = &mut self.atlas else { return Ok(()) }; let k = (w as f64 / 1280.).min(h as f64 / 720.); let streets = &mut self.streets; a.step(dt, [home[0], home[2]], pan, |p| streets.as_ref().is_none_or(|s| s.near(p))); a.ready(self.filter, [me[0], me[2]], front[0].atan2(-front[2]), (w, h))?;
+        let (at, scale) = a.view(); let (wide, tall) = (w as f64 / k, h as f64 / k); const UP: f64 = 7500.; if let (Some(s), true) = (streets, a.streets) { s.paint([-wide / 2., -tall / 2., wide, tall], k * if w > 2600 { 1. } else { 2. }, [at[0], 0., at[1]], [0., -1.], [UP, scale * UP, 0.], wide / scale, ALLEY)?; } Ok(())
+    }
+    /// Draws it: the city, the streets, the signs, the edges with the legend
+    pub fn draw_atlas(&self, media: &Media, got: &Progress, w: i32, h: i32) {
+        let Some(a) = &self.atlas else { return }; let screen = [w as f64, h as f64]; let k = (screen[0] / 1280.).min(screen[1] / 720.); self.bind(); a.draw_ground(w, h);
+        if let (Some(t), true) = (self.streets.as_ref().and_then(|s| s.on.as_ref()), a.streets) { put(&Push { tex: t.0.tex, screen: f(screen), turn: f([screen[0], 0., 0., screen[1]]), part: [0., 0., 1., 1.], tint: [ROAD, ROAD, ROAD, 1.], ..Push::default() }); }
+        let on = |p: V3| a.spot([p[0], p[2]], w, h); let near = a.grown();
+        for t in media.tokens.iter().filter(|t| !got.tokens.contains(&t.id)) { self.tinted(screen, &self.token[1], on(t.at), (3.6 + 1.4 * near) * k, 1., 1.); }
+        for kind in [Kind::Dare, Kind::Activity, Kind::Challenge] { for e in media.events.iter().filter(|e| e.kind == kind && atlas::wanted(self.filter, e)) { if let Some(t) = self.badges.get(e.sign()) { self.tinted(screen, t, on(e.at), badge(kind, near) * k, 1., 1.); } } }
+        if let Some(r) = &self.ready { for g in &media.depots { self.tinted(screen, &r.house.tex, on(g.at), r.house.w / 2. * (0.62 + 0.3 * near), 1., 1.); } }
+        a.draw_me(w, h); a.draw_edge(w, h); self.bind(); let left = atlas::Atlas::aside(w, h).map(|x| x * k);
+        for (i, p) in a.legend_signs(self.filter) { if let Some(t) = self.badges.get(i) { self.tinted(screen, t, [left[0] + p[0] * 1280. * k, left[1] + p[1] * 720. * k], [14., 12.][(i > 2) as usize] * k, 1., 1.); } }
     }
     /// The signs of Shift: the game's own ones, with the bar of the boost, and true; or our ring
     pub fn zap(&self, w: i32, h: i32, which: usize, a: f64) -> bool { let Some(s) = &self.stage else { self.aim(w, h, which, a); return false }; s.draw(&self.sheet_, w, h); true }
@@ -270,7 +300,7 @@ fn bar(d: &mut Canvas, a: f64, b: f64, top: f64, colours: &[(f64, Rgba)], low: &
 
 /// The streets of the game's map on the graphics card, and the picture they are drawn into: twice as fine as the screen, so that their edges are smooth
 struct Streets { pipe: Pipe, verts: Buffer, order: Buffer, cells: Vec<([f64; 2], u32, u32)>, on: Option<(Image, Image)> }
-#[repr(C)] #[derive(Clone, Copy)] struct StreetPush { verts: u64, order: u64, pos: [f32; 3], look: [f32; 2], view: [f32; 4], frame: [f32; 4] }
+#[repr(C)] #[derive(Clone, Copy)] struct StreetPush { verts: u64, order: u64, pos: [f32; 3], look: [f32; 2], view: [f32; 4], frame: [f32; 4], alley: [f32; 3] }
 impl Streets {
     fn new(s: crate::map::Streets) -> Res<Streets> {
         let g = gpu(); let hold = |b: &[u8]| -> Res<Buffer> { let q = Buffer::new(b.len() as u64)?; g.write(&q, 0, b); Ok(q) }; let (verts, order) = (hold(bytes(&s.verts))?, hold(bytes(&s.order))?); g.wait();
@@ -278,12 +308,18 @@ impl Streets {
     }
     fn tex(&self) -> Option<u32> { self.on.as_ref().map(|o| o.0.tex) }
     fn lay(&mut self, d: &Dial, k: f64, pos: V3, look: [f64; 2]) -> Res<()> {
-        let [x, y, wide, tall] = d.frame(); let size = |v: f64| ((v * k * 2. / 8.).ceil() as u32).max(1) * 8; let (w, h) = (size(wide), size(tall)); if self.on.as_ref().is_none_or(|o| (o.0.w, o.0.h) != (w, h)) { self.on = Some((Image::target(w, h, 1, RGBA8)?, Image::target(w, h, 1, DEPTH)?)); }
-        let (to, depth) = self.on.as_ref().unwrap(); let g = gpu(); let far = d.up / d.focus * d.r * 2.6 + 380.; g.pass(&[(to, true)], Some((depth, true)), || {
-            g.bind(&self.pipe); g.push(&StreetPush { verts: self.verts.at, order: self.order.at, pos: f(pos), look: f(look), view: f([d.up, d.focus, d.lean, (1. - d.lean * d.lean).sqrt()]), frame: f([x - d.x, y - d.me, wide, tall]) });
+        let [x, y, wide, tall] = d.frame(); let far = d.up / d.focus * d.r * 2.6 + 380.; self.paint([x - d.x, y - d.me, wide, tall], k * 2., pos, look, [d.up, d.focus, d.lean], far, [0.; 3])
+    }
+    /// frame: the picture in units of the 1280 wide screen, from the middle of the view; k: its pixels for one of them; [height, how strongly it narrows, how far it leans]; far: no street beyond
+    fn paint(&mut self, frame: [f64; 4], k: f64, pos: V3, look: [f64; 2], [up, focus, lean]: V3, far: f64, alley: [f32; 3]) -> Res<()> {
+        let size = |v: f64| ((v * k / 8.).ceil() as u32).max(1) * 8; let (w, h) = (size(frame[2]), size(frame[3])); if self.on.as_ref().is_none_or(|o| (o.0.w, o.0.h) != (w, h)) { self.on = Some((Image::target(w, h, 1, RGBA8)?, Image::target(w, h, 1, DEPTH)?)); }
+        let (to, depth) = self.on.as_ref().unwrap(); let g = gpu(); g.pass(&[(to, true)], Some((depth, true)), || {
+            g.bind(&self.pipe); g.push(&StreetPush { verts: self.verts.at, order: self.order.at, pos: f(pos), look: f(look), view: f([up, focus, lean, (1. - lean * lean).sqrt()]), frame: f(frame), alley });
             for (at, first, n) in &self.cells { if (at[0] - pos[0]).hypot(at[1] - pos[2]) < far { g.draw_from(*first, *n); } }
         }); Ok(())
     }
+    /// Is there a street within half a kilometre: the map goes no farther
+    fn near(&self, p: [f64; 2]) -> bool { self.cells.iter().any(|c| (c.0[0] - p[0]).abs().max((c.0[1] - p[1]).abs()) < 512.) }
 }
 
 #[cfg(test)] mod tests {

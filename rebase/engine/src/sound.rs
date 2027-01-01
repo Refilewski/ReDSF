@@ -15,6 +15,11 @@ const ROLL: [u32; 2] = [0xB1794254, 0x148FE92E]; const SKID: [u32; 2] = [0x04380
 /// The engine and the exhaust of cars made of grains (bank HUD)
 const GRAIN: [u32; 2] = [0xCFEE29BA, 0x0FFE57A9]; const AMBIENCE: u32 = 0x0E520DB1;
 pub const MOVE: u32 = hash("Menu_move"); pub const SELECT: u32 = hash("Menu_select"); pub const BACK: u32 = hash("Menu_back");
+/// The map of the pause menu: nearer, farther, another filter, the streets. The last one is a guess: its name speaks of a legend
+pub const CHART: [u32; 4] = [hash("HUD_PauseMenu_MapZoomIn"), hash("HUD_PauseMenu_MapZoomOut"), hash("HUD_PauseMenu_Rotate_Events"), hash("HUD_PauseMenu_Legend_OnOff")];
+pub const PAUSE_IN: u32 = hash("HUD_PauseMenu_Enter_Play");
+pub const PAUSE_OUT: u32 = hash("HUD_PauseMenu_Exit_Play");
+pub const POPUP: u32 = hash("HUD_Menu_Generic_PopUp");
 /// From one car to another in the garage of the game (compared with a recording of it, 2026-12-28)
 pub const SHUFFLE: u32 = hash("HUD_CursorAdd_Shuffle_OneShot");
 /// The song of the main menu, a stream. The game starts it with `Mus_FrontEnd_Play` (bank Bootup); `FrontEnd_State` says which of two: `MainMenu_Light` (285233557, 3:05) in the first chapters, from the second on `MainMenu_Dark`, this one (6:08)
@@ -90,7 +95,7 @@ impl Motion {
 #[derive(Clone)] pub struct Song { at: u64, size: usize, pub seconds: u32, pub artist: String, pub title: String }
 /// The music player. turn: grows with every change, so that what was read for the song before is thrown away
 #[derive(Clone, Default)] pub struct Deck { pub songs: Vec<Song>, pub now: usize, pub on: bool, pub mixed: bool, pub turn: u32 }
-#[derive(Default)] struct Shared { deck: Mutex<Deck>, /* the song of the menu: 1 while it should play, and its samples once they are unpacked */ first: AtomicU32, theme: Mutex<Option<Arc<Vec<i16>>>>, music: AtomicU32, rain: AtomicU32, rush: AtomicU32, gale: AtomicU32, dull: AtomicU32, loud: AtomicU32, off: AtomicU32, scene: Mutex<Scene>, news: Mutex<String> }
+#[derive(Default)] struct Shared { deck: Mutex<Deck>, /* the song of the menu: 1 while it should play, and its samples once they are unpacked */ first: AtomicU32, theme: Mutex<Option<Arc<Vec<i16>>>>, /* the sound of a film, once from its beginning; an empty one ends it */ film: Mutex<Option<Vec<i16>>>, music: AtomicU32, rain: AtomicU32, rush: AtomicU32, gale: AtomicU32, dull: AtomicU32, loud: AtomicU32, off: AtomicU32, scene: Mutex<Scene>, news: Mutex<String> }
 pub struct Sound { s: Arc<Shared>, had: HashSet<u32>, /* for films: not to the loudspeakers, see `take` */ own: Option<Box<Mix>>, left: Vec<i16> }
 impl Drop for Sound { fn drop(&mut self) { self.s.off.store(1, Relaxed); } }
 impl Sound {
@@ -105,6 +110,8 @@ impl Sound {
     pub fn theme(&self, game: &Path) {
         self.s.first.store(1, Relaxed); let (s, game) = (self.s.clone(), game.to_path_buf()); std::thread::spawn(move || match theme(&game) { Ok(t) => if s.first.load(Relaxed) == 1 { if let Ok(mut q) = s.theme.lock() { *q = Some(Arc::new(t)); } }, Err(e) => { s.first.store(0, Relaxed); crate::log::note(&format!("the song of the menu: {e}")); } });
     }
+    /// The sound of a film in front of the menu, left and right in turn; an empty one ends it
+    pub fn film(&self, all: Vec<i16>) { if let Ok(mut f) = self.s.film.lock() { *f = Some(all); } }
     /// Driving begins, or the player chose a song: the one of the menu fades out
     pub fn calm(&self) { self.s.first.store(0, Relaxed); }
     pub fn mixed(&self) { if let Ok(mut d) = self.s.deck.lock() { d.mixed = !d.mixed; } }
@@ -173,7 +180,7 @@ fn package(file: &Path, want: &[u32]) -> Res<Vec<Bank>> {
 fn shared(game: &Path) -> (Vec<(usize, Arc<Bank>)>, Vec<Pair>, Vec<Quarter>, String) {
     let (mut out, mut pairs, mut news) = (vec![], vec![], vec![]); let file = |f: &str| -> PathBuf { crate::system::real(&game.join(f)) }; let books = crate::bundle::read(&file("Driver.exe")).map_err(|e| e.to_string()).and_then(Books::read); if let Err(e) = &books { news.push(format!("Driver.exe: {e}")); } let books = books.ok();
     match Garage::common_voice(&file("Install/dngvehicles.sp")).and_then(|b| Bank::read(&b)) { Ok(mut b) => { b.ready(None, None); out.push((1, Arc::new(b))); } Err(e) => news.push(e) }
-    match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let mut want = vec![AMBIENCE, MOVE, SELECT, BACK, GRAIN[0], GRAIN[1]]; want.extend(SINGLE); want.extend(WAILS.into_iter().flatten()); want.extend([ALOFT[1], FLIGHT[0], COUNT[1], NOTE[2]]); let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
+    match package(&file("media/WWiseDefault.pck"), &[1355168291, 646625284]) { Ok(b) => { for (i, mut b) in b.into_iter().enumerate() { let mut want = vec![AMBIENCE, MOVE, SELECT, BACK, PAUSE_IN, PAUSE_OUT, POPUP, GRAIN[0], GRAIN[1]]; want.extend(CHART); want.extend(SINGLE); want.extend(WAILS.into_iter().flatten()); want.extend([ALOFT[1], FLIGHT[0], COUNT[1], NOTE[2]]); let bad = b.ready(if i == 1 { Some(&want) } else { None }, books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds could not be read")); } out.push((if i == 0 { 0 } else { 2 }, Arc::new(b))); } } Err(e) => news.push(e) }
     match hits(&file("media/WWiseCollisions.fchunk")) { Ok((mut b, p)) => { b.ready(None, books.as_ref()); out.push((3, Arc::new(b))); pairs = p; } Err(e) => news.push(e) }
     match package(&file("media/WWiseDefault.pck"), &[PEOPLE]) { Ok(b) => for mut b in b { let bad = b.ready(None, books.as_ref()); if bad > 0 { news.push(format!("{bad} voices could not be read")); } out.push((4, Arc::new(b))); }, Err(e) => news.push(e) }
     match package(&file("media/WWiseDefault.pck"), &[SMASH[1]]) { Ok(b) => for mut b in b { let bad = b.ready(Some(&[SMASH[0]]), books.as_ref()); if bad > 0 { news.push(format!("{bad} sounds of glass could not be read")); } out.push((1000, Arc::new(b))); }, Err(e) => news.push(e) } // 5 to 7 are the districts, from 8 on the cars
@@ -246,12 +253,13 @@ fn reel(s: &Shared, file: &Path, send: SyncSender<(u32, Vec<i16>)>) {
 struct Heard { model: u32, load: f32, idle: f32, was: f32, blown: bool, popping: bool, wait: f32, gear: i32, press: [f32; 2], knock: [f32; 2], rub: f32, grain: bool }
 /// One thunder: seconds since it began (below 0: the sound is still on its way), metres from it
 struct Clap { t: f64, far: f64, seed: f64 }
-struct Mix { /* how dull the street sounds: wanted, now, and the filter of both sides */ dull: [f32; 4], /* the howling wind: how loud it should be and is, its filter */ gale: [f64; 2], howl: [f64; 4], /* the hiss of the boost: wanted, now, filter */ rush: [f64; 4], /* seconds since the last tick, does the lamp light up */ tick: (f64, bool), jets: Vec<V3>, /* Shift: now, and is it heard, does it fly */ aloft: (Option<[f32; 3]>, bool, bool), /* how loud the water is left and right, its filters */ flood: [f64; 2], froth: [f64; 3], rnd: Random, claps: Vec<Clap>, rain: f64, low: [f64; 4], hiss: [f64; 2], wave: f64, player: Player, voices: HashMap<u32, Arc<Voice>>, heard: HashMap<u64, Heard>, pairs: Vec<Pair>, cars: Vec<(u64, Motion)>, sirens: Vec<Wail>, wails: Vec<(u64, u8, f32)>, /* the player's horn: wanted, sounding in which car */ honk: (bool, Option<u32>), quarters: Vec<Quarter>, /* the one that is heard, and the place of its bank */ quarter: (Option<usize>, usize), /* drivers who have had a reason for their horn: seconds left, and does it sound */ horns: HashMap<u64, (f32, bool)>, cries: Vec<u64>, ears: Ears, still: bool, hush: f32, beat: f32, city: bool, next: u64, shut: f32, gain: f32, /* the music: what was read, how far it is played, how loud it is and should be */ tape: Option<Receiver<(u32, Vec<i16>)>>, part: Vec<i16>, played: usize, turn: u32, music: [f32; 2], /* the song of the menu, where it is, how loud it is and should be */ theme: Option<Arc<Vec<i16>>>, at: usize, tune: [f32; 2] }
+struct Mix { /* the sound of a film and how much of it was heard */ film: (Vec<i16>, usize), /* how dull the street sounds: wanted, now, and the filter of both sides */ dull: [f32; 4], /* the howling wind: how loud it should be and is, its filter */ gale: [f64; 2], howl: [f64; 4], /* the hiss of the boost: wanted, now, filter */ rush: [f64; 4], /* seconds since the last tick, does the lamp light up */ tick: (f64, bool), jets: Vec<V3>, /* Shift: now, and is it heard, does it fly */ aloft: (Option<[f32; 3]>, bool, bool), /* how loud the water is left and right, its filters */ flood: [f64; 2], froth: [f64; 3], rnd: Random, claps: Vec<Clap>, rain: f64, low: [f64; 4], hiss: [f64; 2], wave: f64, player: Player, voices: HashMap<u32, Arc<Voice>>, heard: HashMap<u64, Heard>, pairs: Vec<Pair>, cars: Vec<(u64, Motion)>, sirens: Vec<Wail>, wails: Vec<(u64, u8, f32)>, /* the player's horn: wanted, sounding in which car */ honk: (bool, Option<u32>), quarters: Vec<Quarter>, /* the one that is heard, and the place of its bank */ quarter: (Option<usize>, usize), /* drivers who have had a reason for their horn: seconds left, and does it sound */ horns: HashMap<u64, (f32, bool)>, cries: Vec<u64>, ears: Ears, still: bool, hush: f32, beat: f32, city: bool, next: u64, shut: f32, gain: f32, /* the music: what was read, how far it is played, how loud it is and should be */ tape: Option<Receiver<(u32, Vec<i16>)>>, part: Vec<i16>, played: usize, turn: u32, music: [f32; 2], /* the song of the menu, where it is, how loud it is and should be */ theme: Option<Arc<Vec<i16>>>, at: usize, tune: [f32; 2] }
 impl Mix {
-    fn new() -> Mix { let mut player = Player::new(); player.emitters.insert(UI, Emitter::default()); Mix { dull: [0.; 4], rush: [0.; 4], gale: [0.; 2], howl: [0.; 4], tick: (9., false), jets: vec![], aloft: (None, false, false), flood: [0.; 2], froth: [0.; 3], rnd: Random(0x9E3779B97F4A7C15), claps: vec![], rain: 0., low: [0.; 4], hiss: [0.; 2], wave: 0., player, voices: HashMap::new(), heard: HashMap::new(), pairs: vec![], cars: vec![], sirens: vec![], wails: vec![], honk: (false, None), quarters: vec![], quarter: (None, 0), horns: HashMap::new(), cries: vec![], ears: Ears::default(), still: true, hush: 0., beat: 0., city: false, next: HIT, shut: 1., gain: 1., tape: None, part: vec![], played: 0, turn: 0, music: [0.; 2], theme: None, at: 0, tune: [0.; 2] } }
+    fn new() -> Mix { let mut player = Player::new(); player.emitters.insert(UI, Emitter::default()); Mix { film: (vec![], 0), dull: [0.; 4], rush: [0.; 4], gale: [0.; 2], howl: [0.; 4], tick: (9., false), jets: vec![], aloft: (None, false, false), flood: [0.; 2], froth: [0.; 3], rnd: Random(0x9E3779B97F4A7C15), claps: vec![], rain: 0., low: [0.; 4], hiss: [0.; 2], wave: 0., player, voices: HashMap::new(), heard: HashMap::new(), pairs: vec![], cars: vec![], sirens: vec![], wails: vec![], honk: (false, None), quarters: vec![], quarter: (None, 0), horns: HashMap::new(), cries: vec![], ears: Ears::default(), still: true, hush: 0., beat: 0., city: false, next: HIT, shut: 1., gain: 1., tape: None, part: vec![], played: 0, turn: 0, music: [0.; 2], theme: None, at: 0, tune: [0.; 2] } }
     fn add(&mut self, far: f64) { let seed = self.rnd.next() * 100.; if self.claps.len() < 4 { self.claps.push(Clap { t: -far / 343., far, seed }); } }
     /// Takes the news from the window
     fn hear(&mut self, s: &Shared) {
+        if let Some(f) = s.film.lock().ok().and_then(|mut f| f.take()) { self.film = (f, 0); }
         if let Ok(d) = s.deck.lock() { let first = s.first.load(Relaxed) == 1; let much = s.music.load(Relaxed) as f32 / 1000.; if first && self.theme.is_none() { self.theme = s.theme.lock().ok().and_then(|mut t| t.take()); self.at = 0; } self.tune[1] = if first { much } else { 0. }; if !first && self.tune[0] == 0. { self.theme = None; } self.music[1] = if d.on && !first && self.theme.is_none() { much } else { 0. }; if d.turn != self.turn { self.turn = d.turn; self.part.clear(); self.played = 0; } }
         let Ok(mut q) = s.scene.lock() else { return }; for (i, b) in q.banks.drain(..) { self.player.bank(i, Some(b)); } if let Some(p) = q.pairs.take() { self.pairs = p; } if let Some(p) = q.quarters.take() { self.quarters = p; } for (id, v) in q.voices.drain(..) { self.player.bank(8 + id as usize, Some(v.bank.clone())); self.voices.insert(id, v); }
         self.cars.clone_from(&q.cars); self.ears = q.ears; self.still = q.still; self.dull[0] = s.dull.load(Relaxed) as f32 / 1000.; self.gale[0] = s.gale.load(Relaxed) as f64 / 1000.; self.rush[0] = s.rush.load(Relaxed) as f64 / 1000.; for on in q.ticks.drain(..) { self.tick = (0., on); } self.jets.clone_from(&q.water); self.aloft.0 = q.aloft; self.sirens.clone_from(&q.sirens); self.honk.0 = q.honk; let panes = std::mem::take(&mut q.panes); let (hits, ui, claps, horns, cries) = (std::mem::take(&mut q.hits), std::mem::take(&mut q.ui), std::mem::take(&mut q.claps), std::mem::take(&mut q.horns), std::mem::take(&mut q.cries)); drop(q);
@@ -355,6 +363,7 @@ for (id, why) in horns { self.horn(id, why); } self.shout(cries);
     }
     /// Adds the song of the menu, which begins again at its end. It fades out in about a second
     fn menu_song(&mut self, out: &mut [f32]) {
+        let (all, at) = &mut self.film; for (o, s) in out.iter_mut().zip(all.get(*at..).unwrap_or_default()) { *o += *s as f32 / 32768.; } *at = (*at + out.len()).min(all.len());
         let Some(t) = &self.theme else { return }; for o in out.chunks_exact_mut(2) { self.tune[0] += (self.tune[1] - self.tune[0]).clamp(-2e-5, 1e-4); if self.at + 1 >= t.len() { self.at = 0; } for c in 0..2 { o[c] += t[self.at + c] as f32 / 32768. * self.tune[0]; } self.at += 2; }
     }
     /// Adds the music. Paused, it fades out and waits where it is
@@ -397,6 +406,11 @@ pub fn trial_songs(game: &Path) -> Res<(usize, u32, f64, String)> { let p = game
         let (turn, now) = { let mut d = s.deck.lock().unwrap(); d.step(-1); (d.turn, d.now) }; /* at once: the reader soon goes on to the next song */ loop { let (t, p) = get.recv_timeout(wait).unwrap(); if t == turn { assert_eq!(p[0] / 1000, now as i16 + 1); break; } } s.off.store(1, Relaxed); drop(get); h.join().unwrap(); let _ = std::fs::remove_file(file);
     }
     /// The song of the menu plays over and over, the songs of driving wait for it, and it lets go of its memory
+    #[test] fn a_film_is_heard_once() {
+        let (s, mut m) = (Shared::default(), Mix::new()); *s.film.lock().unwrap() = Some([3000i16; BLOCK * 3].to_vec()); let mut run = |s: &Shared| { m.hear(s); let mut out = [0i16; BLOCK * 2]; m.fill(&mut out, 0., 1.); out };
+        let first = run(&s); assert!(first.iter().all(|x| *x > 2000), "{:?}", &first[..4]); let last = run(&s); assert!(last[0] > 2000 && last[BLOCK * 2 - 1] == 0); assert!(run(&s).iter().all(|x| *x == 0));
+        *s.film.lock().unwrap() = Some([3000i16; BLOCK * 8].to_vec()); run(&s); *s.film.lock().unwrap() = Some(vec![]); assert!(run(&s).iter().all(|x| *x == 0), "skipped");
+    }
     #[test] fn menu_song() {
         let (s, mut m) = (Shared::default(), Mix::new()); s.music.store(500, Relaxed); s.first.store(1, Relaxed); { let mut d = s.deck.lock().unwrap(); d.on = true; } *s.theme.lock().unwrap() = Some(Arc::new([3000i16; 3000].to_vec()));
         let run = |m: &mut Mix, k: usize| { let mut b = [0i16; BLOCK * 2]; for _ in 0..k { m.hear(&s); m.fill(&mut b, 0., 1.); } b.iter().map(|v| (*v as i32).abs()).max().unwrap() }; let full = run(&mut m, 60); assert!((1400..1520).contains(&full), "{full}"); assert_eq!(m.music[1], 0., "both at once");
@@ -405,6 +419,50 @@ pub fn trial_songs(game: &Path) -> Res<(usize, u32, f64, String)> { let p = game
     #[test] fn names() { assert_eq!((hash("IMPULSE"), hash("vehicle_rpm"), hash("front"), hash("rear")), (IMPULSE, RPM, 0x4B21A032, 0x99C183C7)); assert_eq!((engine(2), engine(8), surface(5), surface(4)), (0x5B770C73, 0x218871DE, 0x7DD0624F, 0x5848E08E)); }
 }
 #[cfg(test)] mod street { use super::*;
+    /// The same filtered HUD bank and mixer as the menu, without opening a device.
+    #[test]
+    fn pause_events() {
+        let Ok(game) = crate::data::need_game() else { return };
+        let (banks, _, _, _) = shared(&game);
+        // The exit event only stops sounds. Compare the same entrance with and without it.
+        let roots = |leave: bool| {
+            let s = Shared::default();
+            let mut mixer = Mix::new();
+            s.scene.lock().unwrap().banks = banks.clone();
+            s.scene.lock().unwrap().ui.push(PAUSE_IN);
+            mixer.hear(&s);
+            assert!(mixer.player.knows(PAUSE_OUT));
+            if leave { s.scene.lock().unwrap().ui.push(PAUSE_OUT); }
+            for _ in 0..18 { // 104 ms, past the 60 ms minimum fade in the mixer
+                mixer.hear(&s);
+                mixer.fill(&mut [0i16; BLOCK * 2], 0., 1.);
+            }
+            mixer.player.roots_of(UI)
+        };
+        let (entered, left) = (roots(false), roots(true));
+        println!("pause roots {entered} vs {left}");
+        assert!(left < entered);
+        for event in [PAUSE_IN, MOVE, SELECT, BACK, POPUP] {
+            assert!(banks.iter().any(|(_, bank)| bank.has(event)), "missing {event:08x}");
+            let s = Shared::default();
+            {
+                let mut scene = s.scene.lock().unwrap();
+                scene.banks = banks.clone();
+                scene.ui.push(event);
+                scene.still = true;
+            }
+            let mut mixer = Mix::new();
+            let mut peak = 0;
+            let mut buffer = [0i16; BLOCK * 2];
+            for _ in 0..90 {
+                mixer.hear(&s);
+                mixer.fill(&mut buffer, 0., 1.);
+                peak = peak.max(buffer.iter().map(|n| n.unsigned_abs()).max().unwrap());
+            }
+            println!("{event:08x} peak {peak}");
+            assert!(peak > 0, "silent {event:08x}");
+        }
+    }
     /// The sirens, the map, a token and Shift: each is heard, and a siren ends with the chase. Needs the game
     #[test] fn single_ones() {
         let Some(game) = crate::data::find_game() else { println!("no game here"); return }; let (banks, _, _, news) = shared(&game); assert_eq!(news, ""); let mut silent = vec![];

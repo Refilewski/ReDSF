@@ -14,9 +14,10 @@ Resume | Reprendre | Fortsetzen | Riprendi | Продолжить | Continuar | 
 Exit | Quitter | Beenden | Esci | Выход | Salir | Wyjdź
 Cars | Voitures | Autos | Auto | Автомобили | Coches | Samochody
 {#} cars, their paint and body | {#} voitures, leur peinture et carrosserie | {#} Autos, Lack und Karosserie | {#} auto, vernice e carrozzeria | Автомобили ({#}), их цвет и кузов | {#} coches, su pintura y carrocería | Samochody ({#}), ich lakier i nadwozie
+Extras | Bonus | Extras | Extra | Дополнительно | Extras | Dodatki
 Garages | Garages | Werkstätten | Garage | Гаражи | Talleres | Garaże
 {#}, tokens {#} / {#} | {#}, jetons {#} / {#} | {#}, Marken {#} / {#} | {#}, gettoni {#} / {#} | {#}, жетоны {#} / {#} | {#}, fichas {#} / {#} | {#}, żetony {#} / {#}
-Your money, garages, bought cars and film tokens | Argent, garages, voitures achetées et jetons de film | Geld, Werkstätten, gekaufte Autos und Filmmarken | Denaro, garage, auto comprate e gettoni film | Деньги, гаражи, купленные машины и киножетоны | Dinero, talleres, coches comprados y fichas de cine | Pieniądze, garaże, kupione samochody i żetony filmowe
+Your money, garages, bought cars, film tokens and the boost | Argent, garages, voitures achetées, jetons de film et turbo | Geld, Werkstätten, gekaufte Autos, Filmmarken und Nitro | Denaro, garage, auto comprate, gettoni film e turbo | Деньги, гаражи, купленные машины, киножетоны и форсаж | Dinero, talleres, coches comprados, fichas de cine y turbo | Pieniądze, garaże, kupione samochody, żetony filmowe i dopalacz
 Places | Lieux | Orte | Luoghi | Места | Lugares | Miejsca
 Other parts of the city | D'autres quartiers de la ville | Andere Teile der Stadt | Altre zone della città | Другие районы города | Otras zonas de la ciudad | Inne części miasta
 Weather and traffic | Météo et circulation | Wetter und Verkehr | Meteo e traffico | Погода и движение | Tiempo y tráfico | Pogoda i ruch
@@ -28,7 +29,7 @@ How loud, and the songs of the game | Le volume et les chansons du jeu | Lautst�
 Controls | Commandes | Steuerung | Comandi | Управление | Controles | Sterowanie
 Keys, pad, steering wheel, gears | Touches, manette, volant, vitesses | Tasten, Gamepad, Lenkrad, Gänge | Tasti, pad, volante, marce | Клавиши, геймпад, руль, передачи | Teclas, mando, volante, marchas | Klawisze, pad, kierownica, biegi
 View and instruments | Vue et instruments | Ansicht und Anzeigen | Vista e strumenti | Вид и приборы | Vista e instrumentos | Widok i wskaźniki
-Camera, speed, map, the bar of the boost, VR | Caméra, vitesse, carte, barre du turbo, VR | Kamera, Tempo, Karte, Nitro-Balken, VR | Visuale, velocità, mappa, barra del turbo, VR | Камера, скорость, карта, шкала форсажа, VR | Cámara, velocidad, mapa, barra del turbo, VR | Kamera, prędkość, mapa, pasek dopalacza, VR
+Camera, speed, map, VR | Caméra, vitesse, carte, VR | Kamera, Tempo, Karte, VR | Visuale, velocità, mappa, VR | Камера, скорость, карта, VR | Cámara, velocidad, mapa, VR | Kamera, prędkość, mapa, VR
 Mods | Mods | Mods | Mod | Моды | Mods | Mody
 {#} on | {#} actifs | {#} aktiv | {#} attive | Включено: {#} | {#} activos | Włączone: {#}
 Textures, driving and places made by others | Textures, conduite et lieux faits par d'autres | Texturen, Fahrverhalten und Orte von anderen | Texture, guida e luoghi creati da altri | Текстуры, управление и места от других авторов | Texturas, conducción y lugares hechos por otros | Tekstury, jazda i miejsca od innych autorów
@@ -118,6 +119,7 @@ High | Haute | Hoch | Alta | Высокое | Alta | Wysoka
 Ultra | Ultra | Ultra | Ultra | Ультра | Ultra | Ultra
 Max | Max | Max | Max | Макс. | Máx. | Maks.
 Full | Complète | Voll | Completa | Полное | Completa | Pełna
+Modern: made for ReDSF. Original: as in the game. The city stays as it is | Moderne : fait pour ReDSF. Original : comme dans le jeu. La ville ne change pas | Modern: für ReDSF gemacht. Original: wie im Spiel. Die Stadt bleibt gleich | Moderno: fatto per ReDSF. Originale: come nel gioco. La città resta uguale | Современное: сделано для ReDSF. Оригинал: как в игре. Город не меняется | Moderno: hecho para ReDSF. Original: como en el juego. La ciudad no cambia | Nowoczesne: zrobione dla ReDSF. Oryginał: jak w grze. Miasto zostaje takie samo
 Mode | Mode | Modus | Modalità | Режим | Modo | Tryb
 Each mode keeps its own settings | Chaque mode garde ses propres réglages | Jeder Modus behält seine eigenen Einstellungen | Ogni modalità conserva le sue impostazioni | У каждого режима свои настройки | Cada modo guarda sus propios ajustes | Każdy tryb ma własne ustawienia
 Original | Original | Original | Originale | Оригинал | Original | Oryginał
@@ -163,7 +165,18 @@ Generated frames by | Images générées par | Erzeugte Bilder durch | Frame gen
 Frame blend | Mélange d'images | Bildüberblendung | Fusione dei frame | Смешивание кадров | Mezcla de imágenes | Mieszanie klatek
 Optical flow | Flux optique | Optischer Fluss | Flusso ottico | Оптический поток | Flujo óptico | Przepływ optyczny
 Motion and depth | Mouvement et profondeur | Bewegung und Tiefe | Movimento e profondità | Движение и глубина | Movimiento y profundidad | Ruch i głębia
-Light and surfaces | Lumière et surfaces | Licht und Oberflächen | Luce e superfici | Свет и поверхности | Luz y superficies | Światło i powierzchnie
+Settings | Paramètres | Einstellungen | Impostazioni | Настройки | Ajustes | Ustawienia
+Car and city | Voiture et ville | Auto und Stadt | Auto e città | Машина и город | Coche y ciudad | Auto i miasto
+Shift, repair, cars, garages, places, weather | Shift, réparation, voitures, garages, lieux, météo | Shift, Reparatur, Autos, Werkstätten, Orte, Wetter | Shift, riparazione, auto, garage, luoghi, meteo | Shift, ремонт, машины, гаражи, места, погода | Shift, reparación, coches, talleres, lugares, tiempo | Shift, naprawa, auta, garaże, miejsca, pogoda
+Graphics, sound, keys, camera, language, the menu itself | Graphismes, son, touches, caméra, langue, le menu | Grafik, Ton, Tasten, Kamera, Sprache, das Menü | Grafica, audio, tasti, visuale, lingua, il menu | Графика, звук, клавиши, камера, язык, само меню | Gráficos, sonido, teclas, cámara, idioma, el menú | Grafika, dźwięk, klawisze, kamera, język, samo menu
+Information | Informations | Informationen | Informazioni | Сведения | Información | Informacje
+Updates | Mises à jour | Updates | Aggiornamenti | Обновления | Actualizaciones | Aktualizacje
+When something does not work | Si quelque chose ne marche pas | Wenn etwas nicht geht | Se qualcosa non funziona | Если что-то не работает | Si algo no funciona | Gdy coś nie działa
+Program | Programme | Programm | Programma | Программа | Programa | Program
+City | Ville | Stadt | Città | Город | Ciudad | Miasto
+Light | Lumière | Licht | Luce | Свет | Luz | Światło
+Sky | Ciel | Himmel | Cielo | Небо | Cielo | Niebo
+Surfaces | Surfaces | Oberflächen | Superfici | Поверхности | Superficies | Powierzchnie
 New light from rays | Nouvelle lumière par rayons | Neues Licht aus Strahlen | Nuova luce dai raggi | Новый свет от лучей | Luz nueva por rayos | Nowe światło z promieni
 Path tracing | Path tracing | Path Tracing | Path tracing | Трассировка пути | Trazado de caminos | Path tracing
 Sun shafts | Rayons du soleil | Sonnenstrahlen | Raggi di sole | Солнечные лучи | Rayos de sol | Smugi słońca

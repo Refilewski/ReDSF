@@ -19,7 +19,7 @@ const TABLES: [[u8; 3]; 29] = [[0x07, 0xcd, 0xd7], [0x09, 0xa4, 0xd8], [0x35, 0x
 /// A dome of the sky as light: half precision RGBA, 2048 x 512, from 72 degrees above the horizon (`dome` in common.glsl) down to it. turn: where it starts, in turns; sun: direction of its brightest place; clear: 64 x 64, the same light without the painted clouds, from the horizon up to 90 degrees
 pub struct Sky { pub name: &'static str, pub px: Vec<u16>, pub clear: Vec<u16>, pub turn: f32, pub sun: [f32; 3] }
 /// moods: in the order of MOODS, with the colour table (16^3, RGBA, blue slowest); noise: 128 x 128, one channel; spots: how much each window pane differs, spots on the ground
-pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, /* what comes out of an exhaust */ pub fumes: Image, /* what flies off hit things: debris.rs */ pub bits: crate::effects::Effects, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub offers: Vec<Offer>, /* the game's signs of a token: over the street, on the small map */ pub token: [crate::map::Emblem; 2], /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
+pub struct Media { pub spots: [Dds; 2], /* the shadow under a car */ pub blob: Dds, pub moods: Vec<(Air, Vec<u8>)>, /* in Shift, for each of its heights (shift::LEVELS); empty when the game has none */ pub heights: Vec<(Air, Vec<u8>)>, pub skies: Vec<Sky>, pub noise: Vec<u8>, pub digits: Font, pub letters: Font, pub plates: Image, pub arrows: Image, pub smoke: Image, /* what comes out of an exhaust */ pub fumes: Image, /* what flies off hit things: debris.rs */ pub bits: crate::effects::Effects, pub garages: Vec<(String, [f64; 2])>, pub tokens: Vec<Token>, pub depots: Vec<Depot>, pub events: Vec<Event>, /* their signs, in the order of ON_MAP; empty when the game has none */ pub badges: Vec<crate::map::Emblem>, pub offers: Vec<Offer>, /* the game's signs of a token: over the street, on the small map */ pub token: [crate::map::Emblem; 2], /* how far shadows are thrown from: 20 rows (z) of 20 fields (x) */ pub shades: Vec<f32>, pub labels: HashMap<u32, Label> }
 
 /// The pictures of a pad's buttons as letters of every font, from here on: "Input Prompts" by Kenney (CC0, www.kenney.nl), 9 beside each other, 64 x 64
 pub const ICONS: u32 = 0xE000; pub const SIGNS: u32 = 54; pub const SIGN: f64 = 64.;
@@ -106,6 +106,30 @@ fn tokens(b: &[u8]) -> Res<Vec<Token>> {
     for (_, v) in &m.tables[all] { let Value::Table(chapter) = v else { continue }; for (id, v) in &m.tables[*chapter] { if let Value::Table(t) = v { out.push(Token { id: id.parse().map_err(|_| "a token without a number")?, at: point(&m, *t, "position").ok_or("a token without a place")? }); } } }
     out.sort_by_key(|t| t.id); if out.windows(2).any(|w| w[0].id == w[1].id) { return Err("two tokens with one number".into()); } if out.is_empty() { return Err("no tokens".into()); } Ok(out)
 }
+/// What stands on the map to be done. The game shows those the player has unlocked, white when done; here every one is open and none is done
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Kind { Challenge, Activity, Dare }
+/// The filter of the game's map: activityFilterID 1 to 3 in targetstyles.lua
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Way { Speed, Chase, Stunt }
+#[derive(Clone, Debug)] pub struct Event { pub at: [f64; 3], pub kind: Kind, pub way: Way }
+/// The pictures of what is not done yet (newGadgetID, gadgetID in targetstyles.lua), in the order of `Event::sign`
+pub const ON_MAP: [u16; 7] = [300, 301, 302, 285, 282, 287, 288];
+impl Event {
+    /// iconType of the game's scripts. The scripts know no other
+    fn named(icon: &str, at: [f64; 3]) -> Option<Event> {
+        let (kind, rest) = [("challenge", Kind::Challenge), ("movie", Kind::Challenge), ("standard", Kind::Activity), ("dare", Kind::Dare)].into_iter().find_map(|(n, k)| Some((k, icon.strip_prefix(n)?)))?;
+        let way = match rest { "Race" | "TeamRace" | "TimeTrial" | "Speed" => Way::Speed, "Escape" | "Getaway" | "Action" | "Takedown" => Way::Chase, "Drift" | "Stunt" | "CheckpointTrial" => Way::Stunt, _ => return None }; Some(Event { at, kind, way })
+    }
+    pub fn sign(&self) -> usize { match self.kind { Kind::Challenge => self.way as usize, Kind::Activity => 3 + self.way as usize, Kind::Dare => 6 } }
+}
+/// Everything with a place in one of the game's three lists. A challenge of a film has none: it is started in a garage
+fn events(b: &[u8], name: &str) -> Res<Vec<Event>> {
+    let m = made(b, true)?; let mut left = vec![*m.names.get(name).ok_or_else(|| format!("no {name}"))?]; let mut out = vec![];
+    while let Some(t) = left.pop() {
+        if let (Some(Value::Text(icon)), Some(at)) = (m.get(t, "iconType"), point(&m, t, "position")) { out.push(Event::named(icon, at).ok_or_else(|| format!("{name}: an unknown sign {icon}"))?); continue; }
+        left.extend(m.tables[t].iter().filter_map(|(_, v)| if let Value::Table(t) = v { Some(*t) } else { None }));
+    }
+    if out.is_empty() { Err(format!("{name} is empty")) } else { Ok(out) }
+}
 fn depots(b: &[u8]) -> Res<Vec<Depot>> {
     let m = made(b, true)?; let all = *m.names.get("locations").ok_or("no list of garages")?;
     let out = m.tables[all].iter().filter_map(|(_, v)| if let Value::Table(t) = v { Some(*t) } else { None }).map(|t| { let said = |k: &str| match m.get(t, k) { Some(Value::Text(s)) => Some(s.clone()), _ => None }; let n = |k: &str| said(k)?.parse::<f64>().ok(); Some(Depot { id: n("ID")? as u32, name: said("name")?, at: point(&m, t, "position")?, out: point(&m, t, "spawnPosition")?, heading: n("heading")?.to_degrees(), price: n("price")? as u32 }) }).collect::<Option<Vec<_>>>().ok_or("a garage without its numbers")?;
@@ -177,13 +201,22 @@ impl Media {
         let scripts = file("ScriptsLuaScripts.fchunk")?; let part = |name: &str| -> Res<&[u8]> { let mut o = 0; loop { let q = find(&scripts, format!("{name}\0").as_bytes(), o).ok_or(format!("no {name} in the scripts"))?; if let Some(h) = scripts[q.saturating_sub(400)..q].windows(5).rposition(|w| w == b"\x1bLuaQ") { return Ok(&scripts[q.saturating_sub(400) + h..]); } o = q + 4; } };
         let stats = table(part("vehiclestats\\vehiclestats.lua")?, "vehicleStats")?; let made = script(part("moods\\data\\moods.lua")?)?; let moods = MOODS.iter().map(|m| { let (air, i) = mood(&made, m.0)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>()?;
         let (plates, texts, skies) = (font("vehicles_font")?, strings(game, 0)?, /* the names of cars stay English: their order is the one of the small pictures (icons.rs) */ skies(game).map_err(|e| format!("skies.sp: {e}"))?);
-        let or = |what: &str, e: String| crate::log::note(&format!("{what}: {e}")); let tokens = part("collectableprogression.lua").and_then(tokens).unwrap_or_else(|e| { or("tokens", e); vec![] }); let depots = part("garages\\data\\data.lua").and_then(depots).unwrap_or_else(|e| { or("garages", e); vec![] });
+        let or = |what: &str, e: String| crate::log::note(&format!("{what}: {e}")); let tokens = part("collectableprogression.lua").and_then(tokens).unwrap_or_else(|e| { or("tokens", e); vec![] }); let events = [("activitiesprogression.lua", "activitiesLookupTable"), ("challengeprogression.lua", "challengeLookupTable"), ("dareprogression.lua", "dareLookupTable")].into_iter().flat_map(|(file, name)| part(file).and_then(|b| events(b, name)).unwrap_or_else(|e| { or("what stands on the map", e); vec![] })).collect(); let depots = part("garages\\data\\data.lua").and_then(depots).unwrap_or_else(|e| { or("garages", e); vec![] });
         let mut offers: Vec<Offer> = stats.iter().filter_map(|(id, s)| { let n = |k: &str| s.get(k)?.parse::<f64>().ok(); (s.get("Selectable").is_some_and(|v| v == "true")).then_some(())?; Some(Offer { car: *id, price: n("Price").filter(|p| *p > 0.)? as u32, garage: n("UnlockedInGarage").unwrap_or(0.) as u32 }) }).collect(); offers.sort_by_key(|o| (o.price, o.car)); let token = crate::map::emblems(game).unwrap_or_else(|e| { or("the signs of a token", e); [0, 1].map(|_| crate::map::Emblem { image: Image { w: 1, h: 1, px: vec![0; 4] }, reach: 1., veil: None }) });
         let labels = stats.into_iter().map(|(id, s)| {
             let said = |k: &str| s.get(k).and_then(|v| v.strip_prefix("ID:")).and_then(|n| n.parse().ok()).and_then(|n: u32| texts.get(&n)).cloned().unwrap_or_default(); let plate = |k: &str| s.get(k).and_then(|v| v.parse().ok()).and_then(|n: u32| plates.glyphs.get(&n)).copied().filter(|g| g.from[2] > 0. && g.from[3] > 0.);
             (id, Label { make: said("ManufacturerName"), model: said("ModelName"), year: s.get("Year").cloned().unwrap_or_default(), badge: plate("Manufacturer"), plate: plate("Model"), signs: ["Manufacturer", "Model"].map(|k| s.get(k).and_then(|v| v.parse().ok()).and_then(char::from_u32).map(String::from).unwrap_or_default()), rates: ["Speed", "Strength", "Drift"].map(|k| s.get(k).and_then(|v| v.parse().ok()).unwrap_or(0.)) })
         }).collect();
         let heights = ["Zap", "TopZap2", "TopZap3", "TopZap4"].iter().map(|m| { let (air, i) = mood(&made, m)?; Ok((air, colours(i)?)) }).collect::<Res<Vec<_>>>().unwrap_or_else(|e| { or("moods of Shift", e); vec![] });
-        Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: signed(font("Agency")?)?, plates: plates.sheet, arrows, smoke, fumes, bits, garages: garages(&scripts)?, tokens, depots, offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
+        Ok(Media { spots, blob, moods, heights, skies, noise: noise.px.chunks_exact(4).map(|p| p[1]).collect(), digits: font("digital")?, letters: signed(font("Agency")?)?, plates: plates.sheet, arrows, smoke, fumes, bits, garages: garages(&scripts)?, tokens, depots, events, badges: crate::map::gadgets(game, &ON_MAP).unwrap_or_else(|e| { or("the signs on the map", e); vec![] }), offers, token, shades: shades(part("common\\\\shadows.lua")?).map_err(|e| format!("shadows.lua: {e}"))?, labels })
+    }
+}
+#[cfg(test)] mod tests {
+    use super::*;
+    /// 37 places of challenges and films are not all of them: those of films without a place are left out
+    #[test] fn what_stands_on_the_map() {
+        let Ok(game) = crate::data::need_game() else { return }; let m = Media::load(&game).unwrap(); let n = |k: Kind| m.events.iter().filter(|e| e.kind == k).count();
+        assert_eq!(n(Kind::Activity), 50); assert_eq!(n(Kind::Dare), 80); assert_eq!(m.badges.len(), ON_MAP.len()); println!("{} challenges", n(Kind::Challenge));
+        let e = |s: &str| Event::named(s, [0.; 3]).map(|e| (e.way, ON_MAP[e.sign()])); assert_eq!(e("standardTakedown"), Some((Way::Chase, 282))); assert_eq!(e("movieStunt"), Some((Way::Stunt, 302))); assert_eq!(e("dareSpeed"), Some((Way::Speed, 288))); assert_eq!(e("story"), None);
     }
 }

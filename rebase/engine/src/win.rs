@@ -33,7 +33,7 @@ pub enum Event { Down(u16), Again(u16), Up(u16), Lost, Grab(bool, i32, i32), Mov
 /// The mouse while driving. Led: hidden, and led back to the middle of the window after every move; Locked: the system holds it and tells how far the hand went
 #[derive(Clone, Copy, PartialEq)] enum Held { No, Led, Locked }
 /// What winit calls. at: where the mouse is; pressed: is its left button down; rest: parts of a pixel and of a notch that were too small to count yet
-struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, rest: [f64; 3], touch: Touch, /* the window is gone, for now; it is there again but Vulkan does not know it yet */ away: bool, back: bool }
+struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, page_cursor: bool, rest: [f64; 3], touch: Touch, /* the window is gone, for now; it is there again but Vulkan does not know it yet */ away: bool, back: bool }
 fn middle(w: &Own) -> (i32, i32) { let s = w.inner_size(); (s.width as i32 / 2, s.height as i32 / 2) }
 fn lead_back(w: &Own) { let (x, y) = middle(w); let _ = w.set_cursor_position(PhysicalPosition::new(x, y)); }
 /// The whole part of a sum that grows by little; what is left waits
@@ -106,7 +106,7 @@ pub struct Window { turn: RefCell<EventLoop<()>>, ears: RefCell<Ears>, pub now: 
 impl Window {
     /// The window appears only after `show`
     pub fn new(title: &str) -> Result<Window, String> {
-        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, rest: [0.; 3], touch: Touch::default(), away: false, back: false };
+        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, page_cursor: false, rest: [0.; 3], touch: Touch::default(), away: false, back: false };
         for _ in 0..if cfg!(target_os = "android") { 10_000 } else { 50 } { turn.pump_app_events(Some(Duration::ZERO), &mut ears); if ears.own.is_some() { break; } if !ears.bad.is_empty() { return Err(ears.bad); } std::thread::sleep(Duration::from_millis(2)); } let Some(own) = &ears.own else { return Err("Cannot open a window".into()) }; own.set_title(title);
         gpu::start(Some(own.display_handle().map_err(|e| e.to_string())?.as_raw()))?;
         Ok(Window { turn: RefCell::new(turn), ears: RefCell::new(ears), now: Show::default(), last: [Show { way: Way::Borderless, size: None }, Show::default()], #[cfg(windows)] screen: Default::default() })
@@ -132,10 +132,16 @@ impl Window {
     pub fn fingers(&self, mode: Mode) -> (Vec<(Action, f64)>, Option<[(f64, f64); 2]>) { let size = self.size(); let t = &mut self.ears.borrow_mut().touch; t.stand(mode, size); (t.held(), t.thumb()) }
     fn room(&self) -> (u32, u32) { self.own(|w| w.inner_size()).into() }
     /// on: every move of the mouse is an `Event::Move`, nobody has to hold a button. Only while the window is in front, and never beside the screen, where the tests run
-    pub fn hold(&self, on: bool) {
-        let on = on && self.front() && !aside(); let mut e = self.ears.borrow_mut(); if on == (e.held != Held::No) { return; } let Some(w) = &e.own else { return };
+    pub fn hold(&self, on: bool) { self.hold_or_point(on, false); }
+    /// A page can supply its own pointer while the mouse is free to leave the window.
+    pub fn hold_or_point(&self, on: bool, page_cursor: bool) {
+        let here = (on || page_cursor) && self.front() && !aside();
+        let (on, page_cursor) = (here && on, here && !on && page_cursor);
+        let mut e = self.ears.borrow_mut();
+        if on == (e.held != Held::No) && page_cursor == e.page_cursor { return; }
+        let Some(w) = &e.own else { return };
         let now = if !on { let _ = w.set_cursor_grab(CursorGrabMode::None); Held::No } else if cfg!(not(windows)) && w.set_cursor_grab(CursorGrabMode::Locked).is_ok() { Held::Locked } else { if cfg!(not(windows)) { let _ = w.set_cursor_grab(CursorGrabMode::Confined); } lead_back(w); Held::Led };
-        w.set_cursor_visible(!on); e.held = now; e.rest = [0.; 3];
+        w.set_cursor_visible(!on && !page_cursor); e.page_cursor = page_cursor; e.held = now; e.rest = [0.; 3];
     }
     /// How long the screen shows one picture, in seconds; 0: it does not say
     pub fn beat(&self) -> f64 {

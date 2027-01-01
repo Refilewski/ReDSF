@@ -98,7 +98,7 @@ class Page:
 class Scene:
     """An animation. tracks: (object, channel) -> what it is at a frame"""
     def __init__(self, s, at):
-        self.at, self.name, self.first, self.last = at, s.text(s.ptr(at)), *s.f(at + 0x4C, 2); self.members, self.tracks, self.other = [], {}, 0
+        self.at, self.name, self.first, self.last = at, s.text(s.ptr(at)), *s.f(at + 0x4C, 2); self.members, self.tracks, self.names, self.other = [], {}, {}, 0
         for m in s.chain(s.ptr(at + 0x40), 12):
             o = s.ptr(m + 4); self.members.append(o)
             for t in s.chain(s.ptr(m + 8), 20):
@@ -108,6 +108,8 @@ class Scene:
                     whole = s.kind[moves].endswith("Int"); e = s.ptr(s.ptr(moves + 0x14) + 12)
                     c = Curve([(s.f(q + 12), s.u(q + 24) if whole else s.f(q + 24), s.u(q + 20), (0,) * 4 if whole else s.f(q + 28, 4)) for q in s.chain(s.ptr(e + 4), 4)], s.u(e + 16), s.u(e + 20)); assert len(c.keys) == s.u(e + 12), "keys"
                 if c: self.tracks[o, k] = c
+                elif moves is None and fixed is not None and s.u(t + 16) == 7 and k in (37, 38):
+                    self.names[o, k] = s.text(fixed)  # IResNode name, not necessarily the object name
                 else: self.other += 1
 
 
@@ -183,8 +185,9 @@ def main():
         for o in kids.get(None, []): show(o, 0)
     elif a.what == "scenes":
         for s in p.scenes:
-            print(f"{s.name}: frames {s.first:g} to {s.last:g}, {len(s.members)} objects, {len(s.tracks)} tracks" + (f", {s.other} not read" if s.other else ""))
+            print(f"{s.name}: frames {s.first:g} to {s.last:g}, {len(s.members)} objects, {len(s.tracks)} tracks, {len(s.names)} fixed names" + (f", {s.other} not read" if s.other else ""))
             if len(a.rest) > 1 and a.rest[1] == s.name:
+                for (o, k), name in s.names.items(): print(f"    {p.objects[o].name}.{CHANNELS[k]}: {name}")
                 for (o, k), c in s.tracks.items(): print(f"    {p.objects[o].name}.{CHANNELS.get(k, k)}: " + ", ".join(f"{q[0]:g}: {q[1]:.4g}" for q in c.keys))
     else: import draw; draw.run(g, p, a.rest[1:], a.o, dict(w.split("=", 1) for w in a.say))
 if __name__ == "__main__": main()

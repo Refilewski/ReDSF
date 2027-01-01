@@ -114,6 +114,7 @@ def tests():
         Test("rust", "played without a card", "engine", [py, "../try.py", "--built"], r"^tried: [1-9]\d* scripts, 0 not as wanted[\s\S]*^lamps: .* 0 not as in the game", data=maps),
         Test("rust", "data", "engine", [py, "check_data.py"], r"^Agrees with the Python parsers", data=maps),
         Test("rust", "window", "engine", [py, "check_window.py"], r"^OK\s*\Z", data=maps),
+        Test("rust", "start and main menu of the original", "engine", [py, "check_intro.py"], r"^OK\s*\Z", data=maps),
         Test("rust", "telemetry", "engine", [py, "check_telemetry.py"], r"^OK\s*\Z", data=maps),
         Test("rust", "safe options", "engine", [py, "check_safe.py"], r"^OK\s*\Z", data=maps),
         Test("rust", "scripts of mods", "engine", [py, "check_script.py"], r"^OK\s*\Z", data=maps),

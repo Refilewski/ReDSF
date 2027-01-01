@@ -12,7 +12,7 @@ def main():
                 n["never drawn"] += o.kind in ("CObjectSprite", "CObjectMesh2D", "CObjectText") and o.at not in drawn
                 if o.kind == "CObjectSprite" and o.res is None: n["sprites without a picture record"] += 1
             for s in p.scenes:
-                n["scenes"] += 1; n["tracks"] += len(s.tracks); n["texts and pictures changed"] += s.other
+                n["scenes"] += 1; n["tracks"] += len(s.tracks); n["fixed resource and font names"] += len(s.names); n["unread"] += s.other
                 for (o, k), c in s.tracks.items(): odd[k] += 1; n["wrong"] += o not in p.objects or any(b[0] < a[0] for a, b in zip(c.keys, c.keys[1:])) or not all(abs(c(s.first + (s.last - s.first) * i / 5)) < 1e6 for i in range(6))
         print(f.stem, dict(n)); all_ += n
     print("all", dict(all_)); print("channels", dict(odd.most_common())); return bool(all_["wrong"] or all_["orphans"] or not all_["tracks"])

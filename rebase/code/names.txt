@@ -48,6 +48,8 @@ vehicles game+0x794
 0x8564E0 input.readPad ; asks XInput. Triggers: nothing up to 0.2, then (v - 0.2) * 1.25
 0x856020 input.stick ; both sticks sideways and the right one up and down: nothing up to 0.2, full from 0.8, straight between
 0x856090 input.stickUp ; the left stick up and down: the same from 0.4 to 0.8
+0x856950 input.readKeyboard ; DirectInput, keys by scan code at this+8 (0x80: down), those of the last frame at +0x108. Written at its end (Frida) a key works in a window without the focus: so the pause was opened and measured on 2026-12-31
+0x794BC0 pause.enter ; called through a table; page PauseMenu, sound HUD_PauseMenu_Enter_Play (Timmy, seen in the running game)
 0x856E60 input.readMouse ; DirectInput, sums up what has moved since the last time
 
 # The city's traffic. Found and described by driversf-forza (MIT): research/draw-distance.md and traffic.md; what stands here was read in the program too (2026-12-28)
@@ -951,7 +953,8 @@ skill game+0x6ec
 0x866480 random.sowFromClock
 0x866500 random.make ; sows with 0x1e22b
 0x799890 start.film ; ubisoft.bik; +0x98: 0 not opened, 1 loading, 2 plays, 3 no file
-0x799B70 start.legal ; +0xa4: 4 waits 5 s from the time in +0xb8
+0x799B70 start.legal ; +0xa4: 4 waits 5 s from the time in +0xb8. State 3 sets Loading.iLegalScreen, 5 clears it: scene legal_screen of the page loading in GUI_Permanent
+0x6DD8C0 menu.background ; plays cinematics\menus_bg.bik over and over behind the main menu
 
 # The ground under the wheels, read by GPT and seen in the running game on 2026-12-30 (compare/plate.py)
 0xBCC990 physics.castRays ; (question, answers), many rays in one go: a ray 0x30 bytes (from, direction, length +0x20), an answer 0x2C (distance, second distance, two bodies, normal +0x14, kind of ground +0x24, status +0x28). A miss: distance = length

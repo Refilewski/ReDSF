@@ -29,7 +29,7 @@
 
 ![Four places: the game from 2011, the look Original and the look Modern](rebase/compare/images/looks.jpg)
 
-Left: the real game. Middle: **Original**. Right: **Modern**. If you like the art of 2011, use Original (in the menu under Graphics). Apart from the film, no picture on this page is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
+Left: the real game. Middle: **Original**. Right: **Modern**. If you like the art of 2011, use Original (in the menu under Settings, Graphics). Apart from the film, no picture on this page is retouched, and none went through DLSS or another neural network. The same views with a line to drag: download [slider.html](rebase/compare/slider.html).
 
 ## ✦ Download and start
 

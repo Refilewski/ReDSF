@@ -1,6 +1,6 @@
 //! The game's Bink films that lie over its cutscenes (cutscene.rs, `movie`): pictures and sound come out of the player's own files each time, through ffmpeg, and nothing of them is kept.
 //! Checked on the files (2026-12-29): the colours are already multiplied by how much of the picture is there. Which sound track holds the voices stands in the game's gameconfig.txt.
-use super::*;
+use super::*; use dsf::scenes::title::Legal;
 use dsf::{cutscene::Movie, hud::{put, Push}, wwise::RATE};
 use std::{io::Read, path::PathBuf, process::{Child, Stdio}, sync::mpsc::{sync_channel, Receiver, TryRecvError}};
 
@@ -23,12 +23,12 @@ const LOUD: [f64; 2] = [0.708, 0.891]; const NOISES: u32 = 1;
 
 struct Tape { child: Child, from: Receiver<(usize, Vec<u8>)>, next: usize, end: bool }
 impl Drop for Tape { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
-pub struct Reel { name: String, file: PathBuf, head: Head, tape: Option<Tape>, now: Option<(usize, Vec<u8>)>, sent: Option<usize>, tex: Option<Image>, white: Option<Image>, sound: Option<Vec<i16>>, cursor: Option<usize> }
+pub struct Reel { /* the second of a film that plays by itself */ t: f64, name: String, file: PathBuf, head: Head, tape: Option<Tape>, now: Option<(usize, Vec<u8>)>, sent: Option<usize>, tex: Option<Image>, white: Option<Image>, sound: Option<Vec<i16>>, cursor: Option<usize> }
 impl Reel {
     fn open(game: &Path, name: &str) -> Res<Reel> {
         // the scenes write the path as Windows does and do not mind capitals
         let mut file = game.to_path_buf(); for part in ["Common", "fmv"].into_iter().chain(name.split(['\\', '/'])) { file = std::fs::read_dir(&file).map_err(|e| format!("{}: {e}", file.display()))?.flatten().find(|f| f.file_name().to_string_lossy().eq_ignore_ascii_case(part)).ok_or_else(|| format!("the game has no film {name}"))?.path(); }
-        let mut b = vec![]; File::open(&file).and_then(|f| f.take(1024).read_to_end(&mut b)).map_err(|e| format!("{}: {e}", file.display()))?; let head = Head::read(&b).ok_or_else(|| format!("{name}: not a Bink film"))?; Ok(Reel { name: name.into(), file, head, tape: None, now: None, sent: None, tex: None, white: None, sound: None, cursor: None })
+        let mut b = vec![]; File::open(&file).and_then(|f| f.take(1024).read_to_end(&mut b)).map_err(|e| format!("{}: {e}", file.display()))?; let head = Head::read(&b).ok_or_else(|| format!("{name}: not a Bink film"))?; Ok(Reel { t: 0., name: name.into(), file, head, tape: None, now: None, sent: None, tex: None, white: None, sound: None, cursor: None })
     }
     fn start(&mut self, n: usize) -> Res<()> {
         self.tape = None; let mut c = studio::ffmpeg(); if n > 0 { c.args(["-ss", &format!("{:.6}", (n as f64 - 0.25) / self.head.fps)]); } let size = self.head.size.0 * self.head.size.1 * 4;
@@ -41,6 +41,17 @@ impl Reel {
         if self.tape.as_ref().is_none_or(|q| n < q.next || n > q.next + 90) { self.now = None; self.start(n)?; } let q = self.tape.as_mut().unwrap();
         while q.next <= n && !q.end { let got = if wait { q.from.recv().map_err(|_| TryRecvError::Disconnected) } else { q.from.try_recv() }; match got { Ok(p) => { q.next = p.0 + 1; self.now = Some(p); } Err(TryRecvError::Empty) => break, Err(_) => q.end = true } }
         if self.now.is_none() && q.end { return Err(format!("{}: ffmpeg gives no pictures", self.name)); } Ok(self.now.is_some())
+    }
+    /// The picture of now to the graphics card
+    fn send(&mut self) -> Res<()> {
+        let Some((n, px)) = &self.now else { return Ok(()) }; let size = self.head.size; if self.tex.is_none() { self.tex = Some(Image::still(size.0 as u32, size.1 as u32, 1, 1, gpu::RGBA8)?); self.white = Some(Image::picture(1, 1, &[255; 4], gpu::RGBA8, false)?); self.sent = None; }
+        if self.sent != Some(*n) { gpu().wait(); self.tex.as_ref().unwrap().send(px, &[0], [0, 0, size.0 as u32, size.1 as u32, 1]); gpu().wait(); self.sent = Some(*n); } Ok(())
+    }
+    fn long(&self) -> f64 { self.head.frames as f64 / self.head.fps }
+    /// Over the whole window; what its shape leaves over is black, or cover: the film is cut off there. Its pictures have no gaps. Between two rounds of a film the last picture stays
+    fn fill(&self, (w, h): (i32, i32), cover: bool) {
+        let (Some(tex), Some(white), Some(_)) = (&self.tex, &self.white, self.sent) else { return }; let (w, h) = (w as f64, h as f64); let k = [w / self.head.size.0 as f64, h / self.head.size.1 as f64]; let k = if cover { k[0].max(k[1]) } else { k[0].min(k[1]) }; let (wide, tall) = (self.head.size.0 as f64 * k, self.head.size.1 as f64 * k);
+        for (tex, [x, y, a, b], tint) in [(white.tex, [0., 0., w, h], [0., 0., 0., 1.]), (tex.tex, [(w - wide) / 2., (h - tall) / 2., wide, tall], [1.; 4])] { put(&Push { tex, screen: [w as f32, h as f32], at: [x as f32, y as f32], turn: [a as f32, 0., 0., b as f32], part: [0., 0., 1., 1.], tint, ..Push::default() }); }
     }
     /// The whole sound, left and right in turn
     fn heard(&mut self, game: &Path) -> Res<&[i16]> {
@@ -60,15 +71,56 @@ fn lies((w, h): (f64, f64), part: [f64; 4]) -> [f64; 4] { let tall = if w < h { 
 /// How much of the edges of a picture is there: left, right, top, bottom
 fn rims(px: &[u8], (w, h): (usize, usize)) -> [f32; 4] { let a = |x: usize, y: usize| px[(y * w + x) * 4 + 3] as f32 / 255.; let col = |x| (0..h).map(|y| a(x, y)).sum::<f32>() / h as f32; let row = |y| (0..w).map(|x| a(x, y)).sum::<f32>() / w as f32; [col(0), col(w - 1), row(0), row(h - 1)] }
 
+/// What the original shows before its menu: the film of Ubisoft and Reflections, then 5 s of the legal screen (0x799B70). Any key goes on to the next one. What cannot be read is left out
+pub struct Intro { film: Option<Reel>, sound: Vec<i16>, legal: Option<Legal>, since: Option<Instant>, t: f64 }
+const LEGAL: f64 = 5.;
+impl Intro {
+    pub fn new(game: &Path) -> Intro {
+        let film = Reel::open(game, "ubisoft.bik").and_then(|mut r| { r.at(0., true)?; let sound = r.heard(game)?.to_vec(); Ok((r, sound)) }).map_err(|e| dsf::log::note(&format!("the film before the menu: {e}"))).ok(); let (film, sound) = film.map_or((None, vec![]), |(r, s)| (Some(r), s));
+        let legal = dsf::media::strings(game, dsf::lang::now()).and_then(|w| Legal::read(game, &w)).map_err(|e| dsf::log::note(&e)).ok(); Intro { film, sound, legal, since: None, t: 0. }
+    }
+    fn draw(&self, out: &Image, pipe: &gpu::Pipe, size: (i32, i32)) { gpu().wait(); gpu().pass(&[(out, true)], None, || match (&self.film, &self.legal) { (Some(r), _) => { gpu().bind(pipe); r.fill(size, false); } (_, Some(l)) => l.draw(size.0, size.1), _ => {} }); }
+    /// For a picture: the film at its fourth second, or the legal screen
+    pub fn picture(game: &Path, size: (i32, i32), film: bool) -> Res<Vec<u8>> { let mut i = Self::new(game); if film { let r = i.film.as_mut().ok_or("no film")?; r.at(4., true)?; r.send()?; } else { i.film = None; i.legal.as_mut().ok_or("no legal screen")?.ready(2., size)?; } let out = Image::target(size.0 as u32, size.1 as u32, 1, gpu::RGBA8)?; i.draw(&out, &dsf::hud::flat()?, size); out.read() }
+    /// Shows it all in the window, until it is over or was skipped
+    pub fn show(mut self, win: &Window, pads: &mut Pads, s: &Sound) -> Res<()> {
+        let pipe = dsf::hud::flat()?; let mut out: Option<Image> = None; let mut last = Instant::now(); dsf::log::note("the intro begins");
+        while !self.over() {
+            for e in win.events().into_iter().chain(pads.step(win.front())) { match e { Event::Close => { dsf::log::note("the window was closed"); system::leave(0) } Event::Down(_) | Event::Grab(true, ..) => self.skip(Some(s)), _ => {} } }
+            let (size, dt) = (win.size(), last.elapsed().as_secs_f64()); last = Instant::now(); dsf::log::beat();
+            if size.0 >= 16 && size.1 >= 16 {
+                self.ready(dt, Some(s), size)?; if self.over() { break; } let (w, h) = (size.0 as u32, size.1 as u32); if out.as_ref().is_none_or(|o| (o.w, o.h) != (w, h)) { out = Some(Image::target(w, h, 1, gpu::RGBA8)?); }
+                let o = out.as_ref().unwrap(); self.draw(o, &pipe, size); gpu().end(Some((o, None)))?;
+            } std::thread::sleep(std::time::Duration::from_millis(8).saturating_sub(last.elapsed()));
+        } dsf::log::note("the intro is over"); Ok(())
+    }
+    /// On to what comes next
+    pub fn skip(&mut self, s: Option<&Sound>) { dsf::log::note("a key: on in the intro"); if self.film.take().is_some() { if let Some(s) = s { s.film(vec![]); } } else { self.legal = None; } }
+    pub fn over(&self) -> bool { self.film.is_none() && self.legal.is_none() }
+    fn ready(&mut self, dt: f64, s: Option<&Sound>, size: (i32, i32)) -> Res<()> {
+        if let Some(r) = &mut self.film {
+            // by the clock, as its sound
+            let since = *self.since.get_or_insert_with(|| { if let Some(s) = s { s.film(std::mem::take(&mut self.sound)); } Instant::now() }); let t = since.elapsed().as_secs_f64(); let on = t < r.long() && r.at(t, false).is_ok(); if on { return r.send(); } dsf::log::note("the film before the menu was shown to its end"); self.film = None;
+        }
+        if let Some(l) = &mut self.legal { self.t += dt; if self.t < LEGAL { return l.ready(dt, size); } self.legal = None; } Ok(())
+    }
+}
 impl Game {
+    /// Before drawing: the film behind the menu
+    pub fn films(&mut self, dt: f64) -> Res<()> {
+        if !self.menu.titled() { return Ok(()); }
+        if self.film.is_none() { self.film = Some(Reel::open(&data::need_game()?, "cinematics\\menus_bg.bik").map_err(|e| dsf::log::note(&format!("the film behind the menu: {e}"))).ok()); }
+        let wait = self.sound.is_none(); let Some(Some(r)) = &mut self.film else { return Ok(()) }; r.t = (r.t + dt) % r.long(); let t = r.t;
+        if let Err(e) = r.at(t, wait) { dsf::log::note(&format!("the film behind the menu: {e}")); self.film = Some(None); return Ok(()); } r.send()
+    }
+    /// The film behind the main menu, on the current target
+    pub fn backdrop(&self, size: (i32, i32)) { if let (true, Some(Some(r))) = (self.menu.titled(), &self.film) { self.hud.bind(); r.fill(size, true); } }
     fn reel(&mut self, name: &str) -> Res<&mut Reel> { if self.stage.reel.as_ref().is_none_or(|r| r.name != name) { self.stage.reel = Some(Reel::open(&data::need_game()?, name)?); } Ok(self.stage.reel.as_mut().unwrap()) }
     /// The film of the scene over the finished picture. While a film is recorded every picture is waited for, in the editor not
     pub fn project(&mut self) -> Res<()> {
         let Some((m, t)) = self.stage.movie.clone() else { return Ok(()) }; let wait = self.studio.is_none();
         let r = match self.reel(&m.file) { Ok(r) => r, Err(e) => return self.torn(e, wait) }; match r.at(t, wait) { Ok(true) => {} Ok(false) => return Ok(()), Err(e) => return self.torn(e, wait) }
-        let (n, px) = r.now.as_ref().unwrap(); let size = r.head.size; if r.tex.is_none() { r.tex = Some(Image::still(size.0 as u32, size.1 as u32, 1, 1, gpu::RGBA8)?); r.white = Some(Image::picture(1, 1, &[255; 4], gpu::RGBA8, false)?); r.sent = None; }
-        let tex = r.tex.as_ref().unwrap(); if r.sent != Some(*n) { gpu().wait(); tex.send(px, &[0], [0, 0, size.0 as u32, size.1 as u32, 1]); gpu().wait(); r.sent = Some(*n); }
-        let rims = rims(px, size); let r = self.stage.reel.as_ref().unwrap(); let (Some(tex), Some(white)) = (&r.tex, &r.white) else { return Ok(()) }; let (w, h) = self.screen.desk(); let (w, h) = (w as f64, h as f64); let [x, y, wide, tall] = lies((w, h), m.part);
+        r.send()?; let rims = rims(&r.now.as_ref().unwrap().1, r.head.size); let r = self.stage.reel.as_ref().unwrap(); let (Some(tex), Some(white)) = (&r.tex, &r.white) else { return Ok(()) }; let (w, h) = self.screen.desk(); let (w, h) = (w as f64, h as f64); let [x, y, wide, tall] = lies((w, h), m.part);
         let one = |tex: u32, [x, y, wide, tall]: [f64; 4], tint: [f32; 4]| if wide > 0.5 && tall > 0.5 { put(&Push { tex, screen: [w as f32, h as f32], at: [x as f32, y as f32], turn: [wide as f32, 0., 0., tall as f32], part: [0., 0., 1., 1.], tint, ..Push::default() }); };
         self.screen.flat(|| { self.hud.bind(); if m.part == [0., 0., 1., 1.] { for (at, a) in [[0., 0., x, h], [x + wide, 0., w - x - wide, h], [0., 0., w, y], [0., y + tall, w, h - y - tall]].into_iter().zip(rims) { if a > 0. { one(white.tex, at, [0., 0., 0., a]); } } } one(tex.tex, [x, y, wide, tall], [1.; 4]); }); Ok(())
     }
