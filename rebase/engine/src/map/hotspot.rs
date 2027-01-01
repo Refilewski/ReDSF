@@ -9,7 +9,32 @@ pub struct Layer {
     pub alpha: f32,
 }
 
-pub fn read(game: &Path) -> Res<[Layer; 2]> {
+/// The disc that lies on the road under the sign of a dare (TerrainMarker.matxml): a white circle, its colour comes from the scripts
+pub fn disc(game: &Path) -> Res<crate::png::Image> {
+    let misc = Pack::open(&game.join("media/SfxMisc.fchunk"))?.whole()?;
+    let at = find(&misc, &[0, 0x12, 0x2b, 0xb5, 0xcf, 0xd8, 0xae, 0x29], 0).and_then(|o| find(&misc, b"DDS ", o)).ok_or("no disc for the road")?;
+    let p = Dds::after(&misc, at)?.rgba()?;
+    if (p.w, p.h) != (128, 128) { return Err("the disc of the road has an unknown size".into()); }
+    Ok(p)
+}
+/// A disc on the road: its middle, colour and how wide it is
+#[derive(Clone, Copy, PartialEq, Debug)] pub struct Disc { pub at: V3, pub colour: [f64; 4], pub wide: f64 }
+impl Disc {
+    /// Under the sign of a dare (targetstyles.lua, targetStyleInWorldVisible)
+    pub fn dare(at: V3) -> Disc { Disc { at, colour: [0.05, 0.08, 0.15, 0.7], wide: 7.5 } }
+}
+/// 16 points on each side, each laid on the ground by a ray from 3 m above, 0.1 m over it (Driver.exe 0x52AEF0). Triangles around `at`; true: every ray met the ground, which is not so while that part of the city is still read
+pub fn carpet(d: &Disc, ground: &dyn Fn(f64, f64, f64) -> Option<f64>) -> (Vec<[f32; 9]>, bool) {
+    let (mut whole, at) = (true, d.at); let c = d.colour.map(|v| v as f32);
+    let points: Vec<[f32; 9]> = (0..256).map(|i| {
+        let (u, v) = ((i / 16) as f64 / 15., (i % 16) as f64 / 15.); let (x, z) = ((u - 0.5) * d.wide, (v - 0.5) * d.wide);
+        let y = ground(at[0] + x, at[2] + z, at[1] + 3.).filter(|h| *h > at[1] - 7.).map(|h| h - at[1]).unwrap_or_else(|| { whole = false; 0. }) + 0.1;
+        [x as f32, y as f32, z as f32, c[0], c[1], c[2], c[3], u as f32, v as f32] }).collect();
+    ((0..225).flat_map(|i| { let a = i / 15 * 16 + i % 15; [a, a + 1, a + 17, a, a + 17, a + 16] }).map(|i| points[i]).collect(), whole)
+}
+
+/// The ring and the column of a garage, the column and the picture of a dare
+pub fn read(game: &Path) -> Res<[Layer; 4]> {
     let ids = gadget_models(game)?;
     let pack = Pack::open(&game.join("media/NonCityGadgets.fchunk"))?;
     guarded("Garage markers", || {
@@ -42,14 +67,14 @@ pub fn read(game: &Path) -> Res<[Layer; 2]> {
                 let m = &materials[&s.material];
                 let values = |k: &str| std::array::from_fn(|i| m.get(k).map_or(0., |v| f32_(&v.1, 4*i)));
                 let mut pictures = vec![];
-                for name in ["g_texDiffuseMap", "g_texNormalTex", "g_texNoiseTex"].iter().take(if number == 211 { 3 } else { 1 }) {
+                for name in ["g_texDiffuseMap", "g_texNormalTex", "g_texNoiseTex"].iter().take(if matches!(number, 211 | 275) { 3 } else { 1 }) {
                     let t = textures.get(&u64_(&m[*name].1, 0)).ok_or("missing garage texture")?;
                     pictures.push(Dds { bytes: t.read(&pack)?.into_owned() }.rgba()?);
                 }
                 Ok(Layer { vertices, pictures, scroll: values("g_vUVScroll"), effect: values("g_vDistEffectControls"),
                     alpha: values("g_vec4TintColour1_Alpha")[3] })
             };
-            return Ok([layer(211)?, layer(307)?]);
+            return Ok([layer(211)?, layer(307)?, layer(275)?, layer(271)?]);
         }
         Err("no garage markers".into())
     })
@@ -57,10 +82,26 @@ pub fn read(game: &Path) -> Res<[Layer; 2]> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    #[test]
+    fn the_disc_follows_the_road() {
+        let d = Disc::dare([100., 5., -40.]);
+        let (v, whole) = carpet(&d, &|x, _, top| { assert_eq!(top, 8.); Some(5. + (x - 100.) * 0.1) });
+        assert!(whole && v.len() == 15 * 15 * 6);
+        for c in &v { assert!((c[1] - c[0] * 0.1 - 0.1).abs() < 1e-5 && c[0].abs() <= 3.7501 && c[2].abs() <= 3.7501, "{c:?}"); }
+        // a hole in the road, or a bridge far above the street: flat there, and asked again
+        let (v, whole) = carpet(&d, &|x, _, _| (x < 100.).then_some(5.).or(Some(-90.)).filter(|_| x < 103.));
+        assert!(!whole && v.iter().all(|c| (c[1] - 0.1).abs() < 1e-5));
+        let Ok(game) = crate::data::need_game() else { return };
+        let p = disc(&game).unwrap(); let a = |x: usize, y: usize| p.px[(y * p.w as usize + x) * 4 + 3];
+        assert!(a(64, 64) == 255 && a(0, 0) == 0 && a(127, 127) == 0 && a(64, 4) == 255);
+    }
     #[test]
     fn garage_meshes_have_depth_and_materials() {
         let Ok(game) = crate::data::need_game() else { return };
-        let [ring, column] = super::read(&game).unwrap();
+        let [ring, column, dare, sign] = super::read(&game).unwrap();
+        assert_eq!((dare.vertices.len(), sign.vertices.len()), (54, 2736));
+        assert!(dare.vertices.iter().all(|v| v[1] < 1.2) && sign.vertices.iter().all(|v| v[2].abs() < 0.02));
         assert_eq!((ring.vertices.len(), column.vertices.len()), (1200, 126));
         assert_eq!((ring.pictures.len(), column.pictures.len()), (3, 1));
         assert_eq!(ring.alpha, 0.5);

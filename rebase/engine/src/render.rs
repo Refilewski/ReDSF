@@ -245,9 +245,12 @@ pub fn warm() {
     if g.ray { add(spv!("light.comp.trace"), &[&[]]); add(spv!("light.comp.near"), &[&[]]); add(spv!("shade.comp"), &[&[0], &[1]]); add(spv!("bounce.comp"), &[&[]]); add(spv!("shaft.comp"), &[&[]]); add(spv!("still.comp.tiled"), &[&[]]); add(spv!("calm.comp"), &[&[0, 0, 0], &[1, 0, 0], &[0, 1, 0], &[1, 1, 0], &[0, 2, 0], &[1, 2, 0], &[0, 0, 1], &[1, 0, 1]]); }
     add(spv!("light.comp"), &[&[]]); add(spv!("light.comp.day"), &[&[]]); add(spv!("light.comp.map"), &[&[]]); add(spv!("light.comp.map.day"), &[&[]]); add(spv!("still.comp"), &[&[]]); add(spv!("between.comp"), &[&[]]); add(spv!("between.comp.mend"), &[&[]]); add(spv!("send.comp"), &[&[]]); add(spv!("fsr.comp"), &[&[]]); add(spv!("cloudnoise.comp"), &[&[]]); add(spv!("clouds.comp"), &[&[0, 0], &[0, 1], &[1]]);
     add(spv!("post.comp"), &[&[0], &[1], &[2], &[3], &[4], &[5], &[6], &[7]]); add(spv!("tone.comp"), &[&[0], &[1], &[2]]); add(spv!("lens.comp"), &[&[0], &[1], &[2]]); add(spv!("flow.comp"), &[&[0], &[1], &[2], &[3]]); add(spv!("scatter.comp"), &[&[0], &[1]]); add(spv!("regen.comp"), &[&[0], &[1]]);
-    WARMED[1].store(all.len(), Relaxed); let next = std::sync::atomic::AtomicUsize::new(0); let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
-    std::thread::scope(|s| for _ in 0..n { s.spawn(|| while let Some((code, spec)) = all.get(next.fetch_add(1, Relaxed)) { let _ = g.compute(code, spec); WARMED[0].fetch_add(1, Relaxed); }); });
+    let looks: Vec<Look> = crate::carmodel::looks().into_iter().rev().chain(crate::city::looks()).chain([crate::smoke::look()]).collect(); // drawn with; the other 20 take about 15 ms each
+    WARMED[1].store(all.len() + looks.len(), Relaxed); let next = std::sync::atomic::AtomicUsize::new(0); let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
+    std::thread::scope(|s| for _ in 0..n { s.spawn(|| loop { let i = next.fetch_add(1, Relaxed); if let Some(l) = i.checked_sub(FIRST).and_then(|i| looks.get(i)) { let _ = g.graphics(l); } else { let Some((code, spec)) = all.get(if i < FIRST { i } else { i - looks.len() }) else { return }; let _ = g.compute(code, spec); } WARMED[0].fetch_add(1, Relaxed); }); });
 }
+/// So many of the others begin before them: the light with rays alone takes 3 s
+const FIRST: usize = 2;
 static WARMED: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
 /// How many of them are done, and how many there are
 pub fn warmed() -> (usize, usize) { let [n, all] = [0, 1].map(|i| WARMED[i].load(std::sync::atomic::Ordering::Relaxed)); (n.min(all), all) }

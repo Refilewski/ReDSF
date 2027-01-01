@@ -5,8 +5,8 @@ type Later<T> = JoinHandle<Res<T>>;
 /// The parts of the loading, in their order
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Step { Read, Textures, Shapes, Ground, Car, Photos, Traffic, People, Ready }
 /// What is said about each, and how many seconds it took here: with the shaders kept from the last start, and without them
-const STEPS: [(&str, [f64; 2]); 9] = [("Reading the cars, the sky and the map", [0.6, 3.4]), ("Building the city", [0.25, 1.4]), ("Building the city", [0.12, 0.5]), ("Reading the ground", [0.05, 0.3]), ("Getting the car ready", [0.15, 1.]), ("Taking pictures of the cars, only this once", [0., 0.]), ("Letting the traffic out", [1.1, 1.1]), ("Letting the traffic out", [0.35, 0.35]), ("Letting the traffic out", [0.25, 0.5])];
-const PHOTOS: f64 = 20.;
+const STEPS: [(&str, [f64; 2]); 9] = [("Reading the cars, the sky and the map", [0.5, 0.6]), ("Building the city", [0.15, 0.2]), ("Building the city", [0.2, 1.9]), ("Reading the ground", [0.05, 0.25]), ("Getting the car ready", [0.2, 0.9]), ("Taking pictures of the cars, only this once", [0., 0.]), ("Letting the traffic out", [0.55, 0.55]), ("Letting the traffic out", [0.06, 0.1]), ("Letting the traffic out", [0.25, 0.5])];
+const PHOTOS: f64 = 6.;
 impl Step { pub fn text(self) -> &'static str { STEPS[self as usize].0 } }
 /// How much of the loading is done: the work that is finished, each part worth the time it took at the last start of this kind. What cannot be counted fills up slowly with the time and never claims its end
 pub struct Way { long: [f64; 9], /* were the shaders kept */ cold: bool, now: Cell<usize>, since: Cell<Instant>, took: RefCell<[f64; 9]>, most: Cell<f64> }
@@ -34,7 +34,8 @@ fn line(t: &str, cold: bool) -> Option<[f64; 9]> { let v: Vec<f64> = t.lines().f
 /// How many of the files that `Ahead` reads are there, and how many of the shaders
 static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 fn read<T>(r: Res<T>) -> Res<T> { READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed); r }
-pub fn counted() -> f64 { let files = READ.load(std::sync::atomic::Ordering::Relaxed) as f64 / 6.; let (n, all) = render::warmed(); let much = if gpu().cold() { 0.85 } else { 0.1 }; files.min(1.) * (1. - much) + if all > 0 { n as f64 / all as f64 } else { 0. } * much }
+pub fn counted() -> f64 { (READ.load(std::sync::atomic::Ordering::Relaxed) as f64 / 6.).min(1.) }
+pub fn translated() -> f64 { let (n, all) = render::warmed(); if all > 0 { n as f64 / all as f64 } else { 0. } }
 /// The streets: roads, every kind of car in the traffic, the people, Tanner
 pub struct Streets { pub roads: Later<Roads>, pub cars: Vec<(u32, Later<Car>)>, pub figures: Later<Vec<Figure>>, pub tanner: Later<Figure> }
 pub struct Ahead { pub garage: Later<Arc<Garage>>, pub media: Later<Media>, pub map: Later<(Arc<Map>, Later<World>, Later<Vec<bool>>)>, pub page: Later<dsf::scenes::Page>, pub shaders: Later<()> }
@@ -48,7 +49,7 @@ impl Ahead {
 impl Streets {
     pub fn new(game: &Path, garage: &Arc<Garage>) -> Streets {
         let own = || game.to_path_buf(); let (a, b, c) = (own(), own(), own());
-        Streets { roads: spawn(move || Roads::read(&a)), figures: spawn(move || people::figures(&b, 40)), tanner: spawn(move || people::tanner(&c)), cars: traffic::MODELS.into_iter().chain(traffic::COPS).map(|id| { let g = garage.clone(); (id, spawn(move || g.load(id, 0))) }).collect() }
+        Streets { roads: spawn(move || Roads::read(&a)), figures: spawn(move || people::figures(&b, 40)), tanner: spawn(move || people::tanner(&c)), cars: traffic::MODELS.into_iter().chain(traffic::COPS).chain(traffic::HEAVY).map(|id| { let g = garage.clone(); (id, spawn(move || g.load(id, 0).map(Car::ahead))) }).collect() }
     }
 }
 /// The result of a thread; tell is asked again and again until it is there, so that the loading screen goes on moving
@@ -61,7 +62,7 @@ pub fn wait<T>(h: Later<T>, tell: &dyn Fn()) -> Res<T> { while !h.is_finished() 
         for (cold, photos) in [(false, false), (true, false), (true, true)] {
             let w = Way::of("", cold, photos); let mut last = 0.; assert_eq!(w.at(Step::Read, Some(0.)).0, 0.);
             for s in ALL { for p in [0., 0.3, 0.2, 1., 7.] { let (now, to, _) = w.at(s, Some(p)); assert!(now >= last && to == now && now <= 1., "{s:?}"); last = now; } let (now, to, long) = w.at(s, None); assert!(now >= last && to >= now && to <= 1. && long >= 0.); }
-            assert!(Way::of("", cold, photos).at(Step::Ready, None).0 > 0.88);
+            assert!(Way::of("", cold, photos).at(Step::Ready, None).0 > 0.85); // the last step is 0.25 of 1.86 s
         }
     }
     /// Half of the time of the last start is half of the bar, and the other kind of start keeps its own

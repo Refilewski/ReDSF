@@ -9,7 +9,7 @@ The user's wish of 2026-12-28: anonymous telemetry through a webhook to Discord,
 
 ## What is sent
 
-| Choice (`telemetry.txt` beside the program) | What | When |
+| Choice (`config/telemetry.txt` beside the program) | What | When |
 |---|---|---|
 | not chosen yet, `nothing` | nothing | |
 | `crashes` | the log of a start that ended with a crash, a mistake or a hang; version, system | a mistake of ours: at once; a crash in a library or a driver, or a hang: at the next start, up to three logs |

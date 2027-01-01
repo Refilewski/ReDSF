@@ -187,7 +187,7 @@ impl Store {
                     let price = UPGRADES[k].get(got.tier(k));
                     let value = price.map_or_else(|| format!("{}/{}",got.tier(k),UPGRADES[k].len()), |&p| money(p));
                     s.say(&name, &format!("{}   {value}",word(id)));
-                    if price.is_some() && k != 4 { targets.push((k,name)); } else { s.dim(&name,0.45); }
+                    if price.is_some() { targets.push((k,name)); } else { s.dim(&name,0.45); }
                 }
             }
             Screen::Makes => {

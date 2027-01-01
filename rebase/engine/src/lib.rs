@@ -22,6 +22,6 @@ pub mod render; pub mod shadow; pub mod sky;
 pub mod clouds; pub mod guard; pub mod script; pub mod mods; pub mod safe; pub mod after; pub mod sdk; pub mod hd; pub mod nr; pub mod d3d; pub mod regen; pub mod nrd; #[cfg(not(metal))] pub mod fsr; #[cfg(metal)] #[path = "fx.rs"] pub mod fsr; pub mod dlss;
 pub mod city; pub mod cull;
 pub mod carmodel;
-pub mod smoke; pub mod effects; pub mod debris; pub mod crash; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod police; pub mod pilot; pub mod people; pub mod moves; pub mod props; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;
+pub mod smoke; pub mod effects; pub mod debris; pub mod crash; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod thrill; pub mod trailer; pub mod police; pub mod pilot; pub mod people; pub mod moves; pub mod props; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;
 pub mod hud; pub mod beyond; pub mod iris; pub mod progress; pub mod discord; pub mod telemetry; pub mod update; pub mod drivers;
 pub mod take; pub mod film; pub mod cast; pub mod recipe; pub mod cutscene; pub mod follow; pub mod missions;

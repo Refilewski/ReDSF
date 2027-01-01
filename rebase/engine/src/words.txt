@@ -8,8 +8,18 @@ Language | Langue (Language) | Sprache (Language) | Lingua (Language) | Язык
 Language of the texts | Langue des textes | Sprache der Texte | Lingua dei testi | Язык текста | Idioma de los textos | Język tekstów
 The texts of the menu and of the game | Les textes du menu et du jeu | Die Texte des Menüs und des Spiels | I testi del menu e del gioco | Тексты меню и игры | Los textos del menú y del juego | Teksty w menu i w grze
 Not in this copy of the game: only the menu changes | Absent de cette copie du jeu : seul le menu change | Fehlt in dieser Kopie des Spiels: nur das Menü ändert sich | Non è in questa copia del gioco: cambia solo il menu | Нет в этой копии игры: изменится только меню | No está en esta copia del juego: solo cambia el menú | Brak w tej kopii gry: zmieni się tylko menu
-Drive | Conduire | Fahren | Guida | В путь | Conducir | Jedź
-Into the city | Dans la ville | In die Stadt | In città | В город | A la ciudad | Do miasta
+Play game | Jouer | Spielen | Gioca | Играть | Jugar | Graj
+Free play, a new game or New Game+ | Jeu libre, nouvelle partie ou New Game+ | Freies Spiel, neues Spiel oder New Game+ | Gioco libero, nuova partita o New Game+ | Свободная игра, новая игра или «Новая игра+» | Juego libre, partida nueva o New Game+ | Freeplay, nowa gra albo nowa gra+
+Free play | Jeu libre | Freies Spiel | Gioco libero | Свободная игра | Juego libre | Freeplay
+Into the city, with everything you have earned | Dans la ville, avec tout ce que vous avez gagné | In die Stadt, mit allem, was du verdient hast | In città, con tutto ciò che hai guadagnato | В город, со всем заработанным | A la ciudad, con todo lo que has ganado | Do miasta, ze wszystkim, co masz
+New game | Nouvelle partie | Neues Spiel | Nuova partita | Новая игра | Partida nueva | Nowa gra
+Money, garages, cars, upgrades, film tokens and dares begin from nothing | Argent, garages, voitures, améliorations, jetons et défis repartent de zéro | Geld, Werkstätten, Autos, Upgrades, Filmmarken und Mutproben beginnen bei null | Denaro, garage, auto, potenziamenti, gettoni e sfide ripartono da zero | Деньги, гаражи, машины, улучшения, жетоны и испытания начнутся с нуля | Dinero, talleres, coches, mejoras, fichas y retos empiezan de cero | Pieniądze, garaże, auta, ulepszenia, żetony i wyzwania od zera
+New Game+ | New Game+ | New Game+ | New Game+ | Новая игра+ | New Game+ | Nowa gra+
+Tokens and dares to win again; money, garages, cars and upgrades stay | Jetons et défis à regagner ; argent, garages, voitures et améliorations restent | Filmmarken und Mutproben von vorn; Geld, Werkstätten, Autos und Upgrades bleiben | Gettoni e sfide da rivincere; denaro, garage, auto e potenziamenti restano | Жетоны и испытания заново; деньги, гаражи, машины и улучшения остаются | Fichas y retos de nuevo; dinero, talleres, coches y mejoras se quedan | Żetony i wyzwania od nowa; pieniądze, garaże, auta i ulepszenia zostają
+Nothing to take along yet | Rien à emporter pour l'instant | Noch nichts mitzunehmen | Ancora nulla da portare | Пока нечего взять с собой | Aún no hay nada que llevar | Nie masz jeszcze czego zabrać
+The story cannot be played yet | L'histoire n'est pas encore jouable | Die Geschichte ist noch nicht spielbar | La storia non è ancora giocabile | Сюжет пока недоступен | La historia aún no se puede jugar | Fabuły nie da się jeszcze zagrać
+Begin anew | Recommencer | Neu beginnen | Ricomincia | Начать заново | Empezar de nuevo | Zacznij od nowa
+The old progress is kept in a file beside it | L'ancienne progression reste dans un fichier à côté | Der alte Fortschritt bleibt in einer Datei daneben | I vecchi progressi restano in un file accanto | Старый прогресс останется в файле рядом | El progreso anterior queda en un archivo aparte | Stary postęp zostaje w pliku obok
 Resume | Reprendre | Fortsetzen | Riprendi | Продолжить | Continuar | Wznów
 Exit | Quitter | Beenden | Esci | Выход | Salir | Wyjdź
 Cars | Voitures | Autos | Auto | Автомобили | Coches | Samochody
@@ -931,3 +941,7 @@ Sent by itself | Envoyé automatiquement | Von selbst gesendet | Inviato automat
 Sending | Envoi | Wird gesendet | Invio | Отправка | Enviando | Wysyłanie
 Sent | Envoyé | Gesendet | Inviato | Отправлено | Enviado | Wysłano
 Did not arrive | Non arrivé | Nicht angekommen | Non arrivato | Не дошло | No llegó | Nie dotarło
+Dev menu | Menu des développeurs | Entwicklermenü | Menu degli sviluppatori | Меню разработчиков | Menú de desarrollo | Dev menu
+Right Alt: the menu that the makers of the game left in it | Alt droit : le menu que les créateurs ont laissé dans le jeu | Rechte Alt-Taste: das Menü, das die Macher im Spiel gelassen haben | Alt destro: il menu che gli autori hanno lasciato nel gioco | Правый Alt: меню, которое создатели оставили в игре | Alt derecho: el menú que los creadores dejaron en el juego | Prawy Alt: menu, które twórcy zostawili w grze
+Open the dev menu | Ouvrir le menu des développeurs | Entwicklermenü öffnen | Apri il menu degli sviluppatori | Открыть меню разработчиков | Abrir el menú de desarrollo | Otwórz dev menu
+Not available | Indisponible | Nicht verfügbar | Non disponibile | Недоступно | No disponible | Niedostępne

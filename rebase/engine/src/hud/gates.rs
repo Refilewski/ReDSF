@@ -6,7 +6,7 @@ pub struct Gates { pipe: Pipe, picture: Image, shapes: HashMap<i32, Vec<Corner>>
 /// hotspot.vert makes every model this much larger: the size of a garage's light
 const SHADER: f64 = 9.;
 /// From a model with these axes and its middle at `at`, seen from `eye`, to the screen
-fn placed(vp: &M4, axes: &[V3; 3], at: V3) -> M4 { let mut m = *vp; for j in 0..4 { let c = [vp[j], vp[4 + j], vp[8 + j]]; for k in 0..3 { m[4 * k + j] = dot(c, axes[k]) / SHADER; } m[12 + j] = vp[12 + j] + dot(c, at); } m }
+pub(super) fn placed(vp: &M4, axes: &[V3; 3], at: V3) -> M4 { let mut m = *vp; for j in 0..4 { let c = [vp[j], vp[4 + j], vp[8 + j]]; for k in 0..3 { m[4 * k + j] = dot(c, axes[k]) / SHADER; } m[12 + j] = vp[12 + j] + dot(c, at); } m }
 /// A flat sign as a picture for the map, and how far it goes from its middle in units of its model
 pub fn icon(s: &Shapes, id: i32) -> Res<(Image, f64)> { let v = s.shapes.get(&id).ok_or("no such sign")?; let reach = v.iter().fold(0f64, |m, c| m.max(c[0].abs() as f64).max(c[1].abs() as f64)); let all = v.chunks_exact(3).map(|t| [0, 1, 2].map(|k| { let c = t[k]; ([c[0] as f64, c[1] as f64], [c[3], c[4], c[5], c[6]], [c[7] as f64, c[8] as f64]) })).collect(); let i = models(256, reach, &[(all, Some(s.picture.clone()))]); Ok((upload(i.w, i.h, &premultiplied(&i.px))?, reach)) }
 impl Gates {

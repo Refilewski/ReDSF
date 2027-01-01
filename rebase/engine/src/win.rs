@@ -114,7 +114,9 @@ impl Window {
     fn own<T>(&self, f: impl FnOnce(&Own) -> T) -> T { f(self.ears.borrow().own.as_ref().expect("the window")) }
     pub fn surface(&self) -> Result<gpu::Surface, String> { #[cfg(target_os = "android")] system::phone::LOST.store(false, std::sync::atomic::Ordering::Relaxed); self.own(|w| gpu::Surface::new(w.display_handle().map_err(|e| e.to_string())?.as_raw(), w.window_handle().map_err(|e| e.to_string())?.as_raw(), w.scale_factor())).map(|s| s.sized(self.room())) }
     /// For the first time. DSF_ASIDE: beside the screen and without taking the keyboard, for check_window.py
-    pub fn show(&mut self, s: Show) { if !aside() { self.own(|w| w.set_maximized(true)); } self.stand(s); self.own(|w| w.set_visible(true)); }
+    pub fn show(&mut self, s: Show) { #[cfg(windows)] system::dark(self.handle()); if !aside() { self.own(|w| w.set_maximized(true)); } self.stand(s); self.own(|w| w.set_visible(true)); }
+    /// STARTING, until the graphics card draws. Without it the window is black
+    pub fn first(&self, game: &std::path::Path) { #[cfg(windows)] { let (w, h) = self.size(); match crate::scenes::starting::picture(game, w as usize, h as usize) { Ok(p) => { crate::log::note(&format!("the first picture: {w}x{h}")); system::first(self.handle(), &p) } Err(e) => crate::log::note(&format!("the first picture: {e}")) } } #[cfg(not(windows))] let _ = game; }
     pub fn size(&self) -> (i32, i32) { let s = self.own(|w| w.inner_size()); (s.width as i32, s.height as i32) }
     pub fn title(&self, t: &str) { self.own(|w| w.set_title(t)); }
     pub fn say(&self, title: &str, text: &str) { self.own(|w| system::say(w, title, text)); }

@@ -71,21 +71,27 @@ def mine():
 
 
 def watch(name, wait=60, parent=None):
-    """Ends when the program has been away for 10 s: between its two starts the game is away for a moment"""
+    """Ends when the program has been away for 30 s: between its two starts the game is away for a moment. A device or a session that goes away in the middle stops nothing: the next round tries again"""
     ctypes.OleDLL("ole32").CoInitializeEx(None, 0); held = {}; seen, last = False, time.time(); look = family(parent) if parent else lambda: named(name)
     while True:
         if parent and not psutil.pid_exists(parent): break
         ours = look()
         if ours:
             seen, last = True, time.time(); known = set(held)
-            for pid, v in sessions():
-                if pid in ours and (pid not in known or not silent(v)):
-                    if pid not in known and silent(v): drop(v); continue  # the user's own choice: not taken back
-                    switch(v, True); held.setdefault(pid, []).append(v)
-                else: drop(v)
-        elif not parent and time.time() - last > (10 if seen else wait): break
+            try: now = sessions()
+            except OSError: now = []
+            for pid, v in now:
+                try:
+                    if pid in ours and (pid not in known or not silent(v)):
+                        if pid not in known and silent(v): drop(v); continue  # the user's own choice: not taken back
+                        switch(v, True); held.setdefault(pid, []).append(v)
+                    else: drop(v)
+                except OSError: pass
+        elif not parent and time.time() - last > (30 if seen else wait): break
         time.sleep(.25 if parent or not held else 1)
-    for v in sum(held.values(), []): switch(v, False); drop(v)
+    for v in sum(held.values(), []):
+        try: switch(v, False); drop(v)
+        except OSError: pass
     return sum(map(len, held.values()))
 
 

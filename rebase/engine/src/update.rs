@@ -1,7 +1,7 @@
 //! A new version of ReDSF: at a start of the window it asks GitHub for the latest release, and the menu (`Page::Update`) asks the player: yes, no, never again. Only a yes downloads anything.
 //! The package is checked against the SHA-256 that GitHub gives for it, then the files of the program change places: the new ones beside the program, the old ones into the folder previous-version, from where "Back to the version before" (About) takes them. Settings, saves and mods are not in a package, so they stay.
 //! A release without a package for this system (macOS until now), a program built from the source or one in a folder that cannot be written only gets a word that there is a new version.
-//! GitHub sees what it sees of every visitor (the internet address), nothing else is sent. The system's own curl and tar do the work, as in telemetry.rs. "Never again" is kept in updates.txt beside the program.
+//! GitHub sees what it sees of every visitor (the internet address), nothing else is sent. The system's own curl and tar do the work, as in telemetry.rs. "Never again" is kept in config/updates.txt beside the program.
 //! DSF_UPDATE: another address, for check_update.py. Tests beside the screen (DSF_ASIDE) never ask the real one
 use crate::{json::Json, log, origin::sha256}; use std::{env, fs, path::{Path, PathBuf}, process::{Command, Stdio}, sync::{Mutex, OnceLock}, time::Duration};
 
@@ -124,7 +124,7 @@ pub fn before() -> Option<String> { let o = home().ok()?.join(OLD); if !o.join(P
 /// Back to it; the one of now can be brought back in the same way
 pub fn back() -> Result<(), String> {
     let was = before().ok_or("there is no version before this one")?; let h = home()?; let (work, old) = (h.join(WORK), h.join(OLD)); clear(&work)?; fs::create_dir_all(&work).map_err(|e| e.to_string())?; let new = work.join("new"); fs::rename(&old, &new).map_err(|e| format!("{}: {e}", old.display()))?;
-    if let Err(e) = swap(&new, h, &old) { let _ = clear(&old); let _ = fs::rename(&new, &old); return Err(e); } let _ = fs::write(old.join(NAME), NOW); let _ = clear(&work); log::note(&format!("back to ReDSF {was} from {NOW}")); Ok(())
+    if let Err(e) = swap(&new, h, &old) { let _ = clear(&old); let _ = fs::rename(&new, &old); return Err(e); } let _ = fs::write(old.join(NAME), NOW); let _ = clear(&work); crate::data::lay_out(); log::note(&format!("back to ReDSF {was} from {NOW}")); Ok(())
 }
 /// The program that lies there now, as if the player had started it
 pub fn start() -> Result<(), String> { Command::new(program().ok_or("the program does not know where it is")?).spawn().map(|_| ()).map_err(|e| e.to_string()) }

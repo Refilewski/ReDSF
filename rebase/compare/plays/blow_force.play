@@ -1,0 +1,13 @@
+# How hard a hit is for the scripts: dare 402 ends at 4000, the police and the money have their own limits.
+# The same wall and throttle in the original, 2027-01-01: the first hit 9,953 to 12,680 N s
+size 320x180
+style look=original
+people 0
+traffic 0
+long 6
+at -418.7,1984.9,150
+car 62
+0.4 gas 1
+5.9 tell blow damage speed x z
+5.9 want blow > 9900
+5.9 want blow < 12700

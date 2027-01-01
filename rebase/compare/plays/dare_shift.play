@@ -1,0 +1,21 @@
+# In Shift beside a dare its panel stands above the city. The key leads to the same question, and No leads back up
+size 320x180
+style look=original
+people 0
+traffic 0
+at 1150,700,57
+long 14
+1 shift
+4 want shift = 1
+4 want card = 1
+4 want previews = 0
+4 key 29
+4.3 want previews = 1
+5 want shift = 0
+5 want waits = 1
+5.3 want card = 1
+8 key 1
+9.6 want previews = 0
+9.6 want shift = 1
+9.6 want dare = 0
+12 want card = 1

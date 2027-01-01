@@ -81,7 +81,7 @@ There are no `.dll` mods and there will be none: a library can do anything to th
 - **Read** with `redsf.get(name)`: the car and every number of its handling, boost, what the player presses, camera, picture, the 16 nearest cars, police, money.
 - **Change** with `redsf.set(name, values…)`: place, speed, damage, paint and handling of the car, another car, boost, the player's input, pace of time, traffic, people, every setting of the picture (hour, weather, mood, quality), camera, Shift, other cars, texts on the screen, sounds, music. An unknown name or a wrong number of values is a mistake that names the line; an order that does not work out is written into the log.
 - **Hear of** with `redsf.on(name, function(e) … end)`: a key, a hit, a wreck, another car, Shift, a chase, a token, a jump and so on; `step` comes once a picture.
-- `redsf.keep(name, value)` and `redsf.kept(name)` keep up to 200 values from one start to the next (`mods-kept/` beside the program). `print` writes into the log.
+- `redsf.keep(name, value)` and `redsf.kept(name)` keep up to 200 values from one start to the next (`save/mods-kept/` beside the program). `print` writes into the log.
 
 A script reads a copy of the state and leaves orders; the game carries them out after it has ended. So nothing a script does can break the engine in the middle of its work, and what is set shows in `get` in the next step. Nothing is written into the player's settings or progress. In the menu, photo mode, the film editor and recordings scripts stand still. Two mods that set the same thing: the later one in the alphabet wins.
 

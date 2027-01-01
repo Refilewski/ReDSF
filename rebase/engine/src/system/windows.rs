@@ -13,16 +13,20 @@ type H = *mut c_void;
 #[repr(C)] #[derive(Default)] struct GLYPHMETRICS { w: u32, h: u32, x: i32, y: i32, step: i16, stepy: i16 }
 
 #[link(name = "user32")] extern "system" {
-    fn MonitorFromWindow(h: H, f: u32) -> H; fn GetMonitorInfoW(m: H, i: *mut MONITORINFO) -> i32;
+    fn GetDC(h: H) -> H; fn ReleaseDC(h: H, d: H) -> i32; fn SetClassLongPtrW(h: H, i: i32, v: isize) -> usize; fn MonitorFromWindow(h: H, f: u32) -> H; fn GetMonitorInfoW(m: H, i: *mut MONITORINFO) -> i32;
     fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, z: i32, f: u32) -> i32; fn GetForegroundWindow() -> H; fn GetCursorPos(p: *mut [i32; 2]) -> i32; fn ScreenToClient(h: H, p: *mut [i32; 2]) -> i32; fn GetAsyncKeyState(k: i32) -> i16; fn GetSystemMetrics(i: i32) -> i32;
     fn EnumDisplayDevicesW(of: *const u16, i: u32, d: *mut DEVICE, f: u32) -> i32; fn EnumDisplaySettingsW(name: *const u16, i: u32, m: *mut DEVMODE) -> i32; fn ChangeDisplaySettingsExW(name: *const u16, m: *const DEVMODE, h: H, f: u32, p: *mut c_void) -> i32;
 }
 #[link(name = "gdi32", kind = "raw-dylib")] extern "system" {
-    fn CreateCompatibleDC(d: H) -> H; fn DeleteDC(d: H) -> i32; fn SelectObject(d: H, o: H) -> H; fn DeleteObject(o: H) -> i32;
+    fn CreateCompatibleDC(d: H) -> H; fn DeleteDC(d: H) -> i32; fn SelectObject(d: H, o: H) -> H; fn DeleteObject(o: H) -> i32; fn GetStockObject(i: i32) -> H; fn GdiFlush() -> i32; fn SetDIBitsToDevice(d: H, x: i32, y: i32, w: u32, h: u32, sx: i32, sy: i32, from: u32, rows: u32, px: *const c_void, head: *const [u32; 10], kind: u32) -> i32;
     fn CreateFontW(h: i32, w: i32, e: i32, o: i32, weight: i32, i: u32, u: u32, s: u32, cs: u32, op: u32, cp: u32, q: u32, pf: u32, n: *const u16) -> H; fn GetGlyphOutlineW(d: H, c: u32, f: u32, m: *mut GLYPHMETRICS, n: u32, b: *mut c_void, t: *const [i32; 4]) -> u32;
 }
 #[link(name = "kernel32")] extern "system" { fn GetModuleHandleW(n: *const u16) -> H; fn GetProcAddress(m: H, n: *const c_char) -> *const c_void; fn LoadLibraryW(n: *const u16) -> H; fn LoadLibraryExW(n: *const u16, none: H, how: u32) -> H; fn GetLocalTime(t: *mut [u16; 8]); fn GetCurrentProcess() -> H; fn DuplicateHandle(from: H, h: H, to: H, out: *mut H, access: u32, inherit: i32, how: u32) -> i32; fn CloseHandle(h: H) -> i32; fn TerminateProcess(p: H, code: u32) -> i32; }
 
+/// Until the card has drawn the first picture Windows fills the window itself: white, unless its class has a colour (GCLP_HBRBACKGROUND, BLACK_BRUSH)
+pub fn dark(window: isize) { unsafe { SetClassLongPtrW(window as H, -10, GetStockObject(4) as isize); } }
+/// Draws in the window without the graphics card: it stays until the card shows its first picture
+pub fn first(window: isize, p: &crate::png::Image) { let px: Vec<u8> = p.px.chunks_exact(4).flat_map(|c| [c[2], c[1], c[0], 0]).collect(); let (w, h) = (p.w as u32, p.h as u32); let head = [40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0]; unsafe { let d = GetDC(window as H); let n = SetDIBitsToDevice(d, 0, 0, w, h, 0, 0, 0, h, px.as_ptr().cast(), &head, 0); if n == 0 { crate::log!("the first picture: Windows did not draw it, {}", io::Error::last_os_error()); } ReleaseDC(window as H, d); GdiFlush(); } }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 pub fn now() -> Time { let mut t = [0; 8]; unsafe { GetLocalTime(&mut t) }; let [year, month, _, day, hour, minute, second, ms] = t; Time { year, month, day, hour, minute, second, ms } }
 

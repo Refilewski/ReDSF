@@ -1,11 +1,11 @@
 //! Beyond the original: things that the game of 2011 does not do, as measured or read in its program, and that somebody may still want. Each is a switch of its own in the menu (Mods, "Beyond the original") and **off until the player turns it on**, so that ReDSF without them stays the game's.
-//! Kept beside the program in `beyond.txt`, a name in every line for what is on. Pictures, plays and comparisons with the game do not read it.
+//! Kept beside the program in `config/beyond.txt`, a name in every line for what is on. Pictures, plays and comparisons with the game do not read it.
 use crate::data;
 
 /// Numbers in `ALL`
-pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6; pub const SPARKS: usize = 7;
+pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6; pub const SPARKS: usize = 7; pub const DEV: usize = 8;
 /// Name in the file and in a play, name in the menu, what it does. The first five are ideas of naymapl, from pull requests that were closed: 7, 6, 3, 3, 4; the sixth a player's wish in Discord (2026-12-30)
-pub const ALL: [(&str, &str, &str); 8] = [
+pub const ALL: [(&str, &str, &str); 9] = [
     ("free-mouse", "Free mouse camera", "Up and down too, and no jump. The original only turns aside"),
     ("clear-panel", "Clearer panel of film tokens", "Does not say too early that a film challenge is open"),
     ("sunny-start", "Start in the sun", "40 m down the street, out of the shadow of the houses"),
@@ -14,6 +14,7 @@ pub const ALL: [(&str, &str, &str); 8] = [
     ("own-lights-off", "Your own headlights off", "Your car throws no light ahead at night. In the original the game turns them on itself"),
     ("more-people", "More people", "Allows the People slider above 100%. The original caps density at 100%"),
     ("more-sparks", "More sparks in a crash", "A burst of sparks at every hard blow. In the original only scraping makes a few"),
+    ("dev-menu", "Dev menu", "Right Alt: the menu that the makers of the game left in it"),
 ];
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Beyond([bool; ALL.len()]);
 impl Beyond {

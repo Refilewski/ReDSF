@@ -70,18 +70,19 @@ arg = lambda n: sys.argv[sys.argv.index(n) + 1] if n in sys.argv else None
 exe0 = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else HERE / "target/release/ReDSF.exe"
 mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-script-", ignore_cleanup_errors=True) as tmp:
-    tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(exe0, exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "sound.txt").write_text("0 0 1 0 0 0 0"); (tmp / "language.txt").write_text("English"); (tmp / "graphics.txt").write_text("look=modern2\n")
+    [(Path(tmp) / d).mkdir() for d in ("config", "save")]
+    tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(exe0, exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "config/sound.txt").write_text("0 0 1 0 0 0 0"); (tmp / "config/language.txt").write_text("English"); (tmp / "config/graphics.txt").write_text("look=modern2\n")
     mods = {"all": {"main.lua": TEST}, "endless": {"main.lua": "redsf.on('step', function() if redsf.get('time') > 1 then while true do end end end)"}, "future": {"mod.txt": "name = Future\napi = 99", "main.lua": "print('never')"}}
     for n, files in mods.items():
         d = tmp / "mods" / n; d.mkdir(parents=True); (d / "mod.txt").write_text(f"name = {n}")
         for f, t in files.items(): (d / f).write_text(t, encoding="utf-8")
     if arg("--rust"): d = tmp / "mods/rust"; d.mkdir(); (d / "mod.txt").write_text("name = Rust"); shutil.copy(arg("--rust"), d / "main.wasm")
-    (tmp / "mods.txt").write_text("\n".join(d.name for d in (tmp / "mods").iterdir())); env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_GAME_DIR": str(GAME), "DSF_TELEMETRY": "", "DSF_DISCORD": ""}
+    (tmp / "config/mods.txt").write_text("\n".join(d.name for d in (tmp / "mods").iterdir())); env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_GAME_DIR": str(GAME), "DSF_TELEMETRY": "", "DSF_DISCORD": ""}
     p = subprocess.Popen([exe], env=env, cwd=tmp, stderr=subprocess.DEVNULL)
     def log():
         l = list((tmp / "logs").glob("*_window_*.log")); return l[-1].read_text(encoding="utf-8", errors="replace") if l else ""
     try:
-        until(lambda: window(p.pid) and "driving" in log(), 40); time.sleep(1); press(window(p.pid), ENTER)  # the first page
+        until(lambda: window(p.pid) and "driving" in log(), 40); time.sleep(1); press(window(p.pid), ENTER, ENTER)  # the first page, free play
         if arg("--picture") and until(lambda: "RESULT  traffic.blow" in log(), 90):
             time.sleep(.6); from PIL import ImageGrab; box = wintypes.RECT(); user.GetClientRect(window(p.pid), ctypes.byref(box)); at = wintypes.POINT(0, 0); user.ClientToScreen(window(p.pid), ctypes.byref(at)); ImageGrab.grab((at.x, at.y, at.x + box.right, at.y + box.bottom), all_screens=True).save(arg("--picture"))  # our window only
         until(lambda: p.poll() is not None or "RESULT end" in log() or "mod all: its script is switched off" in log(), 90); t = log(); r = re.findall(r"RESULT  (.+?)  (good|WRONG)", t)

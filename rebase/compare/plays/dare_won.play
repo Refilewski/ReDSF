@@ -1,0 +1,16 @@
+# Dare 201 is won: its screen stands five seconds and goes, and it counts as won
+size 320x180
+style look=original
+people 0
+traffic 0
+long 9
+0.5 dare 201
+0.55 want counts = 1
+0.55 want won = 0
+0.6 camera 1
+0.7 speed 70
+0.7 gas 1
+2.5 want won = 1
+2.5 want dare = 0
+2.5 want ends = 1
+8.5 want ends = 0

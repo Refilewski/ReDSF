@@ -215,6 +215,8 @@ impl Props {
     }
     /// Broken things and how many pieces of them there are
     pub fn broken(&self) -> (usize, usize) { (self.wrecks.len(), self.down.keys().filter(|i| **i >> PART > 0).count()) }
+    /// Indices are the ones returned by car_from, not piece numbers.
+    pub(crate) fn standing(&self, i: u32) -> bool { !self.down.contains_key(&i) }
     pub fn fallen(&self) -> usize { self.down.keys().filter(|i| **i >> PART == 0).count() }
 }
 #[cfg(test)]

@@ -11,6 +11,44 @@ I.Marker.create = function(self, p)
 end
 local function three(v) return v and { v.x, v.y, v.z } or { 0, 0, 0 } end
 local function field(m, name) return rawget(m, name) end
+local discs = {}
+I.TerrainMarker = I.TerrainMarker or {}
+I.TerrainMarker.Update = function(uid, at, c, wide) discs[uid] = { at.x, at.y, at.z, c.x, c.y, c.z, c.w, wide } end
+I.TerrainMarker.Delete = function(uid) discs[uid] = nil end
+-- The dark discs on the road: where, colour, how wide
+function mission_discs() local out = {} for _, d in pairs(discs) do out[#out + 1] = d end return out end
+-- The cars a task asks for, and the trailers to drive under: the map of the game marks them itself (Driver.exe 0x75F9C0, 0x75CEE0), the scripts only say which
+local marked, arrows, look = { models = {}, without = {} }, { without = {} }, { gadget = 174, scale = 1, up = 1, colour = { 1, 0.8, 0, 1 } }
+local function ours(car) if car == nil or car == false then return nil end return car == mission_car() and 0 or -(car.uid or 0) end
+local function without(list, car) local id = ours(car) if id then list[id] = true end end
+local map = I.minimap
+map.SetHighlightedVehicles = function(on) marked.on = on and true or false end
+map.GetHighlightedVehicles = function() return marked.on or false end
+map.AddHighlightedVehicleModelUIDs = function(list) for _, v in pairs(list) do marked.models[v.VehicleModelUID] = true end end
+map.SetHighlightedVehicleModelUID = function(model) marked.models = { [model] = true } end
+map.RemoveAllHighlightedVehicleModelUIDs = function() marked.models = {} end
+map.AddVehicleToExcludeFromHighlights = function(car) without(marked.without, car) end
+map.RemoveAllExcludedFromHighlights = function() marked.without = {} end
+map.SetHighlightedVehicleGadgetID = function(id) look.gadget = id end
+map.SetHighlightedVehicleMarkerIconScale = function(k) look.scale = k end
+map.SetHighlightedVehicleMarkerIconYOffset = function(y) look.up = y end
+map.SetHighlightedVehicleColour = function(c) look.colour = { c.red, c.green, c.blue, c.alpha } end
+-- Without a model: off. The game keeps four arrows
+map.UnderTrailerArrowsSetModelRadius = function(model, radius, list)
+  arrows = { model = model, radius = radius, without = {}, list = {} }
+  for i, a in ipairs(list or {}) do
+    local m, s, c = a.matrixOffset, a.scale, a.colour
+    local flat = {} for k = 0, 3 do for j = 0, 2 do flat[#flat + 1] = m[k][j] end end
+    if i <= 4 then arrows.list[i] = { a.gadgetID, { s.x, s.y, s.z }, { c.x / 255, c.y / 255, c.z / 255, c.w / 255 }, flat } end
+  end
+end
+map.UnderTrailerArrowsExcludeGameVehicle = function(car) without(arrows.without, car) end
+local function keys(t) local out = {} for k in pairs(t) do out[#out + 1] = k end return out end
+-- {models, cars left out, gadget, scale, how far over the roof, colour}, {model, radius, cars left out, arrows}; nil for what is off
+function mission_marked()
+  local cars = marked.on and next(marked.models) and { keys(marked.models), keys(marked.without), look.gadget, look.scale, look.up, look.colour } or false
+  return { cars, arrows.model and { arrows.model, arrows.radius, keys(arrows.without), arrows.list } or false }
+end
 function mission_markers()
   local out = {}
   for m in pairs(world.markers) do
@@ -36,9 +74,9 @@ local function show()
   local all = checkpointSystem.getNoneSyncronisedCheckpoints(INSTANCE, GROUP)
   local target = all and all[course.task.networkVars.checkpoints]
   course.target = target
-  if target then course.drawn = feedbackSystem.newTarget(target, "Checkpoint Gate", {}, course.task) end
+  if target then course.drawn = feedbackSystem.newTarget(target, course.style, course.style == "Checkpoint Gate" and {} or nil, course.task) end
 end
-function mission_course(package, name)
+function mission_course(package, name, style)
   mission_course_stop()
   ScriptLoader.ri_openScriptPackage("media\\" .. package .. ".fchunk")
   open_script("RouteData\\" .. name .. ".lua")
@@ -46,7 +84,7 @@ function mission_course(package, name)
   local route = routes[name] and routes[name].checkpoints
   if not route or #route == 0 then error("the game has no route " .. tostring(name)) end
   createManualCheckpoints({ instanceID = INSTANCE }, route, GROUP)
-  course = { task = { taskObject = { player = localPlayer }, instance = { instanceID = INSTANCE }, networkVars = { laps = 0, checkpoints = 1 }, coreData = { totalLaps = 0 } }, name = name, support = localPlayer.missionSupport.getMainTaskObject }
+  course = { task = { taskObject = { player = localPlayer }, instance = { instanceID = INSTANCE }, networkVars = { laps = 0, checkpoints = 1 }, coreData = { totalLaps = 0 } }, name = name, style = style, support = localPlayer.missionSupport.getMainTaskObject }
   localPlayer.missionSupport.getMainTaskObject = function() return { coreData = { actor = { routeName = name } } } end
   show()
   local out = {}
@@ -70,7 +108,9 @@ function mission_course_drive(ax, az, bx, bz)
     local a, b = (ax - t.position.x) * s + (az - t.position.z) * c, (bx - t.position.x) * s + (bz - t.position.z) * c
     local road = t.toolData.displayWidth or Atlas.AverageRoadWidth((Atlas.ClosestRoadIndexAndDistanceAlong(t.position)))
     local aside = math.abs((bx - t.position.x) * c - (bz - t.position.z) * s)
-    if (a < 0) ~= (b < 0) and aside <= math.max(road, 18) / 2 then
+    -- raceactivitylogic.lua: a column of light counts from 20 m, whichever way the car comes
+    local there = course.style == "Hotspot" and GameVehicleResource.withinRadius(vec.vector(bx, t.position.y, bz, 1), t.position, 20)
+    if there or course.style ~= "Hotspot" and (a < 0) ~= (b < 0) and aside <= math.max(road, 18) / 2 then
       feedbackSystem.clearTarget(course.drawn)
       course.task.networkVars.checkpoints = course.task.networkVars.checkpoints + 1
       show()

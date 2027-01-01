@@ -1,20 +1,29 @@
 //! Money (the game's willpower) for driving well in the open city: drifts, jumps, overtaking, near misses, the boost, turns and rolls. Nothing is paid for what is knocked over: the missions do that.
 //! The limits, the sums and the order are the game's (`Driver.exe`, the addresses at each of them; `../code/names.txt`), read from its code, not measured in the running game. It looks 30 times a second, and so do we.
-//! Not here: driving under a trailer (243921, 100 points)
 use crate::{math::*, traffic::Other, vehicle::Vehicle};
 use std::{collections::HashMap, f64::consts::PI};
 pub const BEAT: f64 = 1. / 30.;
 /// What is said, by the number of the game's own text
-pub const DRIFT: u32 = 182722; pub const JUMP: u32 = 182723; pub const BONUS: u32 = 245876; pub const OVERTAKE: u32 = 243918; pub const CLOSE: u32 = 243922; pub const BOOST: u32 = 243917; pub const REVERSE: u32 = 245388; pub const HALF: u32 = 245387; pub const ROUND: u32 = 245389; pub const ROLL: u32 = 245390; pub const HOP: u32 = 243920; pub const TOKEN: u32 = 245880;
-pub const TEXTS: [u32; 12] = [DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERSE, HALF, ROUND, ROLL, HOP, TOKEN];
+pub const DRIFT: u32 = 182722; pub const JUMP: u32 = 182723; pub const BONUS: u32 = 245876; pub const OVERTAKE: u32 = 243918; pub const CLOSE: u32 = 243922; pub const BOOST: u32 = 243917; pub const REVERSE: u32 = 245388; pub const HALF: u32 = 245387; pub const ROUND: u32 = 245389; pub const ROLL: u32 = 245390; pub const HOP: u32 = 243920; pub const TOKEN: u32 = 245880; pub const DARE: u32 = 245877; pub const UNDER: u32 = 243921;
+pub const TEXTS: [u32; 14] = [DARE, DRIFT, JUMP, BONUS, OVERTAKE, CLOSE, BOOST, REVERSE, HALF, ROUND, ROLL, HOP, TOKEN, UNDER];
 /// Extra money for a long drift or jump, for every 50 m (0xE2BDD0, 0xE2BC90)
 const EXTRA: [u32; 6] = [0, 0, 100, 150, 250, 500]; fn extra(far: f64) -> u32 { EXTRA[((far / 50.) as usize).min(5)] }
 /// A line in the corner. metres: it counts them, otherwise money; left: seconds after its end, None: it still grows
 #[derive(Clone, Debug, PartialEq)] pub struct Line { pub text: u32, pub n: u32, pub metres: bool, pub left: Option<f64> }
 /// What the sound has to do: the counter begins and ends, a car was passed for money, and which car was passed at all
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Heard { Count, Stop, Passed, Beside(u64) }
+/// Events for the game's scoring callbacks. They are produced even with the sound off.
+#[derive(Clone, Copy, Debug)]
+pub enum Feat {
+    Pass { speed: f64, same_way: bool, aside: f64 },
+    Over { model: usize },
+    Roll { radians: f64, wheels: usize },
+    /// Under a trailer now, and no longer. lead: who pulls it
+    Under { lead: u64 }, Out,
+}
 #[derive(Default)] pub struct Stunts {
-    pub lines: Vec<Line>, owed: u32, rest: f64, /* no money for so long after a crash */ shut: f64, was: Option<V3>, head: f64, drift: Option<f64>, jump: Option<V3>, boost: (f64, f64),
+    feats: Vec<Feat>, /* since the last step, from `under` */ news: Vec<Feat>, /* the trailer it is under, and was that paid */ below: Option<(u64, bool)>,
+    pub lines: Vec<Line>, owed: u32, earned: u32, rest: f64, /* no money for so long after a crash */ shut: f64, was: Option<V3>, head: f64, drift: Option<f64>, jump: Option<V3>, boost: (f64, f64),
     /* which side of the car the others were on; metres above those flown over */ side: HashMap<u64, bool>, over: Vec<u64>, passed: [(u32, f64); 2],
     /* reversing: how far it has turned since, steps of driving away */ back: Option<(f64, f64)>, /* sliding: how far it has turned, steps with grip */ spin: Option<(f64, u32)>, /* in the air: how far it has rolled, how long, the sideways axis before */ roll: (f64, u32),
 }
@@ -22,13 +31,20 @@ const EXTRA: [u32; 6] = [0, 0, 100, 150, 250, 500]; fn extra(far: f64) -> u32 { 
 fn aslant(c: &Vehicle) -> f64 { let v = [c.vel[0], c.vel[2]]; let z = [c.z[0], c.z[2]]; let l = v[0].hypot(v[1]) * z[0].hypot(z[1]); if l < 1e-6 { 0. } else { clamp((v[0] * z[0] + v[1] * z[1]) / l, -1., 1.).acos().to_degrees() } }
 impl Stunts {
     /// The car was put elsewhere or changed: what is running counts no more
-    pub fn forget(&mut self) { *self = Stunts { owed: self.owed, ..Stunts::default() }; }
-    /// A hard blow: a second without money (its scripts: from "dent" on, 7500 N·s; that the push is meant is a guess)
+    pub fn forget(&mut self) { *self = Stunts { owed: self.owed, earned: self.earned, below: self.below, news: std::mem::take(&mut self.news), ..Stunts::default() }; }
+    /// Under a trailer (0x8D1E30, 0x78D3E0), in every step of the physics: who pulls it, and is the car through to its middle. Once each time, 100
+    pub fn under(&mut self, now: Option<(u64, bool)>) {
+        let Some((lead, through)) = now else { if self.below.take().is_some() { self.news.push(Feat::Out); } return }; if self.below.map(|b| b.0) != Some(lead) { self.below = Some((lead, false)); self.news.push(Feat::Under { lead }); } if through && self.below == Some((lead, false)) { self.below = Some((lead, true)); let before = self.owed; self.once(UNDER, 100); self.earned += self.owed - before; }
+    }
+    /// A hard blow: a second without money (its scripts: from "dent" on, 7500 N·s, the whole impulse of the contact)
     pub fn crash(&mut self, push: f64) { if push >= 7500. { self.shut = 1.; } }
     /// Money that is counted elsewhere: only its line
     pub fn tell(&mut self, text: u32, n: u32) { self.lines.push(Line { text, n, metres: false, left: Some(2.5) }); }
     /// Money earned since the last look
     pub fn paid(&mut self) -> u32 { std::mem::take(&mut self.owed) }
+    /// Earnings since the last physics step polled by a mission. Independent of when the purse is updated.
+    pub fn earned(&mut self) -> u32 { std::mem::take(&mut self.earned) }
+    pub fn feats(&mut self) -> Vec<Feat> { std::mem::take(&mut self.feats) }
     fn line(&mut self, text: u32, n: u32, metres: bool) { match self.lines.iter_mut().find(|l| l.text == text && l.left.is_none()) { Some(l) => l.n = n, None => self.lines.push(Line { text, n, metres, left: None }) } }
     fn end(&mut self, text: u32) { for l in self.lines.iter_mut().filter(|l| l.text == text && l.left.is_none()) { l.left = Some(2.); } }
     fn once(&mut self, text: u32, n: u32) { self.owed += n; self.lines.push(Line { text, n, metres: false, left: Some(2.5) }); }
@@ -37,7 +53,7 @@ impl Stunts {
     /// A drift or a jump is over: a point for each metre, and more for a long one
     fn long(&mut self, text: u32, far: f64, out: &mut Vec<Heard>) { if far <= 1. { self.lines.retain(|l| l.text != text || l.left.is_some()); } else { self.end(text); self.owed += far as u32; let more = extra(far); if more > 0 { self.once(BONUS, more); } out.push(Heard::Stop); } }
     /// Time goes on
-    pub fn step(&mut self, c: &Vehicle, others: &[Other], boost: bool, dt: f64) -> Vec<Heard> { let mut out = vec![]; self.rest += dt; while self.rest >= BEAT { self.rest -= BEAT; self.beat(c, others, boost, &mut out); } out }
+    pub fn step(&mut self, c: &Vehicle, others: &[Other], boost: bool, dt: f64) -> Vec<Heard> { let mut out = vec![]; self.feats = std::mem::take(&mut self.news); self.rest += dt; while self.rest >= BEAT { self.rest -= BEAT; let before = self.owed; self.beat(c, others, boost, &mut out); self.earned += self.owed - before; } out }
     fn beat(&mut self, c: &Vehicle, others: &[Other], boost: bool, out: &mut Vec<Heard>) {
         for l in &mut self.lines { if let Some(t) = &mut l.left { *t -= BEAT; } } self.lines.retain(|l| l.left.is_none_or(|t| t > 0.));
         let head = c.z[0].atan2(c.z[2]); let turned = wrap(head - self.head); self.head = head; let was = self.was.replace(c.pos); let went = was.map_or(0., |w| len(sub(c.pos, w)));
@@ -66,7 +82,7 @@ impl Stunts {
             Some((t, n)) => { let t = if t * turned < 0. && turned.abs() > 0.01 { turned } else { t + turned }; let n = if loose { 0 } else { n + 1 }; if n < 3 { self.spin = Some((t, n)); } else { self.spin = None; if t.abs() > 5.969 { self.once(ROUND, 100); } else if t.abs() > 2.8274 { self.once(HALF, 50); } } }
         }
         // over its own side in the air: 0x78CFB0
-        if c.down == 0 { self.roll = (self.roll.0 + dot(c.ang, c.z) * BEAT, self.roll.1 + 1); } else if c.down >= 3 { let (t, n) = std::mem::take(&mut self.roll); if n > 3 && t.abs() > 3.927 { self.once(ROLL, 500); } } else if c.y[1] < 0.2 { self.roll = (0., 0); }
+        if c.down == 0 { self.roll = (self.roll.0 + dot(c.ang, c.z) * BEAT, self.roll.1 + 1); } else if c.down >= 3 { let (t, n) = std::mem::take(&mut self.roll); if n > 3 && t.abs() > 3.927 { self.feats.push(Feat::Roll { radians: t, wheels: c.down }); self.once(ROLL, 500); } } else if c.y[1] < 0.2 { self.roll = (0., 0); }
         self.pass(c, others, out);
     }
     /// Another car: passed (0x78A830) or flown over (0x7896F0)
@@ -74,9 +90,10 @@ impl Stunts {
         let near: Vec<&Other> = others.iter().filter(|o| len(sub(o.pos, c.pos)) < 20.).collect(); self.side.retain(|id, _| near.iter().any(|o| o.id == *id));
         for o in &near {
             let d = sub(c.pos, o.pos); let along = if dot(o.z, c.z) < 0. { -1. } else { 1. }; let now = dot(d, o.z) * along > 0.; let was = self.side.insert(o.id, now); let (aside, up) = (dot(d, o.x).abs(), d[1]);
-            if c.down == 0 && up > (o.size.hi[1] - o.size.lo[1]) * 0.6 && aside < o.size.hi[0] && dot(d, o.z).abs() < o.size.hi[2] && !self.over.contains(&o.id) { self.over.push(o.id); }
+            if c.down == 0 && up > (o.size.hi[1] - o.size.lo[1]) * 0.6 && aside < o.size.hi[0] && dot(d, o.z).abs() < o.size.hi[2] && !self.over.contains(&o.id) { self.over.push(o.id); self.feats.push(Feat::Over { model: o.model }); }
             if was != Some(false) || !now || c.down == 0 { continue; } let wide = o.size.hi[0] + c.hi[0]; if dot(o.z, c.z).abs() <= 0.707 || aside < wide || aside > 5. && along > 0. || dot(c.vel, c.z) < 1. { continue; }
             let (k, much, more) = if along > 0. { (0, 5, dot(sub(c.vel, o.vel()), c.z)) } else { (1, 10, f64::MAX) }; if more < 20. / 2.23694 { continue; } if !o.led { out.push(Heard::Beside(o.id)); } if aside > 5. { continue; }
+            self.feats.push(Feat::Pass { speed: dot(o.vel(), o.z), same_way: along > 0., aside });
             self.passed[k].0 += much; self.passed[k].1 = 3.; let n = self.passed[k].0; self.line([OVERTAKE, CLOSE][k], n, false); out.push(Heard::Passed);
         }
         for k in 0..2 { if self.passed[k].0 > 0 { self.passed[k].1 -= BEAT; if self.passed[k].1 <= 0. { self.owed += std::mem::take(&mut self.passed[k]).0; self.end([OVERTAKE, CLOSE][k]); } } }
@@ -105,6 +122,9 @@ impl Stunts {
         for (by, pay) in [(120., 0), (180., 50), (-360., 100)] { let mut s = Stunts::default(); grip(&mut c, true); turn(&mut s, &mut c, 0., 0., [0., 0., 12.], 0.5); grip(&mut c, false); turn(&mut s, &mut c, 0., by, [0., 0., 12.], 1.2); grip(&mut c, true); turn(&mut s, &mut c, by, 0., [0., 0., 12.], 0.3); let all: u32 = s.lines.iter().filter(|l| [HALF, ROUND].contains(&l.text)).map(|l| l.n).sum(); assert_eq!(all, pay, "{by}"); }
         let mut s = Stunts::default(); grip(&mut c, true); turn(&mut s, &mut c, 0., 0., [0., 0., -10.], 1.); turn(&mut s, &mut c, 0., 180., [0., 0., -10.], 1.); turn(&mut s, &mut c, 180., 0., [0., 0., -10.], 2.5); assert_eq!(s.lines.iter().filter(|l| l.text == REVERSE).count(), 1); assert_eq!(s.lines.iter().filter(|l| l.text == HALF).count(), 0);
         let mut s = Stunts::default(); turn(&mut s, &mut c, 0., 0., [0., 0., 15.], 0.2); (c.down, c.ang) = (0, [0., 0., 6.]); turn(&mut s, &mut c, 0., 0., [0., 0., 15.], 1.); (c.down, c.ang) = (4, [0.; 3]); turn(&mut s, &mut c, 0., 0., [0., 0., 15.], 0.2); assert!(s.lines.iter().any(|l| l.text == ROLL && l.n == 500));
+    }
+    #[test] fn under_a_trailer_pays_once() {
+        let mut s = Stunts::default(); for through in [false, true, true] { s.under(Some((7, through))); } assert_eq!((s.paid(), s.news.len()), (100, 1)); s.under(None); s.under(None); s.under(Some((7, true))); assert_eq!((s.paid(), s.news.len()), (100, 3)); s.under(Some((8, false))); assert_eq!((s.paid(), s.news.len()), (0, 4));
     }
     #[test] fn others_passed() {
         let Some(mut c) = car() else { return }; let d = crate::data::garage(&crate::data::need_game().unwrap()).unwrap().load(62, 0).unwrap().drive;

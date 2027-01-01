@@ -1,11 +1,15 @@
 //! Other cars: they keep to the lanes of the game's roads (roads.rs), leave room, stop at crossings, and slide away when they are hit. Which models: the game's own list for free driving.
 //! How they drive is ours, not the game's: following is the "intelligent driver" model of M. Treiber (2000).
-use crate::{collision::{hull, overlap, Land, Solid, Surface, Wall, P2}, damage::Part, math::*, roads::{right, Bow, Next, Roads}, smoke::Random};
+use crate::{collision::{hull, overlap, Land, Solid, Surface, Wall, P2}, damage::Part, math::*, roads::{right, Bow, Next, Roads}, smoke::Random, trailer::{self, Rig, Tie}};
 
 /// Models of the traffic in free driving (san_franciscoAI.fchunk, set "Free Drive")
 pub const MODELS: [u32; 14] = [128, 143, 148, 167, 176, 179, 227, 231, 251, 255, 258, 272, 281, 298];
 /// Marked police cars, from the slowest to the fastest: three of the five of the game's chases. In the lists of models they come right after those of the traffic
-pub const COPS: [u32; 3] = [271, 269, 265]; pub const FIXED: usize = MODELS.len() + COPS.len();
+pub const COPS: [u32; 3] = [271, 269, 265];
+/// A tractor unit, a tow truck and the trailer every tractor pulls. The set "Free Drive" has none of them, the sets of the chapters do: how many there are on which road is from "Chapter 1" (roads.rs). No set names a trailer, then the game takes 123 (0x8D9660)
+pub const HEAVY: [u32; 3] = [286, 287, 123]; pub const FIXED: usize = MODELS.len() + COPS.len() + HEAVY.len();
+/// Where the police cars are in the lists of models
+pub const POLICE: std::ops::Range<usize> = MODELS.len()..MODELS.len() + COPS.len();
 /// Bits for the lamps of a car (Stands::back). blink: -1 left, 1 right, 2 both; beats: flashes since it was turned on
 /// The lamps of a car in one number for the shader (`lamp` in surface.glsl): those of `flash`, reversing, 32 when the siren's are on, and behind the point where they are in their round of 6 s, into which every rhythm of the game fits
 pub fn word(bits: u8, siren: Option<f64>) -> f32 { bits as f32 + siren.map_or(0., |t| 32. + (t / 6.).fract() as f32 * 0.9999) }
@@ -51,18 +55,18 @@ pub fn size(d: &crate::data::Drive) -> Size { let (mut f, mut r) = ((0., 0.), (0
 #[derive(Clone)] pub struct Other { pub id: u64, pub model: usize, pub paint: usize, at: Where, next: Option<Next>, pub pos: V3, pub x: V3, pub y: V3, pub z: V3, pub speed: f64, pub steer: f64, pub spin: f64, pub brake: bool, pub gas: f64, vel: V3, turn: f64, hold: f64, /* metres to the first thing in the way, in the last beat */ free: f64, own: f64, pub horn: bool, pub size: Size,
     /* where the next crossing takes it: -1 left, 1 right */ way: i8, /* has overtaken and wants back */ over: bool, /* before it thinks about its lane again */ wait: f64, /* the lane it changes to, and for how long it has been signalling */ aim: Option<(f64, f64)>, /* light touches from the side that have not pushed it off its lane yet: speed and turn */ nudge: (f64, f64), /* how far to the right it moves, per metre */ slope: f64,
     /// Indicators: -1 left, 1 right, 2 both
-    pub blink: i8, /* blows since the last look: where, which way it was pushed, how fast */ pub hits: Vec<(V3, V3, f64, bool)>, /* what went along it: where, which way it was pushed, how fast */ pub rubs: Vec<(V3, V3, V3)>, /* its panels, empty when it is whole */ pub parts: Vec<Part>, /* a wreck: it never drives on */ pub dead: bool, /* a police car after the player, driven by police.rs; how long the lamps of its siren have been on, s */ pub led: bool, pub siren: Option<f64>, given: V3 }
+    pub blink: i8, /* blows since the last look: where, which way it was pushed, how fast */ pub hits: Vec<(V3, V3, f64, bool)>, /* what went along it: where, which way it was pushed, how fast */ pub rubs: Vec<(V3, V3, V3)>, /* its panels, empty when it is whole */ pub parts: Vec<Part>, /* a wreck: it never drives on */ pub dead: bool, /* a police car after the player, driven by police.rs; how long the lamps of its siren have been on, s */ pub led: bool, pub siren: Option<f64>, /* what it hangs on (trailer.rs) */ pub tow: Option<Tie>, given: V3 }
 impl Other {
     /// For the takes (take.rs): what is seen and heard of it, not where it wants to go
     pub fn write(&self, o: &mut crate::take::Put) { o.id(self.id); o.n(self.model as f64); o.n(self.paint as f64); o.p(self.pos); for v in [self.x, self.y, self.z, self.vel()] { o.v(v); } for x in [self.speed, self.steer, self.spin, self.gas] { o.n(x); } o.b(self.brake); o.b(self.horn); o.b(self.loose()); for v in [self.size.lo, self.size.hi, [self.size.front, self.size.rear, self.size.wheel]] { o.v(v); }
         o.n(self.blink as f64); o.n(self.parts.len() as f64); let hurt: Vec<_> = self.parts.iter().enumerate().filter(|p| !p.1.whole()).collect(); o.n(hurt.len() as f64); for (i, p) in hurt { o.n(i as f64); p.write(o); } }
     pub fn read(r: &mut crate::take::Get) -> Other { let (id, model, paint, pos) = (r.id(), r.n() as usize, r.n() as usize, r.p()); let [x, y, z, vel] = [r.v(), r.v(), r.v(), r.v()]; let [speed, steer, spin, gas] = [r.n(), r.n(), r.n(), r.n()]; let (brake, horn, loose) = (r.b(), r.b(), r.b()); let (lo, hi, [front, rear, wheel]) = (r.v(), r.v(), r.v());
         let (mut blink, mut parts) = (0, vec![]); if !r.old { blink = r.n() as i8; parts = vec![Part::default(); r.many()]; for _ in 0..r.many() { let i = r.n() as usize; let p = Part::read(r); if let Some(q) = parts.get_mut(i) { *q = p; } } }
-        Other { led: false, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink, hits: vec![], rubs: vec![], parts, id, model, paint, at: if loose { Where::Loose { still: 0. } } else { Where::Road { r: 0, s: 0., x: 0., dir: 1. } }, next: None, pos, x, y, z, speed, steer, spin, brake, gas, vel, turn: 0., hold: 0., free: 99., own: 1., horn, size: Size { lo, hi, front, rear, wheel, mass: 1500. } } }
+        Other { led: false, siren: None, tow: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink, hits: vec![], rubs: vec![], parts, id, model, paint, at: if loose { Where::Loose { still: 0. } } else { Where::Road { r: 0, s: 0., x: 0., dir: 1. } }, next: None, pos, x, y, z, speed, steer, spin, brake, gas, vel, turn: 0., hold: 0., free: 99., own: 1., horn, size: Size { lo, hi, front, rear, wheel, mass: 1500. } } }
     /// One that drives straight on, along (1) or against (-1) the third axis. For the tests of others
-    #[cfg(test)] pub fn stands(id: u64, pos: V3, dir: f64, speed: f64, size: Size) -> Other { Other { led: false, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos, x: [dir, 0., 0.], y: [0., 1., 0.], z: [0., 0., dir], speed, steer: 0., spin: 0., brake: false, gas: 0., vel: [0., 0., dir * speed], turn: 0., hold: 0., free: 99., own: 1., horn: false, size } }
+    #[cfg(test)] pub fn stands(id: u64, pos: V3, dir: f64, speed: f64, size: Size) -> Other { Other { led: false, siren: None, tow: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos, x: [dir, 0., 0.], y: [0., 1., 0.], z: [0., 0., dir], speed, steer: 0., spin: 0., brake: false, gas: 0., vel: [0., 0., dir * speed], turn: 0., hold: 0., free: 99., own: 1., horn: false, size } }
     /// A car of a film (cast.rs), put there anew for every picture. pos: its middle on the ground
-    pub fn acts(id: u64, (model, paint, size): (usize, usize, Size), pos: V3, [x, y, z]: [V3; 3], vel: V3, parts: Vec<Part>) -> Other { Other { led: true, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts, id, model, paint, at: Where::Loose { still: 0. }, next: None, pos, x, y, z, speed: dot(vel, z), steer: 0., spin: 0., brake: false, gas: 0., vel, turn: 0., hold: 0., free: 99., own: 1., horn: false, size } }
+    pub fn acts(id: u64, (model, paint, size): (usize, usize, Size), pos: V3, [x, y, z]: [V3; 3], vel: V3, parts: Vec<Part>) -> Other { Other { led: true, siren: None, tow: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts, id, model, paint, at: Where::Loose { still: 0. }, next: None, pos, x, y, z, speed: dot(vel, z), steer: 0., spin: 0., brake: false, gas: 0., vel, turn: 0., hold: 0., free: 99., own: 1., horn: false, size } }
     /// How much room it takes, for the pilot
     pub fn thing(&self) -> Thing { let s = &self.size; Thing { at: add(self.pos, self.z, (s.hi[2] + s.lo[2]) / 2.), long: (s.hi[2] - s.lo[2]) / 2., wide: (s.hi[0] - s.lo[0]) / 2., z: self.z, vel: self.vel() } }
     /// Moved on by its speed
@@ -74,7 +78,13 @@ impl Other {
     pub fn vel_at(&self, at: V3) -> V3 { let r = sub(at, self.pos); add(self.vel(), [self.turn * r[2], 0., -self.turn * r[0]], 1.) }
     /// For the tests: what it is doing
     pub fn tell(&self) -> String { format!("{} {} next {:?} speed {:.1} hold {:.1} free {:.1} at {:.0?}", self.id, match &self.at { Where::Road { r, s, x, dir } => format!("road {r} at {s:.1} side {x:.1} dir {dir}"), Where::Turn { bow, s, to, .. } => format!("turn {s:.1} of {:.1} to {to:?}", bow.long), Where::Loose { still } => format!("loose {still:.0}") }, self.next, self.speed, self.hold, self.free, self.pos) }
-    pub fn loose(&self) -> bool { matches!(self.at, Where::Loose { .. }) }
+    /// Off its way and sliding. One that is towed is not: it goes where the one in front goes
+    pub fn loose(&self) -> bool { self.tow.is_none() && matches!(self.at, Where::Loose { .. }) }
+    /// Moved by what it hangs on: speed and turn
+    pub fn follow(&mut self, vel: V3, turn: f64, dt: f64) { (self.vel, self.turn, self.at) = (vel, turn, Where::Loose { still: 0. }); self.speed = dot(vel, self.z); self.spin += self.speed * dt / self.size.wheel; self.steer = 0.; }
+    pub fn spin_rate(&self) -> f64 { self.turn }
+    /// Lets go of what pulls it: it rolls on by itself
+    pub fn unhook(&mut self) { self.tow = None; self.vel[1] = 0.; self.at = Where::Loose { still: 0. }; }
     /// Its outline from above
     pub fn hull(&self) -> Vec<P2> { let (l, h) = (self.size.lo, self.size.hi); hull([[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| { let p = add(add(self.pos, self.x, a), self.z, b); [p[0], p[2]] }).to_vec()) }
     /// Remembers a blow for the dents
@@ -93,6 +103,7 @@ impl Other {
     /// A push (N·s) at a place: off its way it goes, sliding and turning
     /// A light touch leaves it on its lane, only faster or slower; many of them from the side add up
     pub fn push(&mut self, at: V3, j: V3) {
+        if let Some(t) = &mut self.tow { t.kick = add(t.kick, j, 1.); return; }
         if !self.loose() { let r = sub(at, self.pos); let (long, wide) = (self.size.hi[2] - self.size.lo[2], self.size.hi[0] - self.size.lo[0]); let dv = mulk(j, 1. / self.size.mass); let turn = (r[2] * j[0] - r[0] * j[2]) / (self.size.mass * (long * long + wide * wide) / 12.); self.nudge.0 += dot(dv, right(self.z)); self.nudge.1 += turn;
             if self.nudge.0.abs() < 1. && self.nudge.1.abs() < 0.35 && !self.dead { self.speed = (self.speed + dot(dv, self.z)).max(0.); return; } let (side, turn) = (self.nudge.0 - dot(dv, right(self.z)), self.nudge.1 - turn); self.nudge = (0., 0.); self.vel = add(self.vel(), right(self.z), side); self.turn = turn; self.at = Where::Loose { still: 0. }; }
         self.vel = add(self.vel(), [j[0], 0., j[2]], 1. / self.size.mass); let r = sub(at, self.pos); let long = self.size.hi[2] - self.size.lo[2]; let wide = self.size.hi[0] - self.size.lo[0];
@@ -102,13 +113,14 @@ impl Other {
 /// Something that others must not drive into: middle, half length, half width, direction, speed
 #[derive(Clone, Copy)] pub struct Thing { pub at: V3, pub long: f64, pub wide: f64, pub z: V3, pub vel: V3 }
 
-pub struct Traffic { pub cars: Vec<Other>, /// Cars come and go around this place; None: around the player's car
+pub struct Traffic { /* what can be towed, by the number of the model; empty: nothing */ pub rigs: std::sync::Arc<Vec<Rig>>, pub cars: Vec<Other>, /// Blows on what the player tows since they were read last: the other car, where, the push on the towed one (N·s)
+    pub shocks: Vec<(u64, V3, V3)>, /// Cars come and go around this place; None: around the player's car
     pub hub: Option<V3>, sizes: Vec<Size>, paints: Vec<usize>, /* how many of the last models are police cars that may be on patrol, 0: none */ pub cops: usize, civil: usize, pub most: usize, /* for the tests: how often a lane was changed, and how often to overtake */ pub changes: [usize; 2], time: f64, next: u64, rnd: Random, tick: f64 }
 /// Cars appear where nobody looks, or this far away (SIGHT), as in the game, where nobody sees them come: there a whole road is filled when it is 350 m away.
 /// `most` counts those within 250 m, about 86 in the game; as many as belong to the ring beyond are added
 const NEAR: f64 = 70.; const SIGHT: f64 = 300.; const FAR: f64 = 350.; const GONE: f64 = 400.; const RING: f64 = 250.; pub const FULL: f64 = 90.; const BEAT: f64 = 1. / 60.;
 impl Traffic {
-    pub fn new(sizes: Vec<Size>, paints: Vec<usize>, most: usize) -> Traffic { Traffic { cars: vec![], hub: None, cops: 0, civil: sizes.len().min(MODELS.len()), sizes, paints, most, changes: [0; 2], time: 0., next: 100, rnd: Random(0x5DEECE66D1234567), tick: 0. } }
+    pub fn new(sizes: Vec<Size>, paints: Vec<usize>, most: usize) -> Traffic { Traffic { rigs: Default::default(), cars: vec![], shocks: vec![], hub: None, cops: 0, civil: sizes.len().min(MODELS.len()), sizes, paints, most, changes: [0; 2], time: 0., next: 100, rnd: Random(0x5DEECE66D1234567), tick: 0. } }
     pub fn clear(&mut self) { self.cars.clear(); }
     /// How many there are in all, with those beyond the ring in which they are counted: the streets are about as many everywhere, so it goes by the area
     fn whole(&self) -> usize { (self.most as f64 * (FAR / RING).powi(2)).round() as usize }
@@ -120,28 +132,49 @@ impl Traffic {
     /// Moves everything. me: the player's car, seen: does the camera see a place
     pub fn step(&mut self, roads: &Roads, land: &dyn Land, me: Thing, walkers: &[Thing], seen: &dyn Fn(V3) -> bool, dt: f64) {
         self.tick += dt; let mut n = 0; while self.tick >= BEAT && n < 6 { self.tick -= BEAT; n += 1; self.beat(roads, land, me, walkers); } if n == 6 { self.tick = 0.; } if n == 0 { return; }
-        let hub = self.hub.unwrap_or(me.at); self.cars.retain(|c| { let d = len(sub(c.pos, hub)); d < GONE && (c.pos[1] > -20.) && !(matches!(c.at, Where::Loose { still } if still > 25.) && d > 60. && !seen(c.pos)) }); let most = self.whole(); /* seen from above few places are left where nobody looks */ for _ in 0..if self.hub.is_some() { 12 } else { 3 } { if self.cars.len() < most { self.add(roads, land, me, seen, NEAR); } }
+        let hub = self.hub.unwrap_or(me.at); self.cars.retain(|c| { let d = len(sub(c.pos, hub)); c.tow.is_some() || d < GONE && (c.pos[1] > -20.) && !(matches!(c.at, Where::Loose { still } if still > 25.) && d > 60. && !seen(c.pos)) }); self.orphans(); let most = self.whole(); /* seen from above few places are left where nobody looks */ for _ in 0..if self.hub.is_some() { 12 } else { 3 } { if self.cars.len() < most { self.add(roads, land, me, seen, NEAR); } }
     }
     /// Fills the streets at once, also those that are seen: after a jump to another place
-    pub fn fill(&mut self, roads: &Roads, land: &dyn Land, me: Thing) { self.cars.clear(); for _ in 0..self.whole() * 12 { if self.cars.len() < self.whole() { self.add(roads, land, me, &|_| false, 22.); } } }
+    pub fn fill(&mut self, roads: &Roads, land: &dyn Land, me: Thing) { self.cars.retain(|c| c.tow.is_some_and(|t| t.lead == 0)); /* what hangs on the player's car comes along */ for _ in 0..self.whole() * 12 { if self.cars.len() < self.whole() { self.add(roads, land, me, &|_| false, 22.); } } }
     /// The traffic of the next moments, for the pilot: where every car within `reach` metres will be, every `every` beats. mine: the player's car in each beat
     pub fn foretell(&self, roads: &Roads, land: &dyn Land, mine: &[Thing], walkers: &[Thing], every: usize, reach: f64) -> Vec<Vec<Thing>> {
-        let Some(me) = mine.first() else { return vec![vec![]] }; let mut t = Traffic { cars: self.cars.iter().filter(|c| len(sub(c.pos, me.at)) < reach).cloned().collect(), hub: None, cops: 0, civil: 0, sizes: vec![], paints: vec![], most: 0, changes: [0; 2], time: self.time, next: self.next, rnd: Random(self.rnd.0), tick: 0. }; let mut out = vec![];
+        let Some(me) = mine.first() else { return vec![vec![]] }; let mut t = Traffic { rigs: self.rigs.clone(), cars: self.cars.iter().filter(|c| len(sub(c.pos, me.at)) < reach && c.tow.is_none_or(|t| t.lead != 0)).cloned().collect(), shocks: vec![], hub: None, cops: 0, civil: 0, sizes: vec![], paints: vec![], most: 0, changes: [0; 2], time: self.time, next: self.next, rnd: Random(self.rnd.0), tick: 0. }; let mut out = vec![];
         for (k, me) in mine.iter().enumerate() { t.beat(roads, land, *me, walkers); if k % every == every - 1 { out.push(t.cars.iter().map(|c| Thing { at: add(c.pos, c.z, (c.size.hi[2] + c.size.lo[2]) / 2.), long: (c.size.hi[2] - c.size.lo[2]) / 2., wide: (c.size.hi[0] - c.size.lo[0]) / 2., z: c.z, vel: c.vel() }).collect()); } } out
     }
     fn add(&mut self, roads: &Roads, land: &dyn Land, me: Thing, seen: &dyn Fn(V3) -> bool, near: f64) {
         let hub = self.hub.unwrap_or(me.at); let all = roads.around(hub[0], hub[2], FAR); if all.is_empty() { return; } let pick = |r: &mut Random, n: usize| ((r.next() * n as f64) as usize).min(n - 1); let (r, s) = all[pick(&mut self.rnd, all.len())]; let lanes: Vec<_> = roads.lanes(r, s).iter().filter(|l| matches!(l.way, 1 | 2) && l.wide > 2.4).collect(); if lanes.is_empty() { return; }
         let l = lanes[pick(&mut self.rnd, lanes.len())]; let dir = if l.way == 1 { 1. } else { -1. }; let left = if dir > 0. { roads.roads[r as usize].long - s } else { s }; if left < 12. { return; } let (p, t) = roads.beside(r, s, l.mid); let d = len(sub(p, hub)); if d < near || d > FAR || (p[1] - hub[1]).abs() > 60. || (d < SIGHT || self.hub.is_some()) && seen(p) || len(sub(p, me.at)) < 10. { return; }
-        if self.cars.iter().any(|c| len(sub(c.pos, p)) < 14.) { return; } let odds = roads.odds(r); let mut x = self.rnd.next() * odds.iter().map(|q| q.1).sum::<f64>(); let mut model = odds.iter().find(|q| { x -= q.1; x < 0. }).and_then(|q| MODELS.iter().position(|m| *m == q.0)).filter(|m| *m < self.civil).unwrap_or_else(|| pick(&mut self.rnd, self.civil)); let patrols: Vec<V3> = self.cars.iter().filter(|c| c.model >= self.civil && c.model < self.civil + self.cops).map(|c| c.pos).collect(); /* the game's: 5 patrol cars at most, at least 250 m from each other */ if self.cops > 0 && self.next % 6 == 0 && self.sizes.len() >= self.civil + self.cops && patrols.len() < 5 && patrols.iter().all(|q| len(sub(*q, p)) >= 250.) { model = self.civil + self.next as usize / 6 % self.cops; } let paint = pick(&mut self.rnd, self.paints[model].max(1)); let own = 0.85 + 0.3 * self.rnd.next(); let z = mulk(t, dir); self.next += 1;
-        let mut c = Other { led: false, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id: self.next, model, paint, at: Where::Road { r, s, x: l.mid, dir }, next: None, pos: p, x: mulk(right(z), -1.), y: [0., 1., 0.], z, speed: roads.speed(r) * own * 0.8, steer: 0., spin: 0., brake: false, gas: 0.2, vel: [0.; 3], turn: 0., hold: 0., free: 99., own, horn: false, size: self.sizes[model] };
-        if !stand(&mut c, land, p, z, 6.) { return; } self.cars.push(c);
+        if self.cars.iter().any(|c| len(sub(c.pos, p)) < 14.) { return; } let odds = roads.odds(r); let mut x = self.rnd.next() * odds.iter().map(|q| q.1).sum::<f64>(); let heavy = self.rigs.len() >= FIXED; let mut model = odds.iter().find(|q| { x -= q.1; x < 0. }).and_then(|q| MODELS.iter().position(|m| *m == q.0).filter(|m| *m < self.civil).or_else(|| HEAVY.iter().position(|m| heavy && *m == q.0).map(|k| POLICE.end + k))).unwrap_or_else(|| pick(&mut self.rnd, self.civil)); let patrols: Vec<V3> = self.cars.iter().filter(|c| c.model >= self.civil && c.model < self.civil + self.cops).map(|c| c.pos).collect(); /* the game's: 5 patrol cars at most, at least 250 m from each other */ if self.cops > 0 && self.next % 6 == 0 && self.sizes.len() >= self.civil + self.cops && patrols.len() < 5 && patrols.iter().all(|q| len(sub(*q, p)) >= 250.) { model = self.civil + self.next as usize / 6 % self.cops; } let paint = pick(&mut self.rnd, self.paints[model].max(1)); let own = 0.85 + 0.3 * self.rnd.next(); let z = mulk(t, dir); self.next += 1;
+        let mut c = Other { led: false, siren: None, tow: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id: self.next, model, paint, at: Where::Road { r, s, x: l.mid, dir }, next: None, pos: p, x: mulk(right(z), -1.), y: [0., 1., 0.], z, speed: roads.speed(r) * own * 0.8, steer: 0., spin: 0., brake: false, gas: 0.2, vel: [0.; 3], turn: 0., hold: 0., free: 99., own, horn: false, size: self.sizes[model] };
+        if !stand(&mut c, land, p, z, 6.) { return; } let (id, kind, back) = (c.id, self.rigs.get(model).map_or(0, |r| r.kind), add(p, z, -11.)); let free = !self.cars.iter().any(|c| len(sub(c.pos, back)) < 12.) && len(sub(back, me.at)) > 16.; if kind == trailer::TRACTOR && !free { return; } self.cars.push(c);
+        // 0x77ADA0: a tractor always has a trailer, a tow truck every fourth time another car of these streets
+        if kind == trailer::TRACTOR { self.behind(id, FIXED - 1, 0, land); } else if kind == trailer::TRUCK && free && self.rnd.next() < 0.25 { let k = pick(&mut self.rnd, self.civil); if self.sizes[k].mass < 5000. { let paint = pick(&mut self.rnd, self.paints[k].max(1)); self.behind(id, k, paint, land); } }
+    }
+    /// A car of this model behind another one, straight and hitched up. Returns its number
+    pub fn behind(&mut self, lead: u64, model: usize, paint: usize, land: &dyn Land) -> Option<u64> {
+        let l = self.cars.iter().find(|c| c.id == lead)?; let (own, rig) = (self.rigs.get(l.model)?, self.rigs.get(model)?); let to = trailer::spot(l, own.hook?); let (z, vel) = (l.z, l.vel()); self.next += 1; let mut c = Other::acts(self.next, (model, paint, *self.sizes.get(model)?), add(to, z, -40.), [l.x, l.y, l.z], vel, vec![]); c.led = false; c.tow = Some(Tie { lead, ..Tie::default() }); trailer::hang(&mut c, rig, own, to, z, vel, land, BEAT); self.cars.push(c); Some(self.next)
+    }
+    /// What hangs on a car that is no longer there goes with it
+    fn orphans(&mut self) { let all: Vec<u64> = self.cars.iter().map(|c| c.id).collect(); self.cars.retain(|c| c.tow.is_none_or(|t| t.lead == 0 || all.contains(&t.lead))); }
+    /// What hangs on a car; 0: on the player's
+    pub fn towed(&self, lead: u64) -> Option<&Other> { self.cars.iter().find(|c| c.tow.is_some_and(|t| t.lead == lead)) }
+    /// A model the traffic did not know joins its list (above.rs)
+    pub fn learn(&mut self, model: usize, d: &crate::data::Drive) { let all = std::sync::Arc::make_mut(&mut self.rigs); if all.len() <= model { all.resize(model + 1, Rig::default()); } all[model] = Rig::of(d); }
+    /// Where a car is drawn, so long after the last beat. own: the hook of the player's car in this picture. Nose and hook stay together
+    pub fn shown(&self, c: &Other, rest: f64, own: Option<V3>) -> V3 {
+        let plain = add(c.pos, c.vel(), rest); let (Some(t), Some(rig)) = (c.tow, self.rigs.get(c.model)) else { return plain }; if t.left > 0. { return plain; } let to = if t.lead == 0 { own } else { self.cars.iter().find(|l| l.id == t.lead).and_then(|l| Some(add(trailer::spot(l, self.rigs.get(l.model)?.hook?), l.vel(), rest))) }; to.map_or(plain, |to| sub(to, sub(trailer::spot(c, rig.nose), c.pos)))
+    }
+    /// Everything towed by the traffic goes after the one in front; a push on it is felt there
+    fn haul(&mut self, land: &dyn Land) {
+        let rigs = self.rigs.clone(); for i in 0..self.cars.len() { let Some(t) = self.cars[i].tow.filter(|t| t.lead != 0) else { continue }; let (Some(k), Some(rig)) = (self.cars.iter().position(|c| c.id == t.lead), rigs.get(self.cars[i].model)) else { continue }; let m = self.cars[i].size.mass; let l = &mut self.cars[k]; let Some(own) = rigs.get(l.model) else { continue }; let Some(hook) = own.hook else { continue }; if l.dead && own.kind == trailer::TRUCK { self.cars[i].unhook(); continue; }
+            if len(t.kick) > 1. { let (at, share) = (trailer::spot(l, hook), l.size.mass / (l.size.mass + m)); l.push(at, mulk(t.kick, share)); } let (to, z, vel, brake) = (trailer::spot(l, hook), l.z, l.vel(), l.brake); let c = &mut self.cars[i]; if let Some(t) = &mut c.tow { t.kick = [0.; 3]; } trailer::hang(c, rig, own, to, z, vel, land, BEAT); c.brake = brake; c.blink = 0; }
     }
     /// The car with this number, no longer one of them: the player takes it over (above.rs)
     pub fn release(&mut self, id: u64) -> Option<Other> { let i = self.cars.iter().position(|c| c.id == id)?; Some(self.cars.remove(i)) }
     /// A car that the player has left. Along a lane it drives on at once, anywhere else it first rolls to a stop, a wreck for good. model: its number among the models, pos: its own middle on the ground, z: where it points. Returns its number
     pub fn adopt(&mut self, roads: &Roads, land: &dyn Land, (model, paint, size): (usize, usize, Size), pos: V3, z: V3, vel: V3, parts: Vec<Part>, dead: bool) -> u64 {
         self.next += 1; let z = norm([z[0], 0., z[2]]); let fast = dot(vel, z); let calm = !dead && fast > -1. && dot(vel, right(z)).abs() < 3.; let at = if calm { back(roads, land, pos, z, fast.max(0.)) } else { None }.unwrap_or(Where::Loose { still: 0. });
-        let mut c = Other { led: false, siren: None, given: [0.; 3], dead, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts, id: self.next, model, paint, at, next: None, pos, x: mulk(right(z), -1.), y: [0., 1., 0.], z, speed: fast.max(0.), steer: 0., spin: 0., brake: false, gas: 0.2, vel: [vel[0], 0., vel[2]], turn: 0., hold: 0., free: 99., own: 1., horn: false, size };
+        let mut c = Other { led: false, siren: None, tow: None, given: [0.; 3], dead, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts, id: self.next, model, paint, at, next: None, pos, x: mulk(right(z), -1.), y: [0., 1., 0.], z, speed: fast.max(0.), steer: 0., spin: 0., brake: false, gas: 0.2, vel: [vel[0], 0., vel[2]], turn: 0., hold: 0., free: 99., own: 1., horn: false, size };
         if let Some(g) = land.ground(pos[0], pos[2], pos[1] + 1.) { c.pos[1] = g.h; } let p = c.pos; stand(&mut c, land, p, z, 1.5); self.cars.push(c); self.next
     }
     fn beat(&mut self, roads: &Roads, land: &dyn Land, me: Thing, walkers: &[Thing]) {
@@ -151,9 +184,9 @@ impl Traffic {
         // whoever has waited long at a crossing is let through: nobody new starts across its way
         let wish: Vec<(u64, f64, V3, Vec<V3>)> = self.cars.iter().filter(|c| c.hold > 10. && c.free > 8.).filter_map(|c| { let (Where::Road { r, s, x, dir }, Some(n)) = (&c.at, c.next) else { return None }; let long = roads.roads[*r as usize].long; if (if *dir > 0. { long - s } else { *s }) > c.size.hi[2] + 7. || !roads.green(*r, (*dir > 0.) as u8, time) { return None; } let (p, t) = roads.beside(*r, if *dir > 0. { long } else { 0. }, *x); turn(roads, p, mulk(t, *dir), n, *x * dir).map(|b| (c.id, c.hold, p, points(&b.0, 0.))) }).collect();
         // which lanes the cars are in, and which they are moving to; and who has been pushed off its way
-        let lanes: Vec<(u64, u32, f64)> = self.cars.iter().filter_map(|c| match (&c.at, c.aim) { (Where::Road { r, .. }, Some(a)) => Some((c.id, *r, a.0)), _ => None }).collect(); let off: Vec<u64> = self.cars.iter().filter(|c| c.loose()).map(|c| c.id).collect(); let changes = &mut self.changes;
+        let lanes: Vec<(u64, u32, f64)> = self.cars.iter().filter_map(|c| match (&c.at, c.aim) { (Where::Road { r, .. }, Some(a)) => Some((c.id, *r, a.0)), _ => None }).collect(); let off: Vec<u64> = self.cars.iter().filter(|c| c.loose()).map(|c| c.id).collect(); let changes = &mut self.changes; let tied: Vec<(u64, u64)> = self.cars.iter().filter_map(|c| c.tow.map(|t| (t.lead, c.id))).collect();
         for c in &mut self.cars {
-            c.horn = false; if c.led { continue; } c.nudge.0 *= 1. - 3. * BEAT; c.nudge.1 *= 1. - 3. * BEAT; if c.loose() { slide(c, roads, land); c.blink = 2; continue; }
+            c.horn = false; if c.led || c.tow.is_some() { continue; } c.nudge.0 *= 1. - 3. * BEAT; c.nudge.1 *= 1. - 3. * BEAT; if c.loose() { slide(c, roads, land); c.blink = 2; continue; }
             if c.next.is_none() { if let Where::Road { r, dir, .. } = c.at { let end = (dir > 0.) as u8; let ways = roads.ways(r, end); if !ways.is_empty() { // straight on more often than round a corner
                 let from = mulk(roads.at(r, if end == 1 { roads.roads[r as usize].long } else { 0. }).1, dir); let w: Vec<f64> = ways.iter().map(|q| { let t = mulk(roads.at(q.0, if q.1 == 0 { 0. } else { roads.roads[q.0 as usize].long }).1, if q.1 == 0 { 1. } else { -1. }); let k = dot(from, t); if q.0 == r || k < -0.6 { 1e-6 } else if k > 0.8 { 3. } else { 1. } }).collect(); let mut x = self.rnd.next() * w.iter().sum::<f64>(); c.next = ways.iter().zip(&w).find(|q| { x -= q.1; x < 0. }).map(|q| *q.0).or(ways.first().copied());
                 c.way = c.next.map_or(0, |q| { let t = mulk(roads.at(q.0, if q.1 == 0 { 0. } else { roads.roads[q.0 as usize].long }).1, if q.1 == 0 { 1. } else { -1. }); let k = dot(right(from), t); if k > 0.5 { 1 } else if k < -0.5 { -1 } else { 0 } }); } } }
@@ -176,7 +209,7 @@ impl Traffic {
             } }
             for w in path.windows(2) { let bend = len(sub(w[1].1, w[0].1)) / 2.5; if bend > 0.004 { want = want.min((2.6 / bend).sqrt().max(3.)); } }
             // the first thing on the way
-            let (mut who, mut block, mut room) = (0, None, 2.2); c.free = 99.; for (id, t) in things.iter().filter(|t| t.0 != c.id && dot(sub(t.1.at, c.pos), sub(t.1.at, c.pos)) < 6400.) {
+            let (mut who, mut block, mut room) = (0, None, 2.2); c.free = 99.; for (id, t) in things.iter().filter(|t| t.0 != c.id && !tied.contains(&(c.id, t.0)) && dot(sub(t.1.at, c.pos), sub(t.1.at, c.pos)) < 6400.) {
                 let half = (c.size.hi[0] - c.size.lo[0]) / 2. + 0.35; for (i, (p, z)) in path.iter().enumerate() {
                     let q = sub(t.at, *p); if q[1].abs() > 4. { continue; } let (l, m) = (dot(q, t.z), dot(q, right(t.z))); let same = dot(*z, t.z).abs(); let grow = half * same + 1.2 * (1. - same); if l.abs() < t.long + 1.25 + half * (1. - same) && m.abs() < t.wide + grow {
                         let cross = dot(*z, t.z) < 0.5; if *id > 1 && cross && c.id < *id && len(t.vel) > 0.5 { break; } // of two that cross, the older one goes first
@@ -191,16 +224,17 @@ impl Traffic {
             c.hold = if c.speed < 0.5 && gap < 6. { c.hold + BEAT } else { 0. }; if c.hold > 9. && who > 1 { a = 1.; } /* nobody waits for ever */ if who == 0 && gap < 1e8 && c.hold > 2.5 && (c.hold % 4.) < BEAT || who == 0 && block == Some(0) && a < -7. && c.speed > 4. { c.horn = true; }
             c.speed = (c.speed + a * BEAT).max(0.); c.brake = a < -0.6 || c.speed < 0.3; c.gas = clamp(a / most, 0., 1.) * 0.6; let go = c.speed * BEAT; let z = c.z; advance(roads, c, go); let (p, t) = place(roads, c, 0.); if !matches!(c.at, Where::Road { .. }) { c.slope *= 1. - (go / 4.).min(1.); } let k = c.slope * if let Where::Road { dir, .. } = c.at { dir } else { 1. }; let t = norm(add(t, right(t), k)); let bend = dot(sub(t, z), right(z)); c.steer += (clamp(-bend / go.max(0.02) * (c.size.front - c.size.rear), -0.6, 0.6) - c.steer) * 0.12; c.spin += go / c.size.wheel; if !stand(c, land, p, t, 2.5) { c.pos = p; }
         }
-        for i in 0..self.cars.len() { for j in 0..i { let (a, b) = self.cars.split_at_mut(i); let (a, b) = (&mut a[j], &mut b[0]); if !a.loose() && !b.loose() || len(sub(a.pos, b.pos)) > 7. { continue; } knock(a, b); } }
+        self.haul(land); for i in 0..self.cars.len() { for j in 0..i { let (a, b) = self.cars.split_at_mut(i); let (a, b) = (&mut a[j], &mut b[0]); let mine = |c: &Other| c.tow.is_some_and(|t| t.lead == 0); if !a.loose() && !b.loose() && !mine(a) && !mine(b) || a.tow.is_some_and(|t| t.lead == b.id) || b.tow.is_some_and(|t| t.lead == a.id) || len(sub(a.pos, b.pos)) > 7. + (a.size.hi[2] - 2.5).max(0.) + (b.size.hi[2] - 2.5).max(0.) { continue; }
+            if let Some((at, j)) = knock(a, b) { if self.shocks.len() < 16 { if mine(a) { self.shocks.push((b.id, at, j)); } else if mine(b) { self.shocks.push((a.id, at, mulk(j, -1.))); } } } } }
     }
 }
-/// Two cars, one of them at least knocked off its way
-fn knock(a: &mut Other, b: &mut Other) {
-    if let Some(o) = crate::collision::overlap(&a.hull(), &b.hull()) { let n = [o.n[0], 0., o.n[1]]; let v = dot(sub(a.vel(), b.vel()), n); if v < -0.8 { let k = -v / (1. / a.size.mass + 1. / b.size.mass) * 1.1; let at = [o.at[0], a.pos[1], o.at[1]]; let part = b.size.mass / (a.size.mass + b.size.mass); a.hurt(at, n, -v * part, true); b.hurt(at, mulk(n, -1.), -v * (1. - part), true); a.push(at, mulk(n, k)); b.push(at, mulk(n, -k)); }
+/// Two cars, one of them at least knocked off its way or towed by the player. Returns where they met and the push on the first one, when they came fast enough
+fn knock(a: &mut Other, b: &mut Other) -> Option<(V3, V3)> {
+    let mut met = None; if let Some(o) = crate::collision::overlap(&a.hull(), &b.hull()) { let n = [o.n[0], 0., o.n[1]]; let v = dot(sub(a.vel(), b.vel()), n); if v < -0.8 { let k = -v / (1. / a.size.mass + 1. / b.size.mass) * 1.1; let at = [o.at[0], a.pos[1], o.at[1]]; let part = b.size.mass / (a.size.mass + b.size.mass); a.hurt(at, n, -v * part, true); b.hurt(at, mulk(n, -1.), -v * (1. - part), true); a.push(at, mulk(n, k)); b.push(at, mulk(n, -k)); met = Some((at, mulk(n, k))); }
         // Whoever slides slowly into another one also stops there, and what stands inside of the other comes out again: until 2026-12-30 cars that were knocked stood up to 1.6 m deep in each other
-        let (n, free) = ([o.n[0], 0., o.n[1]], [&*a, &*b].map(|c| c.loose() && !c.led)); let share = match free { [true, true] => b.size.mass / (a.size.mass + b.size.mass), [true, false] => 1., [false, true] => 0., _ => return };
+        let (n, free) = ([o.n[0], 0., o.n[1]], [&*a, &*b].map(|c| c.loose() && !c.led)); let share = match free { [true, true] => b.size.mass / (a.size.mass + b.size.mass), [true, false] => 1., [false, true] => 0., _ => return met };
         let v = dot(sub(a.vel(), b.vel()), n).min(0.); let out = (o.depth - 0.01).clamp(0., 5. * BEAT); for (c, k) in [(a, share), (b, share - 1.)] { if k != 0. { c.vel = add(c.vel, n, -v * k); c.pos = add(c.pos, n, out * k); } }
-    }
+    } met
 }
 /// How long a car signals before it changes the lane, s
 const READY: f64 = 0.8;
@@ -324,15 +358,23 @@ fn lane_under(roads: &Roads, pos: V3, z: V3) -> Option<(u32, f64, f64, f64)> {
     /// Cars that were knocked into each other come apart again, and slowly pushed ones do not slide into each other
     #[test] fn come_apart() {
         let size = Size { lo: [-1.06, 0., -2.64], hi: [1.06, 1.4, 2.64], front: 1.4, rear: -1.4, wheel: 0.35, mass: 1500. }; let roads = Roads::default();
-        let car = |id: u64, x: f64, speed: f64| { let (sin, cos, turn) = (1f64, 0f64, 0f64); let mut c = Other { led: false, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos: [16., 0., 0.], x: [cos, 0., -sin], y: [0., 1., 0.], z: [sin, 0., cos], speed: 0., steer: 0., spin: 0., brake: false, gas: 0., vel: [speed, 0., speed * 0.3], turn, hold: 0., free: 99., own: 1., horn: false, size }; c.pos = [x, 0., 0.]; c.vel = [speed, 0., 0.]; c };
+        let car = |id: u64, x: f64, speed: f64| { let (sin, cos, turn) = (1f64, 0f64, 0f64); let mut c = Other { led: false, siren: None, tow: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos: [16., 0., 0.], x: [cos, 0., -sin], y: [0., 1., 0.], z: [sin, 0., cos], speed: 0., steer: 0., spin: 0., brake: false, gas: 0., vel: [speed, 0., speed * 0.3], turn, hold: 0., free: 99., own: 1., horn: false, size }; c.pos = [x, 0., 0.]; c.vel = [speed, 0., 0.]; c };
         for (far, speed) in [(5.6, 0.7), (5.6, 3.), (3.6, 0.)] { let (mut a, mut b) = (car(2, -far, speed), car(3, 0., 0.)); let mut deep = 0f64;
             for k in 0..120 { slide(&mut a, &roads, &Street); slide(&mut b, &roads, &Street); knock(&mut a, &mut b); if k > 60 || far > 5. { deep = deep.max(overlap(&a.hull(), &b.hull()).map_or(0., |o| o.depth)); } } assert!(deep < 0.12, "{far} m, {speed} m/s: {deep:.2} m deep"); }
+    }
+    /// What the player tows hits what it meets, and that is told once per blow; two that others tow do not
+    #[test] fn a_towed_car_hits_others() {
+        let size = Size { lo: [-1.06, 0., -2.64], hi: [1.06, 1.4, 2.64], front: 1.4, rear: -1.4, wheel: 0.35, mass: 1500. }; let roads = Roads::default(); let me = Thing { at: [60., 0., 0.], vel: [0.; 3], z: [0., 0., 1.], long: 2.5, wide: 1. };
+        for (lead, n) in [(0, 1), (88, 0)] {
+            let mut t = Traffic::new(vec![size], vec![0], 0); for (id, z, v, lead) in [(5, 0., 12., lead), (6, 5.2, 0., 77)] { let mut c = Other::stands(id, [0., 0., z], 1., v, size); c.tow = Some(trailer::Tie { lead, ..Default::default() }); t.cars.push(c); }
+            t.step(&roads, &Street, me, &[], &|_| true, BEAT); assert_eq!(t.shocks.len(), n, "{:?}", t.shocks); if let Some((id, at, j)) = t.shocks.first() { assert!(*id == 6 && (2. ..3.).contains(&at[2]) && j[2] < -5000. && j[0].abs() < 1., "{at:?} {j:?}"); }
+        }
     }
     /// However fast and at whatever angle a car is thrown at a wall, it stays on its side
     #[test] fn stays_out_of_walls() {
         let size = Size { lo: [-0.9, 0., -2.3], hi: [0.9, 1.4, 2.3], front: 1.4, rear: -1.4, wheel: 0.35, mass: 1500. }; let roads = Roads::default();
         for speed in [3., 15., 30., 60.] { for k in 0..12 { for turn in [-4., 0., 4.] {
-            let (sin, cos) = (k as f64 * 0.5236f64).sin_cos(); let mut c = Other { led: false, siren: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id: 2, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos: [16., 0., 0.], x: [cos, 0., -sin], y: [0., 1., 0.], z: [sin, 0., cos], speed: 0., steer: 0., spin: 0., brake: false, gas: 0., vel: [speed, 0., speed * 0.3], turn, hold: 0., free: 99., own: 1., horn: false, size };
+            let (sin, cos) = (k as f64 * 0.5236f64).sin_cos(); let mut c = Other { led: false, siren: None, tow: None, given: [0.; 3], dead: false, way: 0, over: false, wait: 2., aim: None, nudge: (0., 0.), slope: 0., blink: 0, hits: vec![], rubs: vec![], parts: vec![], id: 2, model: 0, paint: 0, at: Where::Loose { still: 0. }, next: None, pos: [16., 0., 0.], x: [cos, 0., -sin], y: [0., 1., 0.], z: [sin, 0., cos], speed: 0., steer: 0., spin: 0., brake: false, gas: 0., vel: [speed, 0., speed * 0.3], turn, hold: 0., free: 99., own: 1., horn: false, size };
             for _ in 0..240 { slide(&mut c, &roads, &Street); let far = c.hull().iter().map(|p| p[0]).fold(-1e9, f64::max); assert!(far < 20.35, "{speed} m/s, {k}, {turn}: {far:.2}"); }
         } } }
     }

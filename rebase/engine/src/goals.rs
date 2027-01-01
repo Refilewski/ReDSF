@@ -14,8 +14,11 @@ const CLEAR: f64 = 4.5;
 pub(crate) mod visit;
 mod departure;
 mod air;
-pub struct Goals { pub air: air::Around, gate: Option<departure::Gate>, pub departure: Option<departure::Departure>, pub visit: Option<visit::Visit>, pub service: progress::service::Service, pub got: progress::Progress, /* is it written to the disk: not in tests and pictures */ pub kept: bool, last: Option<V3>, /* the garage the car stands in */ pub at: Option<usize>, hint: usize, /* title, text, seconds left */ pub card: Option<(String, String, f64)>, /* the key that holds the hint open, and for how long it has */ pub held: Option<(u16, f64)>, /* while HINT may shine: seconds until it does so again */ call: Option<f64>, /* the money shown last, and how many seconds it still stands in the corner */ pub purse: (u32, f64) }
-impl Goals { pub fn new() -> Goals { Goals { air: Default::default(), gate: None, departure: None, visit: None, service: Default::default(), got: Default::default(), kept: false, last: None, at: None, hint: 0, card: None, held: None, call: None, purse: (0, 0.) } }
+mod dares;
+mod preview;
+mod fresh;
+pub struct Goals { pub air: air::Around, gate: Option<departure::Gate>, pub departure: Option<departure::Departure>, pub visit: Option<visit::Visit>, pub service: progress::service::Service, pub got: progress::Progress, /* is it written to the disk: not in tests and pictures */ pub kept: bool, last: Option<V3>, /* the garage the car stands in */ pub at: Option<usize>, hint: usize, /* title, text, seconds left */ pub card: Option<(String, String, f64)>, /* the key that holds the hint open, and for how long it has */ pub held: Option<(u16, f64)>, /* while HINT may shine: seconds until it does so again */ call: Option<f64>, /* the money shown last, and how many seconds it still stands in the corner */ pub purse: (u32, f64), /* the dare that invites; the scripts of the dares could not be read */ invited: Option<u32>, no_dares: bool, /* the panel before a dare; the picture comes back from black for so long; the dare the player is above in Shift, and for how long */ preview: Option<preview::Preview>, light: f64, /* seconds until the reward of a dare won for the first time is told, and how much */ pub reward: Option<(f64, u32)>, aloft: Option<(u32, f64)> }
+impl Goals { pub fn new() -> Goals { Goals { air: Default::default(), gate: None, departure: None, visit: None, service: Default::default(), got: Default::default(), kept: false, last: None, at: None, hint: 0, card: None, held: None, call: None, purse: (0, 0.), invited: None, no_dares: false, preview: None, light: 0., reward: None, aloft: None } }
     /// Time goes by for the hint. As in the game it stays as long as its key is down; one that came by itself goes after its seconds. True: it went just now
     pub fn wait(&mut self, dt: f64) -> bool { let Some(c) = &mut self.card else { self.held = None; return false }; c.2 = (c.2 - dt).max(0.); if let Some(h) = &mut self.held { h.1 += dt; return false; } if c.2 > 0. { return false; } self.card = None; true }
     /// Does HINT begin to shine now: when a chase begins, for then the hint is a new one, and every 180 s during it, counted anew when the hint was read (hintButtonReminder in the game's scripts, which wait 1 s before they count). Never while the hint is open
@@ -32,7 +35,9 @@ impl Game {
     pub fn seek(&mut self, dt: f64) {
         let won = self.stunts.paid(); if won > 0 { self.goals.got.money = self.goals.got.money.saturating_add(won); self.write_goals(); }
         if self.goals.kept { (self.boost.level, self.boost.fill) = (self.goals.got.bar[0], self.goals.got.bar[1]); } // the upgrades bought; also after a new start of the car, which gives both one level
-        if self.goals.purse.0 != self.goals.got.money { self.goals.purse = (self.goals.got.money, 4.); } self.goals.purse.1 -= dt; if !self.stunts.lines.is_empty() { self.goals.purse.1 = self.goals.purse.1.max(1.); }
+        // scoresystemwillpower.lua: two seconds after the win, or when its screen goes before that
+        if let Some((left, n)) = &mut self.goals.reward { *left -= dt; if *left <= 0. || *left < 1.9 && !self.playing.shows_end() { let n = *n; self.goals.reward = None; self.stunts.tell(dsf::stunts::DARE, n); } }
+        if self.goals.reward.is_none() && self.goals.purse.0 != self.goals.got.money { self.goals.purse = (self.goals.got.money, 4.); } self.goals.purse.1 -= dt; if !self.stunts.lines.is_empty() { self.goals.purse.1 = self.goals.purse.1.max(1.); }
         if self.studio.is_some() || self.above.is_some() || self.fly.is_some() { self.goals.last = None; self.goals.at = None; self.goals.service = Default::default(); return; }
         let now = self.car.pos; let from = self.goals.last.filter(|p| len(sub(now, *p)) < 30.).unwrap_or(now); self.goals.last = Some(now);
         let n = self.goals.got.collect(&self.media.tokens, from, now);
@@ -78,6 +83,7 @@ impl Game {
     pub fn give_hint(&mut self) {
         if self.above.is_some() { let t = self.above_help(); let long = 8f64.max(t.len() as f64 * 0.075); self.goals.card = Some(("Shift".into(), t, long)); self.unfold(); return; }
         if let (true, Some([t, l])) = (self.police.chase, self.hud.texts(progress::CHASED)) { self.goals.card = Some((t, l, 8.)); self.unfold(); return; }
+        if let Some((t, l)) = self.objective() { self.goals.card = Some((t, l, 8.)); self.unfold(); return; }
         let c = &self.controls; let k = |a| c.name(a); let me = self.car.pos; let ahead = self.car.z;
         let way = |p: V3| { let d = sub(p, me); let side = dot(d, dsf::roads::right(norm([ahead[0], 0., ahead[2]]))); let on = d[0] * ahead[0] + d[2] * ahead[2]; format!("{} m {}{}", (d[0].hypot(d[2]) / 10.).round() * 10., if on.abs() > side.abs() { if on > 0. { "ahead" } else { "behind you" } } else if side > 0. { "to the right" } else { "to the left" }, if d[1] > 8. { ", higher up" } else if d[1] < -8. { ", lower down" } else { "" }) };
         let near = |a: &V3, b: &V3| len(sub(*a, me)).total_cmp(&len(sub(*b, me)));

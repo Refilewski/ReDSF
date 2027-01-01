@@ -120,7 +120,7 @@ impl Controls {
         let mut c = Controls::default(); fill(keys, c.keys.iter_mut().zip(TABLE.iter().map(|l| l.2)), &|k| k < PAD); fill(pads, c.pads.iter_mut().zip(PADS.iter().map(|l| l.0)), &|k| k >= PAD);
         for (now, was) in [(&mut c.keys, 0x01), (&mut c.pads, PAD + 6)] { if now[Pause as usize].is_empty() { now[Pause as usize] = vec![was]; } } c.was = c.keys.clone(); c // without the menu nobody could leave
     }
-    /// keys.txt next to the program stands above everything: a line for each action, its name in `Action` and one or more keys, "Gas UP" or "Map TAB M"; NONE takes the key away. A line that is not understood changes nothing
+    /// config/keys.txt next to the program stands above everything: a line for each action, its name in `Action` and one or more keys, "Gas UP" or "Map TAB M"; NONE takes the key away. A line that is not understood changes nothing
     pub fn own(&mut self, text: &str) {
         for l in text.lines() { if let Some((a, k)) = said(l) { self.keys[a] = k; } }
     }
@@ -156,6 +156,8 @@ impl Controls {
     pub fn axis(&self, less: Action, more: Action, down: &Held) -> f64 { self.much(more, down) - self.much(less, down) }
     /// The first key of an action, or the first button when the pad was used last, for hints
     pub fn name(&self, a: Action) -> String { match self.pad { Some(kind) => self.pads[a as usize].first().map(|k| icon(*k, kind)), None => self.keys[a as usize].first().map(|k| called(*k)) }.unwrap_or("no key".into()) }
+    /// The key that takes what a panel of the game offers
+    pub fn accept(&self) -> String { self.pad.map_or_else(|| called(0x1C), |kind| icon(PAD, kind)) }
     /// For the page "Keys": what, with what
     pub fn list(&self) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.keys).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no key".into() } else { k.iter().map(|k| called(*k)).collect::<Vec<_>>().join(", ") })).collect() }
     pub fn buttons(&self, kind: Kind) -> Vec<(Action, &'static str, String)> { TABLE.iter().zip(&self.pads).filter(|(l, _)| l.0 != LookOff).map(|(l, k)| (l.0, l.1, if k.is_empty() { "no button".into() } else { k.iter().map(|k| icon(*k, kind)).collect::<Vec<_>>().join(" ") })).collect() }

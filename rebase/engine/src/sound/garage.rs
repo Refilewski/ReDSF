@@ -23,10 +23,14 @@ pub enum Air {
     Asked,
     /// The songs wait while a scene plays (0x84E400, 0x84E430)
     Scene,
+    /// Activity_Preview_Fade_Intro and _Outro: silent and back at once
+    Preview,
+    /// Dare_Complete_Fade_Intro and _Outro: silent in 0.2 s, back in 2
+    Won,
 }
 impl Air {
     fn goal(self) -> (f64, f64) {
-        match self { Air::Free => (0., 0.5), Air::Inside => (-6., 0.5), Air::Asked => (-12., 0.25), Air::Scene => (f64::NEG_INFINITY, 0.) }
+        match self { Air::Free => (0., 0.5), Air::Inside => (-6., 0.5), Air::Asked => (-12., 0.25), Air::Scene | Air::Preview => (f64::NEG_INFINITY, 0.), Air::Won => (-60., 0.2) }
     }
 }
 /// How loud the songs are now; rate: decibels a second on the way to where `air` wants them
@@ -35,7 +39,7 @@ impl Default for Songs { fn default() -> Self { Songs { db: 0., air: Air::Free, 
 impl Songs {
     /// The share of the chosen loudness, 0 to 1. At 0 the deck stands still and goes on from there
     pub fn step(&mut self, air: Air, dt: f64) -> f64 {
-        let (to, long) = air.goal();
+        let (to, long) = match (self.air, air.goal()) { (Air::Won, (to, _)) if air == Air::Free => (to, 2.), g => g.1 };
         if air != self.air {
             // Simulation_Resume gives the loudness back at once, and after a scene it comes back with everything else
             if long == 0. || !self.db.is_finite() || self.air == Air::Asked && air == Air::Free { self.db = to; }

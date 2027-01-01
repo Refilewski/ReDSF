@@ -4,18 +4,34 @@ use std::{env, fs, path::{Path, PathBuf}};
 
 /// What the physics needs to know about a car
 #[derive(Clone)]
-pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3, pub shell: Option<(V3, V3)>, pub hull: Vec<V3>, pub pipes: Vec<(V3, V3)> } // pipes: where the exhaust comes out and which way it blows; wheels: hub, radius; shell: the box the game uses in collisions; hull: the corners of the smaller boxes in it, which meet the ground
+pub struct Drive { pub params: Vec<f64>, pub wheels: Vec<(V3, f64)>, pub hub_y: f64, pub min: V3, pub max: V3, pub shell: Option<(V3, V3)>, pub hull: Vec<V3>, pub pipes: Vec<(V3, V3)>, pub tow: crate::trailer::Tow } // pipes: where the exhaust comes out and which way it blows; wheels: hub, radius; shell: the box the game uses in collisions; hull: the corners of the smaller boxes in it, which meet the ground
 
 const NEEDED: [&str; 10] = ["Install/MegaMesh.sp", "Install/dngvehicles.sp", "Install/san_francisco.dngc", "Install/skies.sp", "Locale/English/global.fchunk", "media/Fonts.fchunk", "media/GUI_SinglePlayer.fchunk", "media/ScriptsLuaScripts.fchunk", "media/SfxMisc.fchunk", "media/SfxParticles.fchunk"];
 /// The game's files that are read, without the languages: for origin.rs
 pub fn read_from() -> Vec<&'static str> { NEEDED.iter().copied().filter(|f| !f.starts_with("Locale")).chain(["media/san_franciscoAI.fchunk", "Install/character_global.fchunk", "media/WWiseCollisions.fchunk", "Install/WWiseAmbient.sp"]).collect() }
 /// The first file of the game that is not there
 pub fn missing(game: &Path) -> Option<&'static str> { NEEDED.into_iter().find(|f| { let p = game.join(f); !bundle::has(&p) && !crate::system::real(&p).is_file() }) }
-/// A file of the program itself: next to it, but for an application of macOS in the user's own folder, because an application is signed and is replaced as a whole
-pub fn own(name: &str) -> Option<PathBuf> {
-    let exe = crate::system::program().ok()?; if !cfg!(target_os = "macos") || !exe.parent()?.ends_with("Contents/MacOS") { return Some(exe.with_file_name(name)); }
-    let dir = PathBuf::from(env::var_os("HOME")?).join("Library/Application Support/ReDSF"); fs::create_dir_all(&dir).ok()?; Some(dir.join(name))
+/// A file of the program itself: settings in `config`, what was earned in `save`, the rest right there (`room`). All of it next to the program, but for an application of macOS in the user's own folder, because an application is signed and is replaced as a whole
+pub fn own(name: &str) -> Option<PathBuf> { static MOVED: std::sync::Once = std::sync::Once::new(); let b = base()?; MOVED.call_once(|| gather(&b)); Some(placed(&b, name)) }
+fn base() -> Option<PathBuf> {
+    let exe = crate::system::program().ok()?; if !cfg!(target_os = "macos") || !exe.parent()?.ends_with("Contents/MacOS") { return Some(exe.parent()?.into()); }
+    let dir = PathBuf::from(env::var_os("HOME")?).join("Library/Application Support/ReDSF"); fs::create_dir_all(&dir).ok()?; Some(dir)
 }
+const ROOMS: [&str; 2] = ["config", "save"];
+fn room(name: &str) -> Option<&'static str> { if matches!(name, "mods-kept" | "last-place.txt" | "boost.txt") || name.starts_with("progress") { Some(ROOMS[1]) } else { name.ends_with(".txt").then_some(ROOMS[0]) } }
+/// Until 2027-01-01 all of them lay beside the program, and there an older version still writes them: such a file moves into its folder, unless the one in the folder is younger. What cannot be moved is used where it is
+fn placed(base: &Path, name: &str) -> PathBuf {
+    let flat = base.join(name); let Some(r) = room(name) else { return flat }; let to = base.join(r).join(name); if fs::create_dir_all(base.join(r)).is_err() { return flat; }
+    let when = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok(); if let Some(old) = when(&flat) { if when(&to).is_none_or(|new| old >= new && flat.is_file()) && fs::rename(&flat, &to).is_err() && !to.exists() { return flat; } } to
+}
+/// All that older versions left beside the program, at once. By name: a README.txt there is not ours to move
+const OLDER: [&str; 26] = ["beyond.txt", "best.txt", "boost.txt", "controls.txt", "detailed-log.txt", "discord.txt", "driver-asked.txt", "game-folder.txt", "graphics.txt", "graphics-safe.txt", "keys.txt", "language.txt", "last-place.txt", "loading.txt", "logs.txt", "menu.txt", "mods-kept", "mods.txt", "music.txt", "safe-options.txt", "sharper.txt", "sound.txt", "telemetry.txt", "updates.txt", "wheel.txt", "window.txt"];
+fn gather(base: &Path) {
+    for n in OLDER { placed(base, n); } for e in fs::read_dir(base).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().into_owned(); if n.starts_with("progress") && n.ends_with(".txt") { placed(base, &n); } }
+}
+/// For a version that does not know the folders: everything once more beside the program
+pub fn lay_out() { if let Some(b) = base() { spread(&b); } }
+pub(crate) fn spread(base: &Path) { for r in ROOMS { for e in fs::read_dir(base.join(r)).into_iter().flatten().flatten() { if e.path().is_file() { if let Err(e) = fs::copy(e.path(), base.join(e.file_name())) { crate::log::note(&format!("a setting stays in {r}: {e}")); } } } } }
 /// The folder of the game, chosen by the user
 fn note() -> Option<PathBuf> { own("game-folder.txt") }
 pub fn remember(game: &Path) { if let Some(n) = note() { let _ = fs::write(n, game.to_string_lossy().as_bytes()); } }
@@ -59,7 +75,7 @@ pub fn old_menu() -> bool { own("menu.txt").and_then(|f| fs::read_to_string(f).o
 pub fn menu_chosen() -> bool { own("menu.txt").is_some_and(|f| f.exists()) }
 pub fn keep_menu(original: bool) { if let Some(f) = own("menu.txt") { let _ = fs::write(f, if original { "original" } else { "modern" }); } }
 /// The level of the boost's bar, 0-3 (boost.rs)
-pub fn bar() -> usize { crate::system::program().ok().and_then(|e| fs::read_to_string(e.with_file_name("boost.txt")).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
+pub fn bar() -> usize { own("boost.txt").and_then(|f| fs::read_to_string(f).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0) }
 pub fn keep_loudness(v: [f64; 7]) { if let Some(f) = own("sound.txt") { let _ = fs::write(f, v.map(|x| x.to_string()).join(" ")); } }
 
 /// DSF_GAME_DIR, the program itself (bundle.rs), the remembered folder, or "Driver San Francisco" in one of the folders above the program or the current one
@@ -131,4 +147,16 @@ pub fn names(g: &Garage, labels: &std::collections::HashMap<u32, Label>) -> Vec<
 }
 #[cfg(test)] mod tests { use super::*;
     #[test] fn the_music_is_read_as_it_was_written() { assert_eq!(tune("1 12 0"), (true, 12, false)); assert_eq!(tune("0 3 1"), (false, 3, true)); assert_eq!(tune(""), (false, 0, false)); assert_eq!(tune("nonsense"), (false, 0, false)); }
+}
+#[cfg(test)] mod rooms { use super::*;
+    #[test] fn old_files_move_into_their_folders() {
+        let d = env::temp_dir().join(format!("redsf-rooms-{}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(d.join("mods-kept")).unwrap(); let is = |p: &str| fs::read_to_string(d.join(p)).unwrap_or("-".into()); let put = |p: &str, t: &str, age: u64| { fs::write(d.join(p), t).unwrap(); fs::File::options().write(true).open(d.join(p)).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap(); };
+        put("graphics.txt", "mine", 50); put("progress.txt", "money 7", 50); put("mods-kept/a.txt", "1", 50); put("README.md", "x", 50);
+        for (n, to) in [("graphics.txt", "config/graphics.txt"), ("progress.txt", "save/progress.txt"), ("mods-kept", "save/mods-kept"), ("keys.txt", "config/keys.txt"), ("logs", "logs"), ("car-colours-150.png", "car-colours-150.png")] { assert_eq!(placed(&d, n), d.join(to)); }
+        assert_eq!([is("graphics.txt"), is("config/graphics.txt"), is("save/progress.txt"), is("save/mods-kept/a.txt"), is("README.md")], ["-", "mine", "money 7", "1", "x"]);
+        // an older version has written since then; and a file that was forgotten there
+        put("graphics.txt", "later", 10); put("progress.txt", "money 1", 90); placed(&d, "graphics.txt"); placed(&d, "progress.txt"); assert_eq!([is("config/graphics.txt"), is("save/progress.txt"), is("progress.txt")], ["later", "money 7", "money 1"]);
+        put("progress-2.txt", "old", 50); put("sound.txt", "0.5", 50); put("README.txt", "x", 50); gather(&d); assert_eq!([is("save/progress-2.txt"), is("config/sound.txt"), is("sound.txt"), is("README.txt")], ["old", "0.5", "-", "x"]);
+        spread(&d); assert_eq!([is("graphics.txt"), is("progress.txt"), is("config/graphics.txt")], ["later", "money 7", "later"]); fs::remove_dir_all(&d).unwrap();
+    }
 }

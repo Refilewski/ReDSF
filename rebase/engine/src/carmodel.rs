@@ -9,7 +9,7 @@ use crate::{cull::{Body, Cmd, Cull, CMD}, cars::{Rim, Bend, Car, Kind, Mask, Pai
 /// The same as CarMaterial in common.glsl
 #[repr(C)] #[derive(Clone, Copy)] struct Material { tex: u32, prog: u32, packed: u32, inside: u32, spec: [f32; 4], reflect: [f32; 3], push: f32, base: [f32; 3], lamp: u32, shine: [f32; 4], sharp: [f32; 4], filters: u32, sharper: f32, c2: [f32; 3], cell: u32, c3: [f32; 3], marks: u32, paint: [f32; 4], coat: [f32; 4], soil: [f32; 4], grime: u32 }
 /// solid: how many of the draws, the first ones, cannot be seen through. parts: the body, the wheels and the loose panels for the rays, with their lists of draws. shape, bend, glass: for each draw what is needed to dent it
-pub struct Model { rim: Rim, data: Buffer, split: u64, materials: Vec<Material>, draws: Vec<Draw>, /* where the numbers of the points begin, and for each draw its part of them: whole, coarser, coarsest */ index: u64, lods: Vec<[(u32, u32); 3]>, solid: usize, cabin: Vec<bool>, shade: Option<Arc<Accel>>, /* the same simple body for drawing: where its corners are, how many */ simple: (u64, u32), parts: Vec<(u32, u64, Arc<Accel>)>, _textures: Arc<Vec<Image>>, /* their names in the files, that of the scratches last (0: none); the larger ones that came later; are they the larger ones */ uids: Arc<Vec<Uid>>, _finer: Arc<Vec<Image>>, fine: bool, pub paints: Vec<Paint>, pub paint: usize, pub bodies: usize, pub max: V3, min: V3, /* the player's: how dusty it is */ pub dust: f64, /* snow that lies on it (0.5: as much as while driving, 1.2: snowed under) and drops of water (0-1); below 0: as the weather has it */ pub snow: f64, pub drops: f64, low: f64, pub hub_y: f64, /* the headlights, worked out once (headlights) */ lamps: std::sync::OnceLock<Option<V3>>, hubs: Vec<V3>, /* how far a dented wheel arch took each wheel with it */ away: Vec<V3>, panels: Vec<Panel>, whole: Arc<Vec<Whole>>, shown: Vec<Part>, /* the next dents, worked out by another thread */ next: Option<std::sync::mpsc::Receiver<Dents>>, scratches: Option<Arc<Image>>, grime: Option<Arc<Image>> }
+pub struct Model { rim: Rim, gauges: Vec<crate::cars::Gauge>, data: Buffer, split: u64, materials: Vec<Material>, draws: Vec<Draw>, /* where the numbers of the points begin, and for each draw its part of them: whole, coarser, coarsest */ index: u64, lods: Vec<[(u32, u32); 3]>, solid: usize, cabin: Vec<bool>, shade: Option<Arc<Accel>>, /* the same simple body for drawing: where its corners are, how many */ simple: (u64, u32), parts: Vec<(u32, u64, Arc<Accel>)>, _textures: Arc<Vec<Image>>, /* their names in the files, that of the scratches last (0: none); the larger ones that came later; are they the larger ones */ uids: Arc<Vec<Uid>>, _finer: Arc<Vec<Image>>, fine: bool, pub paints: Vec<Paint>, pub paint: usize, pub bodies: usize, pub max: V3, min: V3, /* the player's: how dusty it is */ pub dust: f64, /* snow that lies on it (0.5: as much as while driving, 1.2: snowed under) and drops of water (0-1); below 0: as the weather has it */ pub snow: f64, pub drops: f64, low: f64, pub hub_y: f64, /* the headlights, worked out once (headlights) */ lamps: std::sync::OnceLock<Option<V3>>, hubs: Vec<V3>, /* how far a dented wheel arch took each wheel with it */ away: Vec<V3>, panels: Vec<Panel>, whole: Arc<Vec<Whole>>, shown: Vec<Part>, /* the next dents, worked out by another thread */ next: Option<std::sync::mpsc::Receiver<Dents>>, scratches: Option<Arc<Image>>, grime: Option<Arc<Image>> }
 /// The larger textures of a car that is already on the road: read by a thread of their own, sent a bit in every picture, put on all at once
 pub struct Finer { back: std::sync::mpsc::Receiver<(usize, Dds)>, now: Option<(usize, Slow)>, done: Vec<(usize, Image)> }
 impl Finer {
@@ -59,13 +59,13 @@ impl Whole {
 /// How much coarser the two simpler shapes are [m]. A shape is used where this is less than a pixel
 const COARSE: [f32; 2] = [0.03, 0.08];
 /// A quick sum for the tables of points: the usual one of Rust guards against chosen keys and took most of the time of loading a car
-#[derive(Default, Clone, Copy)] struct Quick(u64);
+#[derive(Default, Clone, Copy)] pub struct Quick(u64);
 impl std::hash::Hasher for Quick {
     fn write(&mut self, b: &[u8]) { for c in b.chunks(8) { let mut w = [0; 8]; w[..c.len()].copy_from_slice(c); self.write_u64(u64::from_le_bytes(w)); } }
     fn write_u64(&mut self, x: u64) { self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x517C_C1B7_2722_0A95); }
     fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
 }
-type Table<K> = std::collections::HashMap<K, u32, std::hash::BuildHasherDefault<Quick>>;
+pub type Table<K> = std::collections::HashMap<K, u32, std::hash::BuildHasherDefault<Quick>>;
 /// The numbers of the points of one draw: equal points become one, and for the distance points that lie close together too. The points stay where they are, so a dent shows in every shape
 /// v: 9 numbers a point. own: what else has to be equal; side: what may not be mixed even from afar (panel, bones). first: number of the first point
 fn weave(v: &[u32], own: impl Fn(usize) -> [u32; 8], side: impl Fn(usize) -> u32, first: u32, index: &mut Vec<u32>) -> [(u32, u32); 3] {
@@ -90,6 +90,35 @@ fn arch(whole: &[Whole], hub: V3, parts: &[Part], wide: f64) -> V3 {
     if n == 0. { return [0.; 3]; } [clamp(sum[0] / n, -0.15, 0.15), 0., clamp(sum[2] / n, -0.4, 0.4)]
 }
 
+/// The sheets of scratches and of dirt, which the cars share: each is on the card once, for as long as a car has it. Until 2027-01-01 every car unpacked and sent its own
+static SHEETS: std::sync::Mutex<Vec<(Uid, std::sync::Weak<Image>)>> = std::sync::Mutex::new(vec![]);
+fn shared(u: Uid) -> Option<Arc<Image>> { SHEETS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|s| s.0 == u).and_then(|s| s.1.upgrade()) }
+fn share(u: Uid, i: &Arc<Image>) { let mut l = SHEETS.lock().unwrap_or_else(|e| e.into_inner()); l.retain(|s| s.0 != u && s.1.strong_count() > 0); l.push((u, Arc::downgrade(i))); }
+/// What of a car is worked out without the card: textures that have to be unpacked, the draws, their points and the numbers of these. `Garage` readers do it ahead (`Car::ahead`), otherwise `Model::load` does
+pub struct Ready { pictures: Vec<Option<crate::png::Image>>, rim: Option<Rim>, draws: Vec<Draw>, solid: usize, whole: Vec<Whole>, woven: Vec<(Vec<u32>, [(u32, u32); 3], Vec<u32>)> }
+/// The materials as they are drawn, transparent ones last, with the number of their program
+fn order(c: &Car) -> Vec<(u32, &crate::cars::Material)> { let mut order: Vec<_> = c.materials.iter().map(|m| (match m.kind { Kind::Paint => 0, Kind::Glass => 1, Kind::Decal => 3, _ => 2 }, m)).collect(); order.sort_by_key(|m| match m.0 { 3 => 1, 1 => 2, _ => 0 }); order }
+impl Car { pub fn ahead(self) -> Car { let r = ready(&self); *self.ready.lock().unwrap_or_else(|e| e.into_inner()) = Some(r); self } }
+fn ready(c: &Car) -> Ready {
+    let pictures = c.textures.iter().map(|(u, t)| if t.mips() > 1 || crate::mods::texture(*u).is_some() { None } else { t.rgba().ok() }).collect();
+    let (mut draws, mut solid, mut whole, mut first) = (vec![], 0, vec![], 0u32); let wheels = c.drive.wheels.len() as u32; let rim = c.rim(); let wide = (c.drive.max[0] - c.drive.min[0]) / 2.; // the parts: body, wheels, panels
+    for (i, (prog, m)) in order(c).into_iter().enumerate() {
+        for &(wheel, from, count) in &m.groups {
+            let mut piles: Vec<(u32, Whole)> = vec![]; let new = || Whole { verts: vec![], bend: vec![], glass: prog == 1 };
+            if wheel >= 0 { let mut w = new(); w.verts.extend(&m.verts[from as usize * 9..(from + count) as usize * 9]); piles.push((wheel as u32 + 1, w)); } else { let held = rim.as_ref().map(|r| r.own(&m.verts[..count as usize * 9])); for t in (0..count as usize).step_by(3) { // each loose panel on its own
+                let b = m.bend[t].part; let k = if b == NONE && held.as_ref().is_some_and(|h| h[t / 3]) { wheels + 1 + c.panels.len() as u32 } else if b == NONE { 0 } else if b >= crate::cars::NEEDLE { wheels + 2 + c.panels.len() as u32 + (b - crate::cars::NEEDLE) as u32 } else { wheels + 1 + b as u32 }; let j = piles.iter().position(|p| p.0 == k).unwrap_or_else(|| { piles.push((k, new())); piles.len() - 1 }); piles[j].1.verts.extend(&m.verts[t * 9..t * 9 + 27]); piles[j].1.bend.extend(&m.bend[t..t + 3]);
+            } }
+            for (part, w) in piles { draws.push(Draw { material: i as u32, first, part, count: w.verts.len() as u32 / 9 }); first += w.verts.len() as u32 / 9; whole.push(w); }
+        }
+        if prog == 0 || prog == 2 { solid = draws.len(); }
+    }
+    // the points and their numbers: every draw by itself, on four threads
+    let turn = std::sync::atomic::AtomicUsize::new(0); let mut woven: Vec<_> = std::thread::scope(|s| { let work = || { let mut out = vec![]; loop { let k = turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed); let Some(w) = whole.get(k) else { return out }; let v = w.points(&[], wide); let b = |i: usize| w.bend.get(i); let mut own = vec![];
+        let l = weave(&v, |i| b(i).map_or([0; 8], |b| { let (p, t) = (b.to.map(f32::to_bits), b.turn.map(f32::to_bits)); [p[0], p[1], p[2], t[0], t[1], t[2], t[3], b.panel as u32] }), |i| b(i).map_or(0, |b| b.panel as u32), draws[k].first, &mut own); out.push((k, v, l, own)); } };
+        let all: Vec<_> = (0..4).map(|_| s.spawn(work)).collect(); all.into_iter().flat_map(|t| t.join().expect("the points of a car")).collect() });
+    woven.sort_by_key(|w| w.0); Ready { pictures, rim, draws, solid, whole, woven: woven.into_iter().map(|(_, v, l, own)| (v, l, own)).collect() }
+}
+
 impl Model {
     /// Colour of a paint, for the bits that a blow knocks off
     pub fn colour(&self, paint: usize) -> V3 { self.paints.get(paint).or(self.paints.first()).map_or([0.2; 3], |p| p.c2) }
@@ -100,38 +129,28 @@ impl Model {
     }) }
     /// large: with the textures from hd.py, where they are there
     pub fn load(c: &Car, large: bool) -> Res<Model> {
-        let mut textures = vec![]; let dir = if large { crate::hd::wanted() } else { None };
-        for (u, t) in &c.textures { // the ones without smaller versions get them here
-            let more = crate::mods::texture(*u).or_else(|| dir.as_ref().and_then(|d| crate::hd::ours(d, *u))); let t = more.as_ref().unwrap_or(t); gpu().breathe()?; textures.push(match if t.mips() > 1 { Image::compressed(t, true)? } else { None } { Some(t) => t, None => { let i = t.rgba()?; Image::picture(i.w, i.h, &i.px, SRGB8, true)? } });
+        let ready = c.ready.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| ready(c)); let mut textures = vec![]; let dir = if large { crate::hd::wanted() } else { None };
+        for ((u, t), plain) in c.textures.iter().zip(&ready.pictures) { // the ones without smaller versions get them here
+            let more = crate::mods::texture(*u).or_else(|| dir.as_ref().and_then(|d| crate::hd::ours(d, *u))); let t = more.as_ref().unwrap_or(t); gpu().breathe()?; textures.push(match if t.mips() > 1 { Image::compressed(t, true)? } else { None } { Some(t) => t, None => match plain.as_ref().filter(|_| more.is_none()) { Some(i) => Image::picture(i.w, i.h, &i.px, SRGB8, true)?, None => { let i = t.rgba()?; Image::picture(i.w, i.h, &i.px, SRGB8, true)? } } });
         }
-        let scratches = match &c.scratches { Some((u, t)) => { let more = crate::mods::texture(*u).or_else(|| dir.as_ref().and_then(|d| crate::hd::ours(d, *u))); let t = more.as_ref().unwrap_or(t); Some(Arc::new(match if t.mips() > 1 { Image::compressed(t, false)? } else { None } { Some(t) => t, None => { let i = t.rgba()?; Image::picture(i.w, i.h, &i.px, RGBA8, true)? } })) } None => None };
-        let grime = match &c.grime { Some((_, t)) if t.mips() > 1 => Image::compressed(t, false)?.map(Arc::new), Some((_, t)) => { let i = t.rgba()?; Some(Arc::new(Image::picture(i.w, i.h, &i.px, RGBA8, true)?)) } None => None };
-        let mut order: Vec<_> = c.materials.iter().map(|m| (match m.kind { Kind::Paint => 0, Kind::Glass => 1, Kind::Decal => 3, _ => 2 }, m)).collect(); order.sort_by_key(|m| match m.0 { 3 => 1, 1 => 2, _ => 0 }); let cabin = order.iter().map(|m| m.1.inside).collect(); // transparent ones last
-        let (mut data, mut draws, mut materials, mut solid, mut whole) = (vec![], vec![], vec![], 0, vec![]); let (mut index, mut lods, mut first) = (vec![], vec![], 0u32); let wheels = c.drive.wheels.len() as u32; let rim = c.rim(); let wide = (c.drive.max[0] - c.drive.min[0]) / 2.; // the parts: body, wheels, panels
-        for (i, (prog, m)) in order.into_iter().enumerate() {
-            for &(wheel, from, count) in &m.groups {
-                let mut piles: Vec<(u32, Whole)> = vec![]; let new = || Whole { verts: vec![], bend: vec![], glass: prog == 1 };
-                if wheel >= 0 { let mut w = new(); w.verts.extend(&m.verts[from as usize * 9..(from + count) as usize * 9]); piles.push((wheel as u32 + 1, w)); } else { let held = rim.as_ref().map(|r| r.own(&m.verts[..count as usize * 9])); for t in (0..count as usize).step_by(3) { // each loose panel on its own
-                    let b = m.bend[t].part; let k = if b == NONE && held.as_ref().is_some_and(|h| h[t / 3]) { wheels + 1 + c.panels.len() as u32 } else if b == NONE { 0 } else { wheels + 1 + b as u32 }; let j = piles.iter().position(|p| p.0 == k).unwrap_or_else(|| { piles.push((k, new())); piles.len() - 1 }); piles[j].1.verts.extend(&m.verts[t * 9..t * 9 + 27]); piles[j].1.bend.extend(&m.bend[t..t + 3]);
-                } }
-                for (part, w) in piles { draws.push(Draw { material: i as u32, first, part, count: w.verts.len() as u32 / 9 }); first += w.verts.len() as u32 / 9; whole.push(w); }
-            }
-            if prog == 0 || prog == 2 { solid = draws.len(); }
+        let sheet = |(u, t): &(Uid, Dds), larger: bool| -> Res<Arc<Image>> {
+            let more = if larger { crate::mods::texture(*u).or_else(|| dir.as_ref().and_then(|d| crate::hd::ours(d, *u))) } else { None }; let own = more.is_none(); if let Some(i) = shared(*u).filter(|_| own) { return Ok(i); }
+            let t = more.as_ref().unwrap_or(t); let i = Arc::new(match if t.mips() > 1 { Image::compressed(t, false)? } else { None } { Some(i) => i, None => { let i = t.rgba()?; Image::picture(i.w, i.h, &i.px, RGBA8, true)? } }); if own { share(*u, &i); } Ok(i)
+        };
+        let scratches = c.scratches.as_ref().map(|s| sheet(s, true)).transpose()?; let grime = c.grime.as_ref().map(|s| sheet(s, false)).transpose()?;
+        let order = order(c); let cabin = order.iter().map(|m| m.1.inside).collect(); let Ready { rim, draws, solid, whole, woven, .. } = ready; let (mut data, mut materials, mut index, mut lods) = (vec![], vec![], vec![], vec![]); let wheels = c.drive.wheels.len() as u32;
+        for (prog, m) in order {
             materials.push(Material { tex: m.tex.map_or(!0, |t| textures[t].tex), prog, packed: m.packed as u32, inside: m.inside as u32, spec: [m.spec as f32, m.spec_power as f32, match m.mask { Mask::Green => 1., Mask::Alpha => 2., Mask::None => 0. }, 0.], reflect: f3([m.reflect, m.f0, m.fresnel]),
                 push: if m.inside { 0.06 } else if prog == 3 { -0.004 } else { 0. }, base: f3(m.colour), lamp: (m.kind == Kind::Lights) as u32, shine: m.shine.map(|x| x as f32), sharp: [m.sharp.0 as f32, m.sharp.1 as f32, match m.sharp.2 { Mask::Green => 1., Mask::Alpha => 2., Mask::None => 0. }, (m.kind == Kind::Chrome) as u32 as f32], filters: match m.filter { (0 | 1, ..) => 4, (a, true, _) => crate::city::sampler(a), (a, ..) => crate::city::sampler(a) + 2 }, sharper: m.filter.2, c2: [0.; 3], cell: 0, c3: [0.; 3], marks: !0, paint: [0.; 4], coat: [0.; 4], soil: [0.; 4], grime: !0 }); // interior 6 cm farther, decals 4 mm closer
         }
-        // the points and their numbers: every draw by itself, on four threads
-        let turn = std::sync::atomic::AtomicUsize::new(0); let mut woven: Vec<_> = std::thread::scope(|s| { let work = || { let mut out = vec![]; loop { let k = turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed); let Some(w) = whole.get(k) else { return out }; let v = w.points(&[], wide); let b = |i: usize| w.bend.get(i); let mut own = vec![];
-            let l = weave(&v, |i| b(i).map_or([0; 8], |b| { let (p, t) = (b.to.map(f32::to_bits), b.turn.map(f32::to_bits)); [p[0], p[1], p[2], t[0], t[1], t[2], t[3], b.panel as u32] }), |i| b(i).map_or(0, |b| b.panel as u32), draws[k].first, &mut own); out.push((k, v, l, own)); } };
-            let all: Vec<_> = (0..4).map(|_| s.spawn(work)).collect(); all.into_iter().flat_map(|t| t.join().expect("the points of a car")).collect() });
-        woven.sort_by_key(|w| w.0); for (_, v, l, own) in woven { let from = index.len() as u32; lods.push(l.map(|(at, n)| (at + from, n))); index.extend(own); data.extend(bytes(&v)); }
+        for (v, l, own) in woven { let from = index.len() as u32; lods.push(l.map(|(at, n)| (at + from, n))); index.extend(own); data.extend(bytes(&v)); }
         data.resize(data.len().next_multiple_of(16), 0); let a = data.len() as u64; data.extend(bytes(&draws)); if materials.len() > 64 { return Err(format!("{} materials in a car, there is room for 64", materials.len())); }
         let mut own = vec![]; for k in 0..=wheels + 1 + c.panels.len() as u32 { let d: Vec<Draw> = draws[..solid].iter().filter(|d| d.part == k).copied().collect(); if !d.is_empty() { own.push((k, data.len() as u64, d.clone())); data.extend(bytes(&d)); } }
         let low = data.len() as u64; data.extend(bytes(&c.shade)); let numbers = data.len() as u64; data.extend(bytes(&index)); let points = c.shade.len() as u32 / 3;
         let to = Buffer::new(data.len() as u64)?; gpu().breathe()?; gpu().write(&to, 0, &data); gpu().wait(); let low_ = to.at + low; let (mut parts, mut shade) = (vec![], None);
         if gpu().ray { if points > 0 { shade = Some(Arc::new(Accel::shapes(&[Shape { points: to.at + low, stride: 12, last: points - 1, index: 0, count: points, solid: true }], false)?)); } let all: Vec<_> = own.iter().map(|o| shapes(&to, o.2.iter())).collect(); for ((k, at, _), a) in own.iter().zip(Accel::many(&all, false)?) { parts.push((*k, to.at + at, Arc::new(a))); } gpu().wait(); press(&mut shade, &mut parts)?; }
         let red = Paint { c2: [0.3, 0.02, 0.02], c3: [0.3, 0.02, 0.02], power: 1., bias: 0., reflect: 0.5, reflect_power: 1., sheen: 0.1, sheen_power: 5. };
-        Ok(Model { next: None, index: numbers, lods, data: to, split: a, materials, draws, solid, shade, simple: (low_, points), parts, _textures: Arc::new(textures), uids: Arc::new(c.textures.iter().map(|t| t.0).chain([c.scratches.as_ref().map_or(0, |s| s.0)]).collect()), _finer: Default::default(), fine: large, paints: if c.paints.is_empty() { vec![red] } else { c.paints.clone() }, paint: 0, cabin, bodies: c.bodies, max: c.drive.max, min: c.drive.min, dust: 0.12, snow: -1., drops: -1., low: c.drive.min[1], hub_y: c.drive.hub_y, lamps: Default::default(), hubs: c.drive.wheels.iter().map(|w| w.0).collect(), away: vec![[0.; 3]; c.drive.wheels.len()], panels: c.panels.clone(), rim: rim.unwrap_or_else(|| Rim::usual([0.; 3])), whole: Arc::new(whole), shown: vec![Part::default(); c.panels.len()], scratches, grime })
+        Ok(Model { next: None, index: numbers, lods, data: to, split: a, materials, draws, solid, shade, simple: (low_, points), parts, _textures: Arc::new(textures), uids: Arc::new(c.textures.iter().map(|t| t.0).chain([c.scratches.as_ref().map_or(0, |s| s.0)]).collect()), _finer: Default::default(), fine: large, paints: if c.paints.is_empty() { vec![red] } else { c.paints.clone() }, paint: 0, cabin, bodies: c.bodies, max: c.drive.max, min: c.drive.min, dust: 0.12, snow: -1., drops: -1., low: c.drive.min[1], hub_y: c.drive.hub_y, lamps: Default::default(), hubs: c.drive.wheels.iter().map(|w| w.0).collect(), away: vec![[0.; 3]; c.drive.wheels.len()], panels: c.panels.clone(), rim: rim.unwrap_or_else(|| Rim::usual([0.; 3])), gauges: c.gauges.clone(), whole: Arc::new(whole), shown: vec![Part::default(); c.panels.len()], scratches, grime })
     }
     /// Somebody on foot. For drawing he is one shape with bones; for the rays each bone has its own stiff piece
     pub fn person(f: &crate::people::Figure) -> Res<Model> {
@@ -140,13 +159,13 @@ impl Model {
         let mut data: Vec<u8> = vec![]; let mut pieces = vec![]; for (k, w) in by.iter().enumerate().filter(|b| !b.1.is_empty()) { pieces.push(Draw { material: 0, first: (data.len() / 36) as u32, part: k as u32, count: w.len() as u32 / 9 }); data.extend(bytes(w)); } let draws = vec![Draw { material: 0, first: 0, part: 0, count: data.len() as u32 / 36 }];
         data.resize(data.len().next_multiple_of(16), 0); let split = data.len() as u64; data.extend(bytes(&draws)); let own = data.len() as u64; data.extend(bytes(&pieces)); let numbers = data.len() as u64; let mut index = vec![]; let v = by.concat(); let lods = vec![weave(&v, |_| [0; 8], |i| v[i * 9 + 7] & 65535, 0, &mut index)]; data.extend(bytes(&index)); let to = Buffer::new(data.len() as u64)?; gpu().write(&to, 0, &data); gpu().wait(); let mut parts = vec![]; if gpu().ray { let all: Vec<_> = pieces.iter().map(|d| shapes(&to, [d].into_iter())).collect(); for ((i, d), a) in pieces.iter().enumerate().zip(Accel::many(&all, false)?) { parts.push((d.part, to.at + own + i as u64 * size_of::<Draw>() as u64, Arc::new(a))); } gpu().wait(); press(&mut None, &mut parts)?; }
         let materials = vec![Material { tex: skin.tex, filters: crate::city::sampler(4), ..BARE}];
-        let none = Paint { c2: [0.; 3], c3: [0.; 3], power: 1., bias: 0., reflect: 0., reflect_power: 1., sheen: 0., sheen_power: 5. }; Ok(Model { next: None, dust: 0., snow: 0., drops: 0., low: 0., index: numbers, lods, data: to, split, materials, draws, solid: 1, shade: None, simple: (0, 0), parts, _textures: Arc::new(vec![skin]), uids: Default::default(), _finer: Default::default(), fine: true, paints: vec![none], paint: 0, cabin: vec![false], bodies: 1, max: [0.3, 1.8, 0.3], min: [-0.3, 0., -0.3], hub_y: 0., lamps: Default::default(), hubs: vec![], away: vec![], panels: vec![], rim: Rim::usual([0.; 3]), whole: Arc::new(vec![]), shown: vec![], scratches: None, grime: None })
+        let none = Paint { c2: [0.; 3], c3: [0.; 3], power: 1., bias: 0., reflect: 0., reflect_power: 1., sheen: 0., sheen_power: 5. }; Ok(Model { next: None, dust: 0., snow: 0., drops: 0., low: 0., index: numbers, lods, data: to, split, materials, draws, solid: 1, shade: None, simple: (0, 0), parts, _textures: Arc::new(vec![skin]), uids: Default::default(), _finer: Default::default(), fine: true, paints: vec![none], paint: 0, cabin: vec![false], bodies: 1, max: [0.3, 1.8, 0.3], min: [-0.3, 0., -0.3], hub_y: 0., lamps: Default::default(), hubs: vec![], away: vec![], panels: vec![], rim: Rim::usual([0.; 3]), gauges: vec![], whole: Arc::new(vec![]), shown: vec![], scratches: None, grime: None })
     }
     /// The same undamaged car once more, to be dented on its own: only the points are copied, the pictures are shared
     pub fn twin(&self) -> Res<Model> {
         let g = gpu(); g.breathe()?; let data = Buffer::new(self.data.size)?; g.wait(); g.copy(&self.data, &data); g.wait();
         let parts = self.parts.iter().map(|p| (p.0, p.1 - self.data.at + data.at, p.2.clone())).collect();
-        let simple = (self.simple.0.wrapping_sub(self.data.at).wrapping_add(data.at), self.simple.1); Ok(Model { next: None, index: self.index, lods: self.lods.clone(), rim: self.rim, data, split: self.split, materials: self.materials.clone(), draws: self.draws.clone(), solid: self.solid, cabin: self.cabin.clone(), shade: self.shade.clone(), simple, parts, _textures: self._textures.clone(), uids: self.uids.clone(), _finer: self._finer.clone(), fine: self.fine, paints: self.paints.clone(), paint: self.paint, bodies: self.bodies, max: self.max, min: self.min, dust: self.dust, snow: self.snow, drops: self.drops, low: self.low, hub_y: self.hub_y, lamps: self.lamps.clone(), hubs: self.hubs.clone(), away: self.away.clone(), panels: self.panels.clone(), whole: self.whole.clone(), shown: self.shown.clone(), scratches: self.scratches.clone(), grime: self.grime.clone() })
+        let simple = (self.simple.0.wrapping_sub(self.data.at).wrapping_add(data.at), self.simple.1); Ok(Model { next: None, index: self.index, lods: self.lods.clone(), rim: self.rim, gauges: self.gauges.clone(), data, split: self.split, materials: self.materials.clone(), draws: self.draws.clone(), solid: self.solid, cabin: self.cabin.clone(), shade: self.shade.clone(), simple, parts, _textures: self._textures.clone(), uids: self.uids.clone(), _finer: self._finer.clone(), fine: self.fine, paints: self.paints.clone(), paint: self.paint, bodies: self.bodies, max: self.max, min: self.min, dust: self.dust, snow: self.snow, drops: self.drops, low: self.low, hub_y: self.hub_y, lamps: self.lamps.clone(), hubs: self.hubs.clone(), away: self.away.clone(), panels: self.panels.clone(), whole: self.whole.clone(), shown: self.shown.clone(), scratches: self.scratches.clone(), grime: self.grime.clone() })
     }
     /// Dents the car after a blow: new points for what changed, also for the rays. wide: half its width
     pub fn dent(&mut self, now: &[Part], wide: f64) -> Res<()> {
@@ -164,7 +183,9 @@ impl Model {
     /// The same for a car of the traffic: whole, on level springs. pos: the ground under the middle of the car
     pub fn plain(&self, pos: V3, [x, y, z]: [V3; 3], steer: f64, spin: f64, wheel: f64, loose: &[Place]) -> Vec<M4> {
         let up = wheel - self.hub_y; let body = matrix(x, y, z, add(pos, y, up)); let mut all = vec![body]; let (s, c) = spin.sin_cos(); let roll = matrix([1., 0., 0.], [0., c, s], [0., -s, c], [0.; 3]);
-        for (h, gone) in self.hubs.iter().zip(&self.away) { let (s, c) = if h[2] > 0. { steer } else { 0. }.sin_cos(); let turn = matrix([c, 0., -s], [0., 1., 0.], [s, 0., c], add(*h, *gone, 1.)); all.push(mul(&mul(&mul(&body, &turn), &roll), &matrix([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], mulk(*h, -1.)))); } self.hang(&body, loose, &mut all); all.push(mul(&body, &self.rim.turned(steer))); all
+        // the axles of a trailer hang at different heights in its file, up to 0.4 m: the springs, which are not calculated here, put all of them on the road
+        let (low, high) = self.hubs.iter().fold((f64::MAX, f64::MIN), |a, h| (a.0.min(h[1]), a.1.max(h[1]))); let level = high - low > 0.2;
+        for (h, gone) in self.hubs.iter().zip(&self.away) { let on = if level { [h[0], self.hub_y, h[2]] } else { *h }; let (s, c) = if h[2] > 0. { steer } else { 0. }.sin_cos(); let turn = matrix([c, 0., -s], [0., 1., 0.], [s, 0., c], add(on, *gone, 1.)); all.push(mul(&mul(&mul(&body, &turn), &roll), &matrix([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], mulk(*h, -1.)))); } self.hang(&body, loose, &mut all); all.push(mul(&body, &self.rim.turned(steer))); all.extend(self.gauges.iter().map(|_| body)); all
     }
     /// Places of the body, the wheels and the panels
     pub fn poses(&self, c: &Vehicle, s: &Pose) -> Vec<M4> {
@@ -180,7 +201,7 @@ impl Model {
             let turn = matrix(about([cos, sin, 0.]), about([-sin, cos, 0.]), about([0., 0., 1.]), at); let k = spin; let roll = matrix([1., 0., 0.], [0., k.cos(), k.sin()], [0., -k.sin(), k.cos()], [0.; 3]);
             mul(&mul(&mul(&body, &turn), &roll), &matrix([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], mulk(h, -1.)))
         });
-        let mut all = vec![body]; all.extend(wheels); self.hang(&body, &s.panels, &mut all); all.push(mul(&body, &self.rim.turned(s.steer * 2.))); all
+        let mut all = vec![body]; all.extend(wheels); self.hang(&body, &s.panels, &mut all); all.push(mul(&body, &self.rim.turned(s.steer * 2.))); let ends = [40, 42, 606, 605].map(|i| c.p(i)); all.extend(self.gauges.iter().map(|g| mul(&body, &g.turned(g.angle(c.rpm, c.speed(), ends))))); all
     }
     /// Adds the places of the panels: shut, turned on their hinges or lying somewhere
     fn hang(&self, body: &M4, loose: &[Place], all: &mut Vec<M4>) {
@@ -231,11 +252,15 @@ fn boxed(m: &Model, now: &[f32; 16], old: &[f32; 16]) -> [f32; 16] {
     let (mid, half) = (mulk(add(m.min, m.max, 1.), 0.5), mulk(sub(m.max, m.min), 0.5)); let at = |q: &[f32; 16]| [0, 1, 2].map(|k| q[12 + k] + (0..3).map(|i| q[4 * i + k] * mid[i] as f32).sum::<f32>()); let (a, b) = (at(now), at(old));
     let yaw = |q: &[f32; 16]| q[8].atan2(q[10]); let mut turn = yaw(now) - yaw(old); if turn.abs() > 0.5 { turn = 0.; } [a[0], a[1], a[2], b[0], b[1], b[2], half[0] as f32, half[1] as f32, half[2] as f32, now[8], now[9], now[10], now[4], now[5], now[6], turn]
 }
+/// `CarPainter::shows`. furnished: the car has an interior of its own, inside: the material belongs to it
+fn visible(within: bool, rich: bool, furnished: bool, inside: bool, glass: bool) -> bool { if within { !glass && (inside || !furnished) } else { rich || !inside } }
+/// How the body, its glass and the glass with rays are drawn: the shaders that take longest here, so `render::warm` has them translated ahead
+pub fn looks() -> [Look<'static>; 3] { let clear = |fs| Look { vs: spv!("car.vert"), fs, colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() }; [Look { vs: spv!("car.vert"), fs: spv!("car.frag"), colours: &PARTS, cull: false, ..Look::default() }, clear(spv!("car.frag.forward")), clear(if gpu().ray { spv!("car.frag.rays") } else { spv!("car.frag.forward") })] }
 impl CarPainter {
     pub fn new(soft: &crate::pack::Dds) -> Res<CarPainter> {
         let g = gpu(); let mut t: Vec<u32> = vec![]; for j in 0..NZ - 1 { for i in 0..NX - 1 { let a = (j * NX + i) as u32; let n = NX as u32; t.extend([a, a + 1, a + n, a + 1, a + n + 1, a + n]); } } let sheet = Buffer::new(t.len() as u64 * 4)?; g.write(&sheet, 0, bytes(&t)); g.wait();
-        let vs = spv!("car.vert"); let clear = Look { colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() };
-        Ok(CarPainter { near: vec![], cast: { let own = |vs| g.graphics(&Look { vs, fs: spv!("cast.frag.solid"), cull: false, ..Look::default() }); [own(spv!("cast.vert.body"))?, own(vs)?] }, eye: [0.; 3], blink: 0., calm: false, fallen: [0.; 2], solid: g.graphics(&Look { vs, fs: spv!("car.frag"), colours: &PARTS, cull: false, ..Look::default() })?, clear: [g.graphics(&Look { vs, fs: spv!("car.frag.forward"), ..clear })?, g.graphics(&Look { vs, fs: if g.ray { spv!("car.frag.rays") } else { spv!("car.frag.forward") }, ..clear })?], soft: Image::compressed(soft, true)?.ok_or("the shadow under a car is in an unknown format")?, blob: g.graphics(&Look { vs: spv!("blob.vert"), fs: spv!("blob.frag"), ..clear })?, sheet, moves: vec![], places: vec![], d: 1., table: vec![], all: vec![], others: vec![], list: vec![], boxes: vec![], cmds: Buffer::new((crate::city::CROWD * 64) as u64 * CMD)?, was: Default::default(), spare: Default::default(), within: false })
+        let [body, glass, rays] = looks(); let vs = spv!("car.vert"); let clear = Look { colours: &[HALF], cull: false, blend: true, write: false, ..Look::default() };
+        Ok(CarPainter { near: vec![], cast: { let own = |vs| g.graphics(&Look { vs, fs: spv!("cast.frag.solid"), cull: false, ..Look::default() }); [own(spv!("cast.vert.body"))?, own(vs)?] }, eye: [0.; 3], blink: 0., calm: false, fallen: [0.; 2], solid: g.graphics(&body)?, clear: [g.graphics(&glass)?, g.graphics(&rays)?], soft: Image::compressed(soft, true)?.ok_or("the shadow under a car is in an unknown format")?, blob: g.graphics(&Look { vs: spv!("blob.vert"), fs: spv!("blob.frag"), ..clear })?, sheet, moves: vec![], places: vec![], d: 1., table: vec![], all: vec![], others: vec![], list: vec![], boxes: vec![], cmds: Buffer::new((crate::city::CROWD * 64) as u64 * CMD)?, was: Default::default(), spare: Default::default(), within: false })
     }
     pub fn cut(&mut self) { self.moves.clear(); self.was.clear(); self.spare = Default::default(); }
     /// The other eye: where everything was in its last picture
@@ -244,7 +269,7 @@ impl CarPainter {
     pub fn fill(&mut self, f: &mut Frame, model: &Model, car: &Vehicle, pose: &Pose, cam: &Cam, cell: u32) {
         self.eye = cam.eye; self.places = model.poses(car, pose); let now: Vec<[f32; 16]> = self.places.iter().map(|m| { let mut m = *m; for k in 0..3 { m[12 + k] -= cam.eye[k]; } f16(&m) }).collect(); if self.moves.len() != now.len() { self.moves = now.clone(); }
         let last = if self.calm { hubbed(&now, &self.moves, &model.hubs) } else { self.moves.clone() }; self.near.clear(); if let (Some(a), Some(b)) = (now.first(), last.first()) { self.near.push(boxed(model, a, b)); } let both: Vec<[f32; 16]> = now.iter().zip(&last).flat_map(|(a, b)| [*a, *b]).collect(); self.all = both; self.moves = now; self.others.clear(); f.car_cell = cell; let d = len(sub(cam.eye, pose.pos)); self.d = NEAR / (d * d);
-        let k = &model.paints[model.paint]; f.c2 = f3(k.c2); f.c3 = f3(k.c3); f.paint = [k.power, k.bias, k.reflect, k.reflect_power].map(|x| x as f32); f.coat = [k.sheen as f32, k.sheen_power as f32, self.d as f32, f32::from_bits(model.scratches.as_ref().map_or(!0, |t| t.tex))]; self.table.clear(); dress(&mut self.table, 0, model, model.paint, self.d, [f.set[1][0], f.set[1][2] + self.blink], cell, [model.dust, model.snow.max(0.), model.drops.max(0.)]); self.table.resize(64, BARE); self.table[LITTER as usize] = BARE;
+        let k = &model.paints[model.paint]; f.c2 = f3(k.c2); f.c3 = f3(k.c3); f.paint = [k.power, k.bias, k.reflect, k.reflect_power].map(|x| x as f32); f.coat = [k.sheen as f32, k.sheen_power as f32, self.d as f32, f32::from_bits(model.scratches.as_ref().map_or(!0, |t| t.tex))]; self.table.clear(); dress(&mut self.table, 0, model, model.paint, self.d, [f.set[1][0], f.set[1][2] + self.blink], cell, [model.dust, model.snow.max(0.), model.drops.max(0.)]); if self.within { for q in &mut self.table { if q.inside != 0 { q.push = 0.; } } } /* nothing of the outer shape is there that it would have to lie behind */ self.table.resize(64, BARE); self.table[LITTER as usize] = BARE;
     }
     /// Every other car, after `fill`. rich: with the cabin, close by. tall: height of the picture in pixels
     pub fn others(&mut self, all: Vec<Stands>, cam: &Cam, rich: bool, tall: f64) -> Res<()> {
@@ -286,8 +311,11 @@ impl CarPainter {
     /// clear: only what can be seen through, else only the rest. piece: place of the car in the list, rich: glass shows what rays find, else no cabin: seen from outside the game draws only the outer shape, which has simple seats of its own
     pub fn draw(&self, model: &Model, f: u64, piece: u32, clear: bool, rich: bool) {
         let g = gpu(); g.bind(if clear { &self.clear[rich as usize] } else { &self.solid }); g.push(&Go { f, piece, pad: 0 }); g.index(model.data.buf, model.index);
-        for i in if clear { model.solid..model.draws.len() } else { 0..model.solid } { let d = &model.draws[i]; let k = d.material as usize; if !rich && !self.within && model.cabin[k] || clear && self.within && model.materials[k].prog == 1 { continue; } /* the game's glass is so dark that nobody could drive looking out through it */ let (at, count) = model.lods[i][0]; g.draw_indexed(count, at, i as u32); }
+        for i in if clear { model.solid..model.draws.len() } else { 0..model.solid } { let d = &model.draws[i]; let k = d.material as usize; if !self.shows(model, k, rich) { continue; } let (at, count) = model.lods[i][0]; g.draw_indexed(count, at, i as u32); }
     }
+    /// Is this material of the player's car drawn. From the driver's seat the game draws the entry of the interior alone: it has a bonnet, doors, pillars and mirrors of its own, and the outer shape has simple seats, a dashboard and a wheel in the same places
+    /// (driversf-forza, research/cockpit.md, "What DSF draws", seen there in the running game). A car from outside that brings no interior shows all it has. Left out: the glass, here it would be too dark to drive
+    fn shows(&self, model: &Model, k: usize, rich: bool) -> bool { visible(self.within, rich, model.cabin.contains(&true), model.cabin[k], model.materials[k].prog == 1) }
     /// The same picture under the cars of the traffic (place on the ground, axes, size), flat between their wheels
     pub fn spots(&self, all: &[(V3, [V3; 3], crate::traffic::Size)], cam: &Cam, f: u64) {
         let g = gpu(); g.bind(&self.blob); for (pos, [x, y, z], s) in all {
@@ -309,5 +337,24 @@ impl CarPainter {
         let two = |a: [f64; 2]| a.map(|x| x as f32);
         let g = gpu(); g.bind(&self.blob); g.push(&Blot { f, sheet: g.put(bytes(&out)).2, push: (self.d * 0.12) as f32, half: two([hx, hz]), sweep: two([dot(sun, l), dot(sun, q)]), soft: self.soft.tex, wide: ((half * 2. - 0.128) / 0.4965) as f32, from: from as f32, to: (from + long) as f32, sunny: sunny as u32, pad: 0 }); // 12 cm closer: the shadow mesh cuts through kerbs
         g.index(self.sheet.buf, 0); g.draw_indexed(((NX - 1) * (NZ - 1) * 6) as u32, 0, 0);
+    }
+}
+
+#[cfg(test)] mod tests { use super::*;
+    /// From the driver's seat only the interior is drawn, and it is whole: a steering wheel that turns, a bonnet, needles. The user, 2027-01-01: the outer shape was drawn with it and its simple dashboard and wheel covered the real ones. Needs the game
+    #[test] fn inside_is_the_interior_alone() {
+        for rich in [false, true] { assert!(visible(true, rich, true, true, false) && !visible(true, rich, true, false, false), "the outer shape covers the cabin"); assert!(!visible(true, rich, true, true, true) && visible(true, rich, false, false, false)); assert!(visible(false, rich, true, false, true) && visible(false, rich, true, true, false) == rich); }
+        let Ok(dir) = crate::data::need_game() else { return }; let g = crate::data::garage(&dir).unwrap();
+        for id in [62, 130, 161, 181, 211, 213, 228, 259, 290, 292] {
+            let c = g.load(id, 0).unwrap(); let (rim, seat) = (c.rim().unwrap(), c.seat().unwrap()); let furnished = c.materials.iter().any(|m| m.inside); let (mut wheel, mut ahead, mut needles) = (0, false, 0);
+            for m in c.materials.iter().filter(|m| visible(true, false, furnished, m.inside, m.kind == Kind::Glass)) { assert!(m.inside, "{id}: {} is outside", m.name); let n = m.groups[0].2 as usize; wheel += rim.own(&m.verts[..n * 9]).iter().filter(|w| **w).count(); ahead |= m.verts.chunks_exact(9).any(|v| v[2] as f64 > seat.at[2] + 1.); needles += m.bend.iter().filter(|b| b.part != NONE && b.part >= crate::cars::NEEDLE).count(); }
+            println!("{id}: {wheel} triangles of the wheel, {needles} points of needles, {:?}", c.gauges); assert!(wheel > 60 && ahead && needles > 0, "{id}");
+        }
+    }
+    /// The needles by the game's rule: 95 degrees for 5000 a minute, 137 for 80 mph, between the ends of the dial
+    #[test] fn needles_turn() {
+        let ends = [800., 6000., 0., 255.]; let g = |kind, sweep| crate::cars::Gauge { at: [0.3, 0.8, 0.5], axis: [0., 0., 1.], kind, sweep }; let near = |a: f64, deg: f64| assert!((a.to_degrees() - deg).abs() < 1e-3, "{} {deg}", a.to_degrees());
+        near(g(1, 95.).angle(5000., 0., ends), 95.); near(g(1, 95.).angle(0., 0., ends), 15.2); near(g(1, 95.).angle(9000., 0., ends), 114.); near(g(2, 137.).angle(0., -80. / 2.23704, ends), 137.); near(g(3, 90.).angle(5000., 50., ends), 0.);
+        let m = g(2, 90.).turned(std::f64::consts::FRAC_PI_2); let p = |v: V3| [0, 1, 2].map(|k| m[k] * v[0] + m[k + 4] * v[1] + m[k + 8] * v[2] + m[k + 12]); let (a, b) = (p([0.3, 0.8, 0.5]), p([0.4, 0.8, 0.5])); assert!(len(sub(a, [0.3, 0.8, 0.5])) < 1e-9 && len(sub(b, [0.3, 0.9, 0.5])) < 1e-9, "{a:?} {b:?}");
     }
 }

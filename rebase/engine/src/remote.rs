@@ -1,7 +1,7 @@
 //! ReDSF.exe --remote: no window, orders come line by line on the standard input, one line of answer each. Made for comparing with the real game (compare/).
-//!   place x y z heading | car id [body [paint]] | pose <axes x, y, z and the middle of the car: 12 numbers> | eye <from: 3> <where to: 3> <vertical degrees> | eye off | camera 0-2 | grain x y | style look=original ... | light all, nosun or even
+//!   place x y z heading | car id [body [paint]] | pose <axes x, y, z and the middle of the car: 12 numbers> | eye <from: 3> <where to: 3> <vertical degrees> | eye off | camera 0-4 | look RADIANS | grain x y | style look=original ... | light all, nosun or even
 //!   key 0x24 ... (what the keys do in the window: J, the film editor and so on) | film 0.5 (so many seconds of it) | open NAME (another film in the editor) | menu film | language polish
-//!   steps n [gas brake steer hand] | drive in.raw out.raw [engine speed at the start] (every 0.04 s: gas, brake, steer, hand -> what the bridge in the game writes) | fly in.raw out.raw [new] (Shift, every 1/120 s: ahead, side, turn, height 0-3 -> eye, where to, vertical degrees, lean, height; new: up from the car, otherwise it goes on) | shot 2560x1440 prefix [hud] | where | cars | quit
+//!   steps n [gas brake steer hand] | drive in.raw out.raw [engine speed at the start] (every 0.04 s: gas, brake, steer, hand -> what the bridge in the game writes) | fly in.raw out.raw [new] (Shift, every 1/120 s: ahead, side, turn, height 0-3 -> eye, where to, vertical degrees, lean, height; new: up from the car, otherwise it goes on) | shot 2560x1440 prefix [hud] | where | cars | others (the traffic within 200 m: number, model, place, direction, speed) | by NUMBER right ahead degrees (beside one of them) | into MODEL (Shift into the nearest of these) | towed (what hangs on what: number, model, place, direction, the car ahead or 0 for the player, the gap in metres) | live 3 (so many seconds of the city as in the window) | rows | row TEXT (Enter on a row of the menu) | quit
 use super::*;
 use std::io::BufRead;
 
@@ -21,7 +21,7 @@ impl Game {
     }
     /// All that a newer program needs to go on from here: car, body, paint, camera, place, miles, the axes and the middle of the car, its speed
     pub fn state(&self) -> String { let c = &self.car; [&[self.id as f64, self.body as f64, self.model.paint as f64, self.camera as f64, self.place as f64, self.hud.mph as u8 as f64][..], &c.x, &c.y, &c.z, &c.pos, &c.vel].concat().iter().map(|x| format!("{x:.6}")).collect::<Vec<_>>().join(",") }
-    pub fn go_on(&mut self, n: &[f64]) -> Res<()> { self.model.paint = (n[2] as usize).min(self.model.paints.len() - 1); self.camera = n[3] as usize % 4; self.hud.mph = n[5] > 0.; self.stand(&n[6..18])?; let c = &mut self.car; c.vel = [n[18], n[19], n[20]]; let v = c.speed(); if v > 1. { c.rolling(v, 1); } self.restart(); Ok(()) }
+    pub fn go_on(&mut self, n: &[f64]) -> Res<()> { self.model.paint = (n[2] as usize).min(self.model.paints.len() - 1); self.camera = n[3] as usize % 5; self.hud.mph = n[5] > 0.; self.stand(&n[6..18])?; let c = &mut self.car; c.vel = [n[18], n[19], n[20]]; let v = c.speed(); if v > 1. { c.rolling(v, 1); } self.restart(); Ok(()) }
     fn whereabouts(&mut self) -> String {
         let s = self.between(); let held = self.view.take(); let look = |v: (V3, V3, f64)| { let d = norm(sub(v.1, v.0)); row(&[v.0[0], v.0[1], v.0[2], d[0], d[1], d[2], v.2]) }; let own = look(self.watch(&s)); self.view = held; let c = &self.car;
         format!("car {} body {} paint {} pose {} speed {:.3} heading {:.4} eye {own} name {}", self.id, self.body, self.model.paint, row(&[c.x, c.y, c.z, c.pos].concat()), c.speed(), c.heading(), self.name())
@@ -34,12 +34,21 @@ impl Game {
             "car" => { self.choose(num(0) as u32, num(1) as usize)?; self.model.paint = (num(2) as usize).min(self.model.paints.len() - 1); }
             "pose" => self.stand(&n)?,
             "eye" => { self.view = if words == ["off"] { None } else { let [x, y, z, a, b, c, fov] = n[..] else { return Err("eye: 7 numbers".into()) }; Some(([x, y, z], add([x, y, z], [a, b, c], 1.), fov)) }; }
+            // Shift into the nearest car of this model, and what hangs on what: number, model, place, direction, who pulls it (0 the player), how far nose and hook are apart
+            "into" => { let p = self.car.pos; let id = self.traffic.cars.iter().filter(|c| self.kinds[c.model].0 == num(0) as u32 && !c.dead).min_by(|a, b| len(sub(a.pos, p)).total_cmp(&len(sub(b.pos, p)))).map(|c| c.id).ok_or("no such car here")?; self.rise()?; self.take_over(id)?; self.ashore(); }
+            // beside a car of the traffic without filling the streets anew: its number, metres to the right of it and ahead, turned by so many degrees
+            "by" => { let (p, a) = { let c = self.traffic.cars.iter().find(|c| c.id == num(0) as u64).ok_or("no such car here")?; (add(add(c.pos, roads::right(c.z), num(1)), c.z, num(2)), c.z[0].atan2(c.z[2]) / RAD) }; self.car.place(&*self.world, p, a + num(3)); self.restart(); }
+            "others" => return Ok(format!("others {}", self.traffic.cars.iter().filter(|c| len(sub(c.pos, self.car.pos)) < 200.).map(|c| format!("{} {} {}", c.id, self.kinds[c.model].0, row(&[c.pos, c.z, c.vel()].concat()))).collect::<Vec<_>>().join(" | "))),
+            "towed" => return Ok(format!("towed {}", self.traffic.cars.iter().filter_map(|c| { let t = c.tow?; let r = self.traffic.rigs.get(c.model)?; let hook = if t.lead == 0 { dsf::trailer::hitch(&self.car, &self.towing.rig)? } else { let l = self.traffic.cars.iter().find(|l| l.id == t.lead)?; dsf::trailer::spot(l, self.traffic.rigs.get(l.model)?.hook?) }; Some(format!("{} {} {} {} {:.3}", c.id, self.kinds[c.model].0, row(&[c.pos, c.z].concat()), t.lead, len(sub(hook, dsf::trailer::spot(c, r.nose))))) }).collect::<Vec<_>>().join(" | "))),
             "wind" => self.screen.wind = n.first().map(|x| *x as f32),
             "grain" => self.still_grain = [num(0), num(1)], // where the film grain starts
-            "camera" => self.camera = num(0) as usize % 3,
+            "camera" => { self.camera = num(0) as usize % 5; self.look.reset(); }
+            "look" => self.look.set(num(0)), // radians, left above 0; above 3 it is looking back
             "style" => { self.screen.look.read(rest); }
             "light" => { self.screen.part = match rest { "all" => render::Part::All, "nosun" => render::Part::NoSun, "even" => render::Part::Even, _ => return Err("light all, nosun or even".into()) }; }
             "steps" => { let input = Input { gas: num(1), brake: num(2), steer: num(3), hand: num(4) > 0., boost: num(5) > 0., ram: false }; for i in 0..num(0) as usize { self.step(input); if i % 4 == 3 { self.keep(4. * STEP); } } }
+            // seconds of the city as in the window, the car driven by whoever drives now; answers how far it went, and what is there
+            "live" => { let was = self.car.pos; let mut far = 0.; for _ in 0..(num(0) * 60.) as usize { self.dev_drive(); let input = self.driver(Input::default()); for _ in 0..(1. / 60. / STEP).round() as usize { self.step(input); } self.live(1. / 60.); far += self.car.speed().abs() / 60.; } return Ok(format!("live far {far:.1} off {:.1} damage {:.4} cars {} police {} people {} chase {} solid {} film {}", len(sub(self.car.pos, was)), self.damage.total, self.traffic.cars.len(), self.traffic.cars.iter().filter(|c| c.led).count(), self.walkers.as_ref().map_or(0, |w| w.all.len()), self.police.chase, self.dev.solid, self.studio.as_ref().map_or("none".into(), |s| format!("{} {}", s.name, s.play)))); }
             "people" => { let game = dsf::data::need_game()?; self.people(&game, &|_, _| ())?; } // the start leaves them out, a film may need them
             "open" => self.open_film(words.first().ok_or("open: which film")?)?,
             "key" => for w in &words { let k = u16::from_str_radix(w.trim_start_matches("0x"), 16).map_err(|_| "key: scan codes in hexadecimal")?; let a = self.key(k); self.act(a)?; }

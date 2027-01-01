@@ -101,7 +101,6 @@ pub(super) fn upgrades(g: &Game) -> Vec<Row> {
     LABELS.iter().enumerate().map(|(k,label)| {
         let n = q.tier(k);
         let prices = dsf::progress::UPGRADES[k];
-        if k == 4 { return info(label,"Not available yet"); }
         match prices.get(n) {
             Some(&price) => row(label,&format!("{n}/{}    {}",prices.len(),money(price)), offer(g,g.media.offers.len()+k)),
             None => info(label,"Yours"),

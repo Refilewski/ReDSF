@@ -97,6 +97,8 @@ impl Bank {
         while let Some(n) = list.pop() { if !seen.insert(n) { continue; } match self.nodes.get(&n).map(|n| &n.kind) { Some(Kind::Sound { media, .. }) => { want.insert(*media); } Some(Kind::List { items, .. }) => list.extend(items.iter().map(|i| i.0)), Some(Kind::Switch { cases, .. }) => list.extend(cases.iter().flat_map(|c| &c.1)), Some(Kind::Layers { kids, .. }) => list.extend(kids), _ => {} } }
         /* without a list all of it: the bank all cars share holds 36 recordings (horns, pops, turbo) that only the banks of the cars ask for */ let mut bad = 0; for (id, b) in std::mem::take(&mut self.raw) { if events.is_none() || want.contains(&id) { match crate::pack::guarded("a sound", || clip(&b, books)) { Ok(c) => { self.clips.insert(id, Arc::new(c)); } Err(_) => bad += 1 } } } bad
     }
+    /// A recording that the package keeps outside the bank. Before `ready`
+    pub fn add(&mut self, id: u32, b: Vec<u8>) { self.raw.insert(id, b); }
     /// The one sound an event plays
     pub fn plays(&self, event: u32) -> Option<u32> { self.events.get(&event)?.iter().find_map(|d| match d { Deed::Play(n) => match self.nodes.get(n)?.kind { Kind::Sound { media, .. } => Some(media), _ => None }, _ => None }) }
     pub fn has(&self, event: u32) -> bool { self.events.contains_key(&event) }

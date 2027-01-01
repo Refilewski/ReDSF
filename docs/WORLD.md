@@ -87,7 +87,7 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 
 ## Traffic and people (2026-12-27, not judged by the user yet)
 
-`roads.rs` (the game's road graph), `traffic.rs` (cars), `pilot.rs` (the program's own driver for films, `film.md`), `people.rs` (people), drawn by `CarPainter::others`. How many: menu, "Weather and traffic" (cars in parts of the game's own number, 90 within 250 m = `FULL`; people up to 60); kept in `sound.txt`.
+`roads.rs` (the game's road graph), `traffic.rs` (cars), `pilot.rs` (the program's own driver for films, `film.md`), `people.rs` (people), drawn by `CarPainter::others`. How many: menu, "Weather and traffic" (cars in parts of the game's own number, 90 within 250 m = `FULL`; people up to 60); kept in `config/sound.txt`.
 - **From the game:** roads, lanes, pavements, which roads meet; the 14 models of its set "Free Drive"; 73 people with faces, clothes, colours and skeletons.
 - **The game's own animations** (2026-12-28, `moves.rs`, not judged): three walks for men and three for women, the sprint when they run aside, the pause when they stand. The step follows the speed, so a foot on the ground slides 15 cm at most in a round of two steps (test `roads`). The jumps aside are used since later that day (below); turning round, frights at a horn and the feet on slopes (0x57F5B0) are readable, but not used yet. Drivers still sit as `sit` in `people.rs` puts them.
 - **Ours:** how the cars drive (the "intelligent driver" model, crossings are reserved, two green phases of 10 s), blows between cars. How the game's program decides to brake was not found: the parameters for Lua are empty.
@@ -120,11 +120,22 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 - Police: next chapter. The longest wait at a crossing in `check roads` is 47 s with 78 cars and 61 s with 169 (the lights take 26 s in turns, a queue needs two greens). A step of the traffic takes 0.26-0.62 ms with 78 cars and 0.5-1.25 ms with 169; a frame of Modern High at 2560x1440 7.7 ms with little traffic, 8.9 ms with all of it.
 - Tests: `check roads [map.png]`. Pictures: `--traffic 36 --people 36`, one person from near: `--portrait 0`, the player's driver: `--portrait driver` or `side`.
 
+## Trailers and towing (2027-01-01, not judged by the user yet)
+
+`trailer.rs` (rules and weight), `towing.rs` (the player's hook), `traffic.rs`.
+
+- **Who pulls what**: a tractor unit (kind 5 in `VSCT`, 286) has the trailer 123; a tow truck (kind 12, 287) in the traffic has a car behind it with a chance of 0.25 (0x77ADA0). How often both drive on a road comes from the game's set "Chapter 1", because its set "Free Drive" names neither: **our choice**. No set names a trailer, so it is always 123 (0x8D9660) and 289 never comes
+- **The hook** joins the marked place 45 of the one in front, on a tow truck 1.8 m further forward, with 46 of the towed one, on a car that is no trailer 1.9 m further forward (0x88E310); a car without the mark takes its front bumper. It bends up to 110° at a trailer and 75° at a car (0x87BC30)
+- **Hooking up**: back a tow truck into a car; nose and hook within 2 m, no faster than 20 m/s against each other, under 5 t, both pointing about the same way (0x8D93A0). Letting go: steer left and right ten times within 1.5 s (`vehiclemanagercore.lua`), or Shift away: then the pair drives on
+- **Under a trailer** (0x870EE0): the middle of the car lower than the trailer's, and most of it inside the trailer's outline; 100 points once it comes to the trailer's middle line (243921), once for each time under it
+- **Ours, not the game's**: what hangs behind is a stiff body that follows the hook, not a second car with its own springs; its rolling (0.012), braking (0.5) and the part of its weight that may push to the side (0.05, against folding up in bends) are guesses. All axles of a trailer stand on the road, whatever height its file gives them
+- **Measured in our tests**: tractor with trailer and tow truck with car both reach 90 mph on a flat plate. Nothing was compared with the running game; the sound of the hook (0xA7A94167) has not been listened to
+
 ## Police (written 2026-12-28, not judged by the user yet)
 
 `police.rs`: the rules, the way through the streets, the wheel. `patrol.rs`: what it does to the traffic, the player, the lamps and the sirens. Switch: "Police" on the page Weather and traffic.
 
-- At most two patrol cars in the traffic. A hit on one begins a chase when it is hard enough (2500 from the front, 5000 from the side, 20000 always: the game's numbers; in which unit the game counts is a guess, ours is N·s). Up to three cars; a new one comes after 5-10 s from at least 100 m away.
+- At most two patrol cars in the traffic. A hit on one begins a chase when it is hard enough (2500 from the front, 5000 from the side, 20000 always: the game's numbers; the whole impulse in N·s, see "The force of a hit" in `tasks/story.md`). Up to three cars; a new one comes after 5-10 s from at least 100 m away.
 - Ends: 100 m away from all for 10 s, counted only 10 s after the start, or slower than 10 m/s with one within 25 m for 3 s and then 10 s more (since 2026-12-31). Both are the game's. New cars only in the first 120 s, the wait of 5-10 s as many times faster as cars are missing; a free patrol car within 380 m joins first (straight distance, ours). A car further than 400 m for 3 s is lost (the game's), one stuck more than once over 120 m away too (ours). Caught costs nothing yet. Going into another car with Shift ends it too.
 - Ways (the shortest over the roads), steering, ramming and what a stuck car does are ours.
 - **Tested:** `check police` (in `test.py`): 42 of 48 chases reach the player, half of them within 13 s. The test wants 80 %. The sirens and the other new sounds really play and end (`sound::street::single_ones`), but nobody has listened to them. **Missing:** barricades, helicopter, voices, felony that grows, police that sees speeding.
@@ -226,7 +237,7 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
 
 ## Tokens, garages, money, the map (written 2026-12-28, not judged by the user yet)
 
-`progress.rs`: what the player has, in `progress.txt` beside the program. `goals.rs`: what happens near a token or a garage. `hud.rs`: signs and the map.
+`progress.rs`: what the player has, in `save/progress.txt` beside the program. `goals.rs`: what happens near a token or a garage. `hud.rs`: signs and the map.
 
 - **Film tokens** ("znaczki" in the user's list: the blue ones): the game's 130 at the game's places, taken within 3.5 m, 2000 each. On the round map only those within 250 m.
   **Signs and panel** (2026-12-29, from the files and the program, not measured in the running game; first by naymapl, pull request 4): the game's own two signs (`FORMATS.md`). Over the street at 0.7 of the model's size, 1.5 m above the place, up to 300 m away (0x845C50). On the map 15 m to each side.
@@ -246,7 +257,7 @@ Code: `props.rs` (hits, flight), `map.rs` (`falling`, `spots`, `parted`, `moved`
   | boost | after 1.5 s of it | 1 a metre |
   | reverse turn, 180, 360 | | 50, 50, 100 |
   | barrel roll, over another car | | 500, 100 |
-  A hard blow stops it for a second (from 7500 on in its scripts; that this is N·s is a guess). Ours: how a sliding rear wheel is told (slip over 0.2), and that a drift broken by a blow is still paid. Words and sounds are the game's. Missing: driving under a trailer.
+  A hard blow stops it for a second (from 7500 on in its scripts; the whole impulse in N·s). Ours: how a sliding rear wheel is told (slip over 0.2), and that a drift broken by a blow is still paid. Words and sounds are the game's. Driving under a trailer: see "Trailers and towing".
 - **The map** (2026-12-28, compared with the running game at one place, not judged; `Dial` and `Streets` in `hud.rs`, `streets` in `map.rs`): the streets are the game's own model of them (`FORMATS.md`, "Streets of the minimap"): white streets, black edges, grey alleys, brown tracks. Until then they came from the collisions, with small ways that the game does not show.
   Small: a camera 350 m over the car sees 110 degrees across 270 units of the 1280 screen, 3.7 m a unit. **Unfolding** (Tab, held): the picture grows by the scene `expand_map` in 15 frames, 0.25 s; the angle is 73 degrees at once, height and lean go evenly to 1700 m and 8.183 degrees; letting go is the same backwards with 110 degrees at once.
   Still different: the signs of activities, challenges and dares; which garage is shown at the rim. When it appears it fades in evenly over 20 frames, its key over 7.5 (scene `minimap_show`, `Hud::appear`, 2026-12-29; when the game plays the scene is not read: ours whenever the map was away). The flashes of the frame (`minimap_flash_*`) are not missing: the game's scripts set `iMinimap_flash` only in one mission and at the start of one chapter, never in free driving or an ordinary chase.
@@ -272,7 +283,7 @@ The game's own sounds, played by its own rules: `wwise.rs` reads the banks and p
 - **The parts of the city** sound as the game's own list says (`Quarter` in `sound.rs`); the general ambience still has guessed kinds.
 - Tests: `street_life` in `sound.rs`, `what_comes_closer_sounds_higher` in `wwise.rs`.
 - **Missing:** reverb, tunnels, sounds of missions, the horns of passing in films.
-- **Music:** 76 songs of free driving in the game's order, with the artist and the title from the recordings. Menu, "Sound and music"; keys M (on, off), comma and full stop (before, next). Two lines show the song for 5 s. Loudness of both is in `sound.txt` next to the program; does it play, which song and is the order random in `music.txt` (2026-12-28), so it goes on after the next start, with that song from its beginning. No cover pictures of the songs were found in the interface packages (`media/GUI_*.fchunk`, `billboards.sp`, `Fonts`, `NonCityGadgets`: 168 pictures looked at). The signs of the keys are drawn by us.
+- **Music:** 76 songs of free driving in the game's order, with the artist and the title from the recordings. Menu, "Sound and music"; keys M (on, off), comma and full stop (before, next). Two lines show the song for 5 s. Loudness of both is in `config/sound.txt` next to the program; does it play, which song and is the order random in `config/music.txt` (2026-12-28), so it goes on after the next start, with that song from its beginning. No cover pictures of the songs were found in the interface packages (`media/GUI_*.fchunk`, `billboards.sp`, `Fonts`, `NonCityGadgets`: 168 pictures looked at). The signs of the keys are drawn by us.
 - **The first screen** plays the song of the game's main menu (the user's wish, 2026-12-28), over and over, until driving begins or a song is chosen; it uses the loudness of the music, and the songs of driving wait for it. The game has two and takes the darker one from the second chapter on; ours is always that one, as in a recording of the author of pull request 3. It is unpacked whole (6 minutes, about 65 MB, a second on a thread of its own) and thrown away after it has faded out.
 - **From one car to another in the menu:** the shuffle of the game's garage (`HUD_CursorAdd_Shuffle_OneShot`) in place of the click. Found by comparing a recording of the garage with all 402 sounds of the bank `HUD` in three bands (0.93 of 1, the next one 0.88); which code starts it was not looked up.
 - `DriverSF.exe` (everything in one) has only the sounds of cars; the music alone is 1.2 GB.
@@ -286,7 +297,7 @@ The game's own sounds, played by its own rules: `wwise.rs` reads the banks and p
 
 ## Beyond the original (2026-12-30)
 
-Things that the game of 2011 does not do and that somebody has made well (`beyond.rs`; rule 13 of `../AGENTS.md`). Menu: Mods, "Beyond the original". **All are off until the player turns them on**; kept in `beyond.txt` beside the program, a name in every line. Pictures, plays, films and comparisons do not read that file; a play turns one on with `beyond NAME`. The first five are naymapl's, the sixth a player's wish in Discord, and the seventh preserves the wider People slider.
+Things that the game of 2011 does not do and that somebody has made well (`beyond.rs`; rule 13 of `../AGENTS.md`). Menu: Mods, "Beyond the original". **All are off until the player turns them on**; kept in `config/beyond.txt` beside the program, a name in every line. Pictures, plays, films and comparisons do not read that file; a play turns one on with `beyond NAME`. The first five are naymapl's, the sixth a player's wish in Discord, and the seventh preserves the wider People slider.
 
 | Name | What it does | What the original does |
 |---|---|---|

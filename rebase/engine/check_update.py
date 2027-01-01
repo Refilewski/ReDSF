@@ -34,10 +34,10 @@ def release(version="9.9.9", key=KEY, data=PACKAGE, digest=None):
     site["/latest"] = json.dumps({"tag_name": f"v{version}", "assets": [{"name": name, "browser_download_url": f"{AT}/{name}", "size": len(PACKAGE), "digest": digest or "sha256:" + hashlib.sha256(PACKAGE).hexdigest()}]}).encode()
 
 
-def folder(d): d.mkdir(); shutil.copy(EXE, d / "ReDSF.exe"); (d / "README.txt").write_text("old"); (d / "graphics.txt").write_text("mine"); return d
+def folder(d): (d / "config").mkdir(parents=True); shutil.copy(EXE, d / "ReDSF.exe"); (d / "README.txt").write_text("old"); (d / "config/graphics.txt").write_text("mine"); return d
 def env(**more): return {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_ASIDE": "1", "DSF_UPDATE": AT + "/latest"} | more
 def run(d, *a): p = subprocess.run([d / "ReDSF.exe", "--update", *a], env=env(), cwd=d, capture_output=True, text=True, encoding="utf8", timeout=120); return p.returncode, p.stdout + p.stderr
-def state(d): return [(d / f).read_text() if (d / f).is_file() else "-" for f in ("README.txt", "more.txt", "graphics.txt", "previous-version/README.txt", "previous-version/version.txt")]
+def state(d): return [(d / f).read_text() if (d / f).is_file() else "-" for f in ("README.txt", "more.txt", "config/graphics.txt", "previous-version/README.txt", "previous-version/version.txt")]
 
 
 user = ctypes.windll.user32; ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM); user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t)
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-update-", ignore_cleanup_errors=Tru
     site.clear(); r = run(d); check("no answer: an error, nothing changed", r[0] and state(d)[0] == "old", r)
     release(); asked.clear(); r = run(d); s = state(d); check("updates itself, settings stay", r[0] == 0 and s == ["new", "new", "mine", "old", NOW] and not (d / "update").exists(), (r, s))
     check("sends nothing but the question", all(h.get("User-Agent") == "ReDSF" and not {"Cookie", "Authorization", "Referer"} & set(h) for _, h in asked) and len(asked) == 2, asked)
-    r = run(d, "back"); s = state(d); check("goes back", r[0] == 0 and s[0] == "old" and s[2:] == ["mine", "new", NOW], (r, s)); r = run(d, "back"); check("and forward again", r[0] == 0 and state(d)[0] == "new", r)
+    r = run(d, "back"); s = state(d); check("goes back, and a version without the folders finds the settings", r[0] == 0 and s[0] == "old" and s[2:] == ["mine", "new", NOW] and (d / "graphics.txt").is_file() and (d / "graphics.txt").read_text() == "mine", (r, s)); r = run(d, "back"); check("and forward again", r[0] == 0 and state(d)[0] == "new", r)
     (tmp / "Cargo.toml").write_text(""); r = run(folder(tmp / "b")); check("built from the source: only says so", r[0] == 0 and "another way" in r[1] and state(tmp / "b")[0] == "old", r); (tmp / "Cargo.toml").unlink()
 
     if (GAME / "Install/san_francisco.dngc").is_file():
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-update-", ignore_cleanup_errors=Tru
             h = wait(lambda: next((w for w in windows(d) if "fps" in w[2]), None), 60); check("the window draws", h); check("it has found the new version", wait(lambda: "9.9.9" in logs(), 20)); time.sleep(1)
             # "No" is chosen first; one up is "Yes"
             for k in (0x26, 0x0D): user.PostMessageW(h[0], 0x100, k, 1 | user.MapVirtualKeyW(k, 0) << 16 | (k == 0x26) << 24); time.sleep(.1); user.PostMessageW(h[0], 0x101, k, 1 | user.MapVirtualKeyW(k, 0) << 16 | (k == 0x26) << 24 | 3 << 30); time.sleep(.3)
-            new = wait(lambda: next((w for w in windows(d) if w[1] != p.pid and "fps" in w[2]), None), 60); check("a yes updates it, and the new one starts by itself", new and state(d)[0] == "new", (state(d), logs()[-1500:])); check("the old one has ended well", wait(lambda: p.poll() is not None, 15) and p.poll() == 0, p.poll())
+            new = wait(lambda: next((w for w in windows(d) if w[1] != p.pid and "fps" in w[2]), None), 60); check("settings beside the program moved into config", (d / "config/game-folder.txt").is_file() and not (d / "game-folder.txt").exists()); check("a yes updates it, and the new one starts by itself", new and state(d)[0] == "new", (state(d), logs()[-1500:])); check("the old one has ended well", wait(lambda: p.poll() is not None, 15) and p.poll() == 0, p.poll())
         finally:
             for w in windows(d): user.PostMessageW(w[0], 0x10, 0, 0)
             if not wait(lambda: not windows(d), 15):

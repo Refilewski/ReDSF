@@ -22,24 +22,26 @@ impl Visit {
 }
 
 impl Game {
-    fn garage_target(&self) -> Option<Visit> {
+    pub(super) fn garage_target(&self) -> Option<Visit> {
         let point = match &self.above {
             Some(a) if a.shift.still() => a.shift.spot,
             Some(_) => return None,
             None => self.car.pos,
         };
         Visit::choose(&self.media.depots, &self.goals.got, point, self.above.is_some(),
-            self.goals.departure.is_some() || self.studio.is_some() || self.fly.is_some() || self.photo.is_some())
+            self.goals.departure.is_some() || self.previews() || self.studio.is_some() || self.fly.is_some() || self.photo.is_some())
     }
 
-    pub fn garage_prompt(&mut self) {
-        let target = self.garage_target();
+    pub fn garage_prompt(&mut self, dt: f64) {
+        let target = self.garage_target().filter(|_| !self.asked() && !self.dare_ends());
         if self.goals.air.prompted(target.filter(|v| !v.from_shift).map(|v| v.index)) { self.play(sound::NOTE[3]); }
+        let (key, dare) = (self.controls.name(Action::Hint), self.invited()); // none beside a garage
+        let (dare, aloft) = if self.above.is_some() { (None, dare.map(|d| d.0)) } else { (dare, None) };
         let prompt = target.map(|v| {
             let d = &self.media.depots[v.index];
             (d, v.from_shift, !v.buying, self.goals.got.money)
         });
-        self.hud.garage_prompt(prompt, &self.controls.name(Action::Hint));
+        self.hud.garage_prompt(prompt, dare.is_some(), &key); self.dare_prompt(dare, &key); let card = self.preview_card(aloft, dt); self.hud.preview(card, self.waits());
     }
 
     pub fn focus_garage(&mut self) -> bool {

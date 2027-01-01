@@ -70,5 +70,5 @@ if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     made = {"header": header(), "numbers": numbers(), "footer": footer(),
             "done": card("d", "Done from the real game", "DONE.md", GOLD, ["the city, its light and all 19 moods", "150 cars, their driving, boost and ram", "damage, things that break on the street", "cameras of the car and of Shift", "traffic, people and police, partly ours", "instruments and small map, 76 songs", "130 film tokens, 10 garages, money for driving"]),
-            "todo": card("t", "Still to do from the real game", "TODO.md", TEAL, ["65 missions and tutorials, the cutscenes", "36 challenges, 50 activities, 80 dares", "how the original's drivers think", "main menu, pause menu, the large map", "barricades and helicopter of the police", "upgrades in the garages", "split screen and online"])}
+            "todo": card("t", "Still to do from the real game", "TODO.md", TEAL, ["65 missions and tutorials, the cutscenes", "36 challenges and 50 activities", "how the original's drivers think", "main menu, pause menu, the large map", "barricades and helicopter of the police", "upgrades in the garages", "split screen and online"])}
     for n, s in made.items(): (OUT / f"{n}.svg").write_text(s, "utf-8", newline="\n"); print(f"docs/readme/{n}.svg {len(s) // 1024} KB")

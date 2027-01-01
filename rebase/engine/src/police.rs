@@ -1,5 +1,5 @@
 //! Police: when a chase begins and ends, where new cars come from and how they drive after the player. What it does to the city: patrol.rs.
-//! The rules and their numbers are the game's (gamelogic/felony, WORLD.md, "Police"). That its "force" is a push in N s is a guess. How the cars find their way and steer is ours: its program does that where scripts do not show it.
+//! The rules and their numbers are the game's (gamelogic/felony, WORLD.md, "Police"). Its "force" is the whole impulse of the contact in N s, like for the dares (`missions::Blow`). How the cars find their way and steer is ours: its program does that where scripts do not show it.
 use crate::{collision::Land, math::*, roads::Roads, smoke::Random, vehicle::{Input, Vehicle, STEP}};
 use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
 

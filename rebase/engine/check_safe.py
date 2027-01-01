@@ -38,8 +38,9 @@ def close(h, p): h and user.PostMessageW(h, 0x10, 0, 0); return ended(p)
 
 mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True) as tmp:
-    tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "sound.txt").write_text("0 0 0 0 0 0 0"); (tmp / "language.txt").write_text("English")
-    own = tmp / "graphics.txt"; own.write_text("look=modern2\n"); kept = tmp / "safe-options.txt"
+    [(Path(tmp) / d).mkdir() for d in ("config", "save")]
+    tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "config/sound.txt").write_text("0 0 0 0 0 0 0"); (tmp / "config/language.txt").write_text("English")
+    own = tmp / "config/graphics.txt"; own.write_text("look=modern2\n"); kept = tmp / "config/safe-options.txt"
     env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_GAME_DIR": str(GAME), "DSF_TELEMETRY": "", "DSF_DISCORD": ""}
     start = lambda **more: subprocess.Popen([exe], env={**env, **more}, cwd=tmp, stderr=subprocess.DEVNULL)
     log = lambda: max((tmp / "logs").glob("*_window_*.log"), key=lambda f: f.stat().st_mtime).read_text(encoding="utf-8", errors="replace")
@@ -52,14 +53,14 @@ with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True)
         p = start(); q = question(20); check("the next start asks", q); q and user.PostMessageW(q, 0x111, 7, 0); h = drawn()  # No
         check("No: everything as before, only the log says more", h and "Safe options" not in title(h) and not kept.exists() and "safe options: false, detailed log: true" in log(), h and title(h)); close(h, p)
         p = start(); h = drawn(); check("after a good end nothing is asked", h and "unstable the last time" not in log()); close(h, p)
-        good, evil = tmp / "mods/good", tmp / "mods/evil"; [d.mkdir(parents=True) for d in (good, evil)]; (good / "mod.txt").write_text("name = Good"); (good / "handling.txt").write_text("62 power *1.1"); (evil / "mod.txt").write_text("name = Evil"); (evil / "handling.txt").write_text("62 power *9"); (evil / "readme.txt").write_bytes(b"MZ\x90\0"); (tmp / "mods.txt").write_text("good\nevil")
+        good, evil = tmp / "mods/good", tmp / "mods/evil"; [d.mkdir(parents=True) for d in (good, evil)]; (good / "mod.txt").write_text("name = Good"); (good / "handling.txt").write_text("62 power *1.1"); (evil / "mod.txt").write_text("name = Evil"); (evil / "handling.txt").write_text("62 power *9"); (evil / "readme.txt").write_bytes(b"MZ\x90\0"); (tmp / "config/mods.txt").write_text("good\nevil")
         crash(); t = log(); check("a mod with a program in it is refused, the other one is on", "mod good: 1 change" in t and "mod evil refused: A mod may hold no programs: readme.txt" in t and "mod evil: " not in t, t[-600:])
-        p = start(); q = question(20, "mods were on"); q and user.PostMessageW(q, 0x111, 6, 0); h = drawn(); t = log(); check("after a crash with mods: Yes starts without them, their list is kept", q and h and "without mods this once" in t and "mod good" not in t and "Safe options" not in title(h) and (tmp / "mods.txt").read_text() == "good\nevil", t[-600:]); close(h, p)
-        p = start(); h = drawn(); check("the start after that has them again", h and "mod good: 1 change" in log()); close(h, p); (tmp / "mods.txt").write_text("")
+        p = start(); q = question(20, "mods were on"); q and user.PostMessageW(q, 0x111, 6, 0); h = drawn(); t = log(); check("after a crash with mods: Yes starts without them, their list is kept", q and h and "without mods this once" in t and "mod good" not in t and "Safe options" not in title(h) and (tmp / "config/mods.txt").read_text() == "good\nevil", t[-600:]); close(h, p)
+        p = start(); h = drawn(); check("the start after that has them again", h and "mod good: 1 change" in log()); close(h, p); (tmp / "config/mods.txt").write_text("")
         crash(); before = own.read_text(); p = start(); q = question(20); q and user.PostMessageW(q, 0x111, 6, 0); h = drawn(); t = log()  # Yes
         check("Yes: safe options are on, and the title says so", q and h and "Safe options" in title(h) and kept.exists() and "safe options: true" in t, h and title(h)); check("the user's own settings are not touched", own.read_text() == before, own.read_text()[:80]); print("      " + " | ".join(l.strip() for l in t.splitlines() if "ray" in l.lower())[:400]); close(h, p)
         p = start(); h = drawn(); check("they stay on without a question", h and "Safe options" in title(h) and "unstable the last time" not in log())
-        press(h, ENTER); time.sleep(.5); menu(h, "About"); press(h, DOWN, DOWN, ENTER); again = until(lambda: next((w for w in windows(exe, "dsf") if w != h and "fps" in title(w)), None), 40)
+        press(h, ENTER, ENTER); time.sleep(.5); menu(h, "About"); press(h, DOWN, DOWN, ENTER); again = until(lambda: next((w for w in windows(exe, "dsf") if w != h and "fps" in title(w)), None), 40)
         check("switched off under About: starts again with the user's own settings", again and "Safe options" not in title(again) and not kept.exists(), (again and title(again), log()[-300:])); again and user.PostMessageW(again, 0x10, 0, 0); until(lambda: not windows(exe, "dsf"), 15)
         (tmp / "car-colours-150.png").unlink(); p = start(DSF_BREAK="card", DSF_SAFE="0"); box = until(lambda: p.poll() is not None or next((h for h in windows(exe, "#32770") if "graphics driver stopped" in words(h)), None), 60); said = words(box) if box and box is not True else ""
         if said: user.PostMessageW(box, 0x10, 0, 0)
@@ -70,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-safe-", ignore_cleanup_errors=True)
         class Author(http.server.BaseHTTPRequestHandler):
             def do_POST(self): got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"])))); self.send_response(204); self.end_headers()
             def log_message(self, *a): pass
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Author); threading.Thread(target=server.serve_forever, daemon=True).start(); there = {"DSF_TELEMETRY": f"http://127.0.0.1:{server.server_port}/"}; place = tmp / "last-place.txt"; (tmp / "telemetry.txt").write_text("nothing"); yes = lambda q, n=6: q and user.PostMessageW(q, 0x111, n, 0)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Author); threading.Thread(target=server.serve_forever, daemon=True).start(); there = {"DSF_TELEMETRY": f"http://127.0.0.1:{server.server_port}/"}; place = tmp / "save/last-place.txt"; (tmp / "config/telemetry.txt").write_text("nothing"); yes = lambda q, n=6: q and user.PostMessageW(q, 0x111, n, 0)
         spot = "62,0,0,0,0,0,1,0,0,0,1,0,0,0,1,-432.7,41.3,2009.1,0,0,0"; crash(); place.write_text(spot); p = start(**there); r = question(20); yes(r, 7); q = question(20, "be sent to its author"); yes(q); w = question(20, "where the game stopped"); yes(w); h = drawn()
         until(lambda: got, 15); t = log(); check("after a crash: the one log is sent after a yes, without folders", q and len(got) == 1 and got[0]["kind"] == "crash" and "PANIC" in got[0]["log"] and str(tmp) not in got[0]["log"], [g.get("kind") for g in got]); check("and the drive goes on from the same place", r and w and h and "goes on from the last place" in t and not any("CRASH" in l or "PANIC" in l for l in t.splitlines()), t[-500:])
         check("while driving the place is kept", until(lambda: place.is_file() and place.read_text().startswith("62."), 15)); close(h, p); check("a good end forgets it", not place.exists())

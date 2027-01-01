@@ -24,6 +24,9 @@ impl Sign {
 }
 /// One sign as it is drawn now: its three axes with the scale in them, where its middle stands, its colour
 #[derive(Clone, Copy, PartialEq, Debug)] pub struct Shown { pub gadget: i32, pub axes: [V3; 3], pub at: V3, pub colour: [f64; 4] }
+/// The axes of a sign that turns to the camera: its x to the right in the picture, its z to the camera (0x448DB0)
+pub fn facing(look: V3, scale: V3) -> [V3; 3] { turned(look[0].atan2(look[2]) + std::f64::consts::PI, scale) }
+fn turned(a: f64, k: V3) -> [V3; 3] { let (s, c) = a.sin_cos(); [[c * k[0], 0., -s * k[0]], [0., k[1], 0.], [s * k[2], 0., c * k[2]]] }
 /// Pictures of the digits, of the line between them, in NonCityGadgets (0xF30410)
 pub const DIGITS: [i32; 10] = [96, 92, 95, 94, 90, 88, 86, 93, 87, 91]; pub const SLASH: i32 = 89;
 
@@ -49,7 +52,7 @@ impl Signs {
     }
     /// What stands in the city, the farthest first. look: where the camera looks
     pub fn world(&self, eye: V3, look: V3) -> Vec<Shown> {
-        /* its x to the right in the picture, its z to the camera */ let towards = look[0].atan2(look[2]) + std::f64::consts::PI; let axes = |a: f64, k: V3| { let (s, c) = a.sin_cos(); [[c * k[0], 0., -s * k[0]], [0., k[1], 0.], [s * k[2], 0., c * k[2]]] }; // 0x448DB0
+        let towards = look[0].atan2(look[2]) + std::f64::consts::PI; let axes = turned;
         let mut out = vec![];
         for o in self.all.iter().filter(|o| o.sign.visible) { let s = &o.sign; match s.kind {
             Kind::World => { let mut c = s.colour; c[3] = s.clear(eye); if let Some((k, c)) = Self::moved(o, c) { out.push(Shown { gadget: s.gadget, axes: axes(if s.facing { towards } else { s.heading }, k), at: add(s.at, s.offset, 1.), colour: c }); } }

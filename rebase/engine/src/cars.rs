@@ -81,7 +81,17 @@ pub struct Panel { pub role: u16, pub over: Option<usize>, pub flags: u32, pub h
 impl Panel { pub fn loose(&self) -> bool { self.flags & 2 != 0 } pub fn swings(&self) -> bool { self.flags & 0x3F0000 != 0 && self.flags & 1 != 0 } }
 /// bodies: how many versions of the body there are, like an open and a closed roof. scratches: the sheet of dents and scratches all cars share
 /// shade: triangles (points only) of the simpler body that throws the shadow in the game
-pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub grime: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* where the driver and the one beside him sit, the hub of the steering wheel, and the two seats behind (markers 10, 11, 47, 57, 58) */ pub seats: [Option<V3>; 5] }
+pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Option<(Uid, Dds)>, pub grime: Option<(Uid, Dds)>, pub materials: Vec<Material>, pub textures: Vec<(Uid, Dds)>, pub paints: Vec<Paint>, pub bodies: usize, pub drive: Drive, /* the needles of its instruments; a point of needle i moves with the part NEEDLE + i */ pub gauges: Vec<Gauge>, /* where the driver and the one beside him sit, the hub of the steering wheel, and the two seats behind (markers 10, 11, 47, 57, 58) */ pub seats: [Option<V3>; 5], /* worked out ahead for `Model::load`, and the steering wheel, looked for once */ pub ready: std::sync::Mutex<Option<crate::carmodel::Ready>>, pub wheel: std::sync::OnceLock<Option<Rim>> }
+
+/// A needle of the dashboard, out of the game's table in UPVH (0x8902C0): the pin it turns on, the way the dial looks (into the dashboard), 1 revolutions or 2 speed, how many degrees for 5000 a minute or 80 mph
+#[derive(Clone, Copy, Debug)] pub struct Gauge { pub at: V3, pub axis: V3, pub kind: u32, pub sweep: f64 }
+pub const NEEDLE: u16 = 0xFF00;
+impl Gauge {
+    /// How far it has turned, in radians (0x891670, 0x8A2610): at rest 0 a minute or 0 mph. idle, top: p40, p42; least, most: p606, p605. speed in m/s. The other needles of the game stand still
+    pub fn angle(&self, rpm: f64, speed: f64, [idle, top, least, most]: [f64; 4]) -> f64 { self.sweep.to_radians() * match self.kind { 1 => rpm.min(top).max(idle) * 0.0002, 2 => (speed.abs() * 2.23704).min(most).max(least) * 0.0125, _ => 0. } }
+    /// Where the needle is when it has turned by a, against the car
+    pub fn turned(&self, a: f64) -> M4 { let (s, c) = a.sin_cos(); let x = self.axis; let t = |v: V3| add(add(mulk(v, c), cross(x, v), s), x, dot(x, v) * (1. - c)); matrix(t([1., 0., 0.]), t([0., 1., 0.]), t([0., 0., 1.]), sub(self.at, t(self.at))) }
+}
 
 /// The rim of a steering wheel in the car: its middle, the way it looks (to the driver), its radius and how thick it is (half)
 #[derive(Clone, Copy, Debug)] pub struct Rim { pub mid: V3, pub axis: V3, pub r: f64, pub thick: f64 }
@@ -90,8 +100,8 @@ impl Rim { pub fn usual(hub: V3) -> Rim { let (s, c) = 24f64.to_radians().sin_co
     pub fn turned(&self, w: f64) -> M4 { let a = clamp(w, -1., 1.) * TURN; let axis = mulk(self.axis, -1.); let (s, c) = a.sin_cos(); let t = |v: V3| add(add(mulk(v, c), cross(axis, v), s), axis, dot(axis, v) * (1. - c)); matrix(t([1., 0., 0.]), t([0., 1., 0.]), t([0., 0., 1.]), sub(self.mid, t(self.mid))) }
     /// Which triangles are the wheel. verts: 9 numbers a point. What hangs together goes together: all of it must lie in the flat round space of the wheel
     pub fn own(&self, verts: &[f32]) -> Vec<bool> {
-        let key = |v: &[f32]| [v[0], v[1], v[2]].map(|x| (x * 1e4).round() as i32); let mut at: HashMap<[i32; 3], usize> = HashMap::new(); let mut up: Vec<usize> = vec![]; let mut good: Vec<bool> = vec![]; fn top(up: &mut [usize], mut i: usize) -> usize { while up[i] != i { up[i] = up[up[i]]; i = up[i]; } i }
-        let ids: Vec<usize> = verts.chunks_exact(9).map(|v| *at.entry(key(v)).or_insert_with(|| { let d = sub([v[0], v[1], v[2]].map(|x| x as f64), self.mid); let a = dot(d, self.axis); up.push(up.len()); let o = len(sub(d, mulk(self.axis, a))); good.push((-0.09..0.05).contains(&a) && o < self.r + self.thick + 0.012 || (-0.3..0.05).contains(&a) && o < 0.09); /* the column behind it hangs on it */ up.len() - 1 })).collect();
+        let key = |v: &[f32]| [v[0], v[1], v[2]].map(|x| (x * 1e4).round() as i32); let mut at: crate::carmodel::Table<[i32; 3]> = Default::default(); let mut up: Vec<usize> = vec![]; let mut good: Vec<bool> = vec![]; fn top(up: &mut [usize], mut i: usize) -> usize { while up[i] != i { up[i] = up[up[i]]; i = up[i]; } i }
+        let ids: Vec<usize> = verts.chunks_exact(9).map(|v| *at.entry(key(v)).or_insert_with(|| { let d = sub([v[0], v[1], v[2]].map(|x| x as f64), self.mid); let a = dot(d, self.axis); up.push(up.len()); let o = len(sub(d, mulk(self.axis, a))); good.push((-0.09..0.05).contains(&a) && o < self.r + self.thick + 0.012 || (-0.3..0.05).contains(&a) && o < 0.09); /* the column behind it hangs on it */ up.len() as u32 - 1 }) as usize).collect();
         for t in ids.chunks_exact(3) { for k in 1..3 { let (a, b) = (top(&mut up, t[0]), top(&mut up, t[k])); up[a] = b; } } for i in 0..up.len() { if !good[i] { let t = top(&mut up, i); good[t] = false; } } ids.chunks_exact(3).map(|t| good[top(&mut up, t[0])]).collect()
     } }
 /// How far the wheel turns with the hands on it, in radians
@@ -127,7 +137,8 @@ impl Car {
     /// The hub of the steering wheel. In car 243 the game's file has it 3 m over the roof: then the usual height over the seat
     fn hub(&self) -> Option<V3> { let h = self.seats[2]?; Some(match self.seats[0] { Some(s) if (h[1] - s[1]).abs() > 1. => [h[0], s[1] + 0.47, h[2]], _ => h }) }
     /// Looks for the ring of points around the hub: the tilt, place and radius with points all the way round
-    pub fn rim(&self) -> Option<Rim> {
+    pub fn rim(&self) -> Option<Rim> { *self.wheel.get_or_init(|| self.ring()) }
+    fn ring(&self) -> Option<Rim> {
         let hub = self.hub()?; let mut p: Vec<V3> = vec![]; for m in &self.materials { for v in m.verts.chunks_exact(9) { let d = sub([v[0] as f64, v[1] as f64, v[2] as f64], hub); if len(d) < 0.27 { p.push(d); } } }
         let mut best = (0., Rim::usual(hub)); for tilt in 4..=20 { let (s, c) = (tilt as f64 * 3.).to_radians().sin_cos(); let (axis, up) = ([0., s, -c], [0., c, s]); let q: Vec<_> = p.iter().map(|d| (dot(*d, axis), d[0].hypot(dot(*d, up)), dot(*d, up).atan2(d[0]))).collect();
             for o in -8..=8 { let o = o as f64 * 0.01; let near: Vec<_> = q.iter().filter(|a| (a.0 - o).abs() < 0.016).collect(); for r in 0..=24 { let r = 0.14 + r as f64 * 0.004; let mut has = [0u32; 24]; for a in near.iter().filter(|a| (a.1 - r).abs() < 0.013) { has[((a.2 / std::f64::consts::TAU + 0.5) * 24.) as usize % 24] += 1; } let full = has.iter().filter(|n| **n > 0).count() as f64; let much = full + has.iter().map(|n| (*n).min(12)).sum::<u32>() as f64 * 0.01 - (tilt as f64 * 3. - 24.).abs() * 0.01; if much > best.0 { best = (much, Rim { mid: add(hub, axis, o), axis, r, thick: 0.014 }); } } } }
@@ -222,12 +233,12 @@ fn turned(q: [f64; 4]) -> [[f32; 3]; 3] {
 }
 
 pub const ALL: usize = usize::MAX;
-pub struct Garage { pack: Pack, root: Vec<Entry>, slots: HashMap<u32, usize>, looks: HashMap<Uid, Look>, shared: HashMap<Uid, Entry>, fleet: std::sync::OnceLock<Vec<(u32, Vec<f64>)>>, pub list: Vec<Info> } // slots: car + 1000 * kind -> entry
+pub struct Garage { pack: Pack, root: Vec<Entry>, slots: HashMap<u32, usize>, looks: HashMap<Uid, Look>, shared: HashMap<Uid, Entry>, fleet: std::sync::OnceLock<Vec<(u32, Vec<f64>)>>, /* the kind of each car (VSCT, byte 2), for trailer.rs */ kinds: HashMap<u32, u8>, pub list: Vec<Info> } // slots: car + 1000 * kind -> entry
 impl Garage {
     pub fn open(path: &Path) -> Res<Garage> {
         let s = Pack::open(path)?; let root = root(&s)?; let common = *root.iter().find(|e| e.is("SSIC")).ok_or("no common car data")?; let nonr = common.down(&s, &["NONR"])?;
         let d = nonr.down(&s, &["SSLP"])?; let d = d.read(&s)?; let records: Vec<(u32, usize, u16)> = (0..u16_(&d, 2) as usize).map(|i| { let o = 0x1C + i * 6; (u16_(&d, o) as u32, u16_(&d, o + 2) as usize, u16_(&d, o + 4)) }).collect();
-        let d = nonr.down(&s, &["VSCT"])?; let d = d.read(&s)?; let short: HashMap<u32, (String, u8)> = (0..u16_(&d, 6) as usize).map(|i| { let o = 8 + i * 28; (u16_(&d, o) as u32, (text(&d[o + 6..o + 22]), match d[o + 27] { k @ 0..=3 => k, 8 => 4, _ => 0 })) }).collect();
+        let d = nonr.down(&s, &["VSCT"])?; let d = d.read(&s)?; let short: HashMap<u32, (String, u8)> = (0..u16_(&d, 6) as usize).map(|i| { let o = 8 + i * 28; (u16_(&d, o) as u32, (text(&d[o + 6..o + 22]), match d[o + 27] { k @ 0..=3 => k, 8 => 4, _ => 0 })) }).collect(); let kinds = (0..u16_(&d, 6) as usize).map(|i| 8 + i * 28).map(|o| (u16_(&d, o) as u32, d[o + 2])).collect();
         // names longer than 16 letters are cut there; the list of source files has them whole
         let full = match root.iter().find(|e| e.is("BINF")) { Some(e) => e.read(&s)?.iter().map(|&c| c as char).collect::<String>(), None => String::new() }; let full: Vec<&str> = full.split("\\Vehicles\\Vehicles\\").skip(1).filter_map(|p| p.split_once("\\Model\\")).map(|p| p.0).filter(|p| !p.contains('\\')).collect();
         let mut list = vec![];
@@ -238,7 +249,7 @@ impl Garage {
         let (mut looks, mut shared) = (HashMap::new(), HashMap::new()); let c = s.part(&common)?;
         common.walk(&c, "MACO", &mut |m| { let (u, l) = look(&c, m)?; looks.insert(u, l); Ok(()) })?; common.walk(&c, "TEXC", &mut |t| { shared.insert(u64_(&t.down(&c, &["UIDC"])?.read(&c)?, 0), t); Ok(()) })?;
         for (id, f) in crate::mods::on().iter().flat_map(|m| &m.cars) { match crate::carfile::title(f) { Some(model) if !list.iter().any(|i| i.id == *id) => list.push(Info { id: *id, model, class: String::new(), duty: 0 }), _ => crate::log::note(&format!("not a car that can be read: {}", f.display())) } }
-        Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, fleet: Default::default(), list })
+        Ok(Garage { pack: s, root, slots: records.iter().map(|r| (r.0, r.1)).collect(), looks, shared, fleet: Default::default(), kinds, list })
     }
 
     /// The sounds of a car: its table of events, its bank and, for 19 cars, the grains of the engine
@@ -289,7 +300,8 @@ impl Garage {
         let burst = |role: u16| { let want = match role { 8 => 63, 38 => 64, 31 => 65, 54 => 66, 32 => 67, 55 => 68, _ => 0 }; (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == want).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]) }) };
         // the ends of the exhaust: role 77, it blows along the marker's own -z (0x88E310, 0x881DD0); there is room for four
         let pipes: Vec<(V3, V3)> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 77).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).take(4).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [-2. * (x * z + w * y), -2. * (y * z - w * x), 2. * (x * x + y * y) - 1.]) }).collect();
-        for (n, size) in [ (byte(0x2C), 0x30), (byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
+        let dials = table(byte(0x2C), 0x30); let gauges: Vec<Gauge> = (0..byte(0x2C)).map(|i| dials + i * 0x30).filter(|o| o + 0x30 <= h.len()).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); Gauge { at: [f(0), f(1), f(2)], axis: norm([2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]), kind: u32_(&h, o + 32), sweep: u32_(&h, o + 36) as f64 } }).collect();
+        for (n, size) in [(byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
         // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
         let first = table(word(0x32), 0x40); let lights = first; let mut wired: HashMap<u8, (u16, f32)> = HashMap::new(); let lamps: HashMap<u8, u8> = (0..word(0x32)).map(|i| first + i * 0x40).filter(|o| o + 0x40 <= h.len()).map(|o| (h[o + 0x28] + 1, lamp(h[o + 0x2F], h[o + 0x2C], h[o + 0x2E]))).collect();
         let (n_links, links) = (word(0x36), table(word(0x36), 0x10)); table(word(0x50), 0x20); let first = table(wheels, 0x20);
@@ -314,6 +326,10 @@ impl Garage {
                 let mut put = |s: V3| all.push([0, 1, 2].map(|k| mid[k] + x[k] * half[0] * s[0] + y[k] * half[1] * s[1] + z[k] * half[2] * s[2])); for a in [-1., 1.] { for b in [-1., 1.] { for c in [-1., 1.] { put([a, b, c]); } } if i < 2 { for c in [-0.5, 0., 0.5] { put([a, -1., c]); } } } }
             all };
         let shell = { let c = u32_(&h, 0x60 + 0x20) as i32; let q = boxes + c.max(0) as usize; if c >= 0 && q + 0x70 <= h.len() && u32_(&h, q + 12) > 0 { let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, q + 0x10 + o + k) as f64); let (mid, half) = (v(0x30), v(0x50)); Some(([0, 1, 2].map(|k| mid[k] - half[k]), [0, 1, 2].map(|k| mid[k] + half[k]))) } else { None } };
+        // all shapes of record 0 and the two places of a tow hitch (trailer.rs)
+        let tow = { let c = u32_(&h, 0x60 + 0x20) as i32; let q = boxes + c.max(0) as usize; let n = if c >= 0 && q + 0x70 <= h.len() { h[q + 12] as usize } else { 0 }; let mut at = q + 0x10; let mut blocks = vec![];
+            for _ in 0..n { if at + 0x60 > h.len() { break; } let v = |o: usize| [0, 4, 8].map(|k| f32_(&h, at + o + k) as f64); if h[at + 0x44] == 0 { blocks.push(crate::trailer::Block { axes: [v(0), v(0x10), v(0x20)], mid: v(0x30), half: v(0x50), bits: u16_(&h, at + 0x46) }); } at += u32_(&h, at + 0x40).max(0x60) as usize; }
+            let [hook, nose] = [45u16, 46].map(|role| (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == role).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64))); crate::trailer::Tow { kind: self.kinds.get(&car).copied().unwrap_or(0), hook, nose, blocks } };
         // the front structure (role 37) and all that hangs under it belong to the front, a list of roles to the rear: the program marks them while it reads a car, the files do not (0x88E310, 0x88C770)
         let mut front = 0;
         for i in 0..records {
@@ -369,7 +385,7 @@ impl Garage {
                 for q in subs.iter().map(|&i| &m.subs[i]) {
                     if !seen.insert((q.vb, q.ib, q.first, q.count, q.base)) { continue; } // parts that list the same shape
                     let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shape without vertices")?, m.ibs.get(&q.ib).ok_or("a shape without indices")?); let ib = &ib[q.first..q.first + q.count];
-                    if kind == 1 && (GLASS.contains(&q.material) || vb.stride == 20) { continue; } // the outer glass covers the cabin; needles are tiny
+                    if kind == 1 && GLASS.contains(&q.material) { continue; } let needles = kind == 1 && vb.stride == 20; // the outer glass covers the cabin; needles have no normals, the third number of their uv says which gauge
                     if wheel { if let Some(p) = vb.has(9).filter(|p| p.0 > 3) { let mut any = false; if ib.iter().map(|&i| i as usize + q.base).filter(|&i| i < vb.count).all(|i| { any = true; vb.get(p, i)[3] == 2. }) && any { continue; } } } // blurred spokes, seen only at speed
                     let (pos, nrm, uv) = (vb.has(0).ok_or("a shape without positions")?, vb.has(5), vb.has(8)); let n = pile(&mut piles, q.material, kind == 1, wheel); piles[n].m.inside &= kind == 1; let still = [None]; let places: Vec<Option<usize>> = places.iter().map(|&i| Some(i)).collect();
                     for place in if wheel { &places[..] } else { &still[..] } {
@@ -383,7 +399,7 @@ impl Garage {
                                 let (p, ao) = points[k]; let n = match nrm { Some(e) => { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let (a, b) = (q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI); turn([a.sin() * b.sin(), a.cos(), a.sin() * b.cos()]) } None => flat() };
                                 let u = uv.map_or([0.; 4], |e| vb.get(e, i)); out.extend([p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], ao]);
                                 if place.is_none() {
-                                    let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE);
+                                    let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = if needles { gauges.iter().position(|g| g.kind == u[2] as u32).map_or(NONE, |i| NEEDLE + i as u16) } else { of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE) }; let u = if needles { [u[0], u[1], 0., 0.] } else { u };
                                     let turn = nrm.map_or([0.; 4], |e| { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let d = |x: f32| if (x - 127.5).abs() < 1. { 0. } else { (x - 127.5) / 127.5 * PI }; [q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI, if e.0 > 3 { d(q[2]) } else { 0. }, if e.0 > 3 { d(q[3]) } else { 0. }] });
                                     bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part, lamp: lamps.get(&(w[2] as u8)).copied().unwrap_or(0), bulb: wired.get(&(w[2] as u8)).copied().unwrap_or((NONE, 0.)) });
                                 }
@@ -402,14 +418,14 @@ impl Garage {
         }
         let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => (u, t), None => texture(&self.pack, self.shared[&u])? }); }
         let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
-        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell, hull, pipes };
+        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell, hull, pipes, tow };
         let scratches = match self.shared.get(&SCRATCHES) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let grime = match self.shared.get(&GRIME) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let mut shade = vec![]; if let Some((e, s)) = &parts[0] { let m = shape(s, *e)?; for q in m.shade.iter().map(|&i| &m.subs[i]) { // set 8 of the first part, no wheels: of all the shapes in the file only this one gives the game's shadow (measured on car 62, 0.04 % of the points differ)
             let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shadow without vertices")?, m.ibs.get(&q.ib).ok_or("a shadow without indices")?); let pos = vb.has(0).ok_or("a shadow without positions")?;
             for t in ib[q.first..q.first + q.count].chunks_exact(3) { let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().all(|&i| i < vb.count) { for i in t { shade.extend(vb.get(pos, i)[..3].iter().map(|x| x / 4096.)); } } }
         } }
-        Ok(Car { seats, shade, panels, scratches, grime, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+        Ok(Car { ready: Default::default(), wheel: Default::default(), gauges, seats, shade, panels, scratches, grime, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
     }
 }
 #[cfg(test)] mod duty {

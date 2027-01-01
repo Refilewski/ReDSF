@@ -22,11 +22,11 @@ Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, smal
 | [~] **Shift** | zones without Shift, which cars can be taken, abilities, signs, sea squares, deck at one place | `tasks/shift.md` |
 | [~] **Traffic, people, police** | people pushed by the bumper, new people too fast, lanes at crossings, police by the game's rules, barricades, helicopter | `tasks/traffic.md` |
 | [~] **Interface** | money, tokens, challenges, pause and main menu of the game, full map, signs | `tasks/interface.md` |
-| [~] **Cameras** | cinema camera, hands on the wheel, the rest of the game's views | `tasks/cameras.md` |
+| [~] **Cameras** | hands on the wheel, the glass from inside, the rest of the game's views | `tasks/cameras.md` |
 | [ ] **Money, garages, tokens** | what garages pay, upgrades, willpower for an escape | `tasks/money.md` |
 | [~] **Sound** | reverb and tunnels, boot, what is left of sirens, idling of 19 cars | `tasks/sound.md` |
 | [ ] **Picture** | smoke edge, leaves, MLAA; Modern: night glow, drops, trees, Shift by day | `tasks/picture.md` |
-| [~] **Missions and the story** | 17 of 80 dares run; missing: 65 missions, 36 challenges, 50 activities, 63 dares; cutscenes in the game | `tasks/story.md` |
+| [~] **Missions and the story** | all 80 dares run and stand in the city; missing: 65 missions, 36 challenges, 50 activities; cutscenes in the game | `tasks/story.md` |
 | [ ] **Split screen and online** | only after missions and traffic | `tasks/online.md` |
 | [~] **Tools for finding out** | our functions against the original's on made-up inputs, one frame of the original read draw by draw, recorder of scripts, several originals at once, a local model | `tasks/tools.md` |
 
@@ -36,7 +36,7 @@ Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, smal
 |---|---|---|
 | [~] **Films and cutscenes** | the "chase" for TikTok, film engine, sounds, moods and effects of the scenes, faster recording | `tasks/films.md` |
 | [~] **Cars of other games, mods** | newer Forza, a bigger Mod SDK, garage, textures from Blender | `tasks/cars.md` |
-| [ ] **Small things in the menu** | very wide screens, own music, distance of cameras, badges | `tasks/menu.md` |
+| [~] **Menu** | dev menu (works; **its list of missing systems** says what to build next), very wide screens, own music, distance of cameras, badges | `tasks/menu.md` |
 | [~] **The project** | building without GitHub, updater on Linux, Arch package, Discord, telemetry, testers | `tasks/project.md` |
 | [ ] **To try by hand** | written, not tried for long | `tasks/to-try.md` |
 | [ ] **LARecomp** | what it has and we have not | `tasks/larecomp.md` |

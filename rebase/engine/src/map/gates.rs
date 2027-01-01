@@ -3,8 +3,9 @@ use super::*;
 /// Three for each triangle: place in metres, colour, place on the picture. The same order as in hotspot.vert
 pub type Corner = [f32; 9];
 pub struct Shapes { pub picture: crate::png::Image, pub shapes: HashMap<i32, Vec<Corner>> }
-/// Gates from narrow to wide and the last one of each width (targetstyles.lua), the column, the digits with their line, and the two on the map
-pub const ALL: [i32; 32] = [56, 57, 58, 59, 60, 259, 247, 261, 250, 61, 62, 63, 64, 65, 260, 249, 262, 248, 79, 96, 92, 95, 94, 90, 88, 86, 93, 87, 91, 89, 73, 111];
+/// Gates from narrow to wide and the last one of each width (targetstyles.lua), the column, the digits with their line, the two on the map and the prop target (daregoals.lua:877), the column of light at a place to go to, near and far, with its picture on the map (style "Hotspot")
+/// At the end: the exclamation mark and the sign on the map of the cars a task asks for (minimapsupport.lua:244, Driver.exe 0x75F9C0), the arrow beside a trailer to drive under (goals.lua)
+pub const ALL: [i32; 39] = [56, 57, 58, 59, 60, 259, 247, 261, 250, 61, 62, 63, 64, 65, 260, 249, 262, 248, 79, 96, 92, 95, 94, 90, 88, 86, 93, 87, 91, 89, 73, 111, 75, 8, 173, 15, 174, 4, 78];
 pub fn read(game: &Path) -> Res<Shapes> {
     let file = std::fs::read(game.join("media/NonCityGadgets.fchunk")).map_err(|e| e.to_string())?; const HEAD: &[u8] = b"UID Lookup>>>>"; let at = file.windows(HEAD.len()).position(|w| w == HEAD).ok_or("no list of the signs")? + 40;
     guarded("The signs of the missions", || {

@@ -102,6 +102,8 @@ All of it is ours; the original has nothing like it.
 | What | How it is known | Document |
 |---|---|---|
 | Behind the car, bonnet, bumper, the driver's eyes: place, angle of view, sway, lean, blows | measured | `compare.md`, "The cameras as tests" |
+| From the driver's seat only the game's interior, with its dashboard, its own wheel and needles for speed and revolutions (2027-01-01; before, the outer shape covered it) | files, others saw it in the running game | `tasks/cameras.md` |
+| Thrill Cam, the upgrade of the garage: places beside the road, lens, cuts, another choice in the air (2027-01-01) | read in the program, seen in a drive without a window; **not compared with the running game** | `tasks/cameras.md` |
 | Looking aside and back with the stick and the mouse | measured (stick and mouse, 2026-12-30) | `CONTROLS.md` |
 | Camera of the boost and of the ram | measured | `WORLD.md` |
 | Camera of Shift: heights, distance, angle of view, turning, leaning, swinging | measured | `compare.md` |
@@ -146,6 +148,8 @@ All of it is ours; the original has nothing like it.
 | "Menu: Original" from the start: film of Ubisoft and Reflections, legal screen, loading screen, main menu, map of the pause menu, signs of 50 activities, 80 dares and the challenges on the maps and in Shift, sounds of the map, 2027-01-01 | files; places of rows, signs and streets laid over photos of the running game; `check_intro.py` in the real window. Not compared by ear, not tried with a pad | `tasks/interface.md` |
 | Modern menu in the style of the game (name, climbing titles with two yellow lines, capitals, a bar that runs to the chosen row, keys drawn as keys), its loading screen, and the screen of the installation at the very first start, 2027-01-01 | pictures in 4:3, 16:9, 21:9 and four languages; `check_first_start.py`; not compared 1:1: the PC has no such page | `tasks/interface.md` |
 | Installation with questions in two steps, loading that moves evenly with a true bar, the start, film and song of the original in the Modern menu too, panes of glass, sharper films and menu pictures with the game's own as a fallback, 2027-01-01 | `check_first_start.py`, `check_intro.py`, `check_window.py`; tests in `install.rs`, `ahead.rs`, `sharp.rs`, `menu.rs`; the sharper pictures are not 1:1, by choice | `tasks/interface.md` |
+| Dev menu of the makers, right Alt, in Modern and Original; "Beyond the original", off by default, 2027-01-01 | files: pages out of the player's script; Original laid beside the user's picture; `check_dev_menu.py`, tests in `menu/dev.rs`; entries pressed in the engine: the calm driver went 239 m without damage, traffic and people to 0, damage 0 against 0.05, 3 and 25 chasers, a cutscene played; not tried by the user or with a real pad | `tasks/menu.md` |
+| No white window at the start (the user, 2027-01-01: "mam teraz biały ekran", "zrób jakiś statczyczny obraz drivera i napis na cały ekran starting"): the car of the pause menu and STARTING stand in it about 0.05 s after it appears, until the card draws. It was white for 0.2 to 0.6 s while the files of the garage were read | ours, `scenes/starting.rs`; the car is read from the player's files. Measured by reading the window on the screen; Windows only, elsewhere as before | `tasks/menu.md` |
 | Logs and crashes: what is written down can be chosen, one log goes to the author after a yes, after a crash the drive goes on from the same place (2027-01-01) | `check_safe.py`, `check_telemetry.py`, unit tests of `after.rs`; the question right after a mistake not tried | `after.rs`, `telemetry.md` |
 | Speed, badges, state of the car, boost bar, HINT: the game's own scenes with their animations | files | `FORMATS.md`, "Interface" |
 | HINT shines at the beginning of a chase and every 180 s, with its sound and the game's hint | read in the scripts and the page, a test of ours and pictures; not measured in the running game | `WORLD.md`, "Hints" |
@@ -182,7 +186,16 @@ All of it is ours; the original has nothing like it.
 
 | What | How it is known | Document |
 |---|---|---|
-| 17 of the 80 dares, run by the game's own scripts: 402 driven to the end with our physics, won and lost. Begun by masterpasta2009 (pull request 13) | tests without a window; **not compared with the running game** | `tasks/story.md` |
+| All 80 dares, run by the game's own scripts: 402 and 105 won and lost with our physics, 306 won on landing, 401 won passing traffic on a test strip. Begun by masterpasta2009 (pull request 13) | tests without a window; **not compared with the running game** | `tasks/story.md` |
+| Tractor units pull a trailer, tow trucks tow a car, in the traffic and for the player; driving under a trailer pays (2027-01-01) | rules read in the program, tests in `trailer.rs`, `towing.rs`, `stunts.rs`; how the two cars pull at each other is **ours** | `WORLD.md`, "Trailers and towing" |
+| "Play game" in both menus: free play, a new game, New Game+ (the last one is ours); the old progress is kept in a file | `check_play.py` in the real window | `tasks/menu.md` |
+| Settings in `config/`, progress in `save/`; files of older versions move in at the start (ours) | tests in `data.rs`, `check_update.py` and all checks in the window | `engine.md` |
+| Shorter loading: 8.8 -> 4.5 s with empty caches, 3.0 -> 2.1 s usually, pictures of the cars 13 -> 5 s (ours) | old and new in turns on an RX 9070, pictures compared | `engine.md` |
+| The game's panel of a dare (task, bar, clock), the question after a loss with its key, the screen of a won dare, OBJECTIVE, their sounds; won dares marked in the menu, 2027-01-01 | files and program; compared by eye with pictures of dare 402 in the running game; `hud::dare`, `missions::tests`, `dare_lost.play`, `dare_won.play`. The speed of the running text is not measured | `tasks/story.md` |
+| The panel before a dare, also from Shift; what a dare needs; the disc on the road; marked cars and arrows beside trailers; the reward 2 s after a win; blows on a towed car, 2027-01-01 | the game's files and program, tests, pictures; **not compared with the running game** | `tasks/story.md` |
+| The force of a hit, for dares, the police and money: the whole impulse, 1.73 times what ours said before, 2027-01-01 | one wall **measured** (original 9,953 to 12,680 N·s, ours 10,776), `blow_force.play`; for hits with cars read in the program, not measured | `tasks/story.md` |
+| Switches for the start: `--skip-intros`, `--go`, `--car`, `--at`, `--dare`, `--window`, `--fullscreen`, `--mute`, `--help`, 2027-01-01 | ours; `flags.rs`, `check_intro.py`; `--at` and `--fullscreen` not tried in a real window | `engine.md` |
+| Dares stand in the city and begin there with Focus; the yellow column at a place to go to (only with `--beacon` so far) | the game's models and scripts, tests, pictures by day and night; **not compared with the running game** | `tasks/story.md` |
 | The yellow gate of a checkpoint: gate, column, number, sign on the map, sound | the game's models and scripts, `Driver.exe`; **not compared with the running game** | `tasks/story.md` |
 
 ## Read, but not in the engine

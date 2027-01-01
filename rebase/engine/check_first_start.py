@@ -58,10 +58,10 @@ with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True
     env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_") or k in ("DSF_GPU", "DSF_TIMES")} | {"DSF_ASIDE": "1", "ProgramFiles(x86)": str(tmp)}; p = subprocess.Popen([exe], env=env, cwd=tmp)  # no shops here, so it has to ask
     try:
         point(p.pid, tmp / "wrong"); h = dialog(p.pid, "is not there"); check("a wrong folder: says which file is missing", h); h and answer(h, 6)
-        point(p.pid, GAME); h = wait(lambda: next((h for h in windows(p.pid, "dsf") if "fps" in text(h)), None), 30); check("the right folder: starts and draws", h); note = tmp / "game-folder.txt"; check("remembers the folder", note.is_file() and Path(note.read_text("utf8")) == GAME, note.is_file())
+        point(p.pid, GAME); h = wait(lambda: next((h for h in windows(p.pid, "dsf") if "fps" in text(h)), None), 30); check("the right folder: starts and draws", h); note = tmp / "config/game-folder.txt"; check("remembers the folder", note.is_file() and Path(note.read_text("utf8")) == GAME, note.is_file())
         if h: user.PostMessageW(h, 0x10, 0, 0); p.wait(10)
         p = subprocess.Popen([exe], env=env, cwd=tmp); check("the second start does not ask", wait(lambda: any("fps" in text(h) for h in windows(p.pid, "dsf")), 30))
-        p.kill(); p.wait(); shown = lambda: next((h for h in windows(p.pid, "dsf") if "fps" in text(h)), None); mine = tmp / "graphics.txt"; asked = tmp / "driver-asked.txt"
+        p.kill(); p.wait(); shown = lambda: next((h for h in windows(p.pid, "dsf") if "fps" in text(h)), None); mine = tmp / "config/graphics.txt"; asked = tmp / "config/driver-asked.txt"
         def logged(): return max((tmp / "logs").glob("*_window_*.log")).read_text("utf8", "replace")
         # an old driver: asked once, No starts the game. Then the settings for this computer, and Done keeps them
         for f in (mine, asked): f.unlink(missing_ok=True)
@@ -77,13 +77,13 @@ with tempfile.TemporaryDirectory(prefix="dsf-first-", ignore_cleanup_errors=True
             [(user.PostMessageW(h, m, 0x0D, l), time.sleep(.1)) for m, l in ((0x100, 0x1C0001), (0x101, 0xC01C0001))]; check("Done keeps the settings", wait(lambda: "a key: Settled" in logged() and mine.is_file(), 5), logged()[-600:]); print("       ", next((l for l in logged().splitlines() if "loaded; " in l), "")[:40].strip(), "|", *[l.strip() for l in logged().splitlines() if "instead" in l or "graphics card: " in l or " fps" in l])
         p.kill(); p.wait(); p = subprocess.Popen([exe], env=first, cwd=tmp); check("the second start asks nothing", wait(shown, 30) and not windows(p.pid, "#32770")); time.sleep(1); check("and has no first settings", "First settings" not in logged() and "Settled" not in logged()); check("but the usual loading screen", "the loading screen:" in logged() and "the screen of the installation" not in logged(), logged()[-400:])
         # the questions on the screen of the installation: it waits for them, makes the films, keeps the answers
-        p.kill(); p.wait(); [f.unlink(missing_ok=True) for f in (mine, tmp / "menu.txt", tmp / "sharper.txt", tmp / "window.txt")]; old = {f.name for f in (tmp / "logs").glob("*")}
+        p.kill(); p.wait(); [f.unlink(missing_ok=True) for f in (mine, tmp / "config/menu.txt", tmp / "config/sharper.txt", tmp / "config/window.txt")]; old = {f.name for f in (tmp / "logs").glob("*")}
         p = subprocess.Popen([exe], env=env | {"DSF_SETUP": "1"}, cwd=tmp); window = lambda: next(iter(windows(p.pid, "dsf")), None); h = wait(window, 20); wait(lambda: {f.name for f in (tmp / "logs").glob("*_window_*")} - old, 20); time.sleep(15); check("it waits for the answers", h and not shown() and p.poll() is None)
         def key(c, v): [(user.PostMessageW(h, m, v, l), time.sleep(.08)) for m, l in ((0x100, c << 16 | 1 | (c > 0xFF) << 24), (0x101, c << 16 | 0xC0000001))]; time.sleep(.15)
         def arrow(c, v): [(user.PostMessageW(h, m, v, c << 16 | 0x1000001 | (0xC0000000 if m == 0x101 else 0)), time.sleep(.08)) for m in (0x100, 0x101)]; time.sleep(.15)
         if h:
             films = lambda: sorted(f.name for f in (tmp / "films-hd").glob("*")); started = time.time(); arrow(down, 0x28); arrow(left, 0x25); key(0x1C, 0x0D); arrow(down, 0x28); arrow(right, 0x27); key(0x1C, 0x0D)  # Menu: Modern; Continue; Window: a window; Install
-            check("Install starts the game", wait(shown, 60), logged()[-600:]); print(f"        {time.time() - started:.1f} s after the first answer; films: {films()}"); t = logged(); check("the answers are kept", (tmp / "menu.txt").read_text() == "modern" and (tmp / "sharper.txt").read_text() == "yes" and mine.is_file() and (tmp / "window.txt").is_file(), t[-600:])
+            check("Install starts the game", wait(shown, 60), logged()[-600:]); print(f"        {time.time() - started:.1f} s after the first answer; films: {films()}"); t = logged(); check("the answers are kept", (tmp / "config/menu.txt").read_text() == "modern" and (tmp / "config/sharper.txt").read_text() == "yes" and mine.is_file() and (tmp / "config/window.txt").is_file(), t[-600:])
             check("they stood on the screen of the installation", "the screen of the installation:" in t, t[-400:]); check("no page with settings after them", "First settings" not in t); check("the films were made, whole", films() == ["menus_bg.mp4", "ubisoft.mp4"] or not shutil.which("ffmpeg"), (films(), t[-600:]))
     finally:
         if p.poll() is None: p.kill(); p.wait()

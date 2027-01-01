@@ -28,9 +28,10 @@ def drawn(p, pattern):
 
 mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=True) as tmp:
+    [(Path(tmp) / d).mkdir() for d in ("config", "save")]
     exe = Path(tmp) / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); shutil.copy(HERE / "third_party/SDL3/SDL3.dll", tmp); (Path(tmp) / "car-colours-150.png").write_bytes(b"")  # no small pictures here: they take half a minute
     out = subprocess.run([exe, "--pads", "0.3"], capture_output=True, text=True, timeout=20).stdout; check("SDL3 starts", "SDL3: ready" in out, out); print("      " + out.strip().replace("\n", "; "))
-    env = {**os.environ, "DSF_ASIDE": "1", "DSF_PHOTOS": str(Path(tmp) / "photos"), "DSF_GAME_DIR": str(GAME), "DSF_DISCORD": f"123,dsf-test-{os.getpid()}-"}; told = []; threading.Thread(target=discord, args=(f"dsf-test-{os.getpid()}-", told), daemon=True).start(); p = subprocess.Popen([exe], env=env, cwd=tmp); saved = Path(tmp) / "graphics.txt"
+    env = {**os.environ, "DSF_ASIDE": "1", "DSF_PHOTOS": str(Path(tmp) / "photos"), "DSF_GAME_DIR": str(GAME), "DSF_DISCORD": f"123,dsf-test-{os.getpid()}-"}; told = []; threading.Thread(target=discord, args=(f"dsf-test-{os.getpid()}-", told), daemon=True).start(); p = subprocess.Popen([exe], env=env, cwd=tmp); saved = Path(tmp) / "config/graphics.txt"
     try:
         h = drawn(p, "fps")
         check("the window opens and draws", h and "fps" in title(h), h and title(h))
@@ -40,10 +41,10 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
 
         look = lambda: next((m.group(1) for _ in range(20) if (m := re.match(r"look=(\w+)", saved.read_text())) or time.sleep(0.05)), "")  # empty for a moment while the program writes it
         done = lambda: re.findall(r"the menu or a key: (.+)", log(p))
-        window_file = Path(tmp) / "window.txt"
+        window_file = Path(tmp) / "config/window.txt"
         stands = lambda: read(window_file).split()
         n = len(done())
-        press(h, ENTER)
+        press(h, ENTER, ENTER)
         closed = until(lambda: "Close" in done()[n:], 5)
         check("Drive on the first screen", closed and p.poll() is None and "fps" in title(h), title(h))
         menu(h, "Graphics"); press(h, RIGHT); check("menu, graphics, next style: Original", look() == "original", saved.read_text()[:40])
@@ -135,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         menu(h, "Cars"); until(lambda: any("Choosing a car" in json.dumps(m[1]) for m in told), 15); press(h, ESC, ESC)  # Discord takes a change only every 5 s
         lines = [m[1]["args"]["activity"] for m in told if m[0] == 1]; check("the status for Discord", told and told[0] == (0, {"v": 1, "client_id": "123"}) and len(lines) > 1 and lines[0]["details"] == "Looking at the city" and lines[-1]["details"] != lines[0]["details"] and "Choosing a car" in [l["details"] for l in lines] and "film tokens" in lines[0]["assets"]["large_text"] and len(lines[0]["buttons"]) == 2, told)
         # the page of the music is longer than the screen: a slider goes where it is clicked, the mouse chooses a row without a click, the wheel scrolls and the row under the mouse is the one that is clicked
-        n = len(done()); extra = Path(tmp) / "beyond.txt"; none = not extra.exists(); menu(h, "Mods"); press(h, ENTER, ENTER, DOWN, DOWN, ENTER); until(lambda: extra.exists() and "sunny" in read(extra), 5); on = read(extra).split(); press(h, ENTER, UP, UP, ENTER, ESC, ESC, ESC)
+        n = len(done()); extra = Path(tmp) / "config/beyond.txt"; none = not extra.exists(); menu(h, "Mods"); press(h, ENTER, ENTER, DOWN, DOWN, ENTER); until(lambda: extra.exists() and "sunny" in read(extra), 5); on = read(extra).split(); press(h, ENTER, UP, UP, ENTER, ESC, ESC, ESC)
         until(lambda: done()[-1:] == ["Close"], 5); check("beyond the original: all off at first, on and off again, kept", none and on == ["free-mouse", "sunny-start"] and read(extra) == "" and done()[n:] == ["Go(Mods)", "Go(Beyond)", "Beyond(0)", "Beyond(2)", "Beyond(2)", "Beyond(0)", "Close"], (none, on, done()[n:]))
         menu(h, "Sound and music"); click(h, 358, 172); point(h, 200, 200); point(h, 200, 172); press(h, RIGHT)
         user.PostMessageW(h, 0x20A, (-240 & 0xFFFF) << 16, 0)  # The click is queued after the wheel for the same window.
@@ -151,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
     if nr.is_dir(): env["DSF_NR_DIR"] = str(nr)
     p = subprocess.Popen([exe], env=env, cwd=tmp)
     try:
-        want = r"DLSS 5 [\d.]+ ms" if nr.is_dir() else "fps"; h = drawn(p, "fps"); h and press(h, ENTER); h = drawn(p, want)
+        want = r"DLSS 5 [\d.]+ ms" if nr.is_dir() else "fps"; h = drawn(p, "fps"); h and press(h, ENTER, ENTER); h = drawn(p, want)
         check("the best settings draw", h and re.search(want, title(h)), h and title(h)); seen = set()
         end = time.monotonic() + 6
         # Observe the best settings for the full interval, even after six distinct titles.
@@ -164,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
             if p.poll() is not None: break
         check("changing the quality again and again while it draws", p.poll() is None and "CRASH" not in log(p), log(p)[-900:])
         # the other look of the menu, while the city keeps its own. The switch is the last row of the settings. Then the first page of the game, Settings, Graphics as its list, the button Back and the switch again
-        n = len(done()); chosen = Path(tmp) / "menu.txt"; none = not chosen.exists(); press(h, ESC, UP, RIGHT); until(lambda: read(chosen) == "original", 5); time.sleep(1); was = (read(chosen), look()); press(h, ESC); time.sleep(.5)
+        n = len(done()); chosen = Path(tmp) / "config/menu.txt"; none = not chosen.exists(); press(h, ESC, UP, RIGHT); until(lambda: read(chosen) == "original", 5); time.sleep(1); was = (read(chosen), look()); press(h, ESC); time.sleep(.5)
         press(h, DOWN, DOWN, DOWN, ENTER, ENTER); time.sleep(.5); click(h, 484, 589); time.sleep(.3); press(h, *[DOWN] * 7, LEFT); until(lambda: read(chosen) == "modern", 5)
         check("the menu of the game and back, the look of the city stays", none and was == ("original", "modern2") and read(chosen) == "modern" and look() == "modern2" and done()[n:] == ["Ui(1)", "Go(Settings)", "Go(Graphics)", "Ui(0)"], (none, was, read(chosen), done()[n:]))
     finally:

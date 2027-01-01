@@ -15,11 +15,12 @@ mute.mine()  # rule 3 of AGENTS.md
 
 def drive(style, seconds=25):
     with tempfile.TemporaryDirectory(prefix="dsf-ease-", ignore_cleanup_errors=True) as tmp:
-        exe = Path(tmp) / "ReDSF.exe"; shutil.copy(HERE / "target/release/ReDSF.exe", exe); (Path(tmp) / "car-colours-150.png").touch(); (Path(tmp) / "graphics.txt").write_text(style)
+        [(Path(tmp) / d).mkdir() for d in ("config", "save")]
+        exe = Path(tmp) / "ReDSF.exe"; shutil.copy(HERE / "target/release/ReDSF.exe", exe); (Path(tmp) / "car-colours-150.png").touch(); (Path(tmp) / "config/graphics.txt").write_text(style)
         env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_") or k == "DSF_NO_RAYS"} | {"DSF_ASIDE": "1", "DSF_TIMES": "1", "DSF_GAME_DIR": str(GAME)} | ({"DSF_GPU": sys.argv[1]} if len(sys.argv) > 1 else {})
         p = subprocess.Popen([exe], env=env, cwd=tmp)
         try:
-            until(lambda: p.poll() is not None or ((h := window(p.pid)) and "fps" in title(h)), 60); press(window(p.pid), ENTER); time.sleep(seconds)
+            until(lambda: p.poll() is not None or ((h := window(p.pid)) and "fps" in title(h)), 60); press(window(p.pid), ENTER, ENTER); time.sleep(seconds)
         finally:
             alive = p.poll() is None; p.kill(); p.wait()
         log = "".join(f.read_text("utf8", "replace") for f in (Path(tmp) / "logs").glob("*")); lines = [l for l in log.splitlines() if "fps    graphics card" in l]

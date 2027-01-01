@@ -29,11 +29,11 @@ impl Game {
         let card = if cfg!(metal) { None } else { dsf::drivers::card().map(|c| dsf::drivers::Card { rays: gpu().ray, ..c.clone() }) }; let quality = dsf::drivers::photos(card.as_ref(), crate::system::fingers(), dsf::safe::on());
         self.screen.look = Style { scale: 1., auto: false, edges: 0, large: false, clouds: false, shafts: false, blur: false, flare: false, frame: false, ..Style::new().with_quality(quality) }; self.screen.resize(LARGE.0, LARGE.1)?; self.clean = true;
         let turn = 0.25f64.atan2(-0.6) + 0.45; let at = self.places[1].at; // the camera has the sun behind its shoulder
-        let ids: Arc<Vec<u32>> = Arc::new(self.cars.iter().map(|c| c.id).collect()); let read: Vec<_> = (0..READERS).map(|k| { let (send, back) = sync_channel(1); let (ids, garage) = (ids.clone(), self.garage.clone()); std::thread::spawn(move || for &id in ids.iter().skip(k).step_by(READERS) { if send.send(garage.load(id, 0)).is_err() { return; } }); back }).collect();
+        let ids: Arc<Vec<u32>> = Arc::new(self.cars.iter().map(|c| c.id).collect()); let read: Vec<_> = (0..READERS).map(|k| { let (send, back) = sync_channel(1); let (ids, garage) = (ids.clone(), self.garage.clone()); std::thread::spawn(move || for &id in ids.iter().skip(k).step_by(READERS) { if send.send(garage.load(id, 0).map(dsf::cars::Car::ahead)).is_err() { return; } }); back }).collect();
         for i in 0..n {
             { tell(i as f64 / n as f64); } let id = ids[i]; let Ok(Ok(c)) = read[i % READERS].recv() else { continue }; self.put(at, (turn - 0.62) * 180. / std::f64::consts::PI)?; if self.change(id, 0, &c, None).is_err() { continue; } self.model.paint = dsf::cars::first_paint(id, self.model.paints.len()); self.car.pos[1] += 300.; self.restart(); self.screen.anew();
             let (lo, hi) = (self.car.lo, self.car.hi); let long = (hi[2] - lo[2]).max(3.); let mid = add(self.car.pos, [0., 1., 0.], (lo[1] + hi[1]) / 2.); self.view = Some((add(mid, [turn.sin(), 0.24, turn.cos()], long * 3.4), mid, 20.));
-            for _ in 0..14 { self.draw(0., [0.5; 2])?; gpu().end(None)?; } self.draw(0., [0.5; 2])?; let img = self.screen.picture(false)?;
+            for _ in 0..6 { self.draw(0., [0.5; 2])?; gpu().end(None)?; } self.draw(0., [0.5; 2])?; let img = self.screen.picture(false)?;
             let depth = self.screen.pieces().into_iter().find(|p| p.0 == "depth").ok_or("no depth")?.2.read()?; gpu().end(None)?; let far = (dsf::render::NEAR / (long * 6.)) as f32; let near = |x: usize, y: usize| { let o = (y * img.w + x) * 4; f32::from_le_bytes(depth[o..o + 4].try_into().unwrap()) > far };
             shrink(&img, near, &mut all, (i % ROW * W, i / ROW * H));
         }

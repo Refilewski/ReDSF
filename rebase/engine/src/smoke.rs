@@ -18,9 +18,11 @@ const EXHAUST: [[f64; 8]; 2] = [[22., 0.06, 0.01, 2., 0.5, 0.3, 0.1, 0.149], [2.
 /// It is seen up to this far, m (visibleDistance)
 pub const SEEN: f64 = 40.;
 pub struct Smoke { /* from the exhausts: what is there, their picture and how much each pipe still owes */ gas: VecDeque<Puff>, haze: Image, owes: std::collections::HashMap<(u64, usize), [f64; 2]>, sparks: VecDeque<Spark>, line: Pipe, /* parts of a drop or a flake still owed: the hydrants, what falls off the car */ due: [f64; 3], pipe: Pipe, tex: Image, list: VecDeque<Puff>, owed: Vec<f64>, /* the same for other cars of a film */ others: std::collections::HashMap<u64, Vec<f64>>, rnd: Random, dry: bool, /* seconds without a wheel on the road, how fast it fell */ air: (f64, f64), wave: f64 }
+/// For `render::warm` too
+pub fn look() -> Look<'static> { Look { vs: if gpu().ray { spv!("smoke.vert.rays") } else { spv!("smoke.vert") }, fs: spv!("smoke.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() } }
 impl Smoke {
     pub fn new(img: &png::Image, haze: &png::Image) -> Res<Smoke> {
-        let pipe = gpu().graphics(&Look { vs: if gpu().ray { spv!("smoke.vert.rays") } else { spv!("smoke.vert") }, fs: spv!("smoke.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?;
+        let pipe = gpu().graphics(&look())?;
         let line = gpu().graphics(&Look { vs: spv!("spark.vert"), fs: spv!("spark.frag"), colours: &[HALF], cull: false, blend: true, write: false, strip: true, cover: true, ..Look::default() })?;
         Ok(Smoke { gas: VecDeque::new(), haze: Image::picture(haze.w, haze.h, &haze.px, RGBA8, false)?, owes: Default::default(), sparks: VecDeque::new(), line, due: [0.; 3], pipe, tex: Image::picture(img.w, img.h, &img.px, RGBA8, false)?, list: VecDeque::new(), owed: vec![], others: Default::default(), rnd: Random(0x2545F4914F6CDD1D), dry: true, air: (0., 0.), wave: 0. })
     }

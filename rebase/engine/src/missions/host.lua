@@ -23,18 +23,19 @@ local harmless = {
   -- statistics, online presence, prizes of the shop
   GameplayTracking = true, Presence = true, RichPresence = true, Achievements = true, Trophies = true, NetworkLog = true, UPlay = true, Uplay = true,
 }
--- Single functions. They tell the engine something (which car to watch, what to load, a name for the log) and give nothing back that a rule uses
+-- Single functions. They tell the engine something (which car to watch, what to load, a name for the log) and give nothing back that a rule uses.
+-- LinkMinimapAnimationToTarget: two signs beat together, and that beat (Pulse) is not built
 local harmlessOnes = {}
 for name in ([[
   GameVehicleResource.setHiddenFromAIs GameVehicleResource.setTrail GameVehicleResource.setTrailColour GameVehicleResource.spoolOccupants
   PatrollingVehicleManager.Enable PatrollingVehicleManager.SetVehicleToWatch SuspiciousVehicleManager.Enable SuspiciousVehicleManager.SetVehicleToWatch TrafficEventsManager.SetEnable
-  VehicleLodSpooler.RequestVehicle civilianTraffic.RemoveVehicleFromCarrier spoolsystem.SetSpoolCentreAttachment InteractiveIconsManager.addIcon PIP.Deactivate
+  VehicleLodSpooler.RequestVehicle civilianTraffic.RemoveVehicleFromCarrier spoolsystem.SetSpoolCentreAttachment InteractiveIconsManager.addIcon PIP.Deactivate Marker.LinkMinimapAnimationToTarget
   localPlayerManagerReflection.setBlockWagglePrompt localPlayerManagerReflection.setCurrentVehicle localPlayerManagerReflection.setInZap localPlayerManagerReflection.setWaggleStickPrompt
   localPlayerManagerReflection.setWreckedAutoZap localPlayerManagerReflection.update
   vehicleManagerCoreReflection.registerVehicle vehicleManagerCoreReflection.setIsLocal vehicleManagerCoreReflection.synchNetworkVars vehicleManagerCoreReflection.update
   scoringSystem.SetGameVehicle scoringSystem.SetDareDriftBarProgression scoringSystem.SetDareJumpBarProgression
   zapcontroller.exitZapCB zapcontroller.setZapSlowMotionMultiplier Chase.EnableHud Getaway.EnableHud PatrollingVehicleManager.EnableHud SuspiciousVehicleManager.EnableHud
-  ProfileSettings.TriggerAutoSave
+  ProfileSettings.TriggerAutoSave GameVehicleResource.registerParentPreDeletionCallback GameVehicleResource.unregisterParentPreDeletionCallback
 ]]):gmatch("%S+") do harmlessOnes[name] = true end
 -- What is known without being built: one player, no replay, and no chase that the scripts lead (the police of ReDSF is its own, police.rs)
 local function never() return false end
@@ -67,6 +68,24 @@ local function no_pretending()
   for _, lib in ipairs { "ActiveLifeAI", "Cutscene", "PropSystem", "Spawn" } do
     for name in pairs(I[lib] or {}) do I[lib][name] = nil end
   end
+  -- Session record used by scoring.lua:333. ProfileSettings in the
+  -- standalone tools otherwise defaults unrecognised records to false.
+  profile.LongestOvertakeChain = 0
+  -- 0x641020 seeds from the performance counter. This display effect
+  -- (feedbacksystemfunctions.lua:2066) uses our simulation clock instead.
+  I.framework.seed = function() math.randomseed(world.step) end
+  I.framework.random = math.random -- 0x641050, inclusive integer range
+  mission_watches()
+  mission_shift()
+  -- daresystemmanager.lua:199 asks to put the player behind the wheel.
+  -- This is a request to the renderer, distinct from the actual view read back
+  -- from Game on every step. Never satisfy a camera condition with the request.
+  setActiveCamera = function(name, player)
+    if name ~= "DriverEye" and name ~= "ThrillCam" or player ~= 0 then error("not built in ReDSF: setActiveCamera " .. tostring(name)) end
+    missionCamera = name
+  end
+  -- thrillcamability.lua puts the Thrill Cam into the cycle of the key for the camera; that cycle is Game's own
+  insertCameraMode, blockCameraMode = function() end, function() end
   strict = true
 end
 
@@ -163,14 +182,36 @@ end
 
 ---------------------------------------------------------------- the player's car
 -- It is driven by Rust: here it only stands where the physics put it
-world.drive = function() local gv = mission_car(); if gv then I.player.position = gv.position end end
+world.drive = function()
+  local gv = mission_car()
+  if gv and not localPlayer.inZap then
+    -- The goal at daregoals.lua:956 reads the player's own position.
+    -- This vector is separate from the vehicle manager's position cache.
+    I.player.position = gv.position
+    for i = 0, 3 do localPlayer.position[i] = gv.position[i] end
+  end
+end
 world.player_target = nil
 function mission_car() return localPlayer and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle end
-local function pose(gv, x, y, z, heading, speed, damage)
+-- 0x7A64F0 calls updatePositionCaches. The script vehicle and the native
+-- resource have separate scalar fields even when their position vectors alias.
+I.GameVehicleResource.position = function(gv, out)
+  for i = 0, 3 do out[i] = gv.position[i] end
+end
+I.GameVehicleResource.transform = function(gv, out)
+  for i = 0, 3 do out[i] = gv.matrix[i] end
+end
+I.GameVehicleResource.getHeadingSpeedDamage = function(gv) -- 0x650720
+  return gv.heading, gv.speed, gv.damage
+end
+local function pose(gv, x, y, z, heading, speed, damage, shown, top, off, camera, flow)
   world.set_pose(gv, vec.vector(x, y, z, 1), heading)
   -- metres a second, all of them: the scripts turn displayedSpeed into miles themselves (daregoals.lua multiplies it by 2.236)
-  gv.speed, gv.speedAlongHeading, gv.displayedSpeed, gv.damage = speed, speed, speed, damage
+  gv.speed, gv.speedAlongHeading, gv.displayedSpeed, gv.damage = speed, speed, shown, damage
+  gv.displayedTopSpeed, gv.isOffRoad, gv.withTrafficFlow = top, off, flow
+  localPlayer.cameraMode = camera
   gv.velocity[0], gv.velocity[1], gv.velocity[2] = math.sin(heading) * speed, 0, math.cos(heading) * speed
+  if vehicleManager.vehiclesByGameVehicle[gv] then vehicleManager.updatePositionCaches(gv) end
 end
 local function seat(gv)
   local vehicle = vehicleManager.vehiclesByGameVehicle[gv] or vehicleManager.registerVehicle { gameVehicle = gv }
@@ -180,15 +221,56 @@ local function seat(gv)
   check()
   if mission_car() ~= gv then error("the player did not get into the car") end
 end
--- Another car under the player, as after Shift
-function mission_take(model, x, y, z, heading, speed, damage)
-  local here = mission_car()
-  if here and not localPlayer.inZap and here.model_id == model then return pose(here, x, y, z, heading, speed, damage) end
-  local gv = I.GameVehicleResource.create { Model_Id = model, Position = vec.vector(x, y, z, 1), Heading = heading }
-  pose(gv, x, y, z, heading, speed, damage)
-  seat(gv)
+-- daregoals.lua:465 and :1107 compare vehicle objects, not models. When
+-- the old car joins traffic it gets a fresh number (Traffic::adopt).
+local parked, previous, returning = {}, nil, nil
+-- zapcore.lua:331 releases the extra simulation area on return to the
+-- same car. Game::home already restores the traffic and pedestrian hubs.
+-- Only this specific transfer has a counterpart in ReDSF (0x656770).
+function mission_shift()
+  I.GameVehicleResource.removeVehicleSimulationArea = function(gv)
+    if gv ~= returning or gv == nil then error("not built in ReDSF: removeVehicleSimulationArea outside Shift return") end
+    returning = nil
+  end
 end
-function mission_rise() if not localPlayer.inZap then localPlayer:SetZapLevel(1, nil, true); world.tick(); check() end end
+-- A taxi that the player used for a jump can be excluded until it leaves
+-- traffic (daregoals.lua:1635). Driver.exe 0x6533B0 / 0x653420.
+local deletions = {}
+I.GameVehicleResource.RegisterDeletionCallback = function(car, f)
+  deletions[car] = deletions[car] or {}
+  deletions[car][f] = true
+end
+I.GameVehicleResource.UnRegisterDeletionCallback = function(car, f)
+  if deletions[car] then deletions[car][f] = nil end
+end
+local function gone(car)
+  if car then
+    for f in pairs(deletions[car] or {}) do protect("car removed", f, car) end
+    deletions[car] = nil
+    check()
+  end
+end
+function mission_gone(id) gone(parked[id]); parked[id] = nil end
+function mission_reset_cars() parked, previous, deletions = {}, nil, {} end
+function mission_take(model, leaving, entering, x, y, z, heading, ...)
+  local here = previous or mission_car()
+  previous = nil
+  if leaving and here then parked[leaving] = here elseif entering then gone(here) end
+  local gv
+  if entering then
+    gv, parked[entering] = parked[entering], nil
+    if gv and gv.model_id ~= model then error("traffic car changed its model") end
+  elseif here and here.model_id == model then
+    if not localPlayer.inZap then return pose(here, x, y, z, heading, ...) end
+    gv = here
+  end
+  gv = gv or I.GameVehicleResource.create { Model_Id = model, Position = vec.vector(x, y, z, 1), Heading = heading }
+  pose(gv, x, y, z, heading, ...)
+  if here == gv then returning = gv end
+  seat(gv)
+  returning = nil
+end
+function mission_rise() if not localPlayer.inZap then previous = mission_car(); localPlayer:SetZapLevel(1, nil, true); world.tick(); check() end end
 local pads, controls = I.controller.getPad, {}
 I.controller.getPad = function(...)
   local p = pads(...)
@@ -200,7 +282,7 @@ I.controller.getPad = function(...)
   return p
 end
 -- boost, ram: whether they work at this moment, not whether the button is held
-local working = {}
+local working = { nitro = false, ram = false }
 I.AbilityController.isAbilityActive = function(name)
   if working[name] == nil then error("not built in ReDSF: ability " .. tostring(name)) end
   return working[name]
@@ -224,8 +306,10 @@ end
 I.GameVehicleResource.UnRegisterCollisionCallback = function(s) listeners[s] = nil end
 local strangers = setmetatable({}, { __mode = "v" })
 -- kind: Vehicle or Static; force: N s; up, along: height of the push in the world and on the car's own axis; side: where the car was hit
-function mission_blow(kind, force, up, along, side, id, model)
+-- towed: on the car that hangs on his
+function mission_blow(kind, force, up, along, side, id, model, towed)
   local mine = mission_car()
+  if mine and towed then mine = mine.childVehicle end
   if not mine then return end
   local other
   if kind == "Vehicle" then
@@ -246,6 +330,136 @@ function mission_blow(kind, force, up, along, side, id, model)
   end
   check()
 end
+
+-- Driver.exe 0x678B20 reads the balance, 0x5088F0 credits driving as kind 2.
+-- The dare needs only its increase (daregoals.lua:2484). Keep driving income
+-- separate from the save so collecting a token cannot start the timer.
+function mission_income(amount) profile.Willpower = profile.Willpower + amount end
+
+-- PropSystem.AddWatch 0x669E80, RemoveWatch 0x6685C0, prop smash 0x58D230.
+-- The unfiltered goal (daregoals.lua:920) tests the car and, for alleys, the road.
+local watches, targets, groups = {}, {}, {}
+-- proptypes.lua supplies 64-bit model UIDs as text (LoadLookupTable
+-- 0x66A120). Only resolve names referenced by the player's actual goals.
+function mission_prop_types()
+  targets, groups = {}, {}
+  local list = {}
+  for _, dare in pairs(daresByUID) do
+    for _, chain in ipairs(dare.goals or {}) do
+      for _, goal in ipairs(chain) do
+        local data = goal.params and goal.params.propData
+        if data and data.name then
+          local names = propGroup[data.name] or { data.name }
+          groups[data.name] = names
+          for _, name in ipairs(names) do
+            local kind = assert(propType[name], "unknown prop type " .. name)
+            list[#list + 1] = { name, kind.modelUID }
+          end
+        end
+      end
+    end
+  end
+  return list
+end
+function mission_prop(which, name, cell, x, y, z, standing)
+  targets[which] = { name = name, cell = cell, at = vec.vector(x, y, z, 1), standing = standing }
+end
+function mission_targets_ready(data)
+  if not data or not groups[data.name] then return false end
+  for _, name in ipairs(groups[data.name]) do
+    for _, p in pairs(targets) do if p.name == name and p.standing then return true end end
+  end
+  return false
+end
+function mission_watches()
+  I.PropSystem.AddWatch = function(callback, filter)
+    if not filter then watches[callback] = true; return end
+    if not filter.name or not propType[filter.name] then error("not built in ReDSF: PropSystem.AddWatch filter") end
+    local names = watches[callback] or {}
+    names[filter.name] = true
+    watches[callback] = names
+  end
+  -- 0x647210. The goal's callback at daregoals.lua:877 creates the marks.
+  I.PropSystem.FindStaticProps = function(callback, query)
+    if not query.position or not query.radius or not propType[query.name] then error("not built in ReDSF: PropSystem.FindStaticProps filter") end
+    for i, p in pairs(targets) do
+      if p.standing and p.name == query.name and (p.at - query.position):length() <= query.radius then
+        callback(query.context, i, p.cell, nil, nil, p.at)
+      end
+    end
+  end
+  I.PropSystem.RemoveWatch = function(callback)
+    if callback then watches[callback] = nil else watches = {} end
+  end
+end
+function mission_smash(which)
+  local car = mission_car()
+  if not car or localPlayer.inZap then return end
+  local target = targets[which]
+  if target then target.standing = false end
+  for callback, names in pairs(watches) do
+    if names == true or (target and names[target.name]) then
+      protect("prop smash", callback, false, car, which, target and target.cell)
+    end
+  end
+  check()
+end
+
+-- Driver.exe 0x789BD0 and 0x789AD0. scoring.lua:273 applies the relative
+-- speed, off-road, crash and Shift checks before the dare sees an overtake.
+function mission_pass(speed, same, aside)
+  playerHasOvertaken { localID = 0, VehicleSpeed = speed, WithTrafficFlow = same, VehicleProximity = aside }
+end
+-- 0x7896F0 checks speed on leaving the deck. The scripts can change the
+-- threshold via 0x78B650. This is separate from flying over another car.
+local riding
+function mission_board(id, model)
+  riding = { localID = 0, VehicleID = model, GameVehicle = strangers[id] }
+  scoringRidingCarStarted(riding)
+end
+function mission_leave_deck(flying, speed, relative)
+  if not riding then error("leaving a deck without contact") end
+  local minimum = scoringSystem.jumpOffMinRelativeSpeed
+  if type(minimum) ~= "number" or minimum <= 0 then minimum = 13.5 end
+  if flying and speed > 22.5 and relative > minimum then scoringJumpedOffVehicle(riding) end
+  scoringRidingCarEnded(riding)
+  riding = nil
+end
+function mission_over(model) scoringJumpedCar { localID = 0, VehicleID = model } end
+-- 0x78BFC0. The barrel-roll goal only needs the landing notification.
+function mission_roll(angle, wheels) scoringBarrelRoll { angleTurned = angle, landedWheels = wheels } end
+-- Under a trailer and out again: 0x78D3E0 names the one that pulls it
+function mission_under(id, model)
+  local lead = strangers[id] or world.object("GameVehicle", { uid = -id, model_id = model, damage = 0, isValid = true, owner = "Traffic" })
+  strangers[id] = lead
+  scoringPlayerUnderTrailer { Time = world.time, GameVehicle = lead }
+end
+function mission_out() scoringPlayerUnderTrailerExit { Time = world.time } end
+-- What hangs on the player's car. id nil: nothing. artic: a trailer on its tractor.
+-- A car is hooked up or let go while he sits in it: the scripts are told by their own callbacks (vehiclemanagercore.lua:406, :449). What hung on it before he got in is only known
+local hooks, seated = setmetatable({}, { __mode = "k" }), nil
+function mission_tow(id, model, artic)
+  local lead = mission_car()
+  if not lead then return end
+  local was, same = hooks[lead], seated == lead
+  seated = lead
+  if was and was.id == id then return end
+  local vehicle = vehicleManager.vehiclesByGameVehicle[lead]
+  if was then
+    hooks[lead] = nil
+    lead.towedVehicle, lead.childVehicle, lead.isTowing = false, false, false
+    was.car.isBeingTowed, was.car.towingVehicle, was.car.parentVehicle = false, false, false
+    protect("let go", unhookCallback, lead, was.car)
+  end
+  if id then
+    local car = world.object("GameVehicle", { uid = -id, model_id = model, damage = 0, isValid = true, owner = "Traffic", isArtic = artic, isBeingTowed = true, towingVehicle = lead, parentVehicle = lead, towedVehicle = false, childVehicle = false })
+    hooks[lead] = { id = id, car = car }
+    lead.towedVehicle, lead.childVehicle, lead.isTowing, lead.isArtic = car, car, true, artic
+    if same and not artic then protect("hooked up", hookupCallback, lead, car) elseif vehicle then vehicle.isTowing = true end
+  end
+  check()
+end
+function mission_pose(...) local gv = mission_car(); if gv then pose(gv, ...) end end
 
 ---------------------------------------------------------------- drifts and jumps
 -- The engine counts them and calls these functions of scoring.lua: 0x788160, 0x787800
@@ -279,9 +493,9 @@ function mission_boot()
 end
 function mission_clear() for _, mission in pairs(challengeSystem.instances) do mission:delete() end end
 -- One step of 1/120 s
-function mission_step(x, y, z, heading, speed, damage)
+function mission_step(...)
   local gv = mission_car()
-  if gv then pose(gv, x, y, z, heading, speed, damage) end
+  if gv then pose(gv, ...) end
   world.tick()
   check()
 end

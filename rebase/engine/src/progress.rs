@@ -1,4 +1,4 @@
-//! What the player has got: money (the game's willpower), film tokens, garages and cars. Kept in progress.txt next to the program; the game's own save is never touched.
+//! What the player has got: money (the game's willpower), film tokens, garages and cars. Kept in save/progress.txt next to the program; the game's own save is never touched.
 //! Places, prices and distances are the game's: collectableprogression.lua, garages/data/data.lua, vehiclestats.lua, activechallengeshotspotinterface.lua. What a token is worth: willpowerrewards.lua.
 use crate::math::*;
 use std::collections::BTreeSet;
@@ -46,6 +46,10 @@ impl Progress {
         p
     }
     pub fn text(&self) -> String { let l = |n: &str, s: &BTreeSet<u32>| s.iter().fold(n.to_string(), |a, x| format!("{a} {x}")); format!("money {}\n{}\n{}\n{}\n{}\nupgrades {} {} {} {} {}\n", self.money, l("tokens", &self.tokens), l("garages", &self.garages), l("cars", &self.cars), l("dares", &self.dares), self.bar[0], self.bar[1], self.extras[0], self.extras[1], self.extras[2]) }
+    /// A new game. plus: money, garages, cars and upgrades stay, tokens and dares are there to be won again
+    pub fn again(&self, plus: bool) -> Progress { if plus { Progress { tokens: BTreeSet::new(), dares: BTreeSet::new(), ..self.clone() } } else { Progress::default() } }
+    /// Nothing was earned yet; the clock of the rent does not count
+    pub fn bare(&self) -> bool { self.text() == Progress::default().text() }
     pub fn won(&mut self, dare: u32, pays: u32) { if self.dares.insert(dare) { self.money = self.money.saturating_add(pays); } }
     /// Tokens the car touched on its way from one picture to the next
     pub fn collect(&mut self, all: &[Token], from: V3, to: V3) -> usize {
@@ -100,6 +104,11 @@ pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
         let p = Progress { money: 77, tokens: [3, 130].into(), garages: [1].into(), cars: [].into(), dares: [402].into(), bar: [2, 1], extras: [0; 3], clock: 0. }; assert_eq!(Progress::read(&p.text()), p); let q = Progress::read("money x\ntokens 5 y 7\nrubbish\n"); assert_eq!((q.money, q.tokens.len()), (0, 2));
     }
     /// Also after a new start of the program, when the scripts have forgotten it
+    #[test] fn a_new_game_forgets_and_plus_keeps_what_was_bought() {
+        let p = Progress::read("money 500\ntokens 1 2\ngarages 3\ncars 9\ndares 402\nupgrades 1 2 1 1 1"); assert_eq!(p.again(false), Progress::default());
+        assert!(!p.bare() && p.again(false).bare() && Progress { clock: 3., ..Default::default() }.bare() && Progress::read("dares 402").again(true).bare());
+        assert_eq!(p.again(true), Progress::read("money 500\ngarages 3\ncars 9\nupgrades 1 2 1 1 1"));
+    }
     #[test] fn a_dare_pays_once() { let mut p = Progress::default(); p.won(402, 1000); let mut p = Progress::read(&p.text()); p.won(402, 1000); assert_eq!(p.money, 1000); p.won(301, 500); assert_eq!(p.money, 1500); }
     #[test] fn nobody_buys_without_money() {
         let d = Depot { id: 2, name: "A".into(), at: [0.; 3], out: [0.; 3], heading: 0., price: 5000 }; let o = Offer { car: 9, price: 1000, garage: 2 }; let mut p = Progress { money: 4000, ..Default::default() }; assert_eq!(p.buy_garage(&d), Err(1000)); assert!(!p.offered(&o)); p.money = 6500;

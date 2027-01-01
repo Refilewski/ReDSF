@@ -42,7 +42,7 @@ impl Game {
     /// Once a picture: new cars, sirens, the map
     pub fn patrol(&mut self) {
         let on = self.loud[5] > 0. && self.kinds.len() >= traffic::FIXED; self.traffic.cops = if on { traffic::COPS.len() } else { 0 }; if !on && self.police.chase { self.police.end(); self.stand_down(); }
-        let known = traffic::MODELS.len()..traffic::FIXED; let me = self.car.pos;
+        let known = traffic::POLICE; let me = self.car.pos;
         // a patrol car close by joins first, only when there is none is a new one made (shortcut: straight distance, the game also wants it within twice that by road)
         if self.police.due() && self.above.is_none() { let close = self.traffic.cars.iter().filter(|c| known.contains(&c.model) && !c.led && !c.dead && len(sub(c.pos, me)) < police::NEAR).min_by(|a, b| len(sub(a.pos, me)).total_cmp(&len(sub(b.pos, me)))).map(|c| c.id); if let Some(id) = close { self.join(id); self.police.came(); } }
         if self.police.chase && self.above.is_none() { let (eye, dir) = self.sight; let seen = |p: V3| { let d = sub(p, eye); dot(d, dir) > len(d) * 0.5 }; if let (Some(r), true) = (&self.roads, self.traffic.cars.len() < dsf::city::CROWD / 4) { if let Some((at, z)) = self.police.wants(r, self.car.pos, self.damage.total, &seen) {

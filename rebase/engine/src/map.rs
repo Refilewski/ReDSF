@@ -133,6 +133,7 @@ const WRECK: u32 = 1 << 31;
 /// The two models of a hydrant, recognised by eye
 const HYDRANTS: [Uid; 2] = [0x2576be4e810f1200, 0x2b12a3468d4912c0];
 impl Spot {
+    pub(crate) fn model_uid(&self) -> Uid { self.model }
     pub fn world(&self, p: [f64; 3]) -> [f64; 3] { [0, 1, 2].map(|k| p[0] * self.m[0][k] + p[1] * self.m[1][k] + p[2] * self.m[2][k] + self.m[3][k]) }
     pub fn middle(&self) -> [f64; 3] { self.world([0, 1, 2].map(|k| (self.lo[k] + self.hi[k]) / 2.)) }
     #[cfg(test)] pub fn plain(m: [[f64; 3]; 4], lo: [f64; 3], hi: [f64; 3], foot: [f64; 4]) -> Spot { Spot { model: 0, cell: 0, n: 0, m, lo, hi, foot, kind: 0, wet: false, bits: Default::default(), shots: Default::default(), weight: LIGHT, light: None, bare: false } }

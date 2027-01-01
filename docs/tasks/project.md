@@ -23,7 +23,7 @@ Done: `incremental` for our own builds (a changed line: 29 s before, 9 now; the 
 
 Worth it, not begun:
 
-- [ ] **Shaders on several threads at the first start.** `Gpu::compute` and `graphics` make them one after another, and every player waits 8 to 16 s after an update that changes shaders (`../engine.md`). Vulkan allows it from many threads into the same `VkPipelineCache`. No library needed. How much it saves: not measured yet
+- [x] 2027-01-01. **Shaders on several threads at the first start**, and the rest of the loading beside them: 8.8 -> 4.5 s with empty caches (`../engine.md`). Left: `light.comp.trace` takes 3 s by itself
 - [ ] **rust-analyzer for Claude Code** (a download: `rustup component add rust-analyzer`, then the plugin `rust-analyzer-lsp` of Anthropic): mistakes show right after an edit, and a definition is found by its name instead of a search through 2.4 MB of dense code. It takes memory; if it is too much, `/plugin disable`
 - [ ] **Ruff** for the 98 Python scripts, which nothing checks today (a download, for example `uvx ruff check`): only the rules for real mistakes, not for style
 - [ ] **Linux packages on this computer**, only if GitHub stays closed: an Ubuntu 22.04 container in Docker (installed, but not running) with the shaders already compiled here; the compiler for ARM64 comes from Ubuntu. A download of an image, Rust and compilers
