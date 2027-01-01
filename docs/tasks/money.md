@@ -18,4 +18,3 @@ Old chapter: 1.7. Facts: ../WORLD.md (Tokens, garages, money, the map).
   - Challenges and Thrill Cam are pages only
   - no test: end of a chase at the exit, sound of the car in the exit scene, sound afterwards. Nobody has listened to the sounds
   - a debug build stops at `--shot` with an overflow in `main.rs` (not from this work)
-  - put the new build into the two installations in `test` on the desktop, after the checkpoints are merged too
