@@ -656,7 +656,9 @@ impl Menu {
     pub fn order(&self, letters: &Font, size: (i32, i32), text: &str) { let (text, p) = (&say(text), self.pen(letters, size)); let mid = size.0 as f64 / p.k / 2.; let l = p.wide(text, 22.) / 2.; for s in [1., -1.] { p.band(mid, 178., s * (l + 30.), 34., [0., 0., 0., 0.42]); } p.text(text, mid - l, 206., 22., 1e4, white(0.95)); }
     /// Texts of the scripts of mods
     pub fn notes<'a>(&self, letters: &Font, size: (i32, i32), all: impl Iterator<Item = &'a crate::modding::Note>) { let p = self.pen(letters, size); for n in all { p.text(&n.text, n.at[0] + 1., n.at[1] + 1., n.size, 1e4, [0., 0., 0., 0.6 * n.colour[3]]); p.text(&n.text, n.at[0], n.at[1], n.size, 1e4, n.colour); } }
-    pub fn hint(&self, letters: &Font, size: (i32, i32), text: &str) { let (text, p) = (&say(text), self.pen(letters, size)); let (w, mid) = (p.wide(text, 12.), size.0 as f64 / p.k / 2.); p.slab(mid - w / 2. - 16., 684., w + 32., 24., 4., [0.02, 0.022, 0.03, 0.7]); p.text(text, mid - w / 2., 701., 12., 1e4, [1., 1., 1., 0.85]); }
+    pub fn hint(&self, letters: &Font, size: (i32, i32), text: &str) { self.hint_over(letters, size, text, 0.); }
+    /// up: how far above the place of a hint, so that two fit
+    pub fn hint_over(&self, letters: &Font, size: (i32, i32), text: &str, up: f64) { let (text, p) = (&say(text), self.pen(letters, size)); let (w, mid) = (p.wide(text, 12.), size.0 as f64 / p.k / 2.); p.slab(mid - w / 2. - 16., 684. - up, w + 32., 24., 4., [0.02, 0.022, 0.03, 0.7]); p.text(text, mid - w / 2., 701. - up, 12., 1e4, [1., 1., 1., 0.85]); }
     /// Shift: the keys for the height beside the map, the car that is meant with what it can do, the key back to the own one where that one is (above.rs)
     pub fn above(&self, m: &Media, size: (i32, i32), s: &crate::above::Sheet, card: bool) {
         let p = self.pen(&m.letters, size); let (w, h) = (size.0 as f64 / p.k, size.1 as f64 / p.k); let a = s.much as f32; let blue = [0.07, 0.64, 0.95, a];

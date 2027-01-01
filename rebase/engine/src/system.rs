@@ -66,8 +66,8 @@ fn beside(names: &'static [&'static str]) -> impl Iterator<Item = PathBuf> { let
 /// Can the libraries of AMD and NVIDIA that need Direct3D 12 work here? They are made for Windows on x64; under Wine and Proton there is no way to share pictures with them
 pub fn direct3d() -> bool { cfg!(all(windows, target_arch = "x86_64")) && !own::wine() }
 
-/// A page of ours or of a maker of cards, in the player's browser
-pub fn browse(url: &str) { let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(url).spawn(); }
+/// A page of ours or of a maker of cards, in the player's browser; a folder, in the program for files
+pub fn browse(url: impl AsRef<OsStr>) { let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(url).spawn(); }
 /// Windows made by Wine or Proton
 pub fn wine() -> bool { cfg!(windows) && own::wine() }
 /// The names of the graphics cards, as the system knows them without any Vulkan. Only Windows is asked

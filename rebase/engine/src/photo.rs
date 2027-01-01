@@ -45,7 +45,7 @@ impl Game {
         match d {
             Do::Round => { p.round = match (p.round, &self.fly) { (None, Some(f)) => { let v = sub(f.eye, mid); let l = len(v).max(0.1); Some([v[0].atan2(v[2]), clamp((v[1] / l).asin(), -0.2, 1.45), clamp(l, 1.2, 60.)]) } _ => None }; self.round(); }
             Do::Tilt(i) => p.tilt = tilt(i), Do::Angle(i) => if let Some(f) = &mut self.fly { f.fov = angle(i); }, Do::Sharp(i) => p.sharp = i, Do::Far(i) => (p.sharp, p.far) = (2, far(i)), Do::Soft(i) => p.soft = i, Do::Hour(i) => p.sun = Some(i as f64 / 10.), Do::Size(i) => p.size = i,
-            Do::Folder => { let to = data::photos(); let _ = std::fs::create_dir_all(&to); let _ = std::process::Command::new("explorer").arg(to).spawn(); } Do::Open | Do::Leave | Do::Take => {}
+            Do::Folder => { let to = data::photos(); let _ = std::fs::create_dir_all(&to); dsf::system::browse(to); } Do::Open | Do::Leave | Do::Take => {}
         }
         self.screen.look = self.looks.style(); self.overlay(); Ok(())
     }
@@ -65,13 +65,13 @@ impl Game {
     /// Once a picture: has a file been written
     pub fn news(&mut self) { if let Some(t) = self.photo.as_ref().and_then(|p| p.news.lock().ok()?.take()) { self.toast = (t, 5.); } }
     pub fn photo_key(&mut self, k: u16) -> Act {
-        match k { key::ENTER | key::ENTER2 | PAD => Act::Photo(Do::Take), key::SPACE | 0x403 => Act::Photo(Do::Round), 0x401 => Act::Photo(Do::Leave), key::H => { if let Some(p) = &mut self.photo { p.help = !p.help; } Act::None } _ if self.controls.is(Action::View, k) => Act::Photo(Do::Leave), _ => Act::None }
+        match k { key::ENTER | key::ENTER2 | PAD => Act::Photo(Do::Take), key::SPACE | 0x403 => Act::Photo(Do::Round), 0x401 | key::ESC => Act::Photo(Do::Leave), key::TAB => { self.menu.show(Page::Photo); Act::None } key::H => { if let Some(p) = &mut self.photo { p.help = !p.help; } Act::None } _ if self.controls.is(Action::View, k) => Act::Photo(Do::Leave), _ => Act::None }
     }
     /// The line at the bottom
     pub fn photo_help(&self) -> String {
         let Some(p) = &self.photo else { return String::new() }; let round = p.round.is_some();
         if self.controls.pad.is_some() { let b = |i: u16| controls::icon(PAD + i, self.controls.pad.unwrap()); return format!("{}: take    {}: {}    sticks: camera    cross: tilt, {}    {}: menu    {}: back to the car", b(0), b(3), if round { "fly" } else { "round the car" }, if round { "distance" } else { "angle" }, b(6), b(1)); }
-        format!("Enter or click: take    Space: {}    W A S D, C, Ctrl, mouse: camera    wheel: {}    Z, X: tilt    H: hide this    Esc: settings    {}: back to the car", if round { "fly" } else { "round the car" }, if round { "distance" } else { "angle" }, self.controls.name(Action::View))
+        format!("Enter or click: take    Space: {}    W A S D, C, Ctrl, mouse: camera    wheel: {}    Z, X: tilt    H: hide this    Tab: settings    {}: back to the car", if round { "fly" } else { "round the car" }, if round { "distance" } else { "angle" }, if system::fingers() { self.controls.name(Action::View) } else { "Esc".into() })
     }
 }
 

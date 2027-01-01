@@ -535,7 +535,7 @@ wheel: angle | molette : angle | Mausrad: Winkel | rotella: angolo | колес�
 wheel: speed | molette : vitesse | Mausrad: Tempo | rotella: velocità | колесо: скорость | rueda: velocidad | kółko: szybkość
 Z, X: tilt | Z, X : inclinaison | Z, X: Neigung | Z, X: inclinazione | Z, X: наклон | Z, X: inclinación | Z, X: przechył
 H: hide this | H : masquer ceci | H: das ausblenden | H: nascondi | H: скрыть это | H: ocultar esto | H: ukryj to
-Esc: settings | Échap : réglages | Esc: Einstellungen | Esc: impostazioni | Esc: настройки | Esc: ajustes | Esc: ustawienia
+Tab: settings | Tab : réglages | Tab: Einstellungen | Tab: impostazioni | Tab: настройки | Tab: ajustes | Tab: ustawienia
 W A S D: move | W A S D : bouger | W A S D: bewegen | W A S D: muovi | W A S D: движение | W A S D: mover | W A S D: ruch
 C, Ctrl: up, down | C, Ctrl : monter, descendre | C, Strg: hoch, runter | C, Ctrl: su, giù | C, Ctrl: вверх, вниз | C, Ctrl: subir, bajar | C, Ctrl: góra, dół
 mouse or arrows: look | souris ou flèches : regarder | Maus oder Pfeile: umsehen | mouse o frecce: guarda | мышь или стрелки: обзор | ratón o flechas: mirar | mysz lub strzałki: rozglądanie

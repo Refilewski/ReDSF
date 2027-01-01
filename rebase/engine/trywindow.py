@@ -4,7 +4,7 @@ from ctypes import wintypes
 
 user = ctypes.windll.user32; user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # otherwise Windows scales the places of the clicks
 user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t)
-UP, DOWN, LEFT, RIGHT, ENTER, ESC, F2, W, B, E, Z, SPACE, SHIFT, CTRL, ALT, M = 0x148, 0x150, 0x14B, 0x14D, 0x1C, 0x01, 0x3C, 0x11, 0x30, 0x12, 0x2C, 0x39, 0x2A, 0x1D, 0x38, 0x32
+UP, DOWN, LEFT, RIGHT, ENTER, ESC, F2, W, B, E, Z, SPACE, SHIFT, CTRL, ALT, M, TAB = 0x148, 0x150, 0x14B, 0x14D, 0x1C, 0x01, 0x3C, 0x11, 0x30, 0x12, 0x2C, 0x39, 0x2A, 0x1D, 0x38, 0x32, 0x0F
 MAIN = ["Resume", "Shift", "Repair the car", "Back to start", "Cars", "Garages", "Places", "Dares", "Weather and traffic", "Photo and film", "Settings", "Mods", "About", "Exit"]  # the menu while driving
 SETTINGS = ["Graphics", "Resolution and window", "Sound and music", "Controls", "View and instruments", "Language"]
 bad = []

@@ -35,7 +35,7 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.2 or newer; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.8) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.1.9) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -107,7 +107,7 @@ Traffic, people, night and rain cost more. The small card inside the processor d
 | **Police** | when a chase begins and ends | barricades, helicopter, voices, a price for being caught; finding the way and ramming are ours |
 | **Interface** | speed, badges, boost bar, small map, signs of Shift, with the game's animations | main menu, pause menu, large map |
 | **City life** | 130 film tokens, 10 garages, money for driving well, 76 songs | the challenges behind the tokens and in the garages; the garages were read from the files and not measured beside the game |
-| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities, 63 of 80 dares (17 can be played, run by the game's own scripts); the game's cutscenes play only in the film editor |
+| **Missions** | the script of the first one runs to its end, [separately and without graphics](docs/missions.md) | 65 missions and tutorials, 36 challenges, 50 activities. All 80 dares can be played, run by the game's own scripts; only the force of a hit was compared with the running game; the game's cutscenes play only in the film editor |
 | **Several players** | nothing | split screen, 11 modes online |
 
 After that come things the original never had: very wide screens, your own music, better surfaces for Modern. No dates.
@@ -134,6 +134,7 @@ Known mistakes:
 - In Shift the camera does not go lower under bridges and decks, as the game's does; from high up the sea in Original shows squares of different brightness.
 - The jump off the ramp truck was up to 0.7 m too low at full speed. Blows were changed in 0.1.6, and this jump was not measured again.
 - Tyre smoke ends in a hard line on the road in Original and Console.
+- On a laptop with an RTX 3050 under Linux the graphics card stopped a few seconds after a picture in the photo mode ([issue 14](https://github.com/Refilewski/ReDSF/issues/14)). The cause is not known.
 - In our test 42 of 48 police chases reached the player. Money, garages and tokens are kept, but there is only one save.
 
 Not checked:

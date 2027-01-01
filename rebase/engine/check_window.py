@@ -99,14 +99,14 @@ with tempfile.TemporaryDirectory(prefix="dsf-window-", ignore_cleanup_errors=Tru
         until(lambda: "Photo(Open)" in done()[n:], 5)
         press(h, SPACE, Z); press(h, W, hold=.2); click(h, 640, 300)
         first_photo = until(kept, 20)  # The filename is reserved before PNG encoding starts.
-        press(h, ESC, DOWN, RIGHT); press(h, *[DOWN] * 6, RIGHT, RIGHT); press(h, *[DOWN] * 2, RIGHT); press(h, ESC, ENTER)
+        press(h, TAB, DOWN, RIGHT); press(h, *[DOWN] * 6, RIGHT, RIGHT); press(h, *[DOWN] * 2, RIGHT); press(h, ESC, ENTER)
         written = until(lambda: log(p).count("  Kept: ") >= 2, 20)
         # If both shots have the same timestamp, the first filename can sort last.
         pictures = sorted(kept(), key=lambda f: f not in first_photo)
         sizes = [struct.unpack(">II", f.read_bytes()[16:24]) for f in pictures] if written else []
         check("photo mode: two pictures, the second twice as large", len(sizes) == 2 and sizes[1] == tuple(2 * x for x in sizes[0]), sizes)
         acts = done()[n:]
-        press(h, B)
+        press(h, ESC)  # leads back to the car
         until(lambda: done()[-1:] == ["Photo(Leave)"], 5)
         check("photo mode: what it did, and the settings are as before", acts[:4] == ["Go(Create)", "Photo(Open)", "Photo(Round)", "Photo(Take)"] and "Photo(Size(1))" in acts and "Photo(Soft(2))" in acts and any(a.startswith("Look(") for a in acts) and done()[-1] == "Photo(Leave)" and set_() == before, done()[n:])
         n = len(done()); press(h, B, E, M, M, CTRL, ALT, W, LEFT, UP); check("keys: camera, next song, music off and on", done()[n:] == ["Camera", "Skip(1)", "Pause", "Pause"], done()[n:])
