@@ -7,6 +7,8 @@ description: Makes a release of ReDSF on this computer and puts it on GitHub, st
 
 Only at the user's word; they say when something is ready. Ask once for everything that goes out: commit, push, release, Discord.
 
+**Every release is an alpha or a beta until everything works** (the user, 2027-01-01: "od teraz alphy bety itp normalnie", "normalny release będzie jak wszystko będzie działać"): `0.2.0-alpha`, `0.2.0-alpha.2`, `0.2.0-beta`. A plain number only when the user says that everything works. On GitHub they are the latest release, not `--prerelease`: the updater asks only for the latest, so players would get nothing else.
+
 **GitHub builds nothing for now** (the user, 2026-12-31). Start no workflow. When the user says there is time again: Actions, "build", then `gh run download RUN -D FOLDER`.
 
 1. Version in `rebase/engine/Cargo.toml` and `Cargo.lock`. `python tools/dev.py check`, then `python rebase/test.py` with all groups, one after another when the computer is slow.

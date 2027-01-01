@@ -38,8 +38,8 @@ fn crashed(now: &Path, since: SystemTime) -> Vec<PathBuf> {
 }
 /// Did this start end badly: a crash, a mistake, or a hang that never went on. A mistake that was caught does not count
 fn bad(t: &str) -> bool { !t.contains(SENT) && broke(t) }
-/// The same, sent or not
-pub fn broke(t: &str) -> bool { let last = |w: &str| t.rfind(w); t.contains(log::STOPPED) || t.contains("  CRASH: ") || t.contains("  ended with a mistake: ") || last("  HANG: ").is_some_and(|h| last("  it goes on, after ").is_none_or(|g| g < h) && last("  ended").is_none_or(|e| e < h)) }
+/// The same, sent or not. After an update the old program only waits for Windows to start the new one: up to 0.1.9 it called that a hang
+pub fn broke(t: &str) -> bool { let last = |w: &str| t.rfind(w); t.contains(log::STOPPED) || t.contains("  CRASH: ") || t.contains("  ended with a mistake: ") || !t.contains(" took the place of ") && !t.contains("  back to ReDSF ") && last("  HANG: ").is_some_and(|h| last("  it goes on, after ").is_none_or(|g| g < h) && last("  ended").is_none_or(|e| e < h)) }
 fn told(f: &Path, what: &str) { if let Ok(mut f) = fs::File::options().append(true).open(f) { let _ = write!(f, "           {SENT}{what}\r\n"); } }
 
 /// One log, after a yes for just this one, whatever is chosen for the others. Waits; did it arrive
@@ -58,9 +58,12 @@ pub fn ended() {
 }
 
 fn quote(s: &str) -> String { let mut o = String::from("\""); for c in s.chars() { match c { '"' | '\\' => { o.push('\\'); o.push(c); } '\n' => o.push_str("\\n"), c if c.is_control() => {} c => o.push(c) } } o + "\"" }
-fn system() -> String { let wine = if cfg!(all(windows, target_arch = "x86_64")) && !crate::system::direct3d() { ", Wine" } else { "" }; format!(r#""version":{},"system":{}"#, quote(env!("CARGO_PKG_VERSION")), quote(&format!("{} {}{wine}", env::consts::OS, env::consts::ARCH))) }
-fn numbers(d: &Drive) -> String { format!(r#"{{"kind":"numbers",{},"card":{},"look":{},"size":"{}x{}","minutes":{:.0},"fps":{:.0}}}"#, system(), quote(&crate::gpu::about()), quote(&d.look), d.size.0, d.size.1, d.seconds / 60., d.pictures / d.seconds) }
-fn report(log: &str) -> String { format!(r#"{{"kind":"crash",{},"log":{}}}"#, system(), quote(&clean(&short(log), &names()))) }
+const NOW: &str = env!("CARGO_PKG_VERSION");
+fn system(version: &str) -> String { let wine = if cfg!(all(windows, target_arch = "x86_64")) && !crate::system::direct3d() { ", Wine" } else { "" }; format!(r#""version":{},"system":{}"#, quote(version), quote(&format!("{} {}{wine}", env::consts::OS, env::consts::ARCH))) }
+fn numbers(d: &Drive) -> String { format!(r#"{{"kind":"numbers",{},"card":{},"look":{},"size":"{}x{}","minutes":{:.0},"fps":{:.0}}}"#, system(NOW), quote(&crate::gpu::about()), quote(&d.look), d.size.0, d.size.1, d.seconds / 60., d.pictures / d.seconds) }
+/// The version that wrote the log: after an update the new one sends what the old one left
+fn wrote(log: &str) -> &str { log.lines().next().and_then(|l| l.split_once("  ReDSF ")?.1.split(',').next()).filter(|v| v.starts_with(|c: char| c.is_ascii_digit()) && v.len() < 30).unwrap_or(NOW) }
+fn report(log: &str) -> String { format!(r#"{{"kind":"crash",{},"log":{}}}"#, system(wrote(log)), quote(&clean(&short(log), &names()))) }
 
 /// The beginning (card, settings) and the end (the crash) of a long log
 fn short(t: &str) -> String { if t.len() <= MOST { return t.into(); } let cut = |mut i: usize| { while !t.is_char_boundary(i) { i += 1; } i }; format!("{}\n... left out ...\n{}", &t[..cut(MOST / 9)], &t[cut(t.len() - MOST * 8 / 9)..]) }
@@ -107,7 +110,10 @@ impl PartialOrd for Level { fn partial_cmp(&self, o: &Level) -> Option<std::cmp:
     }
     #[test] fn which_logs_are_reports() {
         for t in ["1.0  CRASH: 0xc0000005", "1.0  ended with a mistake: no card", "1.0  HANG: no picture for 5.1 s", "2.0  HANG: a\n3.0  it goes on, after 6 s\n9.0  HANG: b"] { assert!(bad(t), "{t}"); assert!(!bad(&format!("{t}\n{SENT}the crash report"))); }
-        assert!(bad(&format!("1.0  PANIC: x\n1.0  {}", log::STOPPED))); for t in ["1.0  PANIC: caught\n9.0  ended", "2.0  HANG: a\n3.0  it goes on, after 6 s\n9.0  ended", "9.0  ended", ""] { assert!(!bad(t), "{t}"); }
+        assert!(bad(&format!("1.0  PANIC: x\n1.0  {}", log::STOPPED))); for t in ["1.0  PANIC: caught\n9.0  ended", "2.0  HANG: a\n3.0  it goes on, after 6 s\n9.0  ended", "9.0  ended", "", "224.0  ReDSF 0.1.9 took the place of 0.1.8\n230.8  HANG: no picture for 5.3 s; last: driving"] { assert!(!bad(t), "{t}"); }
+    }
+    #[test] fn a_report_names_the_version_that_wrote_it() {
+        for (log, v) in [("    0.001  ReDSF 0.1.8, the game beside, program 1\r\n    0.002  x", "0.1.8"), ("    0.001  something else", NOW), ("", NOW)] { assert_eq!(Json::parse(&report(log)).unwrap()["version"].str(), v, "{log}"); }
     }
     #[test] fn proper_json_and_not_too_long() {
         let j = Json::parse(&report(&format!("a \"b\" \\ \u{1}c\r\n{}", "é".repeat(MOST)))).unwrap(); assert!(j["log"].str().starts_with("a \"b\" \\ c\n") && j["log"].str().len() < MOST + 200); assert_eq!(j["kind"].str(), "crash");

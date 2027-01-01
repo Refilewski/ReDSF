@@ -7,7 +7,7 @@ layout(set=1,binding=0) uniform accelerationStructureEXT world_;
 #else
 #define WORLD_ accelerationStructureEXT(f.world)
 #endif
-const uint CITY=1, CAR=2;
+const uint CITY=1, CAR=2, OTHERS=4; // CAR: every car, OTHERS: all but the player's
 vec3 up_(vec3 P, bool wet){ if(wet&&P.y<.05) P.y=.05; return P; } // for the rays the sea is flat: they start above it
 uvec3 corners(Piece p, Draw d, uint prim){ uint i=d.first+prim*3; return p.car!=0?uvec3(i,i+1,i+2):uvec3(p.index.w[i],p.index.w[i+1],p.index.w[i+2]); }
 bool hole(uint piece, uint geo, uint prim, vec2 b, bool front){
@@ -24,6 +24,7 @@ float blocked(vec3 P, vec3 d, float from, float to, uint mask){
 // The same, faster and rougher: leaves count as whole
 bool shut(vec3 P, vec3 d, float to){ rayQueryEXT q; rayQueryInitializeEXT(q,WORLD_,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,CITY,P,0.,d,to); rayQueryProceedEXT(q); return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT; }
 // The sun on a thing that a ray has met. The light baked by the game is only right for the hour of the game
+bool shine_=false; // in a mirror of the cabin: the lamps and sirens of the cars behind are lit
 bool rough_=false; // in a reflection on a weak card: no second ray to the sun, as if most of it got there
 float sunny(vec3 P, vec3 n){ float nl=dot(n,SUNDIR); if(rough_) return max(nl,0.)*.6; if(CLOSED&&f.flash.w<=.04) return max(nl,0.)*.5; /* behind thick clouds nothing throws a shadow */ return nl<=0.||shut(P+n*.06+SUNDIR*.04,SUNDIR,600.)?0.:nl; }
 struct Hit { float t; vec3 P, n, albedo, light, glow; bool sign_; }; // t: -1 when there is only the sky
@@ -37,7 +38,7 @@ Hit trace(vec3 P, vec3 d, float from, float to, float cone, uint mask){
     CarMaterial m=CarMaterials(f.carMaterials).m[r.material+p.car-1u]; Words v=p.verts; vec3 n=vec3(0.); vec2 T=vec2(0.); float ao=0.; vec4 H=vec4(0.);
     for(int k=0;k<3;k++){ uint i=c[k]*9; n+=w[k]*vec3(uintBitsToFloat(v.w[i+3]),uintBitsToFloat(v.w[i+4]),uintBitsToFloat(v.w[i+5])); T+=w[k]*unpackHalf2x16(v.w[i+6]); uint q=v.w[i+8]; ao+=w[k]*float(q&255u)/255.; H+=w[k]*vec4(unpackHalf2x16(v.w[i+7]),float(q>>16&255u)/255.,float(q>>24)/255.); }
     h.n=normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true))*n); if(dot(h.n,d)>0.) h.n=-h.n; lod_=log2(max(h.t*cone,1e-4)*.3); vec4 t=m.tex!=NONE?TAP(m.tex,REPEAT,T):vec4(m.base,1.); Skin s=car(f,m,t,max(dot(h.n,-d),0.)); scratch(f,m,H,t.r,s);
-    Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+(PLAIN?max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.):sunny(h.P,h.n))*SUN*shade(f,h.P); vec3 no; h.light+=lamps(f,h.P,h.n,-d,1.,no); return h;
+    Cell e=Cells(f.cells).c[m.cell]; vec2 l=textureLod(TEX(e.top,EDGE),(h.P.xz-e.corner+44.)/600.,0.).rg; h.albedo=s.albedo; h.light=clamp(ao,0.,1.)*l.r*ambient(h.n)+(PLAIN?max(dot(h.n,SUNDIR),0.)*min(l.g*2.,1.):sunny(h.P,h.n))*SUN*shade(f,h.P); vec3 no; h.light+=lamps(f,h.P,h.n,-d,1.,no); if(shine_&&m.lamp!=0){ uint G=v.w[c.x*9+8]>>8&255u; h.glow=LAMPS[min(tint(G),5u)]*min(t.a*lamp(f,m,G),8.); } return h;
   }
   Material m=Materials(f.materials).m[r.material]; bool leaf=(m.flags&LEAF)!=0; Vertex A=point(p.verts,c.x,leaf), B=point(p.verts,c.y,leaf), C=point(p.verts,c.z,leaf);
   if((m.flags&LEAF)!=0){ lod_=-7.; crown(m,A); crown(m,B); crown(m,C); } else { vec2 u=B.uv.xy-A.uv.xy, v=C.uv.xy-A.uv.xy; lod_=.5*log2(max(abs(u.x*v.y-u.y*v.x),1e-9)/max(length(cross(B.pos-A.pos,C.pos-A.pos)),1e-9)); }

@@ -1,0 +1,117 @@
+# In free driving the menu has the garages, cars, places and the rest; in a dare, an activity and a mission of the story nothing of it, but a way to begin again and to leave
+size 320x180
+style look=original
+people 0
+traffic 0
+long 24
+0.2 menu main
+0.3 want row:Cars = 1
+0.3 want row:Garages = 1
+0.3 want row:Places = 1
+0.3 want row:Dares = 1
+0.3 want row:Shift = 1
+0.3 want row:Repair_the_car = 1
+0.3 want row:Back_to_start = 1
+0.3 want row:Start_again = 0
+0.4 menu off
+# a dare
+1 dare 402
+2 want dare = 402
+2 key 1
+2.1 want menu = 1
+2.1 want row:Resume = 1
+2.1 want row:Garages = 0
+2.1 want row:Cars = 0
+2.1 want row:Places = 0
+2.1 want row:Dares = 0
+2.1 want row:Repair_the_car = 0
+2.1 want row:Back_to_start = 0
+2.1 want row:Settings = 1
+2.1 want row:Weather_and_traffic = 1
+2.1 want row:Leave_the_dare = 1
+2.2 choose Start again
+2.3 want menu = 0
+2.3 want dare = 402
+2.5 key 1
+2.6 choose Leave the dare
+2.7 want dare = 0
+2.7 want menu = 0
+2.8 key 1
+2.9 want row:Garages = 1
+3 key 1
+# an activity
+3.2 sign 1
+3.5 key 29
+5.5 key 1c
+5.7 want countdown = 1
+11 want countdown = 0
+11 tell points
+11 key 1
+11.1 want menu = 1
+11.1 want event = 1
+11.1 want row:Garages = 0
+11.1 want row:Cars = 0
+11.1 want row:Places = 0
+11.1 want row:Dares = 0
+11.1 want row:Shift = 0
+11.1 want row:Leave_the_activity = 1
+11.2 choose Start again
+11.3 want menu = 0
+11.3 want countdown = 1
+12 key 1
+12.1 choose Leave the activity
+12.2 want event = 0
+# the story
+13 story 1
+13.5 key 1C
+15 want event = 1
+15 want intro = 0
+15 key 1
+15.1 want menu = 1
+15.1 want event = 1
+15.1 want row:Garages = 0
+15.1 want row:Cars = 0
+15.1 want row:Places = 0
+15.1 want row:Dares = 0
+15.1 want row:Repair_the_car = 0
+15.1 want row:Leave_the_mission = 1
+15.2 choose Start again
+15.3 want event = 1
+15.3 want step = 1
+15.3 want intro = 0
+16 key 1
+16.1 choose Leave the mission
+16.2 want event = 0
+16.3 menu main
+16.4 want row:Garages = 1
+16.4 want row:Start_again = 0
+# the same in the look of the game: its own buttons (setPauseMenu)
+16.5 menu off
+17 ui original
+17.1 menu main
+17.2 want row:INVESTIGATION = 1
+17.2 want row:RESTART = 0
+17.2 want row:QUIT = 0
+17.3 choose SETTINGS
+17.4 want row:Car_and_city = 1
+17.5 menu off
+18 dare 402
+19 key 1
+19.1 want row:RESTART = 1
+19.1 want row:QUIT = 1
+19.2 choose SETTINGS
+19.3 want row:Car_and_city = 0
+19.3 want row:Garages = 0
+19.3 want row:Weather_and_traffic = 1
+19.4 key 1
+19.5 choose QUIT
+19.6 want dare = 0
+20 story 1
+20.5 key 1C
+22 key 1
+22.1 want row:INVESTIGATION = 0
+22.1 want row:RESTART = 0
+22.1 want row:MAP = 1
+22.2 choose QUIT TO MAIN MENU
+22.3 choose YES
+22.4 want event = 0

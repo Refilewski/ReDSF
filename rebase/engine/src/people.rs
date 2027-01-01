@@ -11,6 +11,7 @@ fn fit(verts: &[([f32; 3], [f32; 3], [f32; 2], [u8; 2], u8)], bones: &[(i32, V3)
 /// A hand of the standing figure: where the fingers point, where the thumb is, which way the palm looks, and how far from the wrist the fingers begin
 #[derive(Clone, Copy)] pub struct Hand { f: V3, a: V3, n: V3, palm: f64 }
 impl Hand {
+    pub fn plain() -> Hand { Hand { f: [0., -1., 0.], a: [0., 0., 1.], n: [1., 0., 0.], palm: 0.085 } }
     fn new(left: bool, f: V3, thumb: V3, palm: f64) -> Hand { let f = norm(f); let a = norm(sub(thumb, mulk(f, dot(thumb, f)))); Hand { f, a, n: if left { cross(f, a) } else { cross(a, f) }, palm } }
     /// Fingers bent by so much
     fn curl(&self, k: f64) -> V3 { add(mulk(self.f, k.cos()), self.n, k.sin()) }
@@ -220,16 +221,16 @@ fn bent(line: &[V3], s: f64) -> (V3, V3) { let mut left = s.max(0.); for (i, l) 
 /// One of the game's animations that takes the whole figure along. k: which (moves.rs), t: its seconds, rate: how fast it goes, z: where he looked at its beginning, was: how far it has taken him
 #[derive(Clone)] struct Act { k: usize, t: f64, rate: f64, z: V3, was: V3 }
 /// aside: runs away for so many seconds, that way (flee); think: until he looks again where to; upset: has just got away from the player; said: before he shouts again; stuck: how long something has been in his way
-#[derive(Clone)] pub struct Walker { pub id: u64, pub look: usize, way: Way, pub pos: V3, pub z: V3, pub fast: f64, pub phase: f64, own: f64, off: f64, slip: V3, act: Option<Act>, aside: f64, flee: V3, think: f64, upset: bool, said: f64, stuck: f64, /* goes past somebody: for so many seconds still, on which side of him */ past: (f64, f64) }
+#[derive(Clone)] pub struct Walker { pub id: u64, pub look: usize, way: Way, pub pos: V3, pub z: V3, pub fast: f64, pub phase: f64, own: f64, off: f64, slip: V3, act: Option<Act>, aside: f64, flee: V3, think: f64, upset: bool, said: f64, stuck: f64, /* goes past somebody: for so many seconds still, on which side of him */ past: (f64, f64), /* goes round a car that stands or creeps: for so many seconds still, 1 to the right of his way, -1 to the left */ round: (f64, f64) }
 impl Walker {
     pub fn pavement_bin(&self) -> Option<(u32, bool, i32)> {
         match self.way { Way::Road { r, s, x, .. } => Some((r, x >= 0., (s / 10.).floor() as i32)), _ => None }
     }
     /// For the takes (take.rs)
     pub fn write(&self, o: &mut crate::take::Put) { o.id(self.id); o.n(self.look as f64); o.p(self.pos); o.v(self.z); o.n(self.fast); o.n(self.phase); }
-    pub fn read(r: &mut crate::take::Get) -> Walker { Walker { id: r.id(), look: r.n() as usize, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: r.p(), z: r.v(), fast: r.n(), phase: r.n(), own: 1., off: 0., slip: [0.; 3], act: None, aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0., past: (0., 1.) } }
+    pub fn read(r: &mut crate::take::Get) -> Walker { Walker { round: (0., 0.), id: r.id(), look: r.n() as usize, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: r.p(), z: r.v(), fast: r.n(), phase: r.n(), own: 1., off: 0., slip: [0.; 3], act: None, aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0., past: (0., 1.) } }
     /// Somebody in a film (cast.rs), put there anew for every picture
-    pub fn acts(id: u64, look: usize, y: f64, s: &crate::cast::Stand) -> Walker { let z = [s.way.sin(), 0., s.way.cos()]; Walker { id, look, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: [s.x, y, s.z], z, fast: s.fast, phase: s.phase, own: 1., off: 0., slip: [0.; 3], act: s.act.map(|(k, t)| Act { k, t, rate: 1., z, was: [0.; 3] }), aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0., past: (0., 1.) } }
+    pub fn acts(id: u64, look: usize, y: f64, s: &crate::cast::Stand) -> Walker { let z = [s.way.sin(), 0., s.way.cos()]; Walker { round: (0., 0.), id, look, way: Way::Road { r: 0, s: 0., x: 0., dir: 1. }, pos: [s.x, y, s.z], z, fast: s.fast, phase: s.phase, own: 1., off: 0., slip: [0.; 3], act: s.act.map(|(k, t)| Act { k, t, rate: 1., z, was: [0.; 3] }), aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0., past: (0., 1.) } }
     pub fn between(&self, next: &Walker, part: f64) -> Walker { let mut w = self.clone(); if len(sub(next.pos, self.pos)) > 3. { return w; } w.pos = ease(self.pos, next.pos, part); w.z = norm(ease(self.z, next.z, part)); w.fast = mix(self.fast, next.fast, part); w.phase += (next.phase - self.phase).rem_euclid(std::f64::consts::TAU) * part; w }
 }
 /// How full the pavements are at a place: a grid of 32 x 32 over the city in ninths, 0xF07B30 in the player's own Driver.exe
@@ -267,6 +268,20 @@ fn touch(land: &dyn Land, p: V3, to: V3, r: f64) -> Option<V3> {
 }
 /// How far somebody can go that way, up to `far` metres
 fn free(land: &dyn Land, p: V3, d: V3, far: f64) -> f64 { let (mut p, mut l) = (p, 0.); while l < far { let k = (far - l).min(0.15); let q = add(p, d, k); if touch(land, q, d, BODY).is_some_and(|n| dot(n, d) < 0.) { return l; } p = [q[0], land.ground(q[0], q[2], p[1] + 1.).map_or(p[1], |g| g.h), q[2]]; l += k; } far }
+/// A car that stands or creeps, as the game sees it up to 3 m/s (0x57B1E0): its box and 0.75 m more. Whoever comes near walks round its corners
+const CREEP: f64 = 2.5; const ROUND: f64 = 0.5; const MARGIN: f64 = 0.75;
+/// From the nearest point of the car's box to p: which way, and how far (below 0: inside)
+fn beside(c: &Thing, p: V3) -> (V3, f64) {
+    let (z, r) = (norm([c.z[0], 0., c.z[2]]), right(c.z)); let q = sub(p, c.at); let (a, b) = (dot(q, z), dot(q, r)); let (da, db) = (a.abs() - c.long, b.abs() - c.wide); let (sa, sb) = (if a < 0. { -1. } else { 1. }, if b < 0. { -1. } else { 1. });
+    if da <= 0. && db <= 0. { return if da > db { (mulk(z, sa), da) } else { (mulk(r, sb), db) }; } let (a, b) = (da.max(0.), db.max(0.)); let l = a.hypot(b); (add(mulk(z, sa * a / l), r, sb * b / l), l)
+}
+/// Does a way from p along d lead into the box within so many metres, with `more` around it
+fn runs_into(c: &Thing, p: V3, d: V3, far: f64, more: f64) -> bool { (0..=(far / 0.2) as usize).any(|k| { let (n, l) = beside(c, add(p, d, k as f64 * 0.2)); l < more && dot(n, d) < -0.02 }) }
+/// The next step of somebody whose way (along t) leads past such a car. side: 1 to the right of it, -1 to the left. back: where his line is, seen from him. None: the car is not in his way
+fn skirt(c: &Thing, p: V3, t: V3, back: V3, side: f64) -> Option<V3> {
+    if runs_into(c, p, t, 1.6, ROUND - 0.05) { let (n, l) = beside(c, p); if l > MARGIN { let to = norm(add(t, right(t), side * 0.8)); return Some(if runs_into(c, p, to, 0.6, ROUND - 0.05) { mulk(right(t), side) } else { to }); } let e = [n[2], 0., -n[0]]; let e = if dot(e, right(t)) * side + dot(e, t) * 0.01 >= 0. { e } else { mulk(e, -1.) }; return Some(norm(add(e, n, (ROUND - l) * 3.))); }
+    let far = len(back); (far > 0.1 && runs_into(c, p, mulk(back, 1. / far), far, ROUND - 0.05)).then(|| { let (n, l) = beside(c, p); norm(add(t, n, (ROUND - l).max(0.) * 3.)) })
+}
 /// Goes there, and along a wall that is in the way
 fn glide(land: &dyn Land, p: V3, d: V3) -> V3 {
     let l = d[0].hypot(d[2]); if l < 1e-6 { return p; } let n = (l / 0.12).ceil(); let d = [d[0] / n, 0., d[2] / n]; let mut p = p;
@@ -321,7 +336,7 @@ impl Crowd {
         let off = (self.rnd.next() - 0.5) * (wide - 1.8).clamp(0., 3.75); let p = way.at(roads, off); let t = way.along(roads); if len(sub(p, me.at)) < 4. { return; }
         let Some(g) = land.ground(p[0], p[2], p[1] + 1.5).filter(|g| (g.h - p[1]).abs() < 1.5) else { return }; if self.all.iter().any(|w| (w.pos[1] - g.h).abs() < 1.7 && (w.pos[0] - p[0]).hypot(w.pos[2] - p[2]) < SPACE) { return; }
         if touch(land, [p[0], g.h, p[2]], [0.; 3], BODY).is_some() { return; } self.next += 1; let look = ((self.rnd.next() * self.looks as f64) as usize).min(self.looks - 1); let own = self.gaits[look].pace * (0.88 + 0.27 * self.rnd.next()); let phase = self.rnd.next() * 6.28;
-        self.all.push(Walker { id: self.next, look, way, pos: [p[0], g.h, p[2]], z: norm([t[0], 0., t[2]]), fast: own, phase, own, off, slip: [0.; 3], act: None, aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0., past: (0., 1.) });
+        self.all.push(Walker { round: (0., 0.), id: self.next, look, way, pos: [p[0], g.h, p[2]], z: norm([t[0], 0., t[2]]), fast: own, phase, own, off, slip: [0.; 3], act: None, aside: 0., flee: [0.; 3], think: 0., upset: false, said: 0., stuck: 0., past: (0., 1.) });
     }
     /// cars: what they run away from
     pub fn step(&mut self, roads: &Roads, land: &dyn Land, me: Thing, cars: &[Thing], seen: &dyn Fn(V3) -> bool, dt: f64) {
@@ -354,7 +369,13 @@ impl Crowd {
                 a.t += dt * a.rate; let (p, z) = g.way(a.k, a.t); if a.k == SCOLD { let to = sub(me.at, w.pos); a.z = norm(add(a.z, norm([to[0], 0., to[2]]), 3. * dt)); } step = turned(a.z, sub(p, a.was)); a.was = p; w.z = norm(turned(a.z, z)); goal = w.z; let left = g.long(a.k) - a.t; w.fast += (if left < 0.3 || a.k == SCOLD { 0. } else { 2.5 } - w.fast) * (dt * 10.).min(1.); if left <= 0. { w.act = None; } 
             } else if w.aside > 0. { w.aside -= dt; w.fast += (RUN - w.fast) * (dt * 8.).min(1.); goal = w.flee; step = mulk(w.flee, w.fast.max(3.) * dt); } else {
                 w.fast += (w.own - w.fast) * (dt * 3.).min(1.); let far = len(w.slip); let go = w.fast.min(1.9) * dt;
-                if far > if w.past.0 > 0. { 1. } else { 0.6 } { step = mulk(w.slip, -go / far); goal = norm(step); } else { // first back to his way, then along it
+                let t = w.way.along(roads); let t = norm([t[0], 0., t[2] + 1e-9]); w.round.0 -= dt;
+                let car = cars.iter().chain([&me]).filter(|c| { let q = sub(w.pos, c.at); q[1].abs() < 2.5 && q[0].hypot(q[2]) < c.long + 3. && c.vel[0].hypot(c.vel[2]) < CREEP }).find(|c| skirt(c, w.pos, t, mulk(w.slip, -1.), 1.).is_some());
+                if let Some(c) = car { if w.round.0 <= 0. { // which side is shorter, and has room
+                        let (z, r, x) = (c.z, right(c.z), right(t)); let (q, half) = (dot(sub(c.at, w.pos), x), (dot(z, x) * c.long).abs() + (dot(r, x) * c.wide).abs() + ROUND + 0.1); let need = [q + half, half - q]; let room = [1., -1.].map(|k| free(land, w.pos, mulk(x, k), 7.)); let cost = |k: usize| need[k] + if room[k] < need[k] { 50. } else { 0. }; w.round.1 = if cost(0) <= cost(1) { 1. } else { -1. };
+                    } w.round.0 = 1.; }
+                if let Some(d) = car.and_then(|c| skirt(c, w.pos, t, mulk(w.slip, -1.), w.round.1)) { step = mulk(d, go); goal = d; let on = dot(d, t) * go; match &mut w.way { Way::Road { s, dir, .. } | Way::Link { s, dir, .. } => *s += *dir * on, Way::Across { s, .. } => *s = (*s + on).max(0.) } }
+                else if far > if w.past.0 > 0. { 1. } else { 0.6 } { step = mulk(w.slip, -go / far); goal = norm(step); } else { // first back to his way, then along it
                 let mut new = None; let tangent = match &mut w.way {
                     Way::Road { r, s, x, dir } => { *s += *dir * go; let long = roads.roads[*r as usize].long; let q = clamp(*s, 0., long); if let Some(l) = roads.lane(*r, q, 3, *x) { *x += clamp(l.mid - *x, -go * 0.6, go * 0.6); } let (p, t) = roads.beside(*r, q, *x + w.off); let t = mulk(t, *dir);
                         if *s != q { // the end of the pavement: on to another one that begins nearby, now and then across the street, or back
@@ -388,7 +409,7 @@ impl Crowd {
                 }
             }
             // something is in the way: he waits on his line until he is past it, and turns back in the end
-            if w.act.is_none() && w.aside <= 0. { let (got, want, go) = (len(sub(p, w.pos)), len(step), w.fast.min(1.9) * dt); if got < want * 0.4 && want > 1e-5 { w.stuck += dt; let on = len(w.slip) <= 0.6; match &mut w.way { Way::Road { s, dir, .. } => { if on { *s -= *dir * go; } if w.stuck > 2.5 && w.stuck - dt <= 2.5 { *dir = -*dir; } } Way::Link { s, dir, .. } => { if on { *s -= *dir * go; } if w.stuck > 2.5 && w.stuck - dt <= 2.5 { *dir = -*dir; } } Way::Across { s, .. } => if on { *s = (*s - go).max(0.); } } } else { w.stuck = (w.stuck - dt).max(0.); } }
+            if w.act.is_none() && w.aside <= 0. { let (got, want, go) = (len(sub(p, w.pos)), len(step), w.fast.min(1.9) * dt); if got < want * 0.4 && want > 1e-5 { w.stuck += dt; if w.round.0 > 0. && w.stuck > 0.8 && w.stuck - dt <= 0.8 { w.round = (2.5, -w.round.1); } let on = len(w.slip) <= 0.6 && w.round.0 <= 0.; match &mut w.way { Way::Road { s, dir, .. } => { if on { *s -= *dir * go; } if w.stuck > 2.5 && w.stuck - dt <= 2.5 { *dir = -*dir; } } Way::Link { s, dir, .. } => { if on { *s -= *dir * go; } if w.stuck > 2.5 && w.stuck - dt <= 2.5 { *dir = -*dir; } } Way::Across { s, .. } => if on { *s = (*s - go).max(0.); } } } else { w.stuck = (w.stuck - dt).max(0.); } }
             // whoever is still in the way is not hit: he is already beside the car, on the nearest side that is free
             { let q = sub(p, me.at); let r = right(me.z); let (a, b) = (dot(q, me.z), dot(q, r)); let (la, lb) = (me.long + 0.35, me.wide + 0.35); if q[1].abs() < 2.5 && a.abs() < la && b.abs() < lb {
                 let mut ways = [(r, lb - b), (mulk(r, -1.), lb + b)]; ways.sort_by(|a, b| a.1.total_cmp(&b.1)); /* only aside, never ahead of the car or behind it, as in the game (0x57A3D0; WORLD.md, "How people give way"): ahead he travelled with the bumper (Timmy, ../ReDSF-timmy4) */ if let Some((d, l)) = ways.iter().map(|q| (norm([q.0[0], 0., q.0[2]]), q.1 + 0.02)).find(|q| free(land, p, q.0, q.1) >= q.1 - 0.01) { p = add(p, d, l); if len(me.vel) > 1.5 && w.act.is_none() { w.flee = d; w.aside = w.aside.max(0.5); w.upset = true; } }
@@ -415,5 +436,14 @@ impl Crowd {
         assert_eq!(density_share(2., 0.75), 1.);
         assert!((density_share(0.8, 1.5) - 1.2).abs() < 1e-9);
         assert_eq!(density_share(2., 1.5), 1.5);
+    }
+}
+
+#[cfg(test)] mod car_tests { use super::*;
+    #[test] fn people_walk_round_a_standing_car() {
+        for (turn, off) in [(0f64, 0.), (0.4, 0.3), (1.57, -0.2), (1.57, 1.5), (2.8, -0.5)] { let c = Thing { at: [0.; 3], long: 2.4, wide: 0.95, z: [turn.sin(), 0., turn.cos()], vel: [0.; 3] }; let t = [0., 0., 1.]; for side in [1., -1.] {
+            let (mut p, mut line, mut near, mut time) = ([off, 0., -6.], -6., 9f64, 0.); while p[2] < 6. && time < 30. { time += 1. / 60.; let back = sub([off, 0., line], p); let d = skirt(&c, p, t, back, side).unwrap_or(if len(back) > 0.3 { norm(add(mulk(back, 1. / len(back)), t, 1.)) } else { t }); p = add(p, d, 1.4 / 60.); line += d[2] * 1.4 / 60.; near = near.min(beside(&c, p).1); }
+            assert!(p[2] >= 6. && near > 0.3 && time < 16. && (p[0] - off).abs() < 0.5, "turn {turn} side {side}: {p:?}, nearest {near:.2}, {time:.1} s");
+        } }
     }
 }

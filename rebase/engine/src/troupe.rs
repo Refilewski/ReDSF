@@ -29,7 +29,7 @@ pub fn doors(cues: &[Cue], who: &str, d: &Damage, t: f64, pose: &mut Pose) { if 
 
 impl Game {
     /// Which of `kinds` this car is; reads it from the game when it is not there yet
-    fn kind(&mut self, id: u32, body: usize) -> Res<usize> {
+    pub fn kind(&mut self, id: u32, body: usize) -> Res<usize> {
         if let Some(i) = (0..self.kinds.len()).find(|&i| self.kinds[i].0 == id && self.makes[i].1 == body) { return Ok(i); }
         let c = self.garage.load(id, body)?; let m = Model::load(&c, false)?; self.kinds.push((id, m, [c.drive.params[40], c.drive.params[42]], c.seat(), Damage::new(&c.panels, &c.drive))); self.makes.push((c.drive, body)); gpu().flush()?; Ok(self.kinds.len() - 1)
     }

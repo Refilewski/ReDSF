@@ -24,6 +24,7 @@ pub const GET: &[(&str, &str)] = &[
     ("input.gas", "what the player does, 0 to 1; also input.brake, input.hand, input.boost, input.ram"), ("input.steer", "-1 to 1"),
     ("shift", "1 while the player is above the city"), ("police.chase", "1 during a chase"), ("money", "the player's money"), ("tokens", "film tokens found"),
     ("camera.x", "the eye; also camera.y, camera.z"), ("camera.tx", "the point it looks at; also camera.ty, camera.tz"), ("camera.fov", "height of the view in degrees"), ("camera.mode", "0 behind, 1 bonnet, 2 bumper, 3 the driver's eyes"),
+    ("ui.wide", "how wide the screen is where its height is 720"), ("ui.open", "1 while a menu or buttons of a mod have the pointer and the keys"),
     ("style.NAME", "a setting of the picture, as in a style of films: style.hour, style.mood, style.rain, style.scale, …"), ("world.pace", "how fast time runs"), ("world.traffic", "cars on the street at most"), ("world.people", "people at most"),
     ("cars", "how many of the other cars are listed: the 16 nearest within 150 m"), ("cars.N.id", "of the N-th nearest, from 1; also .model, .x, .y, .z, .heading, .speed, .far (metres away), .wreck, .police"),
     ("event.NAME", "for WebAssembly: what belongs to the event that is being told; Lua gets it as a table"),
@@ -39,12 +40,16 @@ pub const SET: &[(&str, &str, &str)] = &[
     ("shift.up", "", "above the city"), ("shift.home", "", "back into the own car"),
     ("traffic.push", "nnnn", "the id of another car and x, y, z in m/s"), ("traffic.blow", "nn", "the id of another car and how hard it is hit, in m/s"),
     ("text", "tnnnt", "name, x, y, size, words: a text that stays. The screen is 720 high and 1280 or more wide; the same name again changes it"), ("text.colour", "tnnnn", "name, red, green, blue, cover, 0 to 1"), ("text.away", "t", "takes it away"), ("message", "tn", "words below in the middle, and seconds"),
+    ("ui.panel", "tnnnn", "name, x, y, width, height: a dark pane. What was made first lies below; the same name again changes it"), ("ui.text", "tnnnt", "name, x, y of the foot of the letters, size, words"), ("ui.bar", "tnnnnn", "name, x, y, width, height, how full from 0 to 1"), ("ui.picture", "tnnnnt", "name, x, y, width, height, file: a .png in the folder ui of the mod"),
+    ("ui.button", "tnnnnt", "name, x, y, width, height, words. It can be pressed after ui.hold 1, then the event ui.button comes"), ("ui.hold", "n", "1: pointer, arrows, Enter and Esc go to the buttons of this mod; 0 gives them back, Esc too"), ("ui.colour", "tnnnn", "name of a piece, red, green, blue, cover, 0 to 1"), ("ui.away", "t", "takes away the piece or menu of this name and all named NAME.something"),
+    ("ui.menu", "tt", "name, title: opens a menu with the keys, the mouse and the pad"), ("ui.row", "tttt", "menu, name of the row, words, value: a row at the end, or other words in an old one. With a value left and right change it"),
     ("hud", "n", "0 hides map and speed"), ("sound", "t", "a sound of the game's interface, by the name of its event"), ("music", "t", "next, previous or pause"),
 ];
 /// What is told, with its fields. In WebAssembly an event is its place in this list
 pub const EVENTS: &[(&str, &str)] = &[
     ("key", "a key went down while driving: name"), ("hit", "the car hit something: force (m/s), car (1 another car)"), ("wreck", "the car is a wreck"), ("repaired", "it is whole again"), ("car", "the player sits in another car: id, name"), ("up", "Shift, up"), ("down", "Shift, back in a car"),
     ("chase", "the police begins a chase"), ("escape", "the chase is over"), ("token", "a film token: count"), ("money", "the money changed: now, by"), ("air", "all wheels left the ground"), ("landed", "seconds in the air: time"),
+    ("ui.button", "a button of this script was pressed: name"), ("ui.row", "a row of its menu: menu, row, by (0 chosen, -1 left, 1 right)"), ("ui.closed", "the player left with Esc: menu, empty for buttons"),
 ];
 
 /// A state with something under every name, for trying a script without the game
@@ -52,10 +57,12 @@ pub fn sample() -> State {
     let mut s = State::new(); for (n, _) in GET { if !n.contains("NAME") && !n.contains(".N") { s.insert(n.to_string(), Value::Number(1.)); } } for n in ["car.y", "car.z", "car.vy", "car.vz", "input.brake", "input.hand", "input.boost", "input.ram", "camera.y", "camera.z", "camera.ty", "camera.tz"] { s.insert(n.into(), Value::Number(0.)); }
     for k in ["id", "model", "x", "y", "z", "heading", "speed", "far", "wreck", "police"] { s.insert(format!("cars.1.{k}"), Value::Number(1.)); } for i in 0..700 { s.insert(format!("car.number.{i}"), Value::Number(1.)); } for (k, v) in [("car.name", "Challenger"), ("style.hour", "day"), ("style.mood", "ClearDay")] { s.insert(k.into(), v.into()); } s
 }
+/// What a player can do with the buttons and menus in these orders
+fn presses(l: &[Order]) -> Vec<Event> { l.iter().flat_map(|o| match o.what { "ui.button" => vec![Event { name: "ui.button", with: vec![("name", o.t(0).into())] }], "ui.row" => [0., -1., 1.].iter().filter(|by| **by == 0. || !o.t(3).is_empty()).map(|by| Event { name: "ui.row", with: vec![("menu", o.t(0).into()), ("row", o.t(1).into()), ("by", (*by).into())] }).collect(), "ui.menu" => vec![Event { name: "ui.closed", with: vec![("menu", o.t(0).into())] }], _ => vec![] }).take(200).collect() }
 /// Lets a script begin, hear of every event once and make a few steps. Its lines and orders, or what is wrong
 pub fn try_out(key: &str, dir: &Path) -> Option<Result<(Vec<String>, Vec<Order>), String>> {
-    let state = Rc::new(sample()); let all: Vec<Event> = EVENTS.iter().map(|e| Event { name: e.0, with: match e.0 { "key" => vec![("name", "N".into())], "hit" => vec![("force", 6f64.into()), ("car", 1f64.into())], "car" => vec![("id", 62f64.into()), ("name", "Challenger".into())], "token" => vec![("count", 1f64.into())], "money" => vec![("now", 100f64.into()), ("by", 1f64.into())], "landed" => vec![("time", 1f64.into())], _ => vec![] } }).collect();
-    Some(Room::open(key, dir, None)?.and_then(|mut r| crate::pack::guarded("script", || { r.begin(&state)?; let mut o = r.orders(); for i in 0..5 { r.step(&state, if i == 0 { &all } else { &[] }, 1. / 60.)?; o.extend(r.orders()); } Ok((r.lines(), o)) })))
+    let state = Rc::new(sample()); let all: Vec<Event> = EVENTS.iter().filter(|e| !e.0.starts_with("ui.")).map(|e| Event { name: e.0, with: match e.0 { "key" => vec![("name", "N".into())], "hit" => vec![("force", 6f64.into()), ("car", 1f64.into())], "car" => vec![("id", 62f64.into()), ("name", "Challenger".into())], "token" => vec![("count", 1f64.into())], "money" => vec![("now", 100f64.into()), ("by", 1f64.into())], "landed" => vec![("time", 1f64.into())], _ => vec![] } }).collect();
+    Some(Room::open(key, dir, None)?.and_then(|mut r| crate::pack::guarded("script", || { r.begin(&state)?; let mut o = r.orders(); /* then whatever can be pressed is pressed */ let mut news = all; let mut met = std::collections::HashSet::new(); for _ in 0..5 { r.step(&state, &news, 1. / 60.)?; let l = r.orders(); news = presses(&l).into_iter().filter(|e| met.insert(format!("{e:?}"))).collect(); o.extend(l); } Ok((r.lines(), o)) })))
 }
 
 /// Of one script. The first call may take longer: it sets things up
@@ -194,7 +201,12 @@ impl WasmRoom {
         assert_eq!(l, ["hello  Challenger  1"]); assert_eq!(o.iter().filter(|o| o.what == "car.speed" && o.n(0) == 2.).count(), 5); assert!(o.contains(&Order { what: "boost.points", with: vec![12f64.into()] }));
     }
     #[test] fn examples_are_good() { let (l, o) = lua("example", include_str!("../../sdk/scripts/main.lua")).unwrap(); assert_eq!(l.len(), 1); for w in ["style", "text", "message", "world.pace", "boost.points"] { assert!(o.iter().any(|o| o.what == w), "{w}"); } }
-    #[test] fn header_and_rust_know_the_events() { for (i, (n, _)) in EVENTS.iter().enumerate() { let n = n.to_uppercase(); assert!(include_str!("../../sdk/scripts/c/redsf.h").contains(&format!("REDSF_{n} = {i}"))); assert!(include_str!("../../sdk/scripts/rust/src/redsf.rs").contains(&format!("{n}: i32 = {i};"))); } }
+    /// The check presses what the example shows: its rows give these orders. A mistake in a row is found
+    #[test] fn the_check_presses_the_menus() {
+        let t = include_str!("../../sdk/scripts/ui/main.lua"); let (_, o) = lua("ui", &t.replace("~= \"U\"", "~= \"N\"")).unwrap(); for w in ["ui.panel", "ui.text", "ui.bar", "ui.colour", "ui.away", "ui.menu", "ui.row", "style", "world.pace", "car.repair"] { assert!(o.iter().any(|o| o.what == w), "{w}"); }
+        for (order, event) in [("'ui.button', 'b', 0, 0, 9, 9, 'B'", "ui.button"), ("'ui.row', 'm', 'r', 'R', ''", "ui.row"), ("'ui.menu', 'm', 'M'", "ui.closed")] { let e = lua("ui", &format!("redsf.on('{event}', function() error('found') end) redsf.on('step', function() redsf.set({order}) end)")).unwrap_err(); assert!(e.contains("found"), "{e}"); }
+    }
+    #[test] fn header_and_rust_know_the_events() { for (i, (n, _)) in EVENTS.iter().enumerate() { let n = n.to_uppercase().replace('.', "_"); assert!(include_str!("../../sdk/scripts/c/redsf.h").contains(&format!("REDSF_{n} = {i}"))); assert!(include_str!("../../sdk/scripts/rust/src/redsf.rs").contains(&format!("{n}: i32 = {i};"))); } }
     #[test] fn own_files_only() {
         let d = dir("req"); fs::write(d.join("lua/tools.lua"), "return { two = 2 }").unwrap(); fs::write(d.join("main.lua"), "local t = require('tools') assert(t == require('tools')) print(t.two)").unwrap(); assert_eq!(try_out("req", &d).unwrap().unwrap().0, ["2"]);
         for p in ["../main", "C:/x", "tools.lua", "", "nothing"] { fs::write(d.join("main.lua"), format!("require('{p}')")).unwrap(); assert!(try_out("req", &d).unwrap().is_err(), "{p}"); } let _ = fs::remove_dir_all(d);

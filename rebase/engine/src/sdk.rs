@@ -3,7 +3,7 @@ use crate::{carfile, cars::Info, data, mods::{self, Mod, NAMES}, pack::{Dds, Res
 use std::{collections::HashSet, fs, path::{Path, PathBuf}};
 
 pub const HELP: &str = "ReDSF --mod new NAME                     a new mod in the folder \"mods\", with examples to fill in
-ReDSF --mod new NAME lua|rust|c          the same with a script to begin with
+ReDSF --mod new NAME lua|ui|rust|c       the same with a script to begin with
 ReDSF --mod names                        what a script can read, change and hear of
 ReDSF --mod check [NAME or FOLDER]       reads a mod, or all of them, and says what is wrong
 ReDSF --mod cars                         the cars of the game and their numbers
@@ -22,7 +22,7 @@ pub const FILMS: [(&str, &str); 5] = [("chase", include_str!("../../sdk/films/ch
 /// Scripts to begin with: files of the new mod and their words. The sources lie in a folder of their own, main.wasm is made from them
 const HEADER: &str = include_str!("../../sdk/scripts/c/redsf.h");
 fn script(language: &str) -> Res<Vec<(&'static str, &'static str)>> {
-    Ok(match language { "lua" => vec![("main.lua", include_str!("../../sdk/scripts/main.lua"))], "rust" => vec![("script/Cargo.toml", include_str!("../../sdk/scripts/rust/Cargo.toml")), ("script/src/lib.rs", include_str!("../../sdk/scripts/rust/src/lib.rs")), ("script/src/redsf.rs", include_str!("../../sdk/scripts/rust/src/redsf.rs"))], "c" | "c++" | "cpp" => vec![("script/main.c", include_str!("../../sdk/scripts/c/main.c")), ("script/redsf.h", HEADER)], l => return Err(format!("{l}: lua, rust or c")) })
+    Ok(match language { "lua" => vec![("main.lua", include_str!("../../sdk/scripts/main.lua"))], "ui" => vec![("main.lua", include_str!("../../sdk/scripts/ui/main.lua"))], "rust" => vec![("script/Cargo.toml", include_str!("../../sdk/scripts/rust/Cargo.toml")), ("script/src/lib.rs", include_str!("../../sdk/scripts/rust/src/lib.rs")), ("script/src/redsf.rs", include_str!("../../sdk/scripts/rust/src/redsf.rs"))], "c" | "c++" | "cpp" => vec![("script/main.c", include_str!("../../sdk/scripts/c/main.c")), ("script/redsf.h", HEADER)], l => return Err(format!("{l}: lua, ui, rust or c")) })
 }
 /// The first line of an example says what it shows
 fn about(t: &str) -> &str { t.lines().next().unwrap_or("").trim_start_matches(['#', ' ']) }
@@ -80,7 +80,7 @@ pub fn run(words: &[String]) -> Res<()> {
         ["new", name] => { let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; println!("{}\nPut things into it, see with --mod check whether they are right, then switch it on in the menu under Mods", d.display()); Ok(()) }
         ["new", name, language] => {
             let files = script(language)?; let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; for (f, t) in files { let f = d.join(f); let bad = |e: std::io::Error| format!("{}: {e}", f.display()); if let Some(p) = f.parent() { fs::create_dir_all(p).map_err(bad)?; } fs::write(&f, t).map_err(bad)?; }
-            println!("{}\n{}, see with --mod check whether it is right, then switch it on in the menu under Mods", d.display(), if language == "lua" { "The script is main.lua" } else { "The sources are in the folder script; make main.wasm from them as the first lines there say" }); Ok(())
+            println!("{}\n{}, see with --mod check whether it is right, then switch it on in the menu under Mods", d.display(), if matches!(language, "lua" | "ui") { "The script is main.lua" } else { "The sources are in the folder script; make main.wasm from them as the first lines there say" }); Ok(())
         }
         ["names"] => {
             use crate::script::{EVENTS, GET, SET}; println!("Read: redsf.get(name)"); for (n, t) in GET { println!("  {n:16} {t}"); } println!("\nChange: redsf.set(name, values)"); for (n, needs, t) in SET { println!("  {n:16} {:26} {t}", needs.chars().map(|c| if c == 'n' { "number" } else { "text" }).fold(vec![], |mut l: Vec<(&str, usize)>, w| { match l.last_mut() { Some(q) if q.0 == w => q.1 += 1, _ => l.push((w, 1)) } l }).iter().map(|(w, k)| if *k > 1 { format!("{k} {w}s") } else { w.to_string() }).collect::<Vec<_>>().join(", ")); }

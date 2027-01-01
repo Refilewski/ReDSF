@@ -35,19 +35,19 @@ pub mod service;
 pub const DRAW: f64 = 300.; // InteractiveIconsManager, 0x845CA6
 pub const INSIDE: f64 = 10.; const EVERY: f64 = 20.; const AGAIN: f64 = 2.; const RENT: f64 = 100.; const TENTH: f64 = 150.; // metres to be in a garage; paid every 20 s, while it may not be paid it looks again every 2 s (garage.pay, 0x7F6C40); a minute: 100 for each garage, 150 for each full tenth of all cars owned, 75 below the first (garage.payForCars, 0x7F6BB0)
 
-#[derive(Clone, Default, Debug, PartialEq)] pub struct Progress { pub money: u32, pub tokens: BTreeSet<u32>, pub garages: BTreeSet<u32>, pub cars: BTreeSet<u32>, /* dares that were won: each pays once */ pub dares: BTreeSet<u32>, /* levels bought of `UPGRADES` */ pub bar: [usize; 2], pub extras: [usize; 3], clock: f64 }
+#[derive(Clone, Default, Debug, PartialEq)] pub struct Progress { pub story: u32, pub activities: BTreeSet<u32>, pub money: u32, pub tokens: BTreeSet<u32>, pub garages: BTreeSet<u32>, pub cars: BTreeSet<u32>, /* dares that were won: each pays once */ pub dares: BTreeSet<u32>, /* levels bought of `UPGRADES` */ pub bar: [usize; 2], pub extras: [usize; 3], clock: f64 }
 impl Progress {
     /// Indices of gadgets 200 (owned) and 251 (for sale) in media::ON_MAP.
     pub fn garage_sign(&self, id: u32) -> usize { if self.garages.contains(&id) { 7 } else { 8 } }
     /// Lines "name numbers"; what is not understood is left out, so a damaged file costs as little as possible
     pub fn read(t: &str) -> Progress {
         let mut p = Progress::default();
-        for l in t.lines() { let mut w = l.split_whitespace(); let name = w.next().unwrap_or(""); let mut n = w.filter_map(|x| x.parse::<u32>().ok()); match name { "money" => p.money = n.next().unwrap_or(0), "tokens" => p.tokens.extend(n), "garages" => p.garages.extend(n), "cars" => p.cars.extend(n), "dares" => p.dares.extend(n), "upgrades" => for ((b, x), prices) in p.bar.iter_mut().chain(&mut p.extras).zip(n).zip(UPGRADES) { *b = (x as usize).min(prices.len()); }, _ => {} } }
+        for l in t.lines() { let mut w = l.split_whitespace(); let name = w.next().unwrap_or(""); let mut n = w.filter_map(|x| x.parse::<u32>().ok()); match name { "activities" => p.activities.extend(n), "story" => p.story = n.next().unwrap_or(0), "money" => p.money = n.next().unwrap_or(0), "tokens" => p.tokens.extend(n), "garages" => p.garages.extend(n), "cars" => p.cars.extend(n), "dares" => p.dares.extend(n), "upgrades" => for ((b, x), prices) in p.bar.iter_mut().chain(&mut p.extras).zip(n).zip(UPGRADES) { *b = (x as usize).min(prices.len()); }, _ => {} } }
         p
     }
-    pub fn text(&self) -> String { let l = |n: &str, s: &BTreeSet<u32>| s.iter().fold(n.to_string(), |a, x| format!("{a} {x}")); format!("money {}\n{}\n{}\n{}\n{}\nupgrades {} {} {} {} {}\n", self.money, l("tokens", &self.tokens), l("garages", &self.garages), l("cars", &self.cars), l("dares", &self.dares), self.bar[0], self.bar[1], self.extras[0], self.extras[1], self.extras[2]) }
+    pub fn text(&self) -> String { let l = |n: &str, s: &BTreeSet<u32>| s.iter().fold(n.to_string(), |a, x| format!("{a} {x}")); format!("money {}\nstory {}\n{}\n{}\n{}\n{}\n{}\nupgrades {} {} {} {} {}\n", self.money, self.story, l("activities", &self.activities), l("tokens", &self.tokens), l("garages", &self.garages), l("cars", &self.cars), l("dares", &self.dares), self.bar[0], self.bar[1], self.extras[0], self.extras[1], self.extras[2]) }
     /// A new game. plus: money, garages, cars and upgrades stay, tokens and dares are there to be won again
-    pub fn again(&self, plus: bool) -> Progress { if plus { Progress { tokens: BTreeSet::new(), dares: BTreeSet::new(), ..self.clone() } } else { Progress::default() } }
+    pub fn again(&self, plus: bool) -> Progress { if plus { Progress { story: 0, activities: BTreeSet::new(), tokens: BTreeSet::new(), dares: BTreeSet::new(), ..self.clone() } } else { Progress::default() } }
     /// Nothing was earned yet; the clock of the rent does not count
     pub fn bare(&self) -> bool { self.text() == Progress::default().text() }
     pub fn won(&mut self, dare: u32, pays: u32) { if self.dares.insert(dare) { self.money = self.money.saturating_add(pays); } }
@@ -101,11 +101,11 @@ pub fn commas(n: u32) -> String { money(n).replace('\u{a0}', ",") }
         assert_eq!(p.collect(&all, [-100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [100., 0., 0.], [100., 0., 0.]), 0); assert_eq!(p.collect(&all, [101., 0., 0.], [101., 0., 0.]), 1);
     }
     #[test] fn the_file_comes_back() {
-        let p = Progress { money: 77, tokens: [3, 130].into(), garages: [1].into(), cars: [].into(), dares: [402].into(), bar: [2, 1], extras: [0; 3], clock: 0. }; assert_eq!(Progress::read(&p.text()), p); let q = Progress::read("money x\ntokens 5 y 7\nrubbish\n"); assert_eq!((q.money, q.tokens.len()), (0, 2));
+        let p = Progress { story: 1, activities: [42].into(), money: 77, tokens: [3, 130].into(), garages: [1].into(), cars: [].into(), dares: [402].into(), bar: [2, 1], extras: [0; 3], clock: 0. }; assert_eq!(Progress::read(&p.text()), p); let q = Progress::read("money x\ntokens 5 y 7\nrubbish\n"); assert_eq!((q.money, q.tokens.len()), (0, 2));
     }
     /// Also after a new start of the program, when the scripts have forgotten it
     #[test] fn a_new_game_forgets_and_plus_keeps_what_was_bought() {
-        let p = Progress::read("money 500\ntokens 1 2\ngarages 3\ncars 9\ndares 402\nupgrades 1 2 1 1 1"); assert_eq!(p.again(false), Progress::default());
+        let p = Progress::read("story 1\nactivities 42\nmoney 500\ntokens 1 2\ngarages 3\ncars 9\ndares 402\nupgrades 1 2 1 1 1"); assert_eq!(p.again(false), Progress::default());
         assert!(!p.bare() && p.again(false).bare() && Progress { clock: 3., ..Default::default() }.bare() && Progress::read("dares 402").again(true).bare());
         assert_eq!(p.again(true), Progress::read("money 500\ngarages 3\ncars 9\nupgrades 1 2 1 1 1"));
     }

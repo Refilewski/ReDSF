@@ -256,6 +256,8 @@ Confirmed on the files and in the program, unless it says guess.
   - States that mix several clips and the values that steer them (the graphs of the people) are not read by our program.
 - **In the running game**: 0x8609C0 works out a pose and leaves it for the arms in the cockpit at 0x1214400, 64 times turn and place. So a pose can be copied from there too and laid beside ours. Not tried.
 
+**Every picture of the game** (confirmed on the files, 2027-01-01): `python rebase/ui/textures.py` lists 2831 DDS pictures of 31 files (3301 with copies) with place, UID, size and format in `rebase/ui/out/textures/list.csv`; with `--sheets` it also draws them on sheets, 200 on each. In all packs `DDS ` follows 16 bytes after the UID in a `TEXC` (`UIDC`, `DXTC`). 2720 UIDs: the 11 pictures in `Locale/*/billboards.sp` share one, the game puts one of them in the place of another (`BillboardManager.LoadNarrativeBillboard`).
+
 ## Interface: `media/GUI_*.fchunk` (2026-12-28)
 
 Everything on the screen is made with "Menus Master": pages of objects and scenes that move them. The layout was described by the makers of MenusMaster (no licence: facts only, no code), then confirmed on the files with our own reader: `ui/check.py` goes through 278 pages, 19 214 objects, 3331 scenes and 59 730 tracks without a mistake. `GUI_SplitScreen` has another version (171) and is not read.
@@ -342,6 +344,15 @@ Confirmed on the file and in the running game; read by `streets` in `engine/src/
 - Material `minimaproad.matxml`: 210 meshes, 77 054 triangles. A corner has 20 bytes: place in the world as four floats, colour as four bytes.
 - The colour says what it is: white streets, black edges 2 mm lower, grey (106) alleys, brown (171, 127, 79) tracks.
 - How the game looks at them: `minimapsupport.lua`; `WORLD.md`, "The map".
+
+## Locked districts: `Install/citylocking.sp` (2027-01-01, confirmed on the file)
+
+49 `CTYE`, one for each lock: 9 of the story, the rest `Online_*`. Reader: `engine/src/locks.rs`.
+- `NONR`/`CTYS`: u32 at 8 offset of the points, at 12 of the barriers, u16 at 16 and 18 how many, u32 at 20 the key. Points of the edge 16 bytes (x, 0, z, 1); barriers 48 bytes: middle, direction along the edge, width at +0x20
+- Key: the low 16 bits of (c >> 16 ^ c), c the complement of a CRC-32 of the name begun with 0 (0xBA6E10, 0x649DF0)
+- `NONR`/`CTYR`: u32 at 4 the offset of a bit for each road, 1: traffic may drive there. The same as the edge for every road that lies wholly inside or outside (0 of about 1,220 differ in Level1 to 4)
+- `MDXN`/`DRSP`/`TEXC`/`DXTC`: 512 x 512 picture, 8 bits, white inside, for the maps. It covers 14,848 m around the middle of the city (measured on the outline: within 4 m in 41 of 42 locks). Level4, the whole city, is all white
+- Roads open: Level1 354, Level2 594, Level3 796, Level4 1,233
 
 ## Water (2026-12-27)
 

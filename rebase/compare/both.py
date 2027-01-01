@@ -63,11 +63,11 @@ def on_frame(t):
 
 
 def held_on_beats(text, frames=False):
-    """Schedule held controls on the same beats as the original's plan."""
+    """Schedule held controls on the same beats as the original's plan. Not the horn: in the recordings a siren answers at the written time (0.500, 1.300, 1.700 and 2.200 s in siren_police)."""
     def at_beat(m):
         t = on_beat(float(m[2]))
         return f"{m[1]}{on_frame(t) if frames else t:.8f}{m[3]}"
-    return re.sub(r"(?m)^([ \t]*)(\d+(?:\.\d*)?|\.\d+)([ \t]+(?:gas|brake|steer|hand|horn)\b)", at_beat, text)
+    return re.sub(r"(?m)^([ \t]*)(\d+(?:\.\d*)?|\.\d+)([ \t]+(?:gas|brake|steer|hand)\b)", at_beat, text)
 
 
 def plans(s):

@@ -20,12 +20,13 @@ impl Game {
     fn seen_now(&mut self) -> View { let s = self.between(); self.watch(&s) }
     /// The key: up, or into the car that is meant. Without one it goes a step lower
     pub fn shift(&mut self) -> Res<()> {
-        let Some(a) = &self.above else { return self.rise() }; if a.shift.stage == Stage::Down { return Ok(()); } let (pick, level) = (a.shift.pick, a.shift.level);
+        let Some(a) = &self.above else { return if self.righting.busy() { Ok(()) } else { self.rise() } }; if a.shift.stage == Stage::Down { return Ok(()); } let (pick, level) = (a.shift.pick, a.shift.level);
         match pick { Some(OWN) => self.home(), Some(id) => self.take_over(id), None if level > 0 => { self.climb(-1); Ok(()) } None => { if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_Unavailable")); } self.toast = (format!("Point at a car, or go back to yours with {}", self.controls.name(Action::Home)), 2.5); Ok(()) } }
     }
     /// Where the model of the own car begins: the place the game looks at, 1.4 m from the centre of mass on the Challenger
     pub fn origin(&self) -> V3 { self.car.world(mulk(self.car.com, -1.)) }
     pub fn rise(&mut self) -> Res<()> {
+        if self.in_event() { return Ok(()); }
         if self.roads.is_none() { self.toast = ("Shift needs the roads of the game, and they could not be read".into(), 4.); return Ok(()); } if self.fly.is_some() || self.studio.is_some() || self.above.is_some() { return Ok(()); }
         let from = self.seen_now(); let own = self.origin(); self.above = Some(Above { shift: Shift::new(from, own, &*self.world), hands: Hands::default(), auto: Input::default(), glow: 0., was: None }); self.wreck = 0.; self.blink = (0, 0., 0.); Ok(())
     }
@@ -38,9 +39,9 @@ impl Game {
     pub fn hub_at(&mut self, at: Option<V3>) { self.traffic.hub = at; if let Some(w) = &mut self.walkers { w.hub = at; } }
     /// Once a frame, dt in real seconds. go, side: ahead and to the right, -1 to 1. Returns how fast the city's time runs
     pub fn hover(&mut self, dt: f64, go: f64, side: f64) -> Res<f64> {
-        let Some(mut a) = self.above.take() else { return Ok(1.) }; a.shift.after(self.origin()); a.shift.step(dt, go, side, &*self.world, self.roads.as_ref()); if a.shift.over() { self.screen.roll = 0.; return Ok(1.); } self.screen.roll = a.shift.bank();
+        let Some(mut a) = self.above.take() else { return Ok(1.) }; a.shift.lock = self.lock().cloned(); a.shift.after(self.origin()); a.shift.step(dt, go, side, &*self.world, self.roads.as_ref()); if a.shift.over() { self.screen.roll = 0.; return Ok(1.); } self.screen.roll = a.shift.bank();
         if a.shift.stage != Stage::Down {
-            let mut cars: Vec<(u64, V3)> = self.traffic.cars.iter().filter(|c| !c.dead && self.traffic.rigs.get(c.model).is_none_or(|r| r.kind != dsf::trailer::TRAILER) && self.hurt.get(&c.id).is_none_or(|d| d.total < 1.)).map(|c| (c.id, add(add(c.pos, c.z, (c.size.lo[2] + c.size.hi[2]) / 2.), [0., 0.7, 0.], 1.))).collect(); cars.push((OWN, add(self.me().at, [0., 0.2, 0.], 1.)));
+            let mut cars: Vec<(u64, V3)> = self.traffic.cars.iter().filter(|c| !c.dead && a.shift.lock.as_ref().is_none_or(|l| l.takes(c.pos, c.z, c.speed)) && self.traffic.rigs.get(c.model).is_none_or(|r| r.kind != dsf::trailer::TRAILER) && self.hurt.get(&c.id).is_none_or(|d| d.total < 1.)).map(|c| (c.id, add(add(c.pos, c.z, (c.size.lo[2] + c.size.hi[2]) / 2.), [0., 0.7, 0.], 1.))).collect(); if !self.police.seized { cars.push((OWN, add(self.me().at, [0., 0.2, 0.], 1.))); }
             let eye = a.shift.eye; a.shift.choose(&cars, &|p| { let d = sub(p, eye); let l = len(d); l < 4. || self.free(eye, mulk(d, 1. / l), l - 2.5) >= l - 3.3 }); if a.shift.level < 2 { let spot = a.shift.spot; self.hub_at(Some(spot)); }
         }
         if a.shift.pick != a.was { a.was = a.shift.pick; a.glow = 0.; if let (Some(_), Some(s)) = (a.was, &self.sound) { s.ui(sound::MOVE); } } a.glow = (a.glow + dt * 5.).min(1.);
@@ -50,11 +51,12 @@ impl Game {
     /// The place around which the city is read in full detail: on the way down it is already the car
     pub fn near(&self, eye: V3, car: V3) -> V3 { match &self.above { Some(a) if a.shift.stage == Stage::Down && a.shift.much() < 0.7 => car, _ => eye } }
     /// Who drives now: the player, or on the way down for a moment still nobody
-    pub fn driver(&self, own: Input) -> Input { if self.waits() { return Input { hand: true, ..Input::default() }; } self.other().unwrap_or(own) }
+    pub fn driver(&self, own: Input) -> Input { if self.waits() || self.police.told.is_some_and(|t| t.0 == dsf::police::News::Caught) { return Input { hand: true, ..Input::default() }; } self.other().unwrap_or(own) }
     /// What someone else does with the car while the player is above the city, or after the dev menu
     pub fn other(&self) -> Option<Input> { self.above.as_ref().filter(|a| a.shift.stage != Stage::Down || a.shift.much() > 0.45).map(|a| a.auto).or(self.dev.auto) }
     /// Back into the own car. A wreck, or a car on its roof, is whole again
     pub fn home(&mut self) -> Res<()> {
+        if self.police.seized && self.above.is_some() && !self.traffic.cars.is_empty() { self.toast = ("The police have your car: take another one".into(), 2.5); return Ok(()); }
         let Some(mut a) = self.above.take() else { return Ok(()) }; if a.shift.stage == Stage::Down { self.above = Some(a); return Ok(()); } self.above = Some(a); let from = self.seen_now(); a = self.above.take().unwrap();
         if self.damage.total >= 1. || self.car.y[1] < 0.4 { self.flip(); } let car = self.car.pos; a.shift.down(from, car); let far = self.traffic.hub.is_none_or(|h| len(sub(h, car)) > 100.); if far { self.streets(None); } else { self.hub_at(None); } self.above = Some(a); self.unhurt = 1.; self.look.reset(); if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_OneShot")); } Ok(())
     }
@@ -81,7 +83,7 @@ impl Game {
     #[allow(clippy::type_complexity)] fn leave(&mut self, (model, car, damage, drive, id, body, seat): (Model, Vehicle, Damage, Drive, u32, usize, Option<Seat>), wail: Option<f64>) {
         let Some(r) = &self.roads else { return }; if len(sub(car.pos, self.car.pos)) > 260. || self.traffic.cars.len() + 1 >= dsf::city::CROWD / 4 { return; }
         let size = traffic::size(&drive); let at = add(car.world(mulk(car.com, -1.)), car.y, model.hub_y - size.wheel); let hurt = damage.parts.iter().any(|p| !p.whole()); let paint = model.paint;
-        let known = (0..traffic::FIXED.min(self.kinds.len())).find(|&i| self.kinds[i].0 == id && self.makes[i].1 == body); let kind = known.unwrap_or_else(|| (traffic::FIXED..self.kinds.len()).find(|i| !self.traffic.cars.iter().any(|c| c.model == *i)).unwrap_or(self.kinds.len()));
+        let known = (0..traffic::FIXED.min(self.kinds.len())).find(|&i| self.kinds[i].0 == id && self.makes[i].1 == body); let kind = known.unwrap_or_else(|| (traffic::FIXED..self.kinds.len()).find(|i| !self.traffic.guests.iter().any(|g| g.0 == *i) && !self.traffic.cars.iter().any(|c| c.model == *i)).unwrap_or(self.kinds.len()));
         let new = self.traffic.adopt(r, &*self.world, (kind, paint, size), at, car.z, car.vel, if hurt { damage.parts.clone() } else { vec![] }, damage.total >= 1.);
         self.playing.departed(new); self.left_behind(Some(new));
         if known.is_some() { if hurt { self.twins.insert(new, model); } } else {

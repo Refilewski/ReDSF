@@ -82,3 +82,14 @@ A level above Max (`QUALITY` and `with_quality` in `render.rs`), for pictures an
 ## For every step
 
 Time of the card before and after (Modern, Max, 1440p; day 11.5 ms, rain at night 11.8), the scenes of `../compare/gallery.txt` that show it, `python ../compare/shots.py`, and the user's verdict before the next step. What costs much goes only into the highest levels.
+
+## The list of technologies of 2027-01-01, against the code
+
+The user pasted a list for an audit ("lista technologii do audytu, a nie bezwarunkowego wdrożenia"). Read from the code; nothing was measured for this.
+
+| | |
+|---|---|
+| **There already** | own Vulkan, indirect draws with culling on the card and a depth pyramid, bindless, pipeline cache, times of the card, hardware ray tracing with compacted structures and our denoiser, FSR 4 with frame generation, MetalFX, DLSS, TAA, scaling that follows the time, levels of detail, compressed textures, parallax walls, HDR screen, atmosphere, volumetric clouds, fog, shafts, glow, depth of field, motion blur, flares, exposure, clear coat, scratches, dirt, wet asphalt, puddles, snow with tracks |
+| **Worth doing, in this order** | 1. choosing street lamps with ReSTIR DI, which gives their shadows too: the largest gain at night. 2. Roughness for each pixel. 3. Watching the card's memory (`VK_EXT_memory_budget`) and compressing the 4x textures. 4. Denser trees. 5. Particles on the card |
+| **Maybe** | XeSS, async compute, Tracy or RenderDoc as tools |
+| **No use here** | Nanite and mesh shaders (the game's shapes are simple), ECS, Rayon and SIMD (the processor needs about 1 ms a frame), link time optimisation (tried), NRD (tried, worse than ours) |

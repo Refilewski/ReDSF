@@ -1,0 +1,15 @@
+# Modern: the headlights go on by themselves in a tunnel and off behind it, the wipers move in the rain (gloom.rs, wipers.rs)
+size 640x360
+style look=modern2 hour=15 weather=rain
+people 0
+traffic 0
+police 0
+long 9
+from 52.5
+at -1011,-3655,-9
+car 62
+1 want beam > 0.9
+0.6 want wipers > 0.3
+1 speed 45
+1 gas 1
+8.5 want beam = 0

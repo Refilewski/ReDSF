@@ -3,6 +3,10 @@
 use super::*;
 /// Names of the page's scenes: the task, the bar, how far the bar is, the clock, its flashing, the question, the end and how it goes away
 const TASK: &str = "mission_panel_1_dare_description"; const BAR: [&str; 2] = ["mission_panel_2_damage_bar", "mission_panel_2_damage_bar_animation"]; const CLOCK: [&str; 2] = ["mission_panel_3_timer", "mission_panel_3_timer_flash"];
+/// The reward that runs down during a chase: type 14 of slot 1 (updateFelonyReward)
+const ESCAPE: &str = "mission_panel_1_escape";
+/// What the game says in a chase (felony_getaway.lua): at its start, getting away in, caught in, too far from the car, over in
+pub const CHASE: [u32; 5] = [242126, 231167, 231169, 245232, 245235];
 const ASK: &str = "prompt_primary_entrance"; const END: [&str; 2] = ["activity_complete", "activity_complete_outro"];
 /// "PROGRESS", OBJECTIVE and HINT beside the key
 const PROGRESS: u32 = 245954; pub const LABELS: [u32; 2] = [235713, 236645];
@@ -14,7 +18,7 @@ pub const TEXTS: [u32; 7] = [PROGRESS, RETRY, 245807, 245808, 245809, LABELS[0],
 pub(super) const BLUE: [f64; 3] = [0., 0.694, 1.];
 
 /// What the panel shows. asks: the key beside the question; says: a hint in the same place, such as which car it takes
-#[derive(Clone, Default, Debug, PartialEq)] pub struct Task { pub text: String, pub percent: f64, pub left: Option<f64>, pub limit: Option<f64>, pub counts: bool, pub asks: Option<String>, pub says: Option<String> }
+#[derive(Clone, Default, Debug, PartialEq)] pub struct Task { pub text: String, pub percent: f64, pub left: Option<f64>, pub limit: Option<f64>, pub counts: bool, pub asks: Option<String>, pub says: Option<String>, /* the police are after him: what an escape pays now */ pub pays: Option<u32> }
 /// What was won: speed, stunt or control; the picture it has; willpower
 #[derive(Clone, Debug, PartialEq)] pub struct Won { pub kind: String, pub icon: String, pub pays: u32 }
 #[derive(Default)] pub struct Panel { /* how far the text has run, in units of the screen */ run: f64, won: Option<Won>, /* the end is shown */ shown: bool }
@@ -46,6 +50,7 @@ impl Panel {
             for n in ["MP2_damage_bar_P_red", "mp_2_wp_icon", "MP2_panel_icon", "MP2_panel_icon_points", "mission_panel_2_bar_percentage", "mission_panel_2_bar_percentage_mark", "mission_panel_2_bar_number"] { s.hide(n, true); }
             s.say_text("mission_panel_2_bar_text", PROGRESS); s.say("mission_panel_2_bar_title", ""); s.set(BAR[1], clamp(t.percent, 0., 100.));
         } else { s.stop(BAR[1]); }
+        let pays = task.and_then(|t| t.pays); show(s, ESCAPE, pays.is_some()); if let Some(n) = pays { s.say("mission_panel_1_escape_counter", &comma(n)); }
         let time = on.and_then(|t| t.left); show(s, CLOCK[0], time.is_some());
         show(s, CLOCK[1], time.is_some_and(|l| l > 0. && l <= hurry(on.and_then(|t| t.limit).unwrap_or(40.))));
         if let Some(l) = time {
@@ -54,7 +59,7 @@ impl Panel {
         }
         let asks = task.and_then(|t| t.asks.as_ref()); let says = task.and_then(|t| t.says.as_ref()).filter(|t| !t.is_empty()); show(s, ASK, asks.or(says).is_some()); if let Some(t) = says { s.say("prompt_primary", t); }
         if let (Some(key), Some(t)) = (asks, s.text(RETRY)) { s.say("prompt_primary", &t.replace("%S", key)); }
-        s.say_text("hint_text", LABELS[task.is_some() as usize]);
+        s.say_text("hint_text", LABELS[task.is_some_and(|t| t.pays.is_none()) as usize]);
     }
     /// The screen of a won dare comes, stays and goes. won: it is to be seen
     fn end(&mut self, s: &mut Stage, seen: bool) {
@@ -94,6 +99,11 @@ mod tests {
     fn stage() -> Option<Stage> { Some(Stage::new(scenes::Page::read(&crate::data::need_game().ok()?, "SinglePlayer", "Master", "Master").unwrap())) }
     fn run(p: &mut Panel, s: &mut Stage, t: Option<&Task>, seconds: f64) { for _ in 0..(seconds * 60.) as u32 { p.step(s, t, 1. / 60.); s.step(1. / 60.); } }
     #[test] fn the_clock_reads_as_in_the_game() { assert_eq!([500, 1000, 1250007].map(comma), ["500", "1,000", "1,250,007"]); assert_eq!(clock(42.24), ["00", "42", "24"]); assert_eq!(clock(75.999), ["01", "15", "99"]); assert_eq!(clock(-1.), ["00", "00", "00"]); assert_eq!([8., 10., 30., 45.].map(hurry), [3., 3., 5., 10.]); }
+    #[test] fn a_chase_shows_what_an_escape_pays() {
+        let Some(mut s) = stage() else { return }; assert!(s.has(ESCAPE)); let all = crate::media::strings(&crate::data::need_game().unwrap(), 0).unwrap(); for t in CHASE { println!("{t} {:?}", all.get(&t)); assert!(all.contains_key(&t)); }
+        let mut p = Panel::default(); let t = Task { pays: Some(987), says: Some("X".into()), ..Default::default() }; run(&mut p, &mut s, Some(&t), 1.); assert!(s.plays(ESCAPE) && s.plays(ASK) && !s.plays(TASK));
+        run(&mut p, &mut s, Some(&Task { says: None, ..t }), 1.); assert!(s.plays(ESCAPE) && !s.plays(ASK), "the order goes, the reward stays"); run(&mut p, &mut s, None, 1.); assert!(!s.plays(ESCAPE));
+    }
     #[test] fn a_long_text_runs_through_its_box() { assert_eq!(along(50., 100., 192.), 5.); assert_eq!(along(0., 300., 192.), 5.); assert_eq!(along(310., 300., 192.), -305.); assert_eq!(along(311., 300., 192.), 196.); assert_eq!(along(502., 300., 192.), 5.); }
     #[test] fn the_panel_comes_counts_and_goes() {
         let Some(mut s) = stage() else { return }; let mut p = Panel::default(); let mut t = Task { text: "DRIVE 800m IN 45s - NO HITS, AND SOME MORE WORDS".into(), counts: true, limit: Some(45.), ..Default::default() };

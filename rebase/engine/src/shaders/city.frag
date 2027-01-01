@@ -53,6 +53,29 @@ float real(Material m, vec3 P, vec3 g, inout vec3 n){
   vec2 d=(t.gb-.5)*2.; n=normalize(n-(a*d.x+b*d.y)*max(dot(n,g),0.)); float r=clamp(t.r*.6+wide*.4,.2,1.); r*=r; r=sqrt(sqrt(min(r*r+2.*max(t.a*t.a-dot(d,d),0.),1.))); return flat_?mix(r,1.,.45):r; // the ground must look dry: against a low sun a road as smooth as the map says shines like a wet one
 }
 #endif
+#ifndef FORWARD
+// Grass, rock and earth close by and how the land changes its colour over large stretches (src/maps.rs, GROUNDS): only the difference from the mean, the colours stay the game's. Steep places get rock. Small heights tilt the surface
+vec3 land(uint k, vec2 q, vec2 x, vec2 y, out float h){ vec4 t=textureGrad(TEX(k,REPEAT),q,x,y); h=t.a; return t.rgb*t.rgb*4.; }
+float patches(vec2 q){ vec2 i=floor(q), r=q-i; r*=r*(3.-2.*r); vec4 d=fract(sin(vec4(dot(i,vec2(12.99,78.23)),dot(i+vec2(1.,0.),vec2(12.99,78.23)),dot(i+vec2(0.,1.),vec2(12.99,78.23)),dot(i+1.,vec2(12.99,78.23))))*437.585); return mix(mix(d.x,d.y,r.x),mix(d.z,d.w,r.x),r.y); }
+void ground(Material m, vec3 P, vec3 g, float second, float far, inout Surface s){
+  uint code=uint(-m.often+.5), a=code>>3, b=code&7u; vec3 dx=dFdx(P-f.eye)*exp2(f.bias), dy=dFdy(P-f.eye)*exp2(f.bias); float h, h2;
+  if(a==4u){ vec2 q=P.xz/260.; vec3 c=land(m.map+4u,q,dx.xz/260.,dy.xz/260.,h); q=P.zx/71.+.3; c*=mix(vec3(1.),land(m.map+4u,q,dx.zx/71.,dy.zx/71.,h),.6); float steep=1.-smoothstep(.72,.93,abs(g.y)); s.albedo*=mix(vec3(1.),c,.75)*mix(vec3(1.),vec3(1.10,.98,.86),steep*.7); return; }
+  float w=second, earth=(a==3u?1.-w:0.)+(b==3u?w:0.), rock=(a==2u?1.-w:0.)+(b==2u?w:0.), grass=(a==1u?1.-w:0.)+(b==1u?w:0.), all=earth+rock+grass; if(all<.02) return;
+  float steep=(1.-smoothstep(.74,.86,abs(g.y)+(patches(P.xz*.7+P.y*.5)-.5)*.10))*grass; rock+=steep*.8; grass-=steep*.8;
+  vec3 c=vec3(0.); float high=0.; vec2 q=P.xz;
+  if(grass>.02){ vec3 t=land(m.map,q/2.1,dx.xz/2.1,dy.xz/2.1,h), t2=land(m.map,q.yx/5.3+.37,dx.zx/5.3,dy.zx/5.3,h2); float n=smoothstep(.3,.7,patches(q*.31)); c+=grass*mix(t,t*.4+t2*.6,n); high+=grass*mix(h,h2,n*.6)*.055; }
+  if(earth>.02){ vec3 t=land(m.map+2u,q/3.6,dx.xz/3.6,dy.xz/3.6,h), t2=land(m.map+2u,q.yx/8.7+.21,dx.zx/8.7,dy.zx/8.7,h2); c+=earth*(t*.65+t2*.35); high+=earth*h*.05; }
+  if(rock>.02){ // from the side that it faces, or the picture would be drawn out on a cliff
+    vec3 k=pow(abs(g),vec3(4.)); k/=k.x+k.y+k.z; vec3 t=vec3(0.); float hh=0., sum=0.;
+    if(k.y>.05){ t+=k.y*land(m.map+1u,P.xz/3.1,dx.xz/3.1,dy.xz/3.1,h); hh+=k.y*h; sum+=k.y; } if(k.x>.05){ t+=k.x*land(m.map+1u,P.zy/3.1,dx.zy/3.1,dy.zy/3.1,h); hh+=k.x*h; sum+=k.x; } if(k.z>.05){ t+=k.z*land(m.map+1u,P.xy/3.1,dx.xy/3.1,dy.xy/3.1,h); hh+=k.z*h; sum+=k.z; } c+=rock*t/sum; high+=rock*hh/sum*.14; }
+  c+=vec3(max(1.-all,0.)); vec3 broad=land(m.map+3u,q/47.,dx.xz/47.,dy.xz/47.,h)*.6+land(m.map+3u,q.yx/19.+.4,dx.zx/19.,dy.zx/19.,h2)*.4; c*=mix(vec3(1.),broad,.55*min(all,1.));
+  c*=mix(vec3(1.),vec3(1.06,.96,.80),steep*.8)*mix(vec3(1.),vec3(.90,1.06,.82),grass*smoothstep(.45,.75,patches(q*.043))*.8); // here and there fresher grass
+  // of the game's own picture only the colour, read small: close by it is a blur, drawn out on every slope
+  vec2 gx3=dFdx(T3), gy3=dFdy(T3); const float SMALL=10.; vec3 base=textureGrad(TEX(m.diffuse,TILES),T.xy,gx_*SMALL,gy_*SMALL).rgb; if(m.diffuse2!=NONE) base=mix(base,textureGrad(TEX(m.diffuse2,TILES),T3,gx3*SMALL,gy3*SMALL).rgb,w); if((m.flags&TINTED)!=0) base*=L.xxy;
+  s.albedo=min(mix(s.albedo,base*pow(c,vec3(1.35)),min(all,1.)*.9),vec3(.85)); s.gloss*=.5;
+  vec3 x=dFdx(P), y=dFdy(P); float wide=max(length(x),length(y)), near=(1.-smoothstep(.01,.06,wide))*(1.-smoothstep(25.,70.,far)); if(near<=0.) return; vec3 u=cross(y,s.n), v=cross(s.n,x); float det=dot(x,u); vec3 e=sign(det)*(dFdx(high)*u+dFdy(high)*v)*near; float l=length(e), most=abs(det)*.8; if(l>most) e*=most/l; s.n=normalize(abs(det)*s.n-e);
+}
+#endif
 void main(){
   Piece p=Pieces(f.pieces).p[piece];
 #ifdef WHOLE
@@ -90,7 +113,7 @@ void main(){
     if(k!=~0u){ uint which=fract(T.x)<.344?0u:fract(T.x)<.75?2u:1u, shows=uint(word(f.signs,k+(abs(dot(normalize(g.xz+1e-5),vec2(word(f.signs,k+2u),word(f.signs,k+3u))))>.7?4u:5u))); s.albedo*=which==shows?(PLAIN?1.6:6.):.06; } }
   if((f.mode&SNOW)!=0&&ASPHALT){ // where wheels go, for snowed() in light.comp: the second pair of coordinates runs across the lanes
 vec3 x=dFdx(P-f.eye), y=dFdy(P-f.eye), a=cross(x,y); vec3 grad=(cross(y,a)*dFdx(T3.x)+cross(a,x)*dFdy(T3.x))/max(dot(a,a),1e-14); float wide=1./max(length(grad),1e-3), lanes=wide>5.4?2.:1., u=(abs(fract(T3.x*lanes)-.5)*wide/lanes-.78)/.30; /* the wheels are 1.56 m apart */ shade=.02+.98*exp(-u*u); }
-  float rough=0.; if(!PLAIN&&(f.mode&MAPS)!=0&&m.light!=4&&(m.flags&(LEAF|WATER|WINDOW))==0&&!((m.flags&ATLAS)!=0&&s.gloss>.25)) rough=real(m,P,g,s.n);
+  float rough=0.; if(!PLAIN&&(f.mode&MAPS)!=0&&m.often<0.) ground(m,P,g,m.diffuse2!=NONE?L.z:0.,distance(P,f.eye),s); else if(!PLAIN&&(f.mode&MAPS)!=0&&m.light!=4&&(m.flags&(LEAF|WATER|WINDOW))==0&&!((m.flags&ATLAS)!=0&&s.gloss>.25)) rough=real(m,P,g,s.n);
   if(rough>0.) s.gloss=-1.-floor(clamp(s.gloss,0.,1.)*15.+.5)-rough*.98; // both in one number, see light.comp
   o0=vec4(s.albedo,s.gloss); o1=vec4(oct(s.n),oct(g)); o2=vec4(s.amb,s.sun,s.extra,shade); o3=(is.xy/is.w-was.xy/was.w)*.5; o4=id;
 #endif

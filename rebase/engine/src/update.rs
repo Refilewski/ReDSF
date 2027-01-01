@@ -127,7 +127,7 @@ pub fn back() -> Result<(), String> {
     if let Err(e) = swap(&new, h, &old) { let _ = clear(&old); let _ = fs::rename(&new, &old); return Err(e); } let _ = fs::write(old.join(NAME), NOW); let _ = clear(&work); crate::data::lay_out(); log::note(&format!("back to ReDSF {was} from {NOW}")); Ok(())
 }
 /// The program that lies there now, as if the player had started it
-pub fn start() -> Result<(), String> { Command::new(program().ok_or("the program does not know where it is")?).spawn().map(|_| ()).map_err(|e| e.to_string()) }
+pub fn start() -> Result<(), String> { let mut c = Command::new(program().ok_or("the program does not know where it is")?); log::waiting(|| c.spawn()).map(|_| ()).map_err(|e| e.to_string()) }
 /// The page of the new version, in the player's browser
 pub fn open() {
     let url = version().map_or(PAGES.into(), |v| format!("{PAGES}/tag/v{v}")); crate::system::browse(&url);

@@ -3,9 +3,9 @@
 use crate::data;
 
 /// Numbers in `ALL`
-pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6; pub const SPARKS: usize = 7; pub const DEV: usize = 8;
+pub const MOUSE: usize = 0; pub const PANEL: usize = 1; pub const SUN: usize = 2; pub const HEAVY: usize = 3; pub const SHINE: usize = 4; pub const DARK: usize = 5; pub const CROWD: usize = 6; pub const SPARKS: usize = 7; pub const DEV: usize = 8; pub const FELONY: usize = 9; pub const BLOCKS: usize = 10; pub const COPTER: usize = 11; pub const HIDDEN: usize = 12; pub const FULLER: usize = 13;
 /// Name in the file and in a play, name in the menu, what it does. The first five are ideas of naymapl, from pull requests that were closed: 7, 6, 3, 3, 4; the sixth a player's wish in Discord (2026-12-30)
-pub const ALL: [(&str, &str, &str); 9] = [
+pub const ALL: [(&str, &str, &str); 14] = [
     ("free-mouse", "Free mouse camera", "Up and down too, and no jump. The original only turns aside"),
     ("clear-panel", "Clearer panel of film tokens", "Does not say too early that a film challenge is open"),
     ("sunny-start", "Start in the sun", "40 m down the street, out of the shadow of the houses"),
@@ -15,6 +15,13 @@ pub const ALL: [(&str, &str, &str); 9] = [
     ("more-people", "More people", "Allows the People slider above 100%. The original caps density at 100%"),
     ("more-sparks", "More sparks in a crash", "A burst of sparks at every hard blow. In the original only scraping makes a few"),
     ("dev-menu", "Dev menu", "Right Alt: the menu that the makers of the game left in it"),
+    // the first two after the mod Felony Rework (heat.rs)
+    ("felony-levels", "Felony levels", "A chase has six levels: more police, and an escape pays more. They also follow who speeds past them"),
+    ("roadblocks", "Police roadblocks", "Police cars across the street ahead of you. In the original only in missions"),
+    ("police-helicopter", "Police helicopter", "It joins a longer chase. While it sees you, you do not get away: hide under a bridge"),
+    // a player's question (2027-01-01): the three ASYM Desanne of the game's files, made for the cutscenes and hidden from the player (vehiclestats.lua, Selectable = false)
+    ("hidden-cars", "Hidden cars in traffic", "The ASYM Desanne, plain and as a taxi. The original shows them only in cutscenes"),
+    ("fuller-streets", "Fuller streets", "Benches, plants, bins and cafe tables on the pavements, boats, sea lions and birds on the bay"),
 ];
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Beyond([bool; ALL.len()]);
 impl Beyond {

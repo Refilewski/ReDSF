@@ -7,7 +7,7 @@ use std::{collections::{HashMap, HashSet}, path::Path, sync::Arc};
 /// Pixels in a unit of a screen 1280 x 720: all of the page is seen, or it covers all of the window and its edge is cut off
 fn unit(w: i32, h: i32, cover: bool) -> f64 { let (a, b) = (w as f64 / WIDE, h as f64 / TALL); if cover { a.max(b) } else { a.min(b) } }
 pub mod garage; pub mod atlas; mod list; mod pause; pub mod starting; pub mod title;
-pub use list::{Around, Hit, Line, List}; pub use pause::Pause;
+pub use list::{Around, Hit, Line, List}; pub use pause::{Pause, ACTIVITY, DARE, FREE, STORY};
 
 const NONE: u32 = u32::MAX; pub const WIDE: f64 = 1280.; pub const TALL: f64 = 720.;
 type V2 = [f64; 2]; type M2 = [f64; 4]; // a turn: a point is a row in front of it

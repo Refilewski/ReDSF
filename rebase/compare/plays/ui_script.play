@@ -1,0 +1,49 @@
+# A script with an interface of its own (sdk/scripts/ui): its board, its menu with the keys and the mouse, and what the rows do. Driving goes on meanwhile
+size 320x180
+style look=original
+people 0
+traffic 0
+long 8
+0.1 script ../sdk/scripts/ui
+0.5 want scripts = 1
+0.5 want forms = 3
+0.5 want form = 0
+0.5 want taken = 0
+0.6 gas 1
+1 told U
+1.1 want form = 1
+1.1 want taken = 1
+1.1 want formrow = 0
+1.2 key 150
+1.3 want formrow = 1
+1.3 key 1c
+1.5 want pace = 0.4
+1.5 key 14d
+1.7 want pace = 1
+# the third row, with the mouse: the board goes
+1.8 click 1000 330
+2 want formrow = 2
+2 want forms = 0
+2 want speed > 5
+# Esc leaves the menu and opens nothing else; the next one is the game's
+2.1 key 1
+2.3 want form = 0
+2.3 want menu = 0
+2.4 told U
+2.6 want form = 1
+2.6 menu main
+2.8 want taken = 0
+3 menu off
+3.2 want taken = 1
+3.3 key 1
+3.5 key 1
+3.7 want menu = 1
+3.8 menu off
+# the city is lost to a question of the game: its keys are not the script's
+4 told U
+4.2 want taken = 1
+4.3 sign 1
+4.8 key 29
+5.5 want asks = 1
+5.5 want taken = 0
+7 want scripts = 1

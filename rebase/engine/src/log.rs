@@ -70,7 +70,9 @@ pub fn rest() { BEAT.store(0, Relaxed); }
 /// What is being done now. It is written down, and named when it hangs
 pub fn stage(text: &str) { beat(); if let Ok(mut s) = STAGE.lock() { if *s == text { return; } *s = text.into(); } note(text); }
 /// Something that waits for the user, for example a question in a window
-pub fn asking<T>(what: &str, f: impl FnOnce() -> T) -> T { note(&format!("asks the user: {what}")); let was = ASKS.swap(true, Relaxed); let r = f(); if BEAT.load(Relaxed) != 0 { beat(); } ASKS.store(was, Relaxed); r }
+pub fn asking<T>(what: &str, f: impl FnOnce() -> T) -> T { note(&format!("asks the user: {what}")); waiting(f) }
+/// Something that may take long without being a hang, for example the start of a new program that Windows looks through first: the guard goes on afterwards
+pub fn waiting<T>(f: impl FnOnce() -> T) -> T { let was = ASKS.swap(true, Relaxed); let r = f(); if BEAT.load(Relaxed) != 0 { beat(); } ASKS.store(was, Relaxed); r }
 
 // ---- in which functions a thread stands
 /// Windows on x64: any thread can be looked at
@@ -147,6 +149,10 @@ use stack::{here, of, thread, watch};
         std::thread::scope(|s| { let t = s.spawn(|| { id.store(thread(), Relaxed); stands_here(&stop); 7 }); while id.load(Relaxed) == 0 { std::thread::yield_now(); } std::thread::sleep(Duration::from_millis(30));
             let l = of(id.load(Relaxed)); stop.store(true, Relaxed); assert_eq!(t.join().unwrap(), 7); assert!(l.contains("stands_here") && l.contains("log.rs"), "{l}"); });
         let l = here(); assert!(l.contains("finds_the_function"), "{l}");
+    }
+    /// The guard does not look while something is waited for, and counts anew afterwards
+    #[test] fn waiting_is_no_hang() {
+        born(); BEAT.store(1, Relaxed); std::thread::sleep(Duration::from_millis(20)); assert!(waiting(|| waiting(|| ASKS.load(Relaxed)) && ASKS.load(Relaxed))); assert!(!ASKS.load(Relaxed) && BEAT.load(Relaxed) > 1); rest(); waiting(|| ()); assert_eq!(BEAT.load(Relaxed), 0, "nobody looks");
     }
     #[test] fn removes_only_its_own() {
         let d = std::env::temp_dir().join(format!("redsf-log-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); for i in 0..20 + 5 { fs::write(d.join(format!("2026-12-27_10-00-{i:02}_window_1.log")), "").unwrap(); } fs::write(d.join("mine.log"), "").unwrap(); fs::write(d.join("2026-12-26_10-00-00_film_1.log"), "").unwrap(); fs::write(d.join("20 notes.txt"), "").unwrap(); tidy(&d, "window");

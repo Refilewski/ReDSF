@@ -33,7 +33,7 @@ impl Game {
         true
     }
     pub fn dare_lights(&self, (eye, at, fov): (V3, V3, f64), depth: Option<u32>) {
-        if self.waits() { return; }
+        if self.waits() || self.in_event() { return; }
         let all = places::shown(places::standing(self.playing.dares.iter().map(|d| &d.0), &self.goals.got.dares, self.dare_now()), eye, sub(at, eye));
         let under = all.iter().filter(|s| s.gadget == places::COLUMN).map(|s| Disc::dare(s.at)).chain(self.playing.discs(eye)).collect::<Vec<_>>();
         let (w, h) = self.screen.desk();

@@ -32,6 +32,8 @@ impl Atlas {
         let said = |i: u32| words.get(&i).cloned().or_else(|| l.text(i)).unwrap_or_default(); let all = [FILTERS[0], FILTERS[1], FILTERS[2], FILTERS[3], FILTERS[4], STREETS[0], STREETS[1]].map(said);
         Ok(Self { edge, legend, me, ground: ground(around)?, at: [0.; 2], goal: [0.; 2], near: false, k: SCALE[0], streets: true, words: all })
     }
+    /// The legend without its line about garages (garagesVisible)
+    pub fn garages(&mut self, shown: bool) { for n in ["Msh.mapIcon_garages", "Text.PauseMenu_MapKey_Garages"] { self.legend.stage.hide(n, !shown); } }
     /// Opened again: over this place, from far away. The filter and the streets stay as they were
     pub fn open(&mut self, at: V2) { (self.at, self.goal, self.near, self.k) = (at, at, false, SCALE[0]); }
     pub fn act(&mut self, d: Press) { match d { Press::Zoom => self.zoom(!self.near), Press::In => self.zoom(true), Press::Out => self.zoom(false), Press::Streets => self.streets = !self.streets, _ => {} } }

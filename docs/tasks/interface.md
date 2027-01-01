@@ -27,7 +27,19 @@ Old chapter: 1.6. Facts: ../FORMATS.md (Interface).
   - [ ] Left out by the reader: objects with a camera of their own (3D), tracks that change a picture or a text (1602 constant names identified by the Python reader, 183 tracks still unread), colours of single corners (channels 140-171), the grain over the menus
 - [~] Signs of activities, challenges and dares in Shift and on the map: blue to do, white done. Shown since 2027-01-01, at the user's wish before they can be played; places and kinds from the scripts, so nothing is white yet
 - [ ] The slanted panel with the points of a chase (`boost.png`), the garage's shop with upgrades (`garage-*.png`), statistics, the look of the menus
+- [ ] **"wszędzie trzeba modern hud zrobić bo nie mamy do wszystkiego"** (the user, 2027-01-01): find what the Modern interface does not show or still shows in the old drawing (dares, activities, the story, results, chases, Shift, the texts of a lost mission), write the list here, then build it
+  Drawn by `engine/src/menu/duty.rs`, filled by `engine/src/playing/board.rs`, checked by `compare/plays/duty.play`. Ours, not the game's, in the look of the Modern menu. Until then all of it was one line of text under the round map
+  - [x] Activities: board at the left edge with name, clock (red for the last 10 s), count, bar and WP
+  - [x] Activities: 3, 2, 1, GO
+  - [x] Activities: card when won or lost, with the reason, the pay and the two keys
+  - [x] The story: what the scripts ask for, under the round map, with the key for LOOK BACK; "Automatic driving". Missions 1 to 3 still show only the small map, as the original does
+  - [x] The story: card of a lost mission with the reason and the two keys
+  - [x] The short hint at the bottom has the yellow edge of the other panels
+  - [x] Has the game's own panels already, nothing of ours needed: dares (task, clock, end), the preview cards of dares and activities, chases (order, countdown, WP), signs of Shift, HINT, speed, damage, boost. Ours only stands in where the game's page cannot be read
+  - [ ] Money, stunts and the song at the edges are drawn by us after the game's look; not compared with the running game
+  - [ ] A won mission of the story shows no card: the next one begins at once. The game has scenes for it (`mission_complete_rewards_*`), not used yet
 - [ ] The rest of the game's interface
 - [ ] The flashes of the minimap's frame: waits for 1.10 (looked at 2026-12-31). Only a mission ("Exposition takedown the getaway") and the start of a chapter switch them on (`iMinimap_flash`, see the item there, `../WORLD.md`), and the engine has neither yet; free driving and chases never flash, so ours already matches there. Their look and timing are the game's scenes `minimap_flash_*`, for `scenes.rs` to play when a mission calls them, not to be drawn by hand
 
 - [ ] HINT: shining also in missions and dares when they exist, its way out (`focus_outro`); it should shine when the instruments come back after the camera of the chase
+- [ ] **"Ja bym zrobił cały original i modern ui framework ze można do obu naraz tylko jedno pisać i wygląda jak w prawdziwej grze"** (the user, 2027-01-01): one framework for the interface: a page, a panel or a HUD is written once and drawn in both looks, Original as in the real game and Modern. Begun for mods only (`modding/forms.rs`, `menu/forms.rs`, SDK.md), there in our look

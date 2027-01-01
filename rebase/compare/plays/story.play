@@ -1,0 +1,19 @@
+# The first three missions, by the game's own scripts: each with its film to the end, the drive to three signs, then behind Jericho through the city into the alley, where he comes after him
+size 640x360
+style look=original
+long 861
+0.2 story
+0.4 want event = 1
+0.4 want intro = 1
+169 want intro = 1
+173 want intro = 0
+173 want step = 1
+173 follow 30
+330 want step = 2
+330 want story = 1
+330 want intro = 1
+450 want intro = 0
+450 want cast > 0
+800 want story > 1
+860 want event = 0
+860 want story = 3

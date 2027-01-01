@@ -8,7 +8,7 @@ const ROAD: i32 = 5; pub const WALL: i32 = 64;
 pub type P2 = [f64; 2];
 
 /// Collision of one cell of the map. boxes: kind, centre, three axes, half sizes
-pub struct CellData { pub min: P2, pub terrain: Vec<u8>, pub boxes: Vec<[f64; 16]> }
+pub struct CellData { pub min: P2, pub terrain: Vec<u8>, pub boxes: Vec<[f64; 16]>, /* boxes that a mission can take away: which, and the bit of their kind (map/hotspot.rs, DOORS) */ pub doors: Vec<(usize, u8)> }
 /// A surface at a point: height, normal, type (-1: top of a box)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface { pub h: f64, pub n: V3, pub kind: i32 }
@@ -16,7 +16,7 @@ pub struct Surface { pub h: f64, pub n: V3, pub kind: i32 }
 #[derive(Clone, Copy, Debug)]
 pub struct Wall { pub depth: f64, pub n: V3, pub solid: bool }
 
-pub struct Solid { pub hull: Vec<P2>, pub lo: f64, pub hi: f64, c: V3, ax: [V3; 3], h: V3, pub top: Option<usize> } // top: the axis closest to vertical
+pub struct Solid { /* the bit of its kind when a mission can take it away, else 0 */ pub door: u8, pub hull: Vec<P2>, pub lo: f64, pub hi: f64, c: V3, ax: [V3; 3], h: V3, pub top: Option<usize> } // top: the axis closest to vertical
 impl Solid {
     /// Height of the top above a point, normal, and vertical thickness
     pub fn slab(&self, x: f64, z: f64) -> Option<(f64, V3, f64)> {
@@ -70,7 +70,9 @@ impl Cell {
 }
 pub struct World { cells: HashMap<(i32, i32), Cell>, pub boxes: Vec<Solid>, grid: HashMap<(i32, i32), Vec<u32>>, pub sea: Option<std::sync::Arc<crate::water::Sea>>,
     /// For measurements only (`plate 1000` in a script): flat dry asphalt without an end at this height, the same as compare/plate.py puts into the original
-    pub plate: std::sync::OnceLock<f64> }
+    pub plate: std::sync::OnceLock<f64>,
+    /// The kinds of doors that are away now
+    open: std::sync::atomic::AtomicU8 }
 
 /// Column and row of the 512 m cell; its corner is at 512 * key - 256
 pub fn cell_key(x: f64, z: f64) -> (i32, i32) { (((x + 256.) / CELL).floor() as i32, ((z + 256.) / CELL).floor() as i32) }
@@ -78,13 +80,16 @@ fn slope(a: u16) -> f64 { let s = a as f64 / 65535.; if a & 1 == 1 { -s * s } el
 
 impl World {
     pub fn new(cells: Vec<CellData>) -> World {
-        let mut w = World { cells: HashMap::new(), boxes: vec![], grid: HashMap::new(), sea: None, plate: Default::default() };
+        let mut w = World { cells: HashMap::new(), boxes: vec![], grid: HashMap::new(), sea: None, plate: Default::default(), open: Default::default() };
         for c in cells {
             let nodes = u32::from_le_bytes(c.terrain[8..12].try_into().unwrap()) as usize; let [x, z] = c.min;
-            w.cells.insert(cell_key(x, z), Cell { data: c.terrain, x, z, leaves: 0x2c + nodes * 2 }); for f in &c.boxes { w.add_box(f); }
+            w.cells.insert(cell_key(x, z), Cell { data: c.terrain, x, z, leaves: 0x2c + nodes * 2 }); let first = w.boxes.len(); for f in &c.boxes { w.add_box(f); } for (i, door) in &c.doors { w.boxes[first + i].door = *door; }
         }
         w
     }
+    /// What the missions ask of PropSystem.DisablePropTypes: these kinds of doors are away, all others stand
+    pub fn open(&self, kinds: u8) { self.open.store(kinds, std::sync::atomic::Ordering::Relaxed); }
+    pub fn opened(&self) -> u8 { self.open.load(std::sync::atomic::Ordering::Relaxed) }
     pub fn has(&self, key: (i32, i32)) -> bool { self.cells.contains_key(&key) }
 
     /// The box projected on the ground as a rectangle or hull, plus its height range
@@ -98,7 +103,7 @@ impl World {
         let edge = |i: usize| { let q = pts.iter().map(|p: &P2| p[i]); let (a, b) = (q.clone().fold(f64::MAX, f64::min), q.fold(f64::MIN, f64::max)); (a / BOX_CELL).floor() as i32..=(b / BOX_CELL).floor() as i32 };
         let id = self.boxes.len() as u32;
         for x in edge(0) { for z in edge(1) { self.grid.entry((x, z)).or_default().push(id); } }
-        self.boxes.push(Solid { hull: hull(pts), lo, hi, c, ax, h, top: (0..3).find(|&k| ax[k][1].abs() > 0.7) });
+        self.boxes.push(Solid { door: 0, hull: hull(pts), lo, hi, c, ax, h, top: (0..3).find(|&k| ax[k][1].abs() > 0.7) });
     }
 
     /// All surfaces above and below a point. None: off the map, or a hole.
@@ -144,7 +149,7 @@ impl Land for World {
         let mut best: Option<Surface> = None;
         self.surfaces(x, z, |s| if (s.kind != WALL || s.n[1] > STEEP) && s.h <= top && best.is_none_or(|b| s.h > b.h) { best = Some(s); });
         for &i in self.at(x, z) { // top of a box: landings, ramps
-            let b = &self.boxes[i as usize];
+            let b = &self.boxes[i as usize]; if b.door & self.opened() > 0 { continue; }
             if b.lo > top || best.is_some_and(|q| b.hi < q.h) { continue; }
             let Some((h, n, _)) = b.slab(x, z) else { continue };
             if h <= top && best.is_none_or(|q| h > q.h) && inside(&b.hull, x, z) { best = Some(Surface { h, n, kind: -1 }); }
@@ -184,7 +189,7 @@ impl Land for World {
         let span = |c: f64| ((c - r) / BOX_CELL).floor() as i32..=((c + r) / BOX_CELL).floor() as i32;
         let mut ids: Vec<u32> = vec![];
         for i in span(x) { for j in span(z) { for id in self.grid.get(&(i, j)).into_iter().flatten() { if !ids.contains(id) { ids.push(*id); } } } }
-        ids.iter().map(|&i| &self.boxes[i as usize]).collect()
+        let open = self.opened(); ids.iter().map(|&i| &self.boxes[i as usize]).filter(|b| b.door & open == 0).collect()
     }
 }
 

@@ -5,7 +5,7 @@ Written on 2026-12-29. What a mod is and what each of its files says: `MODS.md`.
 | Command | What it does |
 |---|---|
 | `mod.bat new "My mod"` | a new folder in `mods`, with every file and examples that count once their `#` is gone |
-| `mod.bat new "My mod" lua` | the same with a script to begin with; also `rust` and `c` |
+| `mod.bat new "My mod" lua` | the same with a script to begin with; also `ui` (Lua with a panel and a menu), `rust` and `c` |
 | `mod.bat names` | everything a script can read, change and hear of |
 | `mod.bat check` | reads all mods, or the one that is named, and says what is wrong: names and formats of textures, numbers the game does not have, lines that are not understood, broken cars, mistakes in a script, which runs for five steps on made-up values. Exit code 1 when something is |
 | `mod.bat cars` | all cars of the game with their numbers |
@@ -79,7 +79,7 @@ end)
 There are no `.dll` mods and there will be none: a library can do anything to the computer.
 
 - **Read** with `redsf.get(name)`: the car and every number of its handling, boost, what the player presses, camera, picture, the 16 nearest cars, police, money.
-- **Change** with `redsf.set(name, values…)`: place, speed, damage, paint and handling of the car, another car, boost, the player's input, pace of time, traffic, people, every setting of the picture (hour, weather, mood, quality), camera, Shift, other cars, texts on the screen, sounds, music. An unknown name or a wrong number of values is a mistake that names the line; an order that does not work out is written into the log.
+- **Change** with `redsf.set(name, values…)`: place, speed, damage, paint and handling of the car, another car, boost, the player's input, pace of time, traffic, people, every setting of the picture (hour, weather, mood, quality), camera, Shift, other cars, texts, panels and menus on the screen, sounds, music. An unknown name or a wrong number of values is a mistake that names the line; an order that does not work out is written into the log.
 - **Hear of** with `redsf.on(name, function(e) … end)`: a key, a hit, a wreck, another car, Shift, a chase, a token, a jump and so on; `step` comes once a picture.
 - `redsf.keep(name, value)` and `redsf.kept(name)` keep up to 200 values from one start to the next (`save/mods-kept/` beside the program). `print` writes into the log.
 
@@ -87,13 +87,47 @@ A script reads a copy of the state and leaves orders; the game carries them out 
 
 **In WebAssembly** the module exports `redsf_start()`, `redsf_step(f64)` and `redsf_event(i32)`, those it needs, and its `memory`. It gets from the module `redsf`: `get_number`, `get_text`, `set`, `log`, `keep`, `kept` (`rebase/sdk/scripts/c/redsf.h` says how). Texts are UTF-8 with a length, the values of `set` stand one in a line. The number of an event is its place in the list, its fields are read as `event.NAME`.
 
+### An interface of its own
+
+Written on 2027-01-01 (`modding/forms.rs`, drawn by `menu/forms.rs` in the look of the Modern menu). `mod.bat new "My mod" ui` writes an example: a board with the speed, and a menu on U.
+
+```lua
+redsf.on("key", function(e)
+    if e.name ~= "U" then return end
+    redsf.set("ui.menu", "main", "My menu")
+    redsf.set("ui.row", "main", "repair", "Repair the car", "")
+end)
+redsf.on("ui.row", function(e)
+    if e.row == "repair" then redsf.set("car.repair") redsf.set("ui.away", "main") end
+end)
+```
+
+| Order | What it does |
+|---|---|
+| `ui.panel` name, x, y, width, height | a dark pane with a yellow edge |
+| `ui.text` name, x, y, size, words | like `text`, but it lies in order with the other pieces |
+| `ui.bar` name, x, y, width, height, how full (0 to 1) | a bar |
+| `ui.picture` name, x, y, width, height, file | `ui/FILE.png` of the mod, at most 1024 x 1024 and 4 MB, its name of letters, digits, `-` and `_` |
+| `ui.button` name, x, y, width, height, words | a button; the event `ui.button` has its `name` |
+| `ui.hold` 1 or 0 | gives the buttons of this mod the pointer, the arrows and Enter, or gives them back |
+| `ui.colour` name, red, green, blue, cover | another colour for a piece |
+| `ui.away` name | takes away the piece or menu and all whose names begin with it and a dot: `board` takes `board.bar` along |
+| `ui.menu` name, title | opens a menu at the right edge |
+| `ui.row` menu, row, words, value | a row; the same names again change it. The event `ui.row` has `menu`, `row` and `by`: 0 chosen, -1 left, 1 right (only with a value) |
+
+- The screen is 720 high and `ui.wide` wide (1280 on 16:9). What was made first lies below; the same name again changes a piece in its place.
+- A menu takes the arrows, Enter and Esc, the mouse, and on a pad the cross, A and B. All other keys still drive. **Esc always leads out**; the script hears `ui.closed` with the name of the menu (empty for buttons).
+- Only the script that made a button or a menu hears of it. While the game asks something itself (a lost mission, the question before an activity), in its own menu and in photo mode they get no keys.
+- Limits for each mod: 64 pieces, 16 pictures, 4 open menus, 32 rows in each. An order too many is written into the log and not done. A script that is switched off takes everything of its own along.
+- `mod.bat check` presses every button and every row that the script shows in its first steps, so a mistake in them is found without the game.
+
 **The room.** No files, no network, no programs, no clock but the game's, no bytecode. At most 64 MB of memory; 2 s to begin and 0.1 s a step in Lua, a counted number of instructions in WebAssembly; 256 orders a step, 200 lines in the log. A script that breaks a limit or makes a mistake is switched off for this start, its changes to picture, camera and pace are taken back, and the log says why.
 
 `api = 1` in `mod.txt` says which interface the mod is made for. The number grows when something is taken away or changes its meaning; a mod for a newer one does not run its script.
 
-**What a script cannot change yet:** the rules of the physics (only their numbers), new models and sounds, the player's money and progress (on purpose), missions and goals of its own on the map, menus of its own, single people on the street, where the police and other cars drive to, shaders. So the SDK does not reach the whole engine; what is left stands in `TODO.md`, 2.4.
+**What a script cannot change yet:** the rules of the physics (only their numbers), new models and sounds, the player's money and progress (on purpose), missions and goals of its own on the map, single people on the street, where the police and other cars drive to, shaders. So the SDK does not reach the whole engine; what is left stands in `TODO.md`, 2.4.
 
-Tested 2026-12-29: `script::tests` (scripts without an end, without a limit of memory, with damaged bytes, reaching outside the mod or their memory), and in the real window every order there is, read back afterwards, beside a script without an end and one in Rust (`check_script.py`). Not tested: C, C++, C#, Linux, macOS.
+Tested 2026-12-29: `script::tests` (scripts without an end, without a limit of memory, with damaged bytes, reaching outside the mod or their memory), and in the real window every order there is, read back afterwards, beside a script without an end and one in Rust (`check_script.py`). The interface, 2027-01-01: `modding::forms`, `menu::forms`, `script::tests`, `compare/plays/ui_script.play`. Not tested: C, C++, C#, Linux, macOS; menus of scripts with a real pad, in VR and on touch screens.
 
 ## Passing a mod on
 

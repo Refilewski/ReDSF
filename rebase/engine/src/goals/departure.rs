@@ -41,6 +41,13 @@ impl Game {
     }
 
     pub fn move_gate(&mut self, moved: &mut Vec<dsf::props::Moved>) -> Result<(),String> {
+        // what a mission took out of the way, also in the pieces of the city that were just read
+        let open = self.world.opened();
+        if open != self.goals.open || open > 0 && !self.city.fresh.is_empty() {
+            if self.goals.doors.is_empty() { self.goals.doors = self.city.map().doors(); }
+            moved.extend(self.goals.doors.iter().map(|(kind, m)| dsf::props::Moved { hidden: kind & open > 0, ..*m }));
+            self.goals.open = open;
+        }
         let Some(gate) = &mut self.goals.gate else { return Ok(()) };
         let time = self.goals.departure.as_ref().map(|d| d.time);
         if gate.hidden != time.is_some() {

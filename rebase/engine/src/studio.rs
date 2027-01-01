@@ -74,7 +74,7 @@ impl Game {
         if on { Ok(Some(t - was)) } else { self.screen.cut(); self.painter.cut(); self.was = self.car.pos; Ok(None) }
     }
     /// Back to driving
-    fn unshow(&mut self) { self.dismiss(); self.blink = (0, 0., 0.); self.slow = 1.; self.pose = None; self.view = None; self.stage = Stage::default(); self.screen.wind = None; self.screen.sun = None; self.screen.wide = 0.; self.screen.glass = false; self.past.all.clear(); }
+    pub(crate) fn unshow(&mut self) { self.dismiss(); self.blink = (0, 0., 0.); self.slow = 1.; self.pose = None; self.view = None; self.stage = Stage::default(); self.screen.wind = None; self.screen.sun = None; self.screen.wide = 0.; self.screen.glass = false; self.past.all.clear(); }
 }
 
 // ---- a film into a file

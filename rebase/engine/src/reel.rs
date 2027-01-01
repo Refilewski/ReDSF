@@ -113,7 +113,7 @@ impl Game {
     pub fn films(&mut self, dt: f64) -> Res<()> {
         if !self.menu.filmed() { return Ok(()); }
         if self.film.is_none() { self.film = Some(Reel::open(&data::need_game()?, "cinematics\\menus_bg.bik").map_err(|e| dsf::log::note(&format!("the film behind the menu: {e}"))).ok()); }
-        let wait = self.sound.is_none(); let Some(Some(r)) = &mut self.film else { return Ok(()) }; r.t = (r.t + dt) % r.long(); let t = r.t;
+        let still = self.sound.is_none(); let Some(Some(r)) = &mut self.film else { return Ok(()) }; let wait = still || r.sent.is_none(); /* its first picture is waited for: the city would show until ffmpeg has begun (the user, 2027-01-01) */ r.t = (r.t + dt) % r.long(); let t = r.t;
         if let Err(e) = r.at(t, wait) { dsf::log::note(&format!("the film behind the menu: {e}")); self.film = Some(None); return Ok(()); } r.send()
     }
     /// The film behind the main menu, on the current target
@@ -126,6 +126,15 @@ impl Game {
         let s = self.between(); self.held = self.watch(&s); self.listen(self.held, dt); let (w, h) = self.screen.desk();
         self.hud.ready(&self.media, self.id, w, h)?; self.menu.prepare(); let plan = self.menu.plan(self); self.menu.ready((w, h), plan, dt, self.goals.got.money)?; self.menu.badges(&self.media, (w, h), false)?; self.films(dt)?;
         self.screen.flat(|| self.backdrop((w, h))); self.menu.look_through(self.screen.out()); self.screen.flat(|| { self.hud.bind(); self.menu.draw(self, &self.media.letters, (w, h)); }); Ok(true)
+    }
+    pub(crate) fn scene_audio(&mut self) -> Res<()> {
+        if self.sound.is_none() { return Ok(()); }
+        let Some((movie, time)) = self.stage.movie.clone() else { return Ok(()) };
+        let pcm = self.reel(&movie.file)?.heard(&data::need_game()?)?;
+        let from = (time.max(0.) * RATE as f64) as usize * 2;
+        let samples = pcm.get(from..).unwrap_or_default().to_vec();
+        if let Some(s) = &self.sound { s.film(samples); }
+        Ok(())
     }
     fn reel(&mut self, name: &str) -> Res<&mut Reel> { if self.stage.reel.as_ref().is_none_or(|r| r.name != name) { self.stage.reel = Some(Reel::open(&data::need_game()?, name)?); } Ok(self.stage.reel.as_mut().unwrap()) }
     /// The film of the scene over the finished picture. While a film is recorded every picture is waited for, in the editor not

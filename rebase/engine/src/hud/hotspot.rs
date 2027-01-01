@@ -20,7 +20,72 @@ impl Markers {
     }
 }
 
+/// The pink barriers at the edge of the open part of the city (locks.rs)
+pub struct Walls {
+    layers: [Layer; 2],
+    images: [Vec<Image>; 2],
+}
+impl Walls {
+    pub fn open(game: &std::path::Path) -> Res<Self> {
+        let layers = crate::map::hotspot::barriers(game)?;
+        let load = |i: usize| layers[i].pictures.iter().map(|p| Image::picture(p.w, p.h, &p.px, RGBA8, true)).collect::<Res<_>>();
+        let images = [load(0)?, load(1)?];
+        Ok(Self { layers, images })
+    }
+}
+/// The two materials of the blue hotspot and its two completion states.
+pub struct ActivityMarkers {
+    layers: [Layer; 4],
+    images: [Vec<Image>; 4],
+    map: Vec<(Image,f64)>,
+}
+impl ActivityMarkers {
+    pub fn open(game:&std::path::Path) -> Res<Self> {
+        let layers = crate::map::hotspot::activities(game)?;
+        let load = |i:usize| layers[i].pictures.iter().map(|p| Image::picture(p.w,p.h,&p.px,RGBA8,true)).collect::<Res<_>>();
+        let images = [load(0)?,load(1)?,load(2)?,load(3)?];
+        let map = crate::map::gadgets(game,&[287,284])?.into_iter().map(|e| {
+            let p=e.image;
+            Ok((upload(p.w,p.h,&premultiplied(&p.px))?,e.reach))
+        }).collect::<Res<_>>()?;
+        Ok(Self{layers,images,map})
+    }
+    pub fn mark(&self, at:V3, won:bool) -> Mark {
+        let (icon,r)=&self.map[won as usize];
+        Mark {tex:icon.tex,at,r:35.*r,colour:[1.;4]}
+    }
+}
 impl Hud {
+    pub fn activity_signs(&self, art:&ActivityMarkers, all:&[Shown], cam:&Cam, depth:Option<u32>) {
+        let Some(m)=&self.markers else{return};
+        gpu().bind(&m.pipe);
+        for s in all {
+            let parts:&[usize]=match s.gadget {270=>&[1,0],267=>&[2],274=>&[3],_=>continue};
+            for &i in parts {
+                let (layer,images)=(&art.layers[i],&art.images[i]);
+                gpu().push(&Draw{ vp:f(super::gates::placed(&cam.vp,&s.axes,sub(s.at,cam.eye))),
+                    vertices:gpu().put(bytes(&layer.vertices)).2,
+                    textures:std::array::from_fn(|j|images.get(j).map_or(0,|p|p.tex)),
+                    depth:depth.map_or(0,|t|t+1),time:self.beat as f32,alpha:s.colour[3] as f32*layer.alpha,
+                    scroll:layer.scroll,effect:layer.effect });
+                gpu().draw(layer.vertices.len() as u32,1);
+            }
+        }
+    }
+    /// all: Lock::shown, the farthest first. Of the material of the wall only the values are the game's; how they work together is like the veil of a token, a guess
+    pub fn walls(&self, art: &Walls, all: &[(i32, [V3; 3], V3, [f64; 4])], cam: &Cam, depth: Option<u32>) {
+        let Some(m) = &self.markers else { return };
+        if !all.is_empty() { gpu().bind(&m.pipe); }
+        for (id, axes, at, colour) in all {
+            let i = (*id != crate::locks::WALL) as usize;
+            let (layer, images) = (&art.layers[i], &art.images[i]);
+            let corners: Vec<_> = layer.vertices.iter().map(|v| { let mut v = *v; for k in 0..3 { v[3 + k] *= colour[k] as f32; } v }).collect();
+            gpu().push(&Draw { vp: f(super::gates::placed(&cam.vp, axes, sub(*at, cam.eye))), vertices: gpu().put(bytes(&corners)).2,
+                textures: std::array::from_fn(|j| images.get(j).map_or(0, |p| p.tex)), depth: depth.map_or(0, |t| t + 1),
+                time: self.beat as f32, alpha: colour[3] as f32 * layer.alpha, scroll: layer.scroll, effect: layer.effect });
+            gpu().draw(corners.len() as u32, 1);
+        }
+    }
     /// The dark discs on the road under the places to go to
     pub fn discs(&self, all: &[Disc], cam: &Cam, depth: Option<u32>, ground: &dyn Fn(f64, f64, f64) -> Option<f64>) {
         let Some((m, disc)) = self.markers.as_ref().and_then(|m| Some((m, m.disc.as_ref()?))) else { return };
@@ -49,7 +114,7 @@ impl Hud {
     }
     pub fn garage_lights(&self, media: &Media, got: &Progress, cam: &Cam, depth: Option<u32>) {
         let (Some(markers), Some(layers)) = (&self.markers, &media.markers) else { return };
-        for depot in media.depots.iter().filter(|d| got.garages.contains(&d.id)) {
+        for depot in media.depots.iter().filter(|d| got.garages.contains(&d.id) && self.leads(d.at)) {
             let from = sub(depot.at, cam.eye);
             let distance = len(from);
             if distance > progress::DRAW || dot(from, cam.rz) < -60. { continue; }

@@ -138,7 +138,10 @@ Code: `Ram` in `boost.rs`. Key: Left Alt, hold and let go. Numbers from the scri
 - At most two patrol cars in the traffic. A hit on one begins a chase when it is hard enough (2500 from the front, 5000 from the side, 20000 always: the game's numbers; the whole impulse in N·s, see "The force of a hit" in `tasks/story.md`). Up to three cars; a new one comes after 5-10 s from at least 100 m away.
 - Ends: 100 m away from all for 10 s, counted only 10 s after the start, or slower than 10 m/s with one within 25 m for 3 s and then 10 s more (since 2026-12-31). Both are the game's. New cars only in the first 120 s, the wait of 5-10 s as many times faster as cars are missing; a free patrol car within 380 m joins first (straight distance, ours). A car further than 400 m for 3 s is lost (the game's), one stuck more than once over 120 m away too (ours). Caught costs nothing yet. Going into another car with Shift ends it too.
 - Ways (the shortest over the roads), steering, ramming and what a stuck car does are ours.
-- **Tested:** `check police` (in `test.py`): 42 of 48 chases reach the player, half of them within 13 s. The test wants 80 %. The sirens and the other new sounds really play and end (`sound::street::single_ones`), but nobody has listened to them. **Missing:** barricades, helicopter, voices, felony that grows, police that sees speeding.
+- **How they drive beside him** (measured in the running original on 2027-01-01, `../rebase/compare/chase.py`): new ones are made about 135 m behind, standing. From there 0 to 120 km/h in 1.5 s, up to 247 km/h, at most about 40 m/s faster than the player. They pass him at 2-10 m to the side, brake as hard, and stop 1-25 m ahead or beside; if he gets by, they come again. A standing player was caught 24 s after the first car was made, without a scratch in two of two runs on one place. At full throttle (Challenger, 188 km/h) they stay 200 m behind.
+  Ours (`Police::drive`): the first cuts him off, the second goes beside him, the third stays behind; the push that the engine alone does not give is `PULL`. Only in the seconds of an attack (every 30 s, ours) the second one rams.
+- **On the screen** (`felony_getaway.lua`, `felony_feedback.lua`): "LOSE THE COPS" for 7 s, then nothing but what an escape pays now (scene `mission_panel_1_escape`); "LOSING THE COPS IN", "BUSTED IN", and after Shift "LEAVING THE CHASE AREA", "LEAVING THE CHASE IN" (`Game::hunt`). The end is said for 3 s (231166 caught, 231165 escaped with the sum); who is caught is then thrown out into Shift and cannot go back to that car (`Police::tell`, `seized`).
+- **Tested:** `check police` (in `test.py`): 48 of 48 chases reach the player, half of them within 11 s (2027-01-01). The test wants 80 %. The sirens and the other new sounds really play and end (`sound::street::single_ones`), but nobody has listened to them. **Missing:** barricades, helicopter, voices, felony that grows, police that sees speeding.
 
 ### How the game does it
 
@@ -309,10 +312,20 @@ Things that the game of 2011 does not do and that somebody has made well (`beyon
 | `own-lights-off` (a player in Discord, 2026-12-30) | the player's car throws no light on the road and no beam in the air; its lamp glass still glows | headlights are switched only by the game's scripts, the player has no control (driversf-forza, research/lights-re.md) |
 | `more-sparks` (2026-12-31) | a burst of sparks at every hard blow, as in ReDSF up to 0.1.7 | sparks only from scraping, few (`tasks/crash.md`) |
 | `more-people` (Timmy’s finding, 2026-12-30) | the People slider can go to 167%; the density cap rises with the share | the game caps the multiplied density at 1; the normal slider ends at 100% |
+| `felony-levels` and its neighbours (2027-01-01) | a chase that lasts grows: more and faster police. The rules are retold from the mod Felony Rework (it has no licence: nothing of its code is here) | the same police from the first second to the last (`felony_getaway.lua`) |
+| `roadblocks` (2027-01-01) | police cars across the street ahead, `siege.rs` | only in missions |
+| `police-helicopter` (2027-01-01) | joins a longer chase, stays far behind, loses sight under bridges and in tunnels, leaves when its fuel ends; `copter.rs`, model ours (`shapes/helicopter.py`) | only a camera in one mission, no model |
+| `hidden-cars` (2027-01-01) | the ASYM Desanne, plain and as a taxi, in the traffic | in its files, `Selectable = false`, seen only in cutscenes |
+| `fuller-streets` (2027-01-01) | benches, plants, bins, cafe tables on pavements (`street.rs`, models CC0 of Poly Haven made smaller in Blender, and ours); sailing boats, jet skis, cruisers, a ferry, a container ship, sea lions, gulls and pelicans on the bay (`sea.rs`, shapes ours) | an empty bay |
 
 Other than in pull request 4: only bits up to 0.7 m wide shine, and at 1.5 instead of 2. With the flashes of 2 to 3 m the whole car was hidden in light.
 Not here, because they are no behaviour of the game or have a switch already: Metal, keys, languages, badges, "Finer clouds", "Frame generation".
 Tests: `beyond::tests`, `people::density_tests`, `camera::tests::free_mouse` (and `mouse` for the original), `props::tests::fall_over`, `the_tenth_token_opens_a_film`, `compare/plays/free_mouse.play`, the page itself in `check_window.py`.
+
+## Horns and standing cars (2027-01-01)
+
+Two reasons more for a horn, read in the program (0x776670, 0x774930): somebody off his lane whom a driver goes round by more than 2.5 m/s, or along at more than 10, and somebody who holds him below 10 m/s. `Why::Dodges` in `sound.rs`.
+**Ours:** a driver behind a car that stays standing waits, then goes round it when the lane beside is free; people on foot walk round standing cars. Not compared with the running game. Left: following and braking by the game's numbers, lanes over crossings, rare cars by district, people who take fright at a horn.
 
 ## Read in the program, not built yet (2026-12-29)
 

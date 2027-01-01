@@ -1,0 +1,30 @@
+# The first blue sign of a checkpoint course: focused, asked, begun; nobody drives, so the meter runs out. Once again, then left
+size 320x180
+style look=original
+people 0
+traffic 0
+long 140
+0.2 sign 1
+0.5 want event = 0
+0.5 key 29
+0.6 want asks = 1
+# the question takes an answer after 1.5 s
+0.7 key 1c
+0.8 want asks = 1
+2.5 key 1c
+2.6 want asks = 0
+2.6 want countdown = 1
+7 want countdown = 0
+7 want passed = 0
+7 want gates > 1
+7 want points > 0
+130 want result = 2
+130 want activities = 0
+131 key 1c
+131.2 want result = 0
+131.2 want countdown = 1
+133 key 1
+133.2 want menu = 1
+133.2 want event = 1
+133.3 choose Leave the activity
+133.4 want event = 0

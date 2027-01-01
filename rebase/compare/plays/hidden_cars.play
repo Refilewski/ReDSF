@@ -1,0 +1,16 @@
+# Beyond the original: the ASYM Desanne of the game's files in the traffic, and driven by the player (siege.rs, guests)
+size 640x360
+style look=modern2 hour=12
+people 0
+traffic 60
+police 0
+long 24
+at -400,2000,0
+car 266
+0 want hidden = 0
+0 beyond hidden-cars
+0 pilot 0.5
+22 want hidden > 0
+22 want speed > 5
+23 beyond off
+23.5 want hidden = 0

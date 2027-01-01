@@ -35,6 +35,20 @@ pub fn carpet(d: &Disc, ground: &dyn Fn(f64, f64, f64) -> Option<f64>) -> (Vec<[
 
 /// The ring and the column of a garage, the column and the picture of a dare
 pub fn read(game: &Path) -> Res<[Layer; 4]> {
+    layers(game, [(211,0), (307,0), (275,0), (271,0)])
+}
+/// targetStyleInWorldVisible uses the hotspot and the picture, not the
+/// column used for a dare. Keep loading independent of the garage meshes.
+pub fn activities(game: &Path) -> Res<[Layer; 4]> {
+    layers(game, [(270,0), (270,1), (267,0), (274,0)])
+}
+/// A barrier at the edge of the open part of the city (locks.rs): the shining wall, and the stripes over it
+pub fn barriers(game: &Path) -> Res<[Layer; 2]> {
+    layers(game, [(WALL,0), (103,0)])
+}
+/// Its material is zapshieldzone_distortion.matxml: no picture and no UV, the pattern lies on the wall by the place, g_vDistScaleNoiseScale
+const WALL: u16 = 102;
+fn layers<const N: usize>(game: &Path, numbers: [(u16,usize); N]) -> Res<[Layer; N]> {
     let ids = gadget_models(game)?;
     let pack = Pack::open(&game.join("media/NonCityGadgets.fchunk"))?;
     guarded("Garage markers", || {
@@ -52,29 +66,35 @@ pub fn read(game: &Path) -> Res<[Layer; 4]> {
                 materials.insert(id, values);
                 Ok(())
             })?;
-            let layer = |number| -> Res<Layer> {
+            let layer = |(number,index)| -> Res<Layer> {
                 let part = lib.parts.get(ids.get(&number).ok_or("missing garage model")?).ok_or("no part")?;
-                let [id] = part.subs.as_slice() else { return Err("unexpected garage submeshes".into()) };
+                let parts = if number == 270 { 2 } else { 1 };
+                if part.subs.len() != parts { return Err(format!("hotspot {number}: {} submeshes",part.subs.len())); }
+                let id = &part.subs[index];
                 let s = &lib.subs[id];
                 let v = &lib.vbs[&s.vb];
-                let [Some(p), Some(c), Some(uv)] = [POSITION, COLOUR, UV0].map(|a| v.attr(a))
-                    else { return Err("missing garage vertex attribute".into()) };
-                let vertices = lib.ibs[&s.ib][s.first..s.first + s.count].iter().map(|i| {
-                    let i = s.base + *i as usize;
-                    let (p, c, t) = (p.get(i), c.get(i).map(|x| x / 255.), uv.get(i));
-                    [p[0], p[1], p[2], c[0], c[1], c[2], c[3], t[0], t[1]]
-                }).collect();
                 let m = &materials[&s.material];
                 let values = |k: &str| std::array::from_fn(|i| m.get(k).map_or(0., |v| f32_(&v.1, 4*i)));
+                let [Some(p), Some(c)] = [POSITION, COLOUR].map(|a| v.attr(a))
+                    else { return Err("missing garage vertex attribute".into()) };
+                let wall: [f32; 4] = values("g_vDistScaleNoiseScale");
+                let uv = v.attr(UV0);
+                if uv.is_none() != (number == WALL) { return Err("unexpected garage UV".into()); }
+                let vertices = lib.ibs[&s.ib][s.first..s.first + s.count].iter().map(|i| {
+                    let i = s.base + *i as usize;
+                    let (p, c) = (p.get(i), c.get(i).map(|x| x / 255.)); let t = uv.as_ref().map_or([p[0] * wall[0], p[1] * wall[1]], |u| { let t = u.get(i); [t[0], t[1]] });
+                    [p[0], p[1], p[2], c[0], c[1], c[2], c[3], t[0], t[1]]
+                }).collect();
                 let mut pictures = vec![];
-                for name in ["g_texDiffuseMap", "g_texNormalTex", "g_texNoiseTex"].iter().take(if matches!(number, 211 | 275) { 3 } else { 1 }) {
+                if number == WALL { pictures.push(crate::png::Image { w: 1, h: 1, px: vec![255; 4] }); }
+                for name in ["g_texDiffuseMap", "g_texNormalTex", "g_texNoiseTex"].iter().skip(pictures.len()).take(if number == WALL { 2 } else if matches!(number, 211 | 275) || number == 270 && m.contains_key("g_texNoiseTex") && m.contains_key("g_texNormalTex") { 3 } else { 1 }) {
                     let t = textures.get(&u64_(&m[*name].1, 0)).ok_or("missing garage texture")?;
                     pictures.push(Dds { bytes: t.read(&pack)?.into_owned() }.rgba()?);
                 }
                 Ok(Layer { vertices, pictures, scroll: values("g_vUVScroll"), effect: values("g_vDistEffectControls"),
                     alpha: values("g_vec4TintColour1_Alpha")[3] })
             };
-            return Ok([layer(211)?, layer(307)?, layer(275)?, layer(271)?]);
+            return numbers.into_iter().map(layer).collect::<Res<Vec<_>>>()?.try_into().map_err(|_| "missing hotspot layers".into());
         }
         Err("no garage markers".into())
     })
@@ -95,6 +115,28 @@ mod tests {
         let Ok(game) = crate::data::need_game() else { return };
         let p = disc(&game).unwrap(); let a = |x: usize, y: usize| p.px[(y * p.w as usize + x) * 4 + 3];
         assert!(a(64, 64) == 255 && a(0, 0) == 0 && a(127, 127) == 0 && a(64, 4) == 255);
+    }
+    #[test]
+    fn a_barrier_is_a_wall_and_stripes() {
+        let Ok(game) = crate::data::need_game() else { return };
+        let [wall, stripes] = barriers(&game).unwrap();
+        assert_eq!((wall.vertices.len(), stripes.vertices.len()), (36, 72));
+        assert_eq!((wall.pictures.len(), stripes.pictures.len()), (3, 1));
+        assert!(wall.effect[0] > 0. && stripes.effect[0] == 0. && wall.alpha == 0.5);
+        for (l, high) in [(&wall, 5.83), (&stripes, 9.)] { assert!(l.vertices.iter().all(|v| v[0].abs() < 3.1 && (-0.1..high + 0.1).contains(&v[1]))); }
+        assert!(wall.vertices.iter().any(|v| (v[7] - v[0] * 0.1).abs() < 1e-6 && v[7] != 0.));
+    }
+    #[test]
+    fn activity_meshes_and_map() {
+        let Ok(game) = crate::data::need_game() else { return };
+        let layers = activities(&game).unwrap();
+        for l in &layers {
+            println!("{} vertices, {} textures, alpha {}", l.vertices.len(), l.pictures.len(), l.alpha);
+            assert!(!l.vertices.is_empty() && !l.pictures.is_empty());
+        }
+        let map = gadgets(&game, &[287,284]).unwrap();
+        assert_ne!(map[0].image.px, map[1].image.px);
+        assert!(map.iter().all(|i| i.reach > 0. && i.image.px.chunks_exact(4).any(|p| p[3] > 0)));
     }
     #[test]
     fn garage_meshes_have_depth_and_materials() {
@@ -136,8 +178,24 @@ fn garage_gate_matches_cutscene_prop() {
 // Driver.exe 1.04, prop key 0x698b8b85 at index 85 of 0xF33960,
 // model table 0xF333D0. Keep static collision, only move the drawn instance.
 pub(super) const GATE: Uid = 0x2c54f2b088491250;
+/// What closes the alley of the story while the city is free: missionprops/proptypes.lua names these models, the steps of the story take
+/// them away with PropSystem.DisablePropTypes. Confirmed on the city: one of the first kind stands across the alley at (427, 1765).
+/// A third one, 0x2ac6b71fde591240, can be knocked over and is left to props.rs
+pub const DOORS: [Uid; 2] = [0x2ac6b9da3b591250, 0x2ac6b7e9e5591240];
+/// The bit of its kind, or 0
+pub fn door(model: Uid) -> u8 { DOORS.iter().position(|d| *d == model).map_or(0, |i| 1 << i) }
 
 impl Map {
+    /// Every door of the city with the bit of its kind, as it is drawn
+    pub fn doors(&self) -> Vec<(u8, crate::props::Moved)> {
+        let mut out = vec![];
+        for (cell, c) in self.cells.iter().enumerate().filter(|c| c.1.detail) {
+            let Ok(data) = c.entry.down(&self.pack, &["NONR", "GEBI"]).and_then(|e| e.read(&self.pack)) else { continue };
+            out.extend(instances(&data).into_iter().filter(|q| door(q.model) > 0).map(|q| (door(q.model), crate::props::Moved {
+                cell, n: q.n, spot: 0, bit: 0, from: q.m[3], at: q.m[3], turn: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], hidden: true, rests: true })));
+        }
+        out
+    }
     pub fn garage_gate(&self, scene: &crate::cutscene::Scene) -> Option<crate::props::Moved> {
         let track = scene.things().find(|t|t.thing().0==0x698b8b85)?;
         let at = track.put(0.)?.0;

@@ -22,8 +22,8 @@ check("orders in Lua fall on the clock of the game", [t for t, _ in cues] == [18
 try: script("long 2\n1 menu main\n"); check("a word that the original does not know is refused", False)
 except Problem as e: check("a word that the original does not know is refused", "menu" in str(e), e)
 flat = script("traffic 0\npeople 0\nplate 1000\nlong 2\n0.5 gas 1\n"); check("a plate is read, and the first order found", flat["plate"] == 1000 and both.starts(flat) == .5)
-scheduled = both.held_on_beats("0.5 gas 1 # start\n0.52 brake 1\n0.521 steer -1\n1.5 ram 1\n")
-check("held controls begin on the same beats as the original plan", scheduled == "0.52000000 gas 1 # start\n0.52000000 brake 1\n0.56000000 steer -1\n1.5 ram 1\n" and both.on_beat(.48) == .48)
+scheduled = both.held_on_beats("0.5 gas 1 # start\n0.5 horn 1\n0.52 brake 1\n0.521 steer -1\n1.5 ram 1\n")
+check("held controls begin on the same beats as the original plan", scheduled == "0.52000000 gas 1 # start\n0.5 horn 1\n0.52000000 brake 1\n0.56000000 steer -1\n1.5 ram 1\n" and both.on_beat(.48) == .48)
 check("physics samples preserve the normal frame's control timing", both.held_on_beats("0.5 gas 1", True) == "0.53333333 gas 1")
 game_steps = [{"t": t, "x": x, "speed": x * 10} for t, x in [(0, 0), (.015, 1), (.055, 2), (.095, 3), (.12, 4)]]
 our_steps = [{"t": i * .04, "x": i, "speed": i * 10} for i in range(4)]

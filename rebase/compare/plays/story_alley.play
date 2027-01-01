@@ -1,0 +1,23 @@
+# The third mission alone: its film, then 14 seconds in an alley with Jericho behind him, the camera at the driver's eyes, and a text that asks him to look back
+size 640x360
+style look=original
+long 42
+0.2 story 3
+0.4 want event = 1
+0.4 want intro = 1
+1 want step = 3
+24 want intro = 0
+24 want cast = 1
+24 want camera = 3
+24 want prompt = 0
+24 want speed > 20
+24 want bars = 0
+25 boost 1
+26 want boosting = 0
+26 boost 0
+30 want prompt = 170895
+35 want prompt = 0
+40 want event = 0
+40 want story = 3
+40 want camera = 0
+40 want bars = 1

@@ -25,5 +25,5 @@ static inline int redsf_set(const char *name, const char *values) { return redsf
 static inline void redsf_log(const char *text) { redsf_raw_log(text, redsf_len(text)); }
 
 /* Write those you need: REDSF_OUT(redsf_start) void redsf_start(void)   REDSF_OUT(redsf_step) void redsf_step(double dt)   REDSF_OUT(redsf_event) void redsf_event(int which) */
-enum { REDSF_KEY = 0, REDSF_HIT = 1, REDSF_WRECK = 2, REDSF_REPAIRED = 3, REDSF_CAR = 4, REDSF_UP = 5, REDSF_DOWN = 6, REDSF_CHASE = 7, REDSF_ESCAPE = 8, REDSF_TOKEN = 9, REDSF_MONEY = 10, REDSF_AIR = 11, REDSF_LANDED = 12 };
+enum { REDSF_KEY = 0, REDSF_HIT = 1, REDSF_WRECK = 2, REDSF_REPAIRED = 3, REDSF_CAR = 4, REDSF_UP = 5, REDSF_DOWN = 6, REDSF_CHASE = 7, REDSF_ESCAPE = 8, REDSF_TOKEN = 9, REDSF_MONEY = 10, REDSF_AIR = 11, REDSF_LANDED = 12, REDSF_UI_BUTTON = 13, REDSF_UI_ROW = 14, REDSF_UI_CLOSED = 15 };
 #endif

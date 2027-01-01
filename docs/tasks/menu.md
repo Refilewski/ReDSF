@@ -35,10 +35,15 @@ The user, 2027-01-01: "Zapisz jakich systemów brakuje też żebyśmy wiedzieli 
 
 ## Other small things
 
+- [x] 2027-01-01. **"tam gdzie freeplaya nie ma to wywalić garaż w GUI itp"** (the user, 2027-01-01): in a mission, dare or activity the menus show no garage and nothing else that belongs to free driving only
+  - The Original menu takes the game's own row lists, as its script chooses them (`setPauseMenu`): free driving 3, missions of the first chapter 1, activities 4, dares 5 (`scenes/pause.rs`). The first chapter shows no money. Garages, tokens and other events are off the map and the city in missions and activities; a dare keeps the garages, as the original does
+  - Modern: Start again, Leave the mission / activity / dare instead of cars, garages, places, Shift and repair. Esc opens the menu while an event is played; before it left the event at once. Checked by `compare/plays/menu_mission.play`
+  - Different from the original: there the menu cannot be opened during 3, 2, 1. The Original list of the first chapter has no row to restart or to leave the mission (so in the game too); QUIT TO MAIN MENU leaves it
 - [ ] Very wide screens (21:9, 32:9) and where the instruments stand on them
 - [ ] Own music from a folder (MP3, FLAC, OGG)
 - [ ] Distance, height and angle of the cameras in the menu
 - [ ] The whole menu tried on a television; colour of the interface
+- [x] 2027-01-01. **"do mod sdk dodać ui framework itp"** (the user, 2027-01-01): scripts of mods draw own panels, texts, bars, pictures, buttons and menus, with keyboard, mouse and pad: the orders `ui.…`, `../SDK.md`, "An interface of its own"; example `rebase/sdk/scripts/ui`. Not tried: a real pad, VR, touch screens
 - [ ] Mods (tools: `../SDK.md`): an order chosen by the user, sounds, models
 - [ ] **Script for sharper makers' badges** (naymapl writes it, 2026-12-28): makes `badges.png` from the player's own game files at the installation or the first start; the file itself never goes into the repository (rule 11 of `../../AGENTS.md`)
 - [ ] A mirror that shows what is behind, if the original has none (1.3)

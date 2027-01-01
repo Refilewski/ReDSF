@@ -1,0 +1,15 @@
+# Beyond the original: things on the pavements and boats (street.rs, extras.rs). The car drives along a pavement with things on it
+size 640x360
+style look=modern2 hour=12
+people 20
+traffic 0
+police 0
+long 14
+at -400,2000,90
+car 62
+0 beyond fuller-streets
+2 want things > 10
+2 want fallen = 0
+2 gas 0.5
+12 beyond off
+12.5 want things = 0

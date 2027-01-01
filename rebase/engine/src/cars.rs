@@ -86,9 +86,13 @@ pub struct Car { pub shade: Vec<f32>, pub panels: Vec<Panel>, pub scratches: Opt
 /// A needle of the dashboard, out of the game's table in UPVH (0x8902C0): the pin it turns on, the way the dial looks (into the dashboard), 1 revolutions or 2 speed, how many degrees for 5000 a minute or 80 mph
 #[derive(Clone, Copy, Debug)] pub struct Gauge { pub at: V3, pub axis: V3, pub kind: u32, pub sweep: f64 }
 pub const NEEDLE: u16 = 0xFF00;
+/// A needle without an entry in that table (the Buggy, the digital dials of the MP4-12C): drawn with the body, it never moves
+pub const STILL: u16 = NONE - 1;
+/// Is a point that moves with this part on a needle
+pub fn needle(part: u16) -> bool { part >= NEEDLE && part != NONE }
 impl Gauge {
     /// How far it has turned, in radians (0x891670, 0x8A2610): at rest 0 a minute or 0 mph. idle, top: p40, p42; least, most: p606, p605. speed in m/s. The other needles of the game stand still
-    pub fn angle(&self, rpm: f64, speed: f64, [idle, top, least, most]: [f64; 4]) -> f64 { self.sweep.to_radians() * match self.kind { 1 => rpm.min(top).max(idle) * 0.0002, 2 => (speed.abs() * 2.23704).min(most).max(least) * 0.0125, _ => 0. } }
+    pub fn angle(&self, rpm: f64, speed: f64, [idle, top, least, most]: [f64; 4]) -> f64 { self.sweep.to_radians() * match self.kind { 1 => rpm.min(top).max(idle) * 0.0002, crate::wipers::WIPER => crate::wipers::stroke(), 2 => (speed.abs() * 2.23704).min(most).max(least) * 0.0125, _ => 0. } }
     /// Where the needle is when it has turned by a, against the car
     pub fn turned(&self, a: f64) -> M4 { let (s, c) = a.sin_cos(); let x = self.axis; let t = |v: V3| add(add(mulk(v, c), cross(x, v), s), x, dot(x, v) * (1. - c)); matrix(t([1., 0., 0.]), t([0., 1., 0.]), t([0., 0., 1.]), sub(self.at, t(self.at))) }
 }
@@ -127,9 +131,9 @@ impl Car {
     pub fn layers(&self, x: f64, z: f64) -> Vec<f64> { self.pierce(1, [x, 0., z]) }
     /// The same from side to side, at one height
     pub fn across(&self, y: f64, z: f64) -> Vec<f64> { self.pierce(0, [0., y, z]) }
-    /// Where a line along the axis k through a point goes through the body, from the highest number
+    /// Where a line along the axis k through a point goes through the body, from the highest number. The needles of the instruments are no body: in the open Buggy a needle was taken for its side
     fn pierce(&self, k: usize, p: V3) -> Vec<f64> { let (i, j) = ((k + 1) % 3, (k + 2) % 3);
-        let mut all = vec![]; for m in &self.materials { let Some(g) = m.groups.first().filter(|g| g.0 < 0) else { continue }; for t in m.verts[..g.2 as usize * 9].chunks_exact(27) {
+        let mut all = vec![]; for m in &self.materials { let Some(g) = m.groups.first().filter(|g| g.0 < 0) else { continue }; for (i3, t) in m.verts[..g.2 as usize * 9].chunks_exact(27).enumerate() { if m.bend.get(i3 * 3).is_some_and(|b| needle(b.part)) { continue; }
             let [a, b, c] = [0, 9, 18].map(|k| [t[k] as f64, t[k + 1] as f64, t[k + 2] as f64]); let (e, f, d) = (sub(b, a), sub(c, a), sub(p, a)); let q = e[i] * f[j] - f[i] * e[j]; if q.abs() < 1e-9 { continue; }
             let (u, v) = ((d[i] * f[j] - f[i] * d[j]) / q, (e[i] * d[j] - d[i] * e[j]) / q); if u >= 0. && v >= 0. && u + v <= 1. { all.push(a[k] + u * e[k] + v * f[k]); }
         } } all.sort_by(|a, b| b.total_cmp(a)); all
@@ -399,7 +403,7 @@ impl Garage {
                                 let (p, ao) = points[k]; let n = match nrm { Some(e) => { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let (a, b) = (q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI); turn([a.sin() * b.sin(), a.cos(), a.sin() * b.cos()]) } None => flat() };
                                 let u = uv.map_or([0.; 4], |e| vb.get(e, i)); out.extend([p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], ao]);
                                 if place.is_none() {
-                                    let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = if needles { gauges.iter().position(|g| g.kind == u[2] as u32).map_or(NONE, |i| NEEDLE + i as u16) } else { of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE) }; let u = if needles { [u[0], u[1], 0., 0.] } else { u };
+                                    let to = crush.map_or(p, |c| { let v = vb.get(c, i); [v[0], v[1], v[2]] }); let w = whose.map_or([0.; 4], |w| vb.get(w, i)); let part = if needles { gauges.iter().position(|g| g.kind == u[2] as u32).map_or(STILL, |i| NEEDLE + i as u16) } else { of_slot.get(&(w[0] as u8)).copied().unwrap_or(NONE) }; let u = if needles { [u[0], u[1], 0., 0.] } else { u };
                                     let turn = nrm.map_or([0.; 4], |e| { const PI: f32 = std::f32::consts::PI; let q = vb.get(e, i); let d = |x: f32| if (x - 127.5).abs() < 1. { 0. } else { (x - 127.5) / 127.5 * PI }; [q[0] / 127.5 * PI - PI, q[1] / 127.5 * PI - PI, if e.0 > 3 { d(q[2]) } else { 0. }, if e.0 > 3 { d(q[3]) } else { 0. }] });
                                     bend.push(Bend { to, turn, scratch: [u[2], u[3]], panel: of_model.get(&(w[1] as u8)).copied().unwrap_or(NONE), part, lamp: lamps.get(&(w[2] as u8)).copied().unwrap_or(0), bulb: wired.get(&(w[2] as u8)).copied().unwrap_or((NONE, 0.)) });
                                 }
@@ -425,7 +429,7 @@ impl Garage {
             let (vb, ib) = (m.vbs.get(&q.vb).ok_or("a shadow without vertices")?, m.ibs.get(&q.ib).ok_or("a shadow without indices")?); let pos = vb.has(0).ok_or("a shadow without positions")?;
             for t in ib[q.first..q.first + q.count].chunks_exact(3) { let t = [0, 1, 2].map(|k| t[k] as usize + q.base); if t.iter().all(|&i| i < vb.count) { for i in t { shade.extend(vb.get(pos, i)[..3].iter().map(|x| x / 4096.)); } } }
         } }
-        Ok(Car { ready: Default::default(), wheel: Default::default(), gauges, seats, shade, panels, scratches, grime, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
+        let mut gauges = gauges; crate::wipers::find(&mut out, &mut gauges, if seats[0].is_some_and(|s: V3| s[0] > 0.) { 1. } else { -1. }); Ok(Car { ready: Default::default(), wheel: Default::default(), gauges, seats, shade, panels, scratches, grime, materials: out, textures: sheets, paints, bodies: bodies.len().max(1), drive })
     }
 }
 #[cfg(test)] mod duty {

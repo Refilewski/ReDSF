@@ -179,6 +179,20 @@ function D.look()
 	put("chase", function() return Getaway.IsAGetawayActive() end)
 	put("cops", function() return p.currentVehicle and Getaway.IsBeingChased(p.currentVehicle.gameVehicle) and Getaway.NumberOfChasers(p.currentVehicle.gameVehicle) end)
 	put("aimed", function() local v = p.inZap and zapcontroller.GetTargetedGameVehicle(p.localID) return v and v.model_id end)
+	-- the police cars of D.chase, seen from the player's car: metres ahead, metres to its left (the x axis), m/s, damage
+	local c = D.after and p.currentVehicle
+	if c then
+		local m = c.gameVehicle.matrix
+		for i, one in ipairs(D.after) do
+			try(function()
+				local q, w = one.position, c.gameVehicle.position
+				local x, z = q.x - w.x, q.z - w.z
+				if x * x + z * z > 1e6 then return end -- gone: its place reads 0, 0
+				local f = one.velocity
+				out[#out + 1] = string.format("c%dz=%.2f c%dx=%.2f c%dv=%.2f c%dd=%.3f", i, x * m[2].x + z * m[2].z, i, x * m[0].x + z * m[0].z, i, math.sqrt(f.x * f.x + f.z * f.z), i, one.damage)
+			end)
+		end
+	end
 	return table.concat(out, " ")
 end
 -- The same way as the key goes (controllerinterface.lua of the game), so it also costs what it costs. startAbility alone is free
@@ -212,6 +226,11 @@ function D.chase(n)
 	local made = Spawn.Spawn({ type = "BehindVehicle", vehicle = mine, direction = "with", position = "randomLane", vehicles = all })
 	begin.Getaway(mine, nil, "Freedrive", nil)
 	local k = 0
+	D.after = {}
+	-- the game tells its scripts of each car that joins, also of those that it makes itself
+	local told = rawget(_G, "DSF_chaserAdded") or felony_getaway.chaserAdded
+	rawset(_G, "DSF_chaserAdded", told)
+	felony_getaway.chaserAdded = function(a, one, ...) if D.after then table.insert(D.after, one) end return told(a, one, ...) end
 	for _, one in ipairs(made or {}) do
 		vehicleManager.registerVehicle({ gameVehicle = one })
 		Getaway.AddChaser(mine, one)
@@ -223,7 +242,7 @@ end
 function D.fresh()
 	try(Getaway.StopAll)
 	try(Chase.StopAll)
-	D.mine = nil
+	D.mine, D.after = nil, nil
 	try(function() localPlayer.abilityPoints = 100 end)
 	return "ok"
 end

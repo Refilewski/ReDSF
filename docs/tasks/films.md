@@ -41,3 +41,4 @@ Production follow-up if requested: test the 64-sample loop seam and live Shift t
 The 30-second showcase was superseded by Switch Sides. No further rendering scheduled.
 
 Long Way Home (40 s, upright) was rejected by the user on 2026-12-30, `../film.md`; no new film for now. From it for the engine: `cam=bumper` in quality Film draws a flickering grid on dark asphalt at the lower edge (`LongWayHome.film`, 24 to 26 s, drive `sf-bridge`); cause not looked for.
+- [ ] **"I dodałbym propy do cutscenes"** (the user, 2027-01-01): things people hold and that stand around in the cutscenes. Looked up 2027-01-01: 376 of the 377 things in the game's scenes are there already (`../DONE.md`), so what the wish means is left: things of ours beside the game's, or the bumps of cars into them. The user is to say which scene looks empty

@@ -3,7 +3,7 @@
 A script in Lua gives every order there is and reads afterwards whether it has worked; beside it one that never ends, which has to be switched off while the others go on.
 A copy of the program runs from a folder of its own: no Discord, nothing is sent, the user's settings stay alone. The window shows up for about half a minute.
 """
-import ctypes, os, re, shutil, subprocess, sys, tempfile, time
+import ctypes, os, re, shutil, struct, subprocess, sys, tempfile, time, zlib
 from ctypes import wintypes
 from pathlib import Path
 
@@ -66,16 +66,24 @@ redsf.on("step", function()
 	end
 end)
 '''
+# a picture and two buttons; the second one is chosen with the arrows and pressed with Enter
+BUTTONS = r'''
+redsf.set("ui.panel", "b", 40, 300, 260, 90) redsf.set("ui.picture", "b.p", 50, 310, 32, 32, "dot.png") redsf.set("ui.button", "b.one", 50, 350, 100, 28, "One") redsf.set("ui.button", "b.two", 160, 350, 100, 28, "Two") redsf.set("ui.hold", 1)
+local told = false
+redsf.on("step", function() if not told and redsf.get("time") > 0.5 and redsf.get("ui.open") == 1 then told = true print("READY", redsf.get("ui.wide")) end end)
+redsf.on("ui.button", function(e) print("PRESSED", e.name) redsf.set("ui.picture", "b.q", 0, 0, 9, 9, "none.png") redsf.set("ui.hold", 0) end)
+'''
 arg = lambda n: sys.argv[sys.argv.index(n) + 1] if n in sys.argv else None
 exe0 = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else HERE / "target/release/ReDSF.exe"
 mute.mine()  # rule 3 of AGENTS.md
 with tempfile.TemporaryDirectory(prefix="dsf-script-", ignore_cleanup_errors=True) as tmp:
     [(Path(tmp) / d).mkdir() for d in ("config", "save")]
     tmp = Path(tmp).resolve(); exe = tmp / "ReDSF.exe"; shutil.copy(exe0, exe); (tmp / "car-colours-150.png").write_bytes(b""); (tmp / "config/sound.txt").write_text("0 0 1 0 0 0 0"); (tmp / "config/language.txt").write_text("English"); (tmp / "config/graphics.txt").write_text("look=modern2\n")
-    mods = {"all": {"main.lua": TEST}, "endless": {"main.lua": "redsf.on('step', function() if redsf.get('time') > 1 then while true do end end end)"}, "future": {"mod.txt": "name = Future\napi = 99", "main.lua": "print('never')"}}
+    mods = {"all": {"main.lua": TEST}, "endless": {"main.lua": "redsf.on('step', function() if redsf.get('time') > 1 then while true do end end end)"}, "future": {"mod.txt": "name = Future\napi = 99", "main.lua": "print('never')"}, "buttons": {"main.lua": BUTTONS}}
     for n, files in mods.items():
         d = tmp / "mods" / n; d.mkdir(parents=True); (d / "mod.txt").write_text(f"name = {n}")
         for f, t in files.items(): (d / f).write_text(t, encoding="utf-8")
+    (tmp / "mods/buttons/ui").mkdir(); row = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b)); (tmp / "mods/buttons/ui/dot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + row(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0)) + row(b"IDAT", zlib.compress((b"\0" + b"\xff\x80\0\xff" * 2) * 2)) + row(b"IEND", b""))
     if arg("--rust"): d = tmp / "mods/rust"; d.mkdir(); (d / "mod.txt").write_text("name = Rust"); shutil.copy(arg("--rust"), d / "main.wasm")
     (tmp / "config/mods.txt").write_text("\n".join(d.name for d in (tmp / "mods").iterdir())); env = {k: v for k, v in os.environ.items() if not k.startswith("DSF_")} | {"DSF_GAME_DIR": str(GAME), "DSF_TELEMETRY": "", "DSF_DISCORD": ""}
     p = subprocess.Popen([exe], env=env, cwd=tmp, stderr=subprocess.DEVNULL)
@@ -83,11 +91,13 @@ with tempfile.TemporaryDirectory(prefix="dsf-script-", ignore_cleanup_errors=Tru
         l = list((tmp / "logs").glob("*_window_*.log")); return l[-1].read_text(encoding="utf-8", errors="replace") if l else ""
     try:
         until(lambda: window(p.pid) and "driving" in log(), 40); time.sleep(1); press(window(p.pid), ENTER, ENTER)  # the first page, free play
+        if until(lambda: "mod buttons says: READY" in log(), 40): press(window(p.pid), DOWN, DOWN, ENTER)
         if arg("--picture") and until(lambda: "RESULT  traffic.blow" in log(), 90):
             time.sleep(.6); from PIL import ImageGrab; box = wintypes.RECT(); user.GetClientRect(window(p.pid), ctypes.byref(box)); at = wintypes.POINT(0, 0); user.ClientToScreen(window(p.pid), ctypes.byref(at)); ImageGrab.grab((at.x, at.y, at.x + box.right, at.y + box.bottom), all_screens=True).save(arg("--picture"))  # our window only
         until(lambda: p.poll() is not None or "RESULT end" in log() or "mod all: its script is switched off" in log(), 90); t = log(); r = re.findall(r"RESULT  (.+?)  (good|WRONG)", t)
         check("every order did what it says", len(r) > 30 and all(w == "good" for _, w in r), t[-1500:]); print(f"      {len(r)} looked at, wrong: {[n for n, w in r if w != 'good']}")
         check("it came to its end", "RESULT end" in t, t[-1500:]); check("the endless one is switched off, the game goes on", "mod endless: its script is switched off: " in t and "too long" in t and p.poll() is None, t[-600:]); check("one for a newer ReDSF does not run", "never" not in t); check("a wrong setting is written down", "the picture has no nothing=7" in t)
+        check("a button of a script is pressed with the keys", "PRESSED  b.two" in t, [l for l in t.splitlines() if "mod buttons" in l]); check("its picture is taken, one that is not there is written down", "dot.png" not in t and "ui/none.png" in t)
         if arg("--rust"): check("the one in Rust runs", "mod rust says: the first script in Rust runs" in t and "mod rust: its script is switched off" not in t, t[-600:])
         print("\n".join(l for l in t.splitlines() if "mod " in l and "RESULT" not in l)[-1500:])
     finally: p.kill(); p.wait()

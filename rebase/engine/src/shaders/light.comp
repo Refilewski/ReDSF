@@ -12,10 +12,12 @@ layout(push_constant,scalar) uniform Push { Frame f; uint to; };
 // DAY: only for a dry day without the lamps; the shader is much smaller then, which weak cards feel
 #ifdef DAY
 #define DARK false
+#define LIT false
 #define SNOWY false
 #define RAINY false
 #else
 #define DARK (f.night>0.)
+#define LIT (f.beam>0.)
 #define SNOWY ((f.mode&SNOW)!=0)
 #define RAINY ((f.mode&RAIN)!=0)
 #endif
@@ -41,7 +43,7 @@ vec3 own(vec3 P, vec3 n, vec3 g, bool car){
 #endif
       c+=lit*vec3(1.,.94,.82); } }
   else if(fwd<0.){ vec3 d=f.carAt.xyz-z*(f.carFwd.z+.1)-P; float l2=dot(d,d); c+=vec3(1.,.035,.02)*(.5+1.6*clamp(f.set1.x/3.,0.,1.))*max(dot(n,d)/sqrt(l2),0.)*(SNOWY?.35:.9)/(l2+1.1)*smoothstep(.55,1.25,-fwd/f.carFwd.z); } // under the car it fades out, no line across the road
-  return c*f.night;
+  return c*f.beam*(1.+2.2*max(f.beam-f.night,0.)); // in a tunnel by day the picture is as dark as the day needs it
 }
 // Is the sky open above. The rays know; without them the game's light map from above
 float open_(ivec2 p, vec3 P, vec3 g, float far, float old){
@@ -75,6 +77,8 @@ vec3 soaked(vec3 c, vec3 R, vec3 P, vec3 E, vec3 n, vec3 g, float far, float ope
   return mix(c,seen,F*open)+shine*open*mix(.045,.09,pool);
 }
 #endif
+// The glass of a mirror in the cabin, turned towards the driver. n: as the game made it, often straight back
+vec3 turned(vec3 R, vec3 n){ mat4 b=Moves(f.moves).m[0].now; vec3 q=(R-b[3].xyz)*mat3(b); return dot(n,b[2].xyz)>-.7?n:normalize(n+mat3(b)*f.aim[q.x<-.45?0:q.x>.45?2:1]); }
 #ifdef MAP
 // How much of the sun gets to a point by one of its maps: 4x4 of its points, weighed so that the edge is even
 float reached(uint t, vec2 uv, float z){
@@ -189,12 +193,13 @@ void main(){
   if(CLOSED&&!car){ Material m=Materials(f.materials).m[id]; bool leaf=(m.flags&LEAF)!=0; if(m.light!=4&&(m.flags&WATER)==0&&(leaf||max(g.y,n.y)>.25)){ above=open_(p,P,leaf?vec3(0.,1.,0.):g,far,k.x); if(SNOWY) snowed(P,g,far,above,leaf,ASPHALT,k.a,k.z,a.rgb,a.a,n); } }
 #ifdef TRACE
   if(f.lit!=NONE) lit_=texelFetch(tex2[HELD(f.lit)],p,0).r;
-  float cloudy=shade(f,P), sun=texelFetch(tex2[f.shadow],p,0).r*cloudy; vec3 about=around_(p,R,g,n), shine=vec3(0.); if(DARK){ extra=lamps(f,P,n,E,car?.16:1.,shine)*lit_+own(P,n,g,car); shine*=lit_; if(f.othersN>0u){ vec3 L, one, all=beams(f,P,n,L,one); if(luma(one)>.012){ float l=length(L); if(blocked(P+g*(.004+far*.0004),L/l,.01,max(l-.35,.02),CITY|CAR)>=0.) all-=one*f.night; } extra+=max(all,0.); } }
+  float cloudy=shade(f,P), sun=texelFetch(tex2[f.shadow],p,0).r*cloudy; vec3 about=around_(p,R,g,n), shine=vec3(0.); if(f.beam>f.night&&shade(f,P)>=0.){ float in_=1.-smoothstep(.02,.2,luma(about)); extra+=vec3(1.,.86,.62)*((f.beam-f.night)*in_*(.055+.035*n.y)); } if(LIT){ extra+=lamps(f,P,n,E,car?.16:1.,shine)*lit_+own(P,n,g,car); shine*=lit_; if(f.othersN>0u){ vec3 L, one, all=beams(f,P,n,L,one); if(luma(one)>.012){ float l=length(L); if(blocked(P+g*(.004+far*.0004),L/l,.01,max(l-.35,.02),CITY|CAR)>=0.) all-=one*f.beam; } extra+=max(all,0.); } }
+  if(f.beaconsN>0u){ vec3 L, one, all=beacons(f,P,n,L,one); if(luma(one)>.004){ float l=length(L); if(blocked(P+g*(.004+far*.0004),L/l,.01,max(l-.5,.02),CITY|CAR)>=0.) all-=one; } extra+=max(all,0.); }
 #endif
   if(car){
     CarMaterial m=CarMaterials(f.carMaterials).m[id&0x7FFFu]; Skin s; s.albedo=a.rgb; s.gloss=a.a; s.back=k.a; s.alpha=1.; float ao=m.lamp!=0?k.z:k.x, dir=k.y;
 #ifdef TRACE
-    ao=mix(1.,k.z,.5); /* the rays know the rest */ dir=(1.+.66*(ao-1.))*sun; vec3 env=vec3(0.); if(m.prog==0||m.reflect_.x*s.back>.01) { float k=bent(p,n,id); vec3 r=reflect(-E,n); vec2 e=dots(f,p,7u).xy-.5; mat3 b=around(r); env=mirror(P,g,normalize(r+(b[0]*e.x+b[1]*e.y)*min(k,.05)),far,k,CITY|CAR); } // spread over the pixel, the next frames smooth it
+    ao=mix(1.,k.z,.5); /* the rays know the rest */ dir=(1.+.66*(ao-1.))*sun; vec3 env=vec3(0.); if(m.prog==0||m.reflect_.x*s.back>.01) { float k=bent(p,n,id); vec3 r=reflect(-E,m.inside==2u?turned(R,n):n); vec2 e=dots(f,p,7u).xy-.5; mat3 b=around(r); shine_=m.inside==2u; env=mirror(P,g,normalize(r+(b[0]*e.x+b[1]*e.y)*min(k,.05)),far,k,m.inside==2u?CITY|OTHERS:CITY|CAR); if(m.inside==2u){ ao=1.; env*=1.6; } /* a mirror in the cabin: the street behind, not the cabin itself, which is in the way and dark */ } // spread over the pixel, the next frames smooth it
     c=carLight(f,m,s,n,E,m.prog==0?1.:ao,m.prog==0&&(f.mode&LACQUER)==0?mix(.75,1.,dir):dir,ao*about+max(dot(n,SUNDIR),0.)*SUN*dir+extra,env,about)+(m.prog<2?shine*.05*s.gloss:vec3(0.));
     if(m.prog==4&&far<60.){ float skin=flesh(s.albedo)*smoothstep(60.,35.,far); if(skin>.02) c+=skin*s.albedo*under(P,E,n,g,sun,cloudy,dots(f,p,23u).x); }
     if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),24.); // from the game: see lamp
@@ -206,7 +211,7 @@ void main(){
 #else
     dir*=min(l.g*2.,1.);
 #endif
-    vec3 more=vec3(0.), shine=vec3(0.); if(DARK) more=lit(P,n,g,E,.3,true,shine); c=carLight(f,m,s,n,E,ao,dir,ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir+more,shown(f,reflect(-E,n)),vec3(0.))+(m.prog<2?shine*.05*s.gloss:vec3(0.)); if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),6.);
+    vec3 more=vec3(0.), shine=vec3(0.); if(LIT) more=lit(P,n,g,E,.3,true,shine); vec3 env=shown(f,reflect(-E,n)); if(m.inside==2u&&f.aft!=NONE){ vec4 q=f.aftVp*vec4(R+reflect(-E,turned(R,n))*25.,1.); if(q.w>0.){ env=textureLod(TEX(f.aft,EDGE),vec2(.5,-.5)*q.xy/q.w+.5,0.).rgb; ao=1.; } } c=carLight(f,m,s,n,E,ao,dir,ao*ambient(n)+max(dot(n,SUNDIR),0.)*SUN*dir+more,env,vec3(0.))+(m.prog<2?shine*.05*s.gloss:vec3(0.)); if(m.lamp!=0) c=min(c+LAMPS[min(int(k.y*7.+.5),5)]*(k.x*k.x*8.),6.);
     c=haze(f,c,f.near/z,-E);
 #endif
   } else {
@@ -231,8 +236,8 @@ void main(){
       s.sun=close_(p,R,g,far,f.near/z,angle?(nl>.02?min(s.sun/nl,1.):0.):s.sun,CITY|CAR,0.)*(angle?nl:1.); } // houses, trees and small things have only the baked light
 #endif
     c=original(m,s,E);
-    if(DARK||RAINY){ bool leaf=(m.flags&LEAF)!=0; vec3 shine=vec3(0.); if(m.light==4) c*=DARK?.8:1.;
-      else { if(DARK){ c+=lit(P,n,g,E,.34,false,shine)*s.albedo; // and light in the windows, the same in the whole pane
+    if(LIT||RAINY){ bool leaf=(m.flags&LEAF)!=0; vec3 shine=vec3(0.); if(m.light==4) c*=DARK?.8:1.;
+      else { if(LIT){ c+=lit(P,n,g,E,.34,false,shine)*s.albedo; // and light in the windows, the same in the whole pane
           if(abs(g.y)<.5&&!leaf){ if((m.flags&ATLAS)!=0&&s.gloss>.42) c+=room(f,P,g,.42,-E,1e3)*smoothstep(.42,.8,s.gloss)*(.5+2.2*luma(s.albedo)); else if((m.flags&WINDOW)!=0) c+=room(f,P,g,.7,-E,1e3)*clamp(k.z,0.,1.); } }
         if(RAINY&&(m.flags&WATER)==0){ if(!leaf&&g.y>.6) c=soaked(c,R,P,E,n,g,far,above,shine); else c*=.84; } } }
 #endif

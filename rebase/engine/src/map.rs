@@ -248,7 +248,7 @@ impl Map {
     /// The same as `detail` in two parts: what stays, and what can be knocked over
     pub fn parted(&self, cell: usize) -> Res<(Mesh, Mesh)> {
         let c = &self.cells[cell]; if !c.detail { return Ok(Default::default()); }
-        guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let (falls, stays): (Vec<_>, Vec<_>) = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?).into_iter().partition(|q| q.model == hotspot::GATE || self.falls.contains_key(&q.model)); Ok((self.bake(c.min, &mut stays.iter(), &own)?, self.bake(c.min, &mut falls.iter(), &own)?)) })
+        guarded(&c.name, || { let s = self.pack.part(&c.entry)?; let own = Library::read(&s, c.entry)?; let (falls, stays): (Vec<_>, Vec<_>) = instances(&c.entry.down(&s, &["NONR", "GEBI"])?.read(&s)?).into_iter().partition(|q| q.model == hotspot::GATE || hotspot::door(q.model) > 0 || self.falls.contains_key(&q.model)); Ok((self.bake(c.min, &mut stays.iter(), &own)?, self.bake(c.min, &mut falls.iter(), &own)?)) })
     }
     /// Everything that stands in a cell, in full detail
     pub fn detail(&self, cell: usize) -> Res<Mesh> {
@@ -296,7 +296,7 @@ impl Map {
             for uid in &part.subs {
                 let Some(sub) = own.subs.get(uid).or_else(|| self.lib.subs.get(uid)) else { continue }; let &n = self.by.get(&sub.material).ok_or("a shape without its material")?; let mat = &self.materials[n]; if mat.path.starts_with("occluder") { continue; }
                 if !cache.contains_key(uid) { cache.insert(*uid, self.local(own, sub, mat)?); } let (verts, tri, leaf) = &cache[uid];
-                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if q.n & WRECK != 0 || q.model == hotspot::GATE || self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
+                let slot = *known.entry(n).or_insert_with(|| { piles.push(Pile { material: n, verts: vec![], index: vec![], min: [f32::MAX; 3], max: [f32::MIN; 3] }); piles.len() - 1 }); let p = &mut piles[slot]; let base = (p.verts.len() / 32) as u32; if q.n & WRECK != 0 || q.model == hotspot::GATE || hotspot::door(q.model) > 0 || self.falls.contains_key(&q.model) { spans.push((slot, q.n, base, verts.len() as u32)); }
                 let centre = if *leaf { mat.number("g_fTreeCenterAltitude", 0.) } else { 0. }; let middle: [f32; 3] = std::array::from_fn(|k| (m[3][k] + centre * m[1][k]) as f32); let wide = from_half(to_half(tall));
                 let shade = mat.four("g_vec4ColourVariation", [0.; 4]).map(|x| x as f32); let tree = (t[3][0] + 10. * t[3][1] + t[3][2]).rem_euclid(1.); let turn = mat.four("g_vec4GeomVariation", [0.; 4]).map(|x| x as f32); let bend = mat.number("g_fQuadRotationCompensation", 0.) as f32;
                 // leaves: from the middle of the crown, in a tree of size 1, and the largest of these numbers in whole metres
@@ -352,7 +352,7 @@ impl Map {
     pub fn collision(&self, want: impl Fn(&Cell) -> bool) -> Res<Vec<CellData>> {
         let top = root(&self.pack)?; let shapes = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(&self.pack, &["NONR", "GEPM"])?.read(&self.pack)?;
         self.cells.iter().filter(|c| !c.lone && want(c)).map(|c| guarded(&c.name, || {
-            let n = c.entry.down(&self.pack, &["NONR"])?; let mut terrain = n.down(&self.pack, &["GRTD"])?.read(&self.pack)?.into_owned(); terrain.resize(terrain.len().next_multiple_of(4), 0); let mut boxes = vec![];
+            let n = c.entry.down(&self.pack, &["NONR"])?; let mut terrain = n.down(&self.pack, &["GRTD"])?.read(&self.pack)?.into_owned(); terrain.resize(terrain.len().next_multiple_of(4), 0); let (mut boxes, mut doors) = (vec![], vec![]);
             if let Some(b) = n.kid(&self.pack, "GEPM")? {
                 let b = b.read(&self.pack)?; let mut at = 0x10 + u32_(&b, 0x1C) as usize; let middle = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [c.min[0] + 256., 0., c.min[1] + 256.]]; // relative to the middle of the cell
                 for _ in 0..u32_(&b, 0x14) {
@@ -362,8 +362,8 @@ impl Map {
             }
             // The things that stand here and cannot be knocked over: metal ramps, steps, containers. Their shapes lie in the common GEPM
             let shapes = &shapes; let own = instances(&n.down(&self.pack, &["GEBI"])?.read(&self.pack)?); let list = match n.kid(&self.pack, "JNR!")? { Some(j) => shaped(&j.read(&self.pack)?)?, None => vec![] };
-            for (at, i) in list { let q = own.get(i).ok_or("a shape of a thing that is not there")?; if self.falls.contains_key(&q.model) { continue; } solids(shapes, at + 0x20, &q.m, &mut boxes)?; }
-            Ok(CellData { min: c.min, terrain, boxes })
+            for (at, i) in list { let q = own.get(i).ok_or("a shape of a thing that is not there")?; if self.falls.contains_key(&q.model) { continue; } let first = boxes.len(); solids(shapes, at + 0x20, &q.m, &mut boxes)?; let door = hotspot::door(q.model); if door > 0 { doors.extend((first..boxes.len()).map(|i| (i, door))); } }
+            Ok(CellData { min: c.min, terrain, boxes, doors })
         })).collect()
     }
 }

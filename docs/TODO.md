@@ -6,7 +6,7 @@ The short list. **Read only this file, then the one file of the task the user na
 
 ## Now
 
-Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, small repairs) is finished; what the reviews left open: `tasks/project.md`. Next is the user's choice.
+**Next, in the user's words (2027-01-01): online, VR on Quest 3 and through SteamVR, split screen with the game's modes: `tasks/online.md`.** Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, small repairs) is finished; what the reviews left open: `tasks/project.md`. Next is the user's choice.
 
 ## Waiting for others
 
@@ -20,14 +20,14 @@ Nothing is in work. The tidying of 2026-12-31 (rules, skills, plan, memory, smal
 | [~] **Particles, dents, sparks, glass** | bits, sparks, lamps, scratches and the look of dents follow the game's rules; left: dust and pieces of hard blows, tyre smoke, a picture beside the original | `tasks/crash.md` |
 | [~] **Driving** | a jump throws the car back, bar after a ram, drag near top speed, start 2.6 km/h too fast, reversing, kerb, ramp truck, damage, hydrant | `tasks/driving.md` |
 | [~] **Shift** | zones without Shift, which cars can be taken, abilities, signs, sea squares, deck at one place | `tasks/shift.md` |
-| [~] **Traffic, people, police** | people pushed by the bumper, new people too fast, lanes at crossings, police by the game's rules, barricades, helicopter | `tasks/traffic.md` |
+| [~] **Traffic, people, police** | people pushed by the bumper, new people too fast, lanes at crossings, voices of the police; police, chases, horns and the way round standing cars built 2027-01-01, not judged | `tasks/traffic.md` |
 | [~] **Interface** | money, tokens, challenges, pause and main menu of the game, full map, signs | `tasks/interface.md` |
 | [~] **Cameras** | hands on the wheel, the glass from inside, the rest of the game's views | `tasks/cameras.md` |
 | [ ] **Money, garages, tokens** | what garages pay, upgrades, willpower for an escape | `tasks/money.md` |
 | [~] **Sound** | reverb and tunnels, boot, what is left of sirens, idling of 19 cars | `tasks/sound.md` |
-| [ ] **Picture** | smoke edge, leaves, MLAA; Modern: night glow, drops, trees, Shift by day | `tasks/picture.md` |
-| [~] **Missions and the story** | all 80 dares run and stand in the city; missing: 65 missions, 36 challenges, 50 activities; cutscenes in the game | `tasks/story.md` |
-| [ ] **Split screen and online** | only after missions and traffic | `tasks/online.md` |
+| [ ] **Picture** | smoke edge, leaves, MLAA; **tunnels one sees through (place not found)**; Modern: lamps with shadows at night, drops, trees, better people, particles | `tasks/picture.md` |
+| [~] **Missions and the story** | all 80 dares, 3 of 65 missions with their films and 9 of 50 activities run in the city; next: mission 4 ("wake up"); missing: 36 challenges | `tasks/story.md` |
+| [ ] **Split screen and online** | **next**, with VR on Quest 3 and SteamVR | `tasks/online.md` |
 | [~] **Tools for finding out** | our functions against the original's on made-up inputs, one frame of the original read draw by draw, recorder of scripts, several originals at once, a local model | `tasks/tools.md` |
 
 ## Part 2 and 3: only ours, rests until the user asks for a line by name

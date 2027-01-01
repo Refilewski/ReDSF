@@ -46,7 +46,7 @@ Boost with the stick starts above 0.8, ends below 0.2, at least 0.5 s between tw
 **Wheels.** The game knows nine: Logitech Momo Racing, Momo Force, G25, G27; Thrustmaster RGT Pro Clutch, Ferrari GT 2-in-1, 3-in-1, F430, Universal Challenge. Each has a folder `Input/0x<maker>/0x<product>` with its buttons (`ControlSet3.txt`, names like `STICK_DI_X`, `BUTTON_DI_07`) and `ForceFeedback.ini`: centring that depends on the angle, damping up to a speed, shaking for boost and ram, a blow with a length and a least damage, dirt and cobbles, strength, sensitivity and dead zone of wheel and pedals.
 **The original has no gears by hand**: no control file has an action for them. Only the animation of the driver knows such cars (driversf-forza). So these keys and their rules are ours.
 
-Not looked up: which action turns the car back on its wheels (`selfRighting` in the scripts); what the pad feels and when (`AkRumbleControllerXInput` 0xEC8850: it comes from the sound engine).
+No action turns the car back on its wheels: it happens by itself (`engine/src/righting.rs`). Not looked up: what the pad feels and when (`AkRumbleControllerXInput` 0xEC8850: it comes from the sound engine).
 
 ## What is written
 

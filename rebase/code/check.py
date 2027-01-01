@@ -147,7 +147,7 @@ def memory():
         try: got = g.place(bad); assert False, f"{bad}: {got}"
         except ValueError as e: print(f"{bad}: {e}"); assert why in str(e), why
     assert g.place("ram@0x2A030000+124") == (other + 0x124, None)
-    live.ran.add(0x8C0DF0); ok(live.tree(g.c, [0x8C3CF0, 0x8BEE70, 0x7AB5B0]), "0x8bee70 car.8bee70   called by car.step, which run already", "\n  0x8c3cf0 car.engine", "ram.step"); live._game = None
+    live.ran.add(0x8C0DF0); ok(live.tree(g.c, [0x8C3CF0, 0x8BEE70, 0x7AB5B0]), "0x8bee70 car.drivetrain   called by car.step, which run already", "\n  0x8c3cf0 car.engine", "ram.step"); live._game = None
 
 
 def server():
@@ -156,7 +156,7 @@ def server():
             t, bad = c.tool(name, **args); print(f"== {name} {args}\n{t[:200]}"); assert not bad, name
             for w in want: assert w in t, f"{w!r} is missing in:\n{t[:1500]}"
         assert len(c.tools) == 11, c.tools
-        ok("find", "car.step", words="car step"); ok("show", "called by: ", what="0x8C0DF0"); ok("uses", "car.8bee70 call", what=["0x8C3CF0"]); ok("path", "car.step", start="0x8C4840", end="car.engine")
+        ok("find", "car.step", words="car step"); ok("show", "called by: ", what="0x8C0DF0"); ok("uses", "car.drivetrain 0x8bee70 call", what=["0x8C3CF0"]); ok("path", "car.step", start="0x8C4840", end="car.engine")
         ok("grep", "ram.step", pattern="extraSpeed", object="ram"); ok("disasm", "008C0DF0: sub", "0xcfc", address="car.step", length="0x10"); ok("disasm", "; car.step", address="0x8C4840")
         for name, args in (("show", {"what": "nothing.here"}), ("disasm", {"address": "nobody"}), ("live", {"place": "ram"}), ("none", {})):
             if name == "live" and the_game_runs(): continue

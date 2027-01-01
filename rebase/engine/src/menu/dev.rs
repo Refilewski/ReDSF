@@ -84,7 +84,7 @@ impl Game {
             Deed::Solid(on) => self.dev.solid = on, Deed::Pads => self.dev.still_pads = !self.dev.still_pads, Deed::Cars(on) => { self.dev.no_cars = !on; self.crowd(); } Deed::People => { self.dev.no_people = !self.dev.no_people; self.crowd(); } Deed::Half => self.dev.half = !self.dev.half, Deed::Fps => self.dev.fps = !self.dev.fps,
             Deed::Skids => self.marks.clear(), Deed::Hide(on) => (self.clean, self.dev.solid) = (on, on), Deed::Repair => self.damage.repair(),
             Deed::Shoot => { (self.clean, self.dev.solid) = (true, true); if let Some(s) = self.sound.as_ref().filter(|s| s.deck().on) { s.pause(); } if self.fly.is_none() { self.act(Act::Fly)?; } }
-            Deed::Free(on) => if on != self.fly.is_some() { self.act(Act::Fly)?; }, Deed::Drive(on) => { self.dev.hands = on.then(Hands::default); self.dev.auto = None; } Deed::Chase(n) => { self.fly = None; self.dev.no_cars = false; self.call_police(n); }
+            Deed::Free(on) => if on != self.fly.is_some() { self.act(Act::Fly)?; }, Deed::Drive(on) => { self.dev.hands = on.then(Hands::default); self.dev.auto = None; } Deed::Chase(n) => { self.fly = None; self.dev.no_cars = false; self.call_police(n, 0.); }
             Deed::Scene(i) => { self.act(Act::Film(Do::Open))?; self.act(Act::Film(Do::Cast(Part::Scene(i))))?; if let Some(s) = &mut self.studio { s.play = true; } }
             Deed::Dare => if let Some(id) = self.dare_now() { self.start_dare(id)?; },
             Deed::Act(p) => { let a = match p { Plain::Music => Act::Pause, Plain::Effects => Act::Effects, Plain::Hud => Act::Bare, Plain::Police => Act::Loud(5, if self.loud[5] > 0. { 0 } else { 10 }), Plain::Keys => Act::Keys }; self.act(a)?; }

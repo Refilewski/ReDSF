@@ -548,8 +548,10 @@ impl Image {
         for l in 1..self.levels { g.wait(); let b = VkImageBlit { srcSubresource: part(l - 1), srcOffsets: [VkOffset3D::default(), end(l - 1)], dstSubresource: part(l), dstOffsets: [VkOffset3D::default(), end(l)] }; g.d.vkCmdBlitImage(g.cmd(), self.image, VK_IMAGE_LAYOUT_GENERAL, self.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR); } g.wait();
     }
     /// An RGBA picture with 8 bits a channel and all the smaller versions
-    pub fn picture(w: usize, h: usize, px: &[u8], format: VkFormat, small: bool) -> Result<Image, String> {
-        assert_eq!(px.len(), w * h * 4); let i = Image::still(w as u32, h as u32, 1, if small { w.max(h).ilog2() + 1 } else { 1 }, format)?; i.send(px, &[0], [0, 0, w as u32, h as u32, 1]); i.shrink(); Ok(i)
+    pub fn picture(w: usize, h: usize, px: &[u8], format: VkFormat, small: bool) -> Result<Image, String> { Image::sheet(w, h, px, format, if small { w.max(h).ilog2() + 1 } else { 1 }) }
+    /// A picture of tiles that must not run into each other when it gets small: with so many versions, each half the one before
+    pub fn sheet(w: usize, h: usize, px: &[u8], format: VkFormat, levels: u32) -> Result<Image, String> {
+        assert_eq!(px.len(), w * h * 4); let i = Image::still(w as u32, h as u32, 1, levels.min(w.max(h).ilog2() + 1), format)?; i.send(px, &[0], [0, 0, w as u32, h as u32, 1]); i.shrink(); Ok(i)
     }
     /// A picture for a compressed texture, still empty, and where in the file each of its versions is and how long. None: not DXT1 or DXT5
     pub fn empty(d: &crate::pack::Dds, srgb: bool) -> Result<Option<(Image, Vec<(usize, usize)>)>, String> {

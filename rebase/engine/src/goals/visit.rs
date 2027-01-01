@@ -22,7 +22,7 @@ impl Visit {
 }
 
 impl Game {
-    pub(super) fn garage_target(&self) -> Option<Visit> {
+    pub(crate) fn garage_target(&self) -> Option<Visit> {
         let point = match &self.above {
             Some(a) if a.shift.still() => a.shift.spot,
             Some(_) => return None,
@@ -33,6 +33,8 @@ impl Game {
     }
 
     pub fn garage_prompt(&mut self, dt: f64) {
+        if self.blue_prompt(dt) { return; }
+        if self.in_event() { self.hud.garage_prompt(None, false, ""); self.hud.preview(None, false); return; }
         let target = self.garage_target().filter(|_| !self.asked() && !self.dare_ends());
         if self.goals.air.prompted(target.filter(|v| !v.from_shift).map(|v| v.index)) { self.play(sound::NOTE[3]); }
         let (key, dare) = (self.controls.name(Action::Hint), self.invited()); // none beside a garage

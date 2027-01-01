@@ -1,0 +1,21 @@
+# Three police cars come from far behind to a player who stands still. In the original they pass him, stop around him and catch him (compare/chase.py, 2027-01-01);
+# ours used to push him along the bridge at 190 km/h, and nobody was ever caught
+size 320x180
+style look=original
+people 0
+traffic 12
+long 34
+at -3068,-800,172.5
+car 62
+1 chase 3 135
+15 want cop1.far < 15
+15 want speed < 5
+15 want damage < 0.1
+18 want speed < 5
+18 want chase = 1
+33 want chase = 0
+
+# and then his car is gone: he is thrown out into Shift, and the key for going back to it does nothing
+33 want shift = 1
+33.2 home
+33.9 want shift = 1

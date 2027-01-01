@@ -27,7 +27,7 @@ local harmless = {
 -- LinkMinimapAnimationToTarget: two signs beat together, and that beat (Pulse) is not built
 local harmlessOnes = {}
 for name in ([[
-  GameVehicleResource.setHiddenFromAIs GameVehicleResource.setTrail GameVehicleResource.setTrailColour GameVehicleResource.spoolOccupants
+  GameVehicleResource.setHiddenFromAIs GameVehicleResource.setTrail GameVehicleResource.clearTrail GameVehicleResource.setTrailColour GameVehicleResource.spoolOccupants
   PatrollingVehicleManager.Enable PatrollingVehicleManager.SetVehicleToWatch SuspiciousVehicleManager.Enable SuspiciousVehicleManager.SetVehicleToWatch TrafficEventsManager.SetEnable
   VehicleLodSpooler.RequestVehicle civilianTraffic.RemoveVehicleFromCarrier spoolsystem.SetSpoolCentreAttachment InteractiveIconsManager.addIcon PIP.Deactivate Marker.LinkMinimapAnimationToTarget
   localPlayerManagerReflection.setBlockWagglePrompt localPlayerManagerReflection.setCurrentVehicle localPlayerManagerReflection.setInZap localPlayerManagerReflection.setWaggleStickPrompt
@@ -55,6 +55,13 @@ function engine.unbuilt(full)
   missing[full] = (missing[full] or 0) + 1
   if strict and not harmless[full:match("^[^.]+")] and not harmlessOnes[full] then error("not built in ReDSF: " .. full, 3) end
 end
+-- For campaign.lua: from now on what is not built stops the mission, except for these names and libraries
+function mission_strict(looked)
+  for name in pairs(looked) do if name:find(".", 1, true) then harmlessOnes[name] = true else harmless[name] = true end end
+  missing, strict = {}, true
+end
+-- Between two missions only screens and loading run: what is missing there is noted and goes by
+function mission_lenient() strict = false end
 function mission_missing()
   local out = {}
   for name in pairs(missing) do out[#out + 1] = name end
@@ -134,6 +141,7 @@ function protect(what, f, ...)
   return good
 end
 local function check() if broken then local e = broken; broken = nil; error(e, 0) end end
+campaign_check = check
 function loadfile(path) local err, f = ScriptLoader.ri_loadfile(path); return f, err end
 function open_script(path)
   local f, err = loadfile(MediaPath .. "LuaScripts\\" .. path)
@@ -292,6 +300,7 @@ function mission_input(gas, brake, steer, hand, boost, ram)
   controls.Vehicle_Accelerate, controls.Vehicle_Reverse, controls.Vehicle_Brake, controls.Vehicle_Steer = gas, brake, brake, steer
   controls.Vehicle_HandBrake, controls.Activate_Boost, controls.Activate_Ram = hand and 1 or 0, boost and 1 or 0, ram and 1 or 0
 end
+function mission_look(back) controls.Camera_LookUp = back and 1 or 0 end
 
 ---------------------------------------------------------------- blows
 -- GameVehicleResource.RegisterCollisionCallback{gameVehicle, callbackFunction, minimumForce, typeOfHit}: a blow is told when it is strong enough and of that kind (Driver.exe 0x62C9F0).
@@ -313,7 +322,8 @@ function mission_blow(kind, force, up, along, side, id, model, towed)
   if not mine then return end
   local other
   if kind == "Vehicle" then
-    other = strangers[id]
+    -- a car of a mission of its own: CAST in campaign.rs
+    other = strangers[id] or tonumber(id) > 2 ^ 40 and world.vehicles[id - 2 ^ 40]
     if not other then
       other = world.object("GameVehicle", { uid = -id, model_id = model, damage = 0, isValid = true, owner = "Traffic" })
       strangers[id] = other

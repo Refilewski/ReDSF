@@ -216,14 +216,25 @@ pub struct Pause {
     entering: Option<usize>,
     initial: usize,
     confirm: bool,
+    /// ButtonListLayout: which buttons the page has, by what is being played
+    pub layout: u32,
 }
+/// What setPauseMenu chooses: free driving, a mission of the first chapter, an activity, a dare
+pub const FREE: u32 = 3;
+pub const STORY: u32 = 1;
+pub const ACTIVITY: u32 = 4;
+pub const DARE: u32 = 5;
 impl Pause {
-    pub fn read(game: &Path) -> Res<Self> {
+    pub fn read(game: &Path, layout: u32) -> Res<Self> {
         guarded("pause menu", || {
             let book = Book::open(game, "SinglePlayer", "Pause")?;
             let s = &book.block;
             let page = book.address("PauseMenu")?;
-            let root = Panel::new(&book, "PauseMenu", Some(3))?;
+            let mut root = Panel::new(&book, "PauseMenu", Some(layout))?;
+            // willpowerVisible is 0 in the first chapter
+            if layout == STORY {
+                for n in ["willpower", "credits_back", "credits_bank", "Text.PauseMenu_Willpower"] { root.front.stage.hide(n, true); }
+            }
             let popup = Panel::new(&book, "PauseMenu_PopUp", None)?;
             let cursor = Layer::new(&book, &s.text(s.ptr(page + 0x50)))?;
             let mouse = &cursor.stage.page;
@@ -242,7 +253,7 @@ impl Pause {
             if !incoming.iter().map(String::as_str).chain(["select_animation", "deselect_animation"]).all(|n| stage.has(n)) {
                 return Err("missing pause animation".into());
             }
-            Ok(Self { root, popup, cursor, incoming, entering: None, initial, confirm: false })
+            Ok(Self { root, popup, cursor, incoming, entering: None, initial, confirm: false, layout })
         })
     }
     pub fn initial(&self) -> usize { self.initial }
@@ -364,7 +375,13 @@ mod tests {
     #[test]
     fn pause_playback() {
         let Ok(game) = crate::data::need_game() else { return };
-        let mut p = Pause::read(&game).unwrap();
+        let names = |n| Pause::read(&game, n).unwrap().rows().map(|r| r.0.to_string()).collect::<Vec<_>>();
+        for (n, more) in [(STORY, &[][..]), (ACTIVITY, &["RestartMission", "QuitMission"]), (DARE, &["RestartMission", "QuitMission"])] {
+            let all = names(n);
+            assert_eq!(all.iter().filter(|n| matches!(n.as_str(), "RestartMission" | "QuitMission")).collect::<Vec<_>>(), more);
+            assert_eq!(Pause::read(&game, n).unwrap().initial(), (n != STORY) as usize, "Map is chosen first");
+        }
+        let mut p = Pause::read(&game, FREE).unwrap();
         assert_eq!(p.rows().map(|r| r.0).collect::<Vec<_>>(),
             ["Investigation", "Map", "Resume", "Replays", "SendUpdate", "Options", "QuitToMainMenu"]);
         assert_eq!(p.initial(), 1);

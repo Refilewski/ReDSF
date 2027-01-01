@@ -1,0 +1,12 @@
+# A car on its roof comes back on its wheels by itself, behind a black picture; what was broken stays broken, and the next 3 seconds nothing breaks
+size 640x360
+style look=original
+long 12
+1 roll 180
+1.2 want up < -0.5
+9 want up > 0.9
+3.5 want righting = 1
+9 want righting = 0
+9 want wheels = 4
+9.1 gas 1
+11 want speed > 1

@@ -1,6 +1,6 @@
 # ReDSF in short: for press, creators and AI assistants
 
-State of 2027-01-01, version 0.1.9. Everything here may be checked in the repository; what is measured says so. If this page and [README.md](../README.md) differ, the newer one counts.
+State of 2027-01-01, version 0.2.0 alpha. Everything here may be checked in the repository; what is measured says so. If this page and [README.md](../README.md) differ, the newer one counts.
 
 ## One sentence
 
@@ -8,7 +8,7 @@ ReDSF (ReDriver San Francisco) is a free, unofficial fan project: a new engine, 
 
 ## One paragraph
 
-The engine reads the city, the 150 cars, the sounds and the music from an installed copy of the game (PC, patch 1.04) and draws and moves them itself. One look, Original, is meant to be the same picture and the same driving as in 2011 and is measured against the running game. Another, Modern, is meant to differ: ray-traced light, a new sky, night, rain, storm and snow. There are no missions and no story yet. ReDSF is an experiment and does not replace the game.
+The engine reads the city, the 150 cars, the sounds and the music from an installed copy of the game (PC, patch 1.04) and draws and moves them itself. One look, Original, is meant to be the same picture and the same driving as in 2011 and is measured against the running game. Another, Modern, is meant to differ: ray-traced light, a new sky, night, rain, storm and snow. Of the story the first three of 65 missions can be played, of the 50 activities nine, and all 80 dares. ReDSF is an experiment and does not replace the game.
 
 ## Facts
 
@@ -19,7 +19,7 @@ The engine reads the city, the 150 cars, the sounds and the music from an instal
 | Author | Refilewski, with contributions by naymapl (among them the Metal renderer for macOS) |
 | How it is made | most of the code and the texts was written by an AI, Claude, directed by the author |
 | Started | the new engine in December 2026 |
-| Latest version | 0.1.9, 2027-01-01 |
+| Latest version | 0.2.0 alpha, 2027-01-01 |
 | Price | free; donations through Ko-fi are voluntary and unlock nothing |
 | Systems | downloads for Windows and Linux, x64 and ARM64. Tried with the game: Windows x64 and one Linux x64 laptop. macOS only by building it |
 | Needs | an own copy of Driver: San Francisco for PC and a graphics card with Vulkan 1.2 or newer; ray tracing for Modern |
@@ -63,7 +63,7 @@ No. The repository and the downloads hold no files of the game; pictures in the 
 | "Ubisoft's remaster", "official" | a fan project without any connection |
 | "open source" | the source is public, the licence is its own and does not allow copies |
 | "a free Driver: San Francisco" | an own copy of the game is needed |
-| "the whole game in a new engine" | free driving; no missions and no story yet |
+| "the whole game in a new engine" | free driving, 80 dares, 9 activities and the first 3 of 65 missions |
 | "original source code", "leaked code" | written anew; how the game works was found out from its files, its program and the running game |
 | "a graphics mod" | a program of its own. An earlier graphics mod by the same author is no longer developed |
 

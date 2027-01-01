@@ -73,6 +73,17 @@ The user's wish (2026-12-26): "a game that looks as it should in 2026", with rai
 - **Night in rain** has its own brightness in `post.comp`, and low clouds give back the light of the city.
 - The red light behind the car fades out under it; it used to end in a hard line across the road.
 
+### Ground and grass (2027-01-01)
+
+- Grass, earth and rock are photographs of Poly Haven (CC0), cut and balanced by `ground.py` into `src/maps/ground-*.png`, in `city.frag`. The large patches of colour stay the game's.
+- `grass.rs`, `grass.*`: tufts of ten blades on the ground whose collision kind is 3, up to 52 m away, in the colour of the city seen from above; snow lies on them. Cost on an RX 9070 at 2560 x 1440 on a lawn, 240 frames, two runs each: Medium 0.15, High 0.17, Ultra 0.27 ms. Not on Potato. `DSF_NO_GRASS=1` leaves it out, to compare.
+
+### Tunnels and wipers (2027-01-01)
+
+- `gloom.rs`: covered at five of six points above for 0.25 s is a tunnel. The headlights come on by day too, and with ray tracing police beacons light walls and street in the game's own rhythm. Without ray tracing the beacons light nothing.
+- `wipers.rs` finds the wipers among the loose pieces at the foot of the windscreen, for 34 of 38 cars looked at; they move in the rain in every look. They do not wipe the drops away yet.
+- **Water on cars** (`soil.glsl`, the user: "mniej powtarzalna bardziej realistyczna sciekajaca"): three sizes of standing drops, each with its own place, size and life, so no squares show; on sides, windscreens and lids some run down a crooked way, stop and go on, take the standing ones along and leave a film that breaks up. Cars of other paint have other drops. Until 2027-01-01 it was one even grid that slid down.
+
 ## Original
 
 The PC game's light, sky, textures and picture; no volumetric clouds, 4x textures, frame generation or DLSS 5. The reference is **the game without any mods** (the user about pictures with mods: "that is not the original art style"). The clean game in free driving uses the mood `ClearDay` and the picture "PC as sold". Each look keeps its own changes; "Put this look back as it came" undoes them.

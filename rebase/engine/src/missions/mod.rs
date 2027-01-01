@@ -43,7 +43,9 @@ const API: &str = include_str!("../../../lib/driversf-forza/research/lua-api.tsv
 
 impl Missions {
     /// Starts the game's scripts as far as free driving. Takes about a second. miles: the texts of this language speak of miles; the scripts turn their numbers into what it says while they load
-    pub fn new(game: &Path, world: Arc<World>, miles: bool) -> Res<Missions> {
+    pub fn new(game: &Path, world: Arc<World>, miles: bool) -> Res<Missions> { let mut m = Self::read(game, world, miles)?; m.vm.call("mission_boot", &[])?; Ok(m) }
+    /// The scripts are there, no session has begun
+    fn read(game: &Path, world: Arc<World>, miles: bool) -> Res<Missions> {
         let files = files(game)?; let roads = world::Queries::new(crate::roads::Roads::read(game)?); roads.attach(world); let mut vm = Vm::new(roads)?;
         for ((pack, path), b) in &files.chunks { vm.keep(&format!("{pack}:{path}"), b)?; }
         let cars = crate::cars::Garage::open(&game.join("Install/dngvehicles.sp"))?.list.iter().map(|c| format!("{}\t{}", c.id, c.model)).collect::<Vec<_>>().join("\n");
@@ -54,7 +56,7 @@ impl Missions {
         for (name, text) in [("vec.lua", include_str!("../../../missions/vec.lua")), ("engine.lua", include_str!("../../../missions/engine.lua")), ("world.lua", include_str!("../../../missions/world.lua"))] { vm.run(text.as_bytes(), name)?; }
         vm.run(b"io, dofile, mission_file = nil, nil, nil", "files")?; vm.run(if miles { b"missionMiles = true" } else { b"missionMiles = false" }, "miles")?;
         for (name, text) in [("host.lua", include_str!("host.lua")), ("markers.lua", include_str!("markers.lua")), ("dares.lua", include_str!("dares.lua"))] { vm.run(text.as_bytes(), name)?; }
-        vm.call("mission_boot", &[])?; Ok(Missions { vm, deck: None, tow: None, away: vec![], rest: 0., signs: Signs::default(), discs: vec![], marked: Default::default(), now: None, screen: false, was: [None; 2], ends: vec![], road: None })
+        Ok(Missions { vm, deck: None, tow: None, away: vec![], rest: 0., signs: Signs::default(), discs: vec![], marked: Default::default(), now: None, screen: false, was: [None; 2], ends: vec![], road: None })
     }
     /// All dares of the game, in the order of their chapters
     pub fn dares(&mut self) -> Res<Vec<Dare>> {
@@ -106,8 +108,11 @@ impl Missions {
     /// dt in seconds of the city. An error ends the mission: the scripts do not go on after one
     pub fn step(&mut self, dt: f64, input: Input, car: &Car, blows: &[Blow]) -> Res<()> {
         if !(0. ..1.).contains(&dt) { return Err(format!("a step of {dt} s")); }
-        for b in blows { let (id, model) = b.car.unwrap_or_default(); self.vm.call("mission_blow", &[if b.car.is_some() { "Vehicle" } else { "Static" }.into(), b.force.into(), b.up.into(), b.along.into(), b.side.into(), id.to_string().as_str().into(), (model as f64).into(), b.towed.into()])?; }
+        for b in blows { self.blow(b)?; }
         self.rest += dt; while self.rest + 1e-9 >= TICK { self.rest -= TICK; self.tick(input, car)?; } Ok(())
+    }
+    fn blow(&mut self, b: &Blow) -> Res<()> {
+        let (id, model) = b.car.unwrap_or_default(); self.vm.call("mission_blow", &[if b.car.is_some() { "Vehicle" } else { "Static" }.into(), b.force.into(), b.up.into(), b.along.into(), b.side.into(), id.to_string().as_str().into(), (model as f64).into(), b.towed.into()]).map(|_| ())
     }
     fn tick(&mut self, i: Input, c: &Car) -> Res<()> {
         for (k, (name, now)) in [("mission_drift", c.drift), ("mission_jump", c.jump)].into_iter().enumerate() { let was = std::mem::replace(&mut self.was[k], now); let (state, far) = match (was, now) { (None, Some(d)) => { self.vm.call(name, &["start".into(), d.into()])?; ("on", d) } (Some(_), Some(d)) => ("on", d), (Some(d), None) => ("end", d), _ => continue }; self.vm.call(name, &[state.into(), far.into()])?; }
@@ -126,4 +131,8 @@ impl Missions {
     }
 }
 
+pub mod trial;
+pub mod activities;
+pub mod campaign;
+mod chauffeur;
 #[cfg(test)] mod tests;

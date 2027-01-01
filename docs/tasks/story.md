@@ -6,9 +6,9 @@ Counted in the game's own scripts on 2026-12-28 (`gamelogic/progression/data`, `
 
 | | In the original | In ReDSF |
 |---|---|---|
-| Story | 65 missions and tutorials in a prologue, 7 chapters, a finale and an epilogue | none; the script of the first one runs to its end alone, without the engine (`../missions.md`) |
+| Story | 65 missions and tutorials in a prologue, 7 chapters, a finale and an epilogue | the first 2, with their films |
 | Challenges | 36: 12 races, 7 stunts, 5 time trials, 2 escapes, 2 drifts, 8 action (13 of them out of films, for the tokens) | none |
-| Activities | 50: 12 takedowns, 10 races, 10 stunts, 9 checkpoints, 5 team races, 4 escapes | none |
+| Activities | 50: 12 takedowns, 10 races, 10 stunts, 9 checkpoints, 5 team races, 4 escapes | the 9 checkpoints |
 | Dares | 80: 49 stunts, 31 of speed | all 80, from their signs and the menu |
 | Film tokens | 130 | all 130, they only pay money |
 | Garages | 10 | all 10, without upgrades |
@@ -82,9 +82,61 @@ Finished when one dare of each kind says "won" and "lost" in the same second of 
   - a towed car hits others, and the scripts are told (`Traffic::shocks`, `Blow::behind`). Blows of the towed one against walls are not built
   Ran: `cargo test --release --lib -- missions::tests` once (36 good, 3 failed), those 3 repaired and run alone, good; tests of disc, trailer and hud good; pictures of disc, Shift, taxis and trailer looked at.
   **The force of a hit** (2027-01-01, the original muted, saves copied before): the same wall with the same throttle gave 9,953 to 12,680 N·s there and 6,219 in ours, which left out `vehicle::BODY`. Now 10,776. Walls and cars go through the same function (0x4996D0), and the police and the money read the same number, so all of them changed. A hit ends dare 402 from 4,000 on.
-  **Checked after the last edits:** `cargo test --release` 381 and 37 good, `try.py` 28 scripts good, `dev.py check` good. `test.py --changed`, before the force was changed: of 10 that failed crowd, telemetry, intro, window, scripts and safe options are good when run alone; **police, distances, legs (the driver of the Buggy, 293) and data (11 cars with another count of materials) still fail, cause not looked for**.
+  **Checked after the last edits:** `cargo test --release` 381 and 37 good, `try.py` 28 scripts good, `dev.py check` good. `test.py --changed`, before the force was changed: of 10 that failed crowd, telemetry, intro, window, scripts and safe options are good when run alone; police, distances, legs and data failed; repaired on 2027-01-01 (`../DONE.md`, "Four tests").
   **To do next:** 1. `shots.py`. 2. The original beside ours, muted: a hit with a car, 402 won and lost, speed of the text, angle and fade of the preview's camera, sign, disc and arrows. Winning there may write into the user's save: compare it with the copy.
   To look at: `--dare 402 --dare-pose 3 --frames 200` the panel (with fewer frames it is not there yet), `4` beside the sign, with `--shift 0` from Shift; `--traffic 250 --dare 411 --model 123 --ram 0.1` behind a trailer
-- [ ] **"also give missions to codex", "i mean we want story mode and blue side missions"** (the user, 2027-01-01): Codex builds the story and the activities with the blue signs (read so by us, not confirmed), in `../ReDSF-codex-missions` after `../codex-story-brief.md`. Needs `RaceManager`, other drivers, cutscenes, spawning. Its patches are checked and merged here, one for each stage
+- [~] **"also give missions to codex", "i mean we want story mode and blue side missions"**, then **"teraz ty przejmujesz robote codexa"** (the user, 2027-01-01): the story and the blue activities, see "The story and the blue signs" below. `../ReDSF-codex-missions` is only kept to look at; its report is `FINDINGS.md` there
 
 To look at: `--shot x.png --dare 402 --gas 1`, with `--dare-pose 1` the question after a loss and with `--dare-pose 2` the end, `--shot x.png --course SpeedRoute --gate 1 --before 45`, the same with `--beacon` for the column of light.
+
+## The story and the blue signs
+
+Begun by Codex, taken over by Claude on 2027-01-01. Nothing of it was compared with the running original, and nobody has played it in the window.
+
+| File in `src/` | For |
+|---|---|
+| `missions/campaign.rs`, `.lua` | the story: one session of the game's scripts, step after step; films, the cars of the scripts, a lost step |
+| `missions/chauffeur.rs` | drives a car along the streets of a route, to a place or behind another car |
+| `missions/trial.rs`, `.lua`, `race.lua`, `objects.lua` | one activity: gates, clock, result, props of the mission |
+| `missions/activities.rs`, `playing/blue.rs`, `hud/activity.rs` | the blue signs, card, result, again |
+| `playing/events.rs` | both of them in the game: film, seat, other cars in the traffic, retry, saving |
+| `righting.rs` | a car on its roof |
+
+- [x] Steps 1 and 2 of the story, from Play game > Begin story: film, drive to three signs, film, behind Jericho into the alley. Lost: Enter tries again without the film. `BUILT` in `campaign.rs` is the last step that is offered; the finished step is saved (`progress.rs`, `story`).
+  How far Jericho stays ahead is a guess of ours, and so are the lanes and speeds of `chauffeur.rs`.
+  Tests `missions::campaign` (4) and `compare/plays/story.play` (both films and drives)
+- [x] Checkpoint activities 1 to 9 from their blue signs. Only 1 was driven to its end with the physics; in the others a made-up drive passes the gates. `sign_checkpoint.play`, `sign_smash.play`
+- [x] **"auto sie samo odwraca jak sie wywali"**: 1 s at rest or 4 s sliding on the roof, 1 s to black, on its wheels, 1 s back; damage stays, nothing breaks for 3 s (0x7F2970, 0x8CE5B0, 0x7F22C0, 0x8D7720, `vehicleselfrightingsupport.lua`). Left: in races the game also turns the car towards the next gate
+- [x] **"rozowe blokady co jak sie w nie wjedzie to odwracaja i teleportuja auto w drugim kierunku", "mapa jest zablokowana i odblokowywana wraz z progresem fabuly"**: see below
+- [x] Step 3, "pre crash chase alley" (built 2027-01-01): its film, 14 s in the alley, it cannot be lost. `BUILT` is 3.
+  - The scripts give the start speed of 15 m/s (`kick`), hold the camera at the driver's eyes (`eyes`; the key for the camera does nothing meanwhile, the player's own camera comes back after it) and put out the "Bull run props" (`objects.lua`, `Campaign::objects`; the city carries them as in an activity)
+  - **The car behind** (AlleyChaser, `Campaign::chase`, `chasing`): begins 10 m behind the player (0x81AB50) and rushes at twice his speed, at least 40 m/s; at 3 m it stops, from 6 m it lets go once he is faster than 35 m/s, then it drives 10 m/s slower than he until 10 m lie between them (0x81A500, numbers at 0xF305EC). Somebody who does not touch the gas is pushed to 35 m/s. The game moves that car along the middle of the alley without physics, ours drives there: how hard it pushes is **not measured**
+  - **The text after 5.5 s** is number 170895, which the game has in none of its languages. Ours shows the key and the game's "LOOK BACK" (236725); what the original shows is not measured. The user remembers "LOOK BACK" from a texture: of all 2831 pictures (`rebase/ui/textures.py`) the nearest is "WATCH YOUR BACK" in `Locale/*/billboards.sp`, one of 11 pictures for the same billboard (one UID); no script names it
+  - **Instruments** (the user asked, 2027-01-01): in missions 1 to 3 the game shows no speed and no damage (`showHUDElements`, `currentProgression <= 3`), no bar of the boost (not unlocked), no HINT (`hintBlockedInMissions`) and allows no abilities (`blockAbilities`). Only the small map stays. Ours the same: `Campaign::bare`, `Hud::bare`
+  - `Atlas.JerichoAlleyWayActive` is not built: what it does to the road is not read
+  - Tests: `missions::campaign`, `story_alley.play` (only this mission), `story.play` (all three; traffic is by chance, so the driver of the test loses Jericho now and then and tries again)
+- [ ] The other activities, kind by kind (smash, chases, escapes, races with rivals, team races), a sign only where it can be played; then the 36 challenges and the yellow signs
+- [ ] Talk during the drives, the arrows and warnings of a race
+
+**Checked 2027-01-01, locked districts and mission 3:** `cargo test --release` 412 and 37 good, all 34 scripts of `try.py` good (`story.play` 6 of 6), groups lua, code and compare good, `shots.py` 17 pictures unchanged, `dev.py check` good; `story_alley.play` once more after the instruments were hidden. Not tried: the window, keys by hand, voices; nothing of it stands beside the running original yet.
+
+**Learned.** An engine function that is not built stops the mission and is named, except between two steps, where only screens and loading run (`mission_lenient`). The scripts' alley is shut by three pieces of the city: `DOORS` in `map/hotspot.rs`, opened by `World::open`. The game's routes name their streets in order.
+
+### The pink barriers and the locked districts (built 2027-01-01, not committed)
+
+The user's decision: free driving is always the whole city ("full city sandbox"), locks are "only in missions and story mode, and freeplay is separate". So an old save without the story loses nothing, and after a mission or Esc everything is open.
+
+How it works: the scripts set `CityLockManager.CityLockState` and `CityLockActive` for each step, `campaign.lua` hands the name on, `Campaign::lock` holds the lock, `Game::lock` gives it to everything else. None: the whole city.
+- **Reader** `locks.rs`, format in FORMATS.md, "Locked districts"
+- **The edge** (0x7A83D0, 0x7D18E0): at 0 m text ID:236676, sound 0x8292AB57, 1 s to black, the car stands on the street behind the nearest barrier, half its length + 7 m in, on the lane away from it, farther on when another car is within 5 m (up to 20 times), 1 s back. Without a street there: the last place 100 m or more inside, turned round. What is broken stays broken; meanwhile nobody steers
+- **Barriers**: models 102 (wall) and 103 (stripes), colours, size, fading from 8 to 80 m and at most 12 as in 0x7CFD00. The wall's material `zapshieldzone_distortion` is drawn with our shader of the token's veil: its numbers are the game's, how they go together is a guess
+- **Traffic**: no car comes onto, turns into or stays on a closed road (0x410680)
+- **Maps**: streets outside are darker by the game's own mask. The four numbers of the small map are the game's (0xD97E70), how its shader joins them is a guess. The large map uses the same ones, the original has others there (0x7D04A0), not read
+- **Signs** of tokens, garages, dares and activities outside are hidden, on the maps and in the city
+- **Shift**: the place in the middle stays 3 m inside (0x7C0500), cars outside or leaving within 2 s cannot be taken (0x7C2D90). Only unit tests: no mission built so far has Shift
+
+Tests: `cargo test --release --lib -- locks:: shift:: campaign::`, `try.py story_edge` (`edge 20` drives at the nearest barrier), `try.py story`.
+
+Not measured yet: the barriers, the maps and the return beside the running original. Not built: Tanner's "CityLimit" after the return with Shift unlocked.
+
+Locks by step (`cityLocking` in `missionprogression.lua`, names begin with `CityLocking`): step 1 Level11_Exposition_Part1, 2 Level12_Exposition_Part2, 3 Level1, 4 Level_WAKEUP, 5 Level_Ambulance, 6 to 9 and chapter 1 Level1, chapters 2 and 3 Level2, 4 Level3, 5 to 8 Level4, epilogue Level_Epilogue. After the story a mission without `cityLockingRequired` gets Level4 (`chapterloadingflow.lua`). `UsePhysics(false)` in `offlinelaunch.lua`: solid walls are for online only

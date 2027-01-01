@@ -300,6 +300,7 @@ I.GameVehicleResource.withinRadius = function(a, b, r)
   return d2 <= r * r, d2
 end
 -- Place now and one step before for both objects: the smallest distance on the way counts.
+-- 0x650190: a missing radius is 0, compared with < and the squared distance always comes back
 I.GameVehicleResource.withinSweptRadius = function(a, a0, b, b0, r)
   a0, b0 = a0 or a, b0 or b -- the first step has no place before it
   local x, y, z = a0.x - b0.x, a0.y - b0.y, a0.z - b0.z
@@ -308,7 +309,8 @@ I.GameVehicleResource.withinSweptRadius = function(a, a0, b, b0, r)
   local t = vv > 0 and math.max(0, math.min(1, -(x * vx + y * vy + z * vz) / vv)) or 0
   x, y, z = x + vx * t, y + vy * t, z + vz * t
   local d2 = x * x + y * y + z * z
-  return d2 <= r * r, d2
+  r = r or 0
+  return d2 < r * r, d2
 end
 I.GameVehicleResource.RegisterCollisionCallback = function() return 0 end -- 0 = success
 

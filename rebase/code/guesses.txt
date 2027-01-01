@@ -36,18 +36,9 @@
 0x8a7800	vehicle.55c.anyFlagSet	Returns 1 if any of four stored flag or state fields is nonzero, otherwise 0.
 0x8abe00	car.contactForce	For a wheel touching a surface of type 0x65 or 0x78, computes a force and applies it to the other body.
 0x8ac930	car.contactPatch	Builds the car's four-corner ground contact patch from its wheels and returns the normal of that patch.
-0x8ad730	car.avgWheelSpin	Averages a per-wheel value over the wheels flagged active; returns zero when none is active.
-0x8adcd0	car.groundNormal	Sums the contact normals of wheels touching the ground and returns their unit vector, or up when none touch.
 0x8b1620	car.sleepTimer	Counts how long the car is stationary and switches its state after about one second; also handles a contact state.
 0x8b1e20	car.respawn	Returns the car to its last saved position when it falls below -50 or leaves the road; otherwise clamps its pitch.
 0x8b2300	car.update	Per-step update: when a1 is set, runs the respawn check and each wheel's update, then the sleep timer.
-0x8b2370	car.audioState	Fills the output record with speed, wheel slip and wobble values used by the sound system.
-0x8bc190	car.wheelContacts	Counts wheels touching the ground, sets a contact flag mask, and runs a debounce counter.
-0x8bc4d0	car.speedGovernor	Scales engine force by forward speed relative to a top speed, adding opposing drag above it.
-0x8bd170	car.wheelForces	Sums per-wheel contact forces and speeds into the car's along-track totals and applies them.
-0x8bee70	car.drivetrain	Sums wheel drive and drag forces, calls the drivetrain step, and adds a steering-side force.
-0x8bf3e0	car.suspension	For each wheel, finds spring travel from the contact and applies the suspension step.
-0x8bf7b0	car.collision	Resolves wheel contacts against surfaces and other bodies, applying impulses and friction.
 0x8cd4e0	vehicle.contact	Copies the contact pointer, field 0x574, into the caller's output slot.
 0x8cdf50	vehicle.setSurface	If the physics car exists, stores the argument in its field 0x2bc.
 0x8cdf70	vehicle.clearLock	Clears mask bits in the lock byte 0x5d7, on this vehicle and on its contact partner.

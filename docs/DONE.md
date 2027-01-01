@@ -23,7 +23,17 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | The own moods of the heights of Shift | files | `WORLD.md`, "Shift" |
 | Exhaust from 137 of 150 cars, with the game's numbers and picture | files | `WORLD.md`, "Boost" |
 | Tyre smoke: the game's texture and amount; how it moves is ours | program | `physics.md` |
+| Police in a chase: they come fast, pass, stop ahead and beside and brake instead of pushing, 2027-01-01. Compared with the running original on five drives; ours keeps its place beside the player more steadily | measured | `WORLD.md`, "Police" |
+| Drivers sound the horn for the game's two reasons at a player off his lane, wait behind a standing car and then go round it, 2027-01-01 | reasons: program; the way round: ours; **not compared with the running game** | `WORLD.md`, "Horns and standing cars" |
+| People on the pavement walk round standing cars instead of into them, 2027-01-01 | ours | `WORLD.md`, "Horns and standing cars" |
+| "Beyond the original", off by default: police levels, roadblocks, a helicopter with fuel, the hidden ASYM Desanne in traffic, 2027-01-01. Rules of the chase after the mod Felony Rework, retold, no code of it | ours | `WORLD.md`, "Beyond the original" |
+| What a chase says on the screen: "LOSE THE COPS" only for 7 s, the sum an escape pays, "LOSING THE COPS IN", "BUSTED IN"; caught: thrown out into Shift without the car, 2027-01-01 | files | `WORLD.md`, "Police" |
+| Mirrors in the cabin: in Original as in the game (they show no street behind); in Modern all three show it, turned towards the driver, 2027-01-01 | Original: seen beside the game; Modern: ours | `tasks/cameras.md` |
+| Lamps and beacons of the cars behind glow in the mirrors, and without ray tracing Modern's mirrors show the street too, 2027-01-01 | ours | `tasks/cameras.md` |
 | Smoke (tyres, exhaust, dust) fades over the last 0.25 m before a surface, so no hard line where it meets the road or a car: `saturate(distance*4)` of the game's soft particles, in Original and Console (`smoke.frag`; Modern keeps its own softer 0.45 m), 2026-12-31. Not measured beside the game yet | program | `FORMATS.md`, "Order of drawing" |
+| Modern: photographed grass, earth and rock on the ground, blades of grass near the camera, 2027-01-01 | ours | `PICTURE.md`, "Ground and grass" |
+| Modern: headlights that come on by themselves in tunnels, police beacons that light the walls; wipers that move in the rain, in both looks, 2027-01-01 | ours; 34 of 38 cars looked at have wipers that are found | `PICTURE.md`, "Tunnels and wipers" |
+| "Fuller streets", off by default: benches, plants, bins, cafe tables, boats, sea lions and birds, 2027-01-01 | ours | `WORLD.md`, "Beyond the original" |
 
 ## First start, weak and old computers (2026-12-31)
 
@@ -68,6 +78,7 @@ All of it is ours; the original has nothing like it.
 | Saved movement cadence measured with `cadence.py` (2026-12-30) | On `drive`, 146 moves match 4 or 5 ticks at 120 Hz within 0.2 ms. On `plate_straight`, 546 do. A whole-beat engine experiment was reverted after a bollard collision failed | `physics.md` |
 | Physics-step pose comparison in `both.py --steps` (2026-12-30) | The original moves a whole step at once. Comparing end-of-beat poses gives maximum z differences of 0.562 m on `drive` and 0.099 m on `shift_up`. Clock-time distance baselines remain unchanged | `compare.md` |
 | Held controls in `both.py` follow the original plan's 40 ms beats (2026-12-30) | The saved `drive` speed error at 1.2–2.0 s fell from about 1.3 to at most 0.058 km/h. A test detects off-beat orders. Position discrepancies increased on two scripts and remain open | `compare.md` |
+| Four tests: police, distances, legs, data (2027-01-01) | **data, legs**: since 0.1.9 the needles of the instruments are drawn; the Python parsers leave them out (so does `check dump` now), and in the open Buggy a needle counted as the side of the car (`Car::pierce`). **police**: the check knew one police car and the old rules; now up to three by the game's rules, until an escape: 48 of 48 reached. **distances**: the horn is no longer put on a beat (the sirens of the original answer at the written time), new baselines. Tests `a_needle_is_no_side_of_the_car`, `check_both.py` | `compare.md`, `tasks/driving.md` |
 | Signed forward speed can be compared with `both.py --forward` (2026-12-30) | A synthetic reverse record checks the sign and excludes sideways and vertical motion. The original physics log confirms the clutch opens for a beat on direction changes. With held controls scheduled on the original plan's beats, the maximum signed speed difference on `plate_straight` is 3.60 km/h. The residual remains open | `compare.md`, `physics.md` |
 | Ram: charge, throw, braking after a miss | program and measured | `WORLD.md`, "The ram" |
 | Driving up the ramp truck and jumping off it | the deck from its mesh; the blow after the game's law | `WORLD.md` |
@@ -145,6 +156,9 @@ All of it is ours; the original has nothing like it.
 |---|---|---|
 | The small map fades in over 20 frames when it appears, its key over 7.5 | files (scene `minimap_show`); not compared side by side | `WORLD.md`, "The map" |
 | Pause in free driving, with "Menu: Original" (a switch of its own, not the Mode; all other pages in the look of the game's list of keys, with every setting of ours). The PC page, layout, button animation and quit confirmation, by Timmy (the user's ChatGPT), 2026-12-31 | files; the way in, the rows and the confirmation measured beside the running game: same places and the same time within a picture. Sound, mouse and pad not compared | `tasks/interface.md` |
+| In missions, activities and dares the menus show only what the original shows there. Modern has "Start again" and "Leave"; Esc opens the menu instead of leaving, 2027-01-01 | files; `menu_mission.play` | `tasks/menu.md` |
+| Modern instruments for activities and the story: board, countdown, cards for won and lost, line of the task, lost mission, 2027-01-01 | ours; `duty.play` | `tasks/interface.md` |
+| Scripts of mods have an interface: panels, texts, bars, pictures, buttons and menus with keyboard, mouse and pad, 2027-01-01 | ours; `ui_script.play`; a real pad not tried | `SDK.md` |
 | "Menu: Original" from the start: film of Ubisoft and Reflections, legal screen, loading screen, main menu, map of the pause menu, signs of 50 activities, 80 dares and the challenges on the maps and in Shift, sounds of the map, 2027-01-01 | files; places of rows, signs and streets laid over photos of the running game; `check_intro.py` in the real window. Not compared by ear, not tried with a pad | `tasks/interface.md` |
 | Modern menu in the style of the game (name, climbing titles with two yellow lines, capitals, a bar that runs to the chosen row, keys drawn as keys), its loading screen, and the screen of the installation at the very first start, 2027-01-01 | pictures in 4:3, 16:9, 21:9 and four languages; `check_first_start.py`; not compared 1:1: the PC has no such page | `tasks/interface.md` |
 | Installation with questions in two steps, loading that moves evenly with a true bar, the start, film and song of the original in the Modern menu too, panes of glass, sharper films and menu pictures with the game's own as a fallback, 2027-01-01 | `check_first_start.py`, `check_intro.py`, `check_window.py`; tests in `install.rs`, `ahead.rs`, `sharp.rs`, `menu.rs`; the sharper pictures are not 1:1, by choice | `tasks/interface.md` |
@@ -197,6 +211,11 @@ All of it is ours; the original has nothing like it.
 | Switches for the start: `--skip-intros`, `--go`, `--car`, `--at`, `--dare`, `--window`, `--fullscreen`, `--mute`, `--help`, 2027-01-01 | ours; `flags.rs`, `check_intro.py`; `--at` and `--fullscreen` not tried in a real window | `engine.md` |
 | Dares stand in the city and begin there with Focus; the yellow column at a place to go to (only with `--beacon` so far) | the game's models and scripts, tests, pictures by day and night; **not compared with the running game** | `tasks/story.md` |
 | The yellow gate of a checkpoint: gate, column, number, sign on the map, sound | the game's models and scripts, `Driver.exe`; **not compared with the running game** | `tasks/story.md` |
+| The first two missions of the story with their films, other cars that drive, a retry and saving; the nine checkpoint activities from their blue signs, 2027-01-01. Begun by Codex | the game's scripts, `missions::campaign`, `missions::trial`, `story.play`, pictures; **not played in the window, not compared with the running game** | `tasks/story.md` |
+| The locked districts of the story: pink barriers, the way back at the edge, traffic, Shift, maps and signs only in the open part; free driving is always the whole city, 2027-01-01 | the game's files and program; `locks`, `story_edge.play`, pictures; **not compared with the running game** | `tasks/story.md` |
+| The third mission of the story, the alley with Jericho behind, 2027-01-01 | the game's scripts and program; `missions::campaign`, `story_alley.play`, pictures; **not compared with the running game** | `tasks/story.md` |
+| A list of every texture of the game and sheets to look through them, 2027-01-01 | `rebase/ui/textures.py`: 2831 pictures in 31 files | `FORMATS.md` |
+| A car on its roof comes back on its wheels by itself, 2027-01-01 | read in the program and the scripts, `righting`, `righted.play`; **not compared with the running game** | `tasks/story.md` |
 
 ## Read, but not in the engine
 

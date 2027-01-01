@@ -2,9 +2,12 @@
 //! Only the dares whose every condition is built can be chosen. The panel, the question after a loss and the screen of the end are the game's (hud/dare.rs); without its page the task stands in a line under the map.
 use super::*; use dsf::{hud::{dare::{Task, Won}, gates::{self, Gates}, Mark}, missions::{Blow, Car as At, Dare, End, Missions}};
 use std::collections::HashMap;
+mod events;
+mod blue;
+mod board;
 /// Farther in one step than any car goes: it was put somewhere else
 const MOVED: f64 = 20.;
-#[derive(Default)] pub struct Playing { missions: Option<Missions>, gates: Option<Gates>, icons: Vec<(i32, Image, f64)>, /* with the task in words */ pub dares: Vec<(Dare, String)>, texts: (usize, HashMap<u32, String>), /* blows with other cars in this step */ pub met: Vec<Blow>, smashed: Vec<u32>, transfer: Option<(u64, Option<u64>)>, /* the car the scripts know, was the player above, where the car was */ car: u32, above: bool, was: V3, through: usize, /* the second on the clock that was heard; the end of a dare is shown */ second: Option<i64>, ends: bool, /* for pictures of it: 1 the question, 2 the end */ pose: u8, /* the hardest blow so far, N s: for tests (play.rs, `blow`) */ pub hardest: f64 }
+#[derive(Default)] pub struct Playing { city: Option<blue::City>, /* the pink barriers, for missions of the story */ walls: Option<dsf::hud::Walls>, /* the city carries things of a mission of the story */ furnished: bool, event: Option<events::Event>, missions: Option<Missions>, gates: Option<Gates>, icons: Vec<(i32, Image, f64)>, /* with the task in words */ pub dares: Vec<(Dare, String)>, texts: (usize, HashMap<u32, String>), /* blows with other cars in this step */ pub met: Vec<Blow>, smashed: Vec<u32>, transfer: Option<(u64, Option<u64>)>, /* the car the scripts know, was the player above, where the car was */ car: u32, above: bool, was: V3, through: usize, /* the second on the clock that was heard; the end of a dare is shown */ second: Option<i64>, ends: bool, /* for pictures of it: 1 the question, 2 the end */ pose: u8, /* the hardest blow so far, N s: for tests (play.rs, `blow`) */ pub hardest: f64 }
 impl Playing {
     /// The discs of the scripts' own targets; Driver.exe lays them only within 500 m of the camera (0x52AD70)
     pub fn discs(&self, eye: V3) -> Vec<dsf::map::hotspot::Disc> { self.missions.iter().flat_map(|m| m.discs.iter().copied()).filter(|d| len(sub(d.at, eye)) < 500.).collect() }
@@ -32,6 +35,7 @@ impl Game {
         // the game counts in miles where its texts do, in English: 183840 is "Stay above ..."
         if p.missions.is_none() { let miles = p.texts.1.get(&183840).is_some_and(|t| t.to_lowercase().contains("mph")); let mut m = Missions::new(&game, self.world.clone(), miles)?;
             m.targets(&self.props)?;
+            p.city = blue::City::read(&game, &mut m).map_err(|why| dsf::log::note(&format!("Activity signs unavailable: {why}"))).ok();
             p.missions = Some(m); p.dares.clear(); }
         if p.dares.is_empty() { let all = p.missions.as_mut().unwrap().dares()?; p.dares = all.into_iter().filter(|d| d.lacks.is_empty()).map(|d| { let t = p.texts.1.get(&d.text).map_or_else(|| format!("Dare {}", d.id), |t| filled(t, &d.numbers)); (d, t) }).collect(); }
         if p.gates.is_none() { let s = dsf::map::gates::read(&game)?; p.icons = [73, 111, 15, dsf::missions::marked::SPOT].iter().map(|id| gates::icon(&s, *id).map(|(i, r)| (*id, i, r))).collect::<Res<_>>()?; p.gates = Some(Gates::new(s)?); } Ok(())
@@ -55,7 +59,7 @@ impl Game {
         self.put(add(at, [h.sin(), 0., h.cos()], -far), h.to_degrees())?; self.know(); self.playing.through = nth; Ok(())
     }
     fn know(&mut self) { let p = &mut self.playing; (p.car, p.above, p.was, p.through) = (self.id, self.above.is_some(), self.car.pos, 0); p.transfer = None; p.met.clear(); self.traffic.shocks.clear(); p.smashed.clear(); self.stunts.earned(); }
-    pub fn stop_mission(&mut self) { if let Some(m) = &mut self.playing.missions { if let Err(e) = m.stop() { self.broken(&e); } } }
+    pub fn stop_mission(&mut self) { self.quit_event(); if let Some(m) = &mut self.playing.missions { if let Err(e) = m.stop() { self.broken(&e); } } }
     /// The key beside the question after a loss. false: nothing is asked
     pub fn try_again(&mut self) -> bool {
         if !self.asked() { return false; } let Some(m) = &mut self.playing.missions else { return false };
@@ -67,7 +71,7 @@ impl Game {
     pub fn dare_ends(&self) -> bool { self.playing.shows_end() }
     /// The question after a loss (1) or the end (2) of the dare that runs, without playing it: for a picture
     pub fn pose_dare(&mut self, pose: u8) { if let (2, Some((d, _))) = (pose, self.playing.dares.iter().find(|d| Some(d.0.id) == self.dare_now())) { self.hud.won(Won { kind: d.kind.clone(), icon: d.icon.clone(), pays: d.pays }); } self.playing.pose = pose; }
-    pub fn in_mission(&self) -> bool { self.playing.missions.as_ref().is_some_and(|m| m.now().is_some() || m.gates().is_some()) }
+    pub fn in_mission(&self) -> bool { self.in_event() || self.playing.missions.as_ref().is_some_and(|m| m.now().is_some() || m.gates().is_some()) }
     pub fn dare_now(&self) -> Option<u32> { self.playing.missions.as_ref().and_then(|m| m.now()).map(|n| n.id) }
     /// The scripts cannot go on after an error: they are read anew for the next dare
     fn broken(&mut self, e: &str) { dsf::log::note(&format!("The mission stopped: {e}")); self.toast = (format!("The mission stopped: {}", e.lines().next().unwrap_or("")), 8.); self.playing.missions = None; }
@@ -78,7 +82,7 @@ impl Game {
         input.ram = self.ram.busy();
         let feats = self.stunts.feats();
         let earned = self.stunts.earned(); let smashed = std::mem::take(&mut self.playing.smashed);
-        let met = std::mem::take(&mut self.playing.met); if !self.in_mission() && !self.dare_ends() { return; } let above = self.above.is_some(); let p = &mut self.playing; let Some(m) = &mut p.missions else { return };
+        let met = std::mem::take(&mut self.playing.met); if self.in_event() { self.event_step(input, met); return; } if !self.in_mission() && !self.dare_ends() { return; } let above = self.above.is_some(); let p = &mut self.playing; let Some(m) = &mut p.missions else { return };
         let [drift, jump] = if above { [None; 2] } else { self.stunts.running(self.car.pos) }; let mut at = At::of(&self.car, self.damage.total, drift, jump);
         at.camera = if self.fly.is_some() || self.view.is_some() || self.around.is_some() { usize::MAX } else if self.camera == 3 && self.seat.is_none() { 0 } else { self.camera };
         at.with_flow = self.roads.as_ref().is_none_or(|r| traffic::own_side(r, self.car.pos, self.car.z));
@@ -112,17 +116,15 @@ impl Game {
         } }
     }
     /// What the game's panel says now
-    pub fn panel(&self) -> Option<Task> { let n = self.playing.missions.as_ref()?.now()?; Some(Task { text: self.playing.texts.1.get(&n.text).map_or(String::new(), |t| filled(t, &n.numbers)), percent: n.percent, left: n.left.filter(|_| n.counts), limit: n.limit, counts: n.counts && self.playing.pose == 0, asks: (n.again || self.playing.pose == 1).then(|| self.controls.name(Action::Hint)), says: n.prompt.filter(|_| !n.again).map(|t| self.playing.word(t).replace("%S", &self.controls.name(Action::View))) }) }
+    pub fn panel(&self) -> Option<Task> { let n = self.playing.missions.as_ref()?.now()?; Some(Task { text: self.playing.texts.1.get(&n.text).map_or(String::new(), |t| filled(t, &n.numbers)), percent: n.percent, left: n.left.filter(|_| n.counts), limit: n.limit, counts: n.counts && self.playing.pose == 0, asks: (n.again || self.playing.pose == 1).then(|| self.controls.name(Action::Hint)), says: n.prompt.filter(|_| !n.again).map(|t| self.playing.word(t).replace("%S", &self.controls.name(Action::View))), ..Default::default() }) }
     /// OBJECTIVE, which stands in the place of HINT meanwhile, and what it says
     pub fn objective(&self) -> Option<(String, String)> { let p = &self.playing; let n = p.missions.as_ref()?.now()?; let d = &p.dares.iter().find(|d| d.0.id == n.id)?.0; let t = p.texts.1.get(&n.hint.unwrap_or(d.hint))?; Some((p.word(dsf::hud::dare::LABELS[1]), filled(t, &n.numbers))) }
-    /// The same in a line, when the game's panel cannot be read: the task, how much of it is done and how long there is
-    pub fn task(&self) -> Option<String> { if self.hud.tasks() { return None; } let n = self.playing.missions.as_ref()?.now()?; let t = self.playing.texts.1.get(&n.text).map_or(String::new(), |t| filled(t, &n.numbers)); let left = n.left.filter(|_| n.counts).map_or(String::new(), |s| format!("   {s:.0} s")); Some(format!("{t}   {:.0} %{left}", n.percent)) }
     /// The gates in the city, from here
-    pub fn draw_gates(&self, (eye, at, fov): (V3, V3, f64), depth: Option<u32>) { let p = &self.playing; let (Some(m), Some(g)) = (&p.missions, &p.gates) else { return }; let mut all = m.signs.world(eye, sub(at, eye));
+    pub fn draw_gates(&self, (eye, at, fov): (V3, V3, f64), depth: Option<u32>) { self.blue_lights((eye, at, fov), depth); self.border_lights((eye, at, fov), depth); let p = &self.playing; let (Some(m), Some(g)) = (&p.missions, &p.gates) else { return }; let mut all = p.event_signs().unwrap_or(&m.signs).world(eye, sub(at, eye));
         all.extend(m.marked.world(&self.traffic.cars, |c| Some((self.kinds.get(c.model)?.0, self.traffic.rigs.get(c.model).cloned())), self.around(), sub(at, eye))); all.sort_by(|a, b| len(sub(b.at, eye)).total_cmp(&len(sub(a.at, eye)))); if all.is_empty() { return; } let (w, h) = self.screen.desk(); g.draw(&all, &tilted(eye, at, fov.to_radians(), w as f64 / h as f64, dsf::render::NEAR, if self.eyes.is_some() { 0. } else { self.screen.roll }), depth); }
     /// Where the player is: his car, or the place he looks at in Shift
     fn around(&self) -> V3 { self.above.as_ref().map_or(self.car.pos, |a| a.shift.spot) }
     /// And on the map. A sign whose picture is not read here is left out
-    pub fn mark_map(&mut self) { let me = self.around(); let p = &self.playing; self.hud.marks = p.missions.iter().flat_map(|m| m.signs.map().into_iter().chain(m.marked.map(&self.traffic.cars, |c| Some(self.kinds.get(c.model)?.0), me))).filter_map(|(id, at, r, colour)| { let i = p.icons.iter().find(|i| i.0 == id)?; Some(Mark { tex: i.1.tex, at, r: r * i.2, colour }) }).collect(); }
+    pub fn mark_map(&mut self) { let me = self.around(); let p = &self.playing; self.hud.marks = p.missions.iter().flat_map(|m| p.event_signs().unwrap_or(&m.signs).map().into_iter().chain(m.marked.map(&self.traffic.cars, |c| Some(self.kinds.get(c.model)?.0), me))).filter_map(|(id, at, r, colour)| { let i = p.icons.iter().find(|i| i.0 == id)?; Some(Mark { tex: i.1.tex, at, r: r * i.2, colour }) }).collect(); self.blue_map(); }
 }
 #[cfg(test)] mod tests { #[test] fn numbers_stand_in_their_holes() { assert_eq!(super::filled("Drive %s m in {#} seconds", &[800., 45.]), "Drive 800 m in 45 seconds"); assert_eq!(super::filled("%d of {}", &[1.5]), "1.5 of "); assert_eq!(super::filled("none", &[3.]), "none"); } }

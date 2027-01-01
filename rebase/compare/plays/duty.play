@@ -1,0 +1,43 @@
+# What stands beside the instruments: nothing in free driving; the countdown, the board and the card of an activity; the line of a mission of the story, and the card when it is lost
+size 320x180
+style look=original
+people 0
+traffic 0
+long 275
+1 want board = 0
+1 want word = 0
+1 want end = 0
+2 sign 1
+2.5 key 29
+2.6 want asks = 1
+2.6 want board = 0
+4.5 key 1c
+4.7 want countdown = 1
+4.7 want starts > 2
+4.7 want board = 1
+9 want starts = 0
+9 want board = 1
+9 want end = 0
+135 want result = 2
+135 want end = 2
+135 want board = 0
+136 key 1
+136.2 want event = 0
+136.2 want end = 0
+136.2 want board = 0
+# the second mission: a text of the scripts under the map; nobody drives, so Jericho gets away and it is lost
+138 story 2
+139 key 1C
+144 want event = 1
+144 want intro = 0
+144 want prompt > 0
+144 want word = 1
+144 want board = 0
+144 want end = 0
+260 want lost = 1
+260 want end = 2
+260 want word = 0
+260 key 1c
+262 want lost = 0
+262 want end = 0
+262 want step = 2
