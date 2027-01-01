@@ -282,10 +282,10 @@ vehicle+53c*+8* = physicsCar
 game+244+8&+8c* = physicsCar
 physicsCar+1150* = car
 physicsCar +0x1150 car
-0x886370 physicsCar.hit ; (result of a contact), after the blow is computed: damage, sounds, points. Found with first_calls at a wall
+0x886370 physicsCar.hit ; (result of a contact), after the blow is computed: damage, sounds, points (0x87FE00 limitSpin, 0x885E80 spreadDamage, 0x881A00 addDamage). Found with first_calls at a wall
 0x8809F0 physicsCar.hitParts ; (strength, direction, place): damages the parts within 0.35 m of the place
-0x894600 contact.change ; (contact, changed contact, ?, ?): asked for each contact of a car BEFORE the blow is computed. Walls only (height of the normal up to 0.5): moves the point where they touch. 4 = leave it
-0x894060 contact.corner ; from contact.change: a contact at the corner of the car, sets +0x2fc of the changed one. cdecl (contact, changed contact, char), a contact is 0x310 bytes; rarely does anything: 2 of 397 calls at walls (Frida, 2026-12-29)
+0x894600 contact.change ; (contact, changed contact, side category is 8, corner flag), cdecl: asked for each contact of a car BEFORE the blow is computed, from 0x8954B0 for side categories 1 and 8. Walls only (|normal y| at +0x54 up to 0.5): moves the point (+0x80) and the frame (+0x30: two tangents, normal at +0x50..+0x5C); fills the changed contact with 0xBF1140; sets +0x2FC = 0; when +0x2D0 (normal speed, negative approaching) <= 0, +0x304 and +0x308 times a factor from 0x40F7C0 * 0.0031210014 (at most 1), +0x308 + 0.0001. Returns 4 = goes on (0x53A600 then calls 0x58DF70), 5 = 0x53A600 returns 5 without 0x58DF70
+0x894060 contact.corner ; from contact.change, only when its 4th argument is not 0, cdecl (contact, changed contact, char), a contact is 0x310 bytes: acts only when the point is within 0.05 m (squared 0.0025) of a corner of the side's shape (size from 0xBD4140 times 0.5, in the shape's frame 0xBD1E60), a component of the rotated normal > 0.5, and +0x2D0 < 0 (approaching); copies the contact to the changed one, sets +0x2FC = 0 and moves the point with a factor min(-0x2D0 * 0.02, 1); rarely does anything: 2 of 397 calls at walls (Frida, 2026-12-29)
 physicsCar +0x1228 attached ; the other car, see physicsCar.attach
 
 # Driving, measured with the logger (docs/physics.md). The fields of car and controls that the logger knows (dsflog.FIELDS) are added by themselves, p276 of the specification too
@@ -296,7 +296,7 @@ car 0x8BEE70 in vehicle+53c*+8*+1150*
 # The next ones: found in ChatGPT's notes of 2026-12-31, each read again in the code
 0x8C2A30 car.bestGear ; for a speed: the gear with the largest torque / ratio, revs above idle and below red x p +0x3C
 0x8BBD60 car.wheel ; slot 0-7, 0x164 bytes each from car+0x1AC; the byte car+0xCF4+slot says whether it is used
-0xBF1140 contact.fresh ; a contact from two bodies: frame, arms, speeds
+0xBF1140 contact.fresh ; a contact from two bodies: frame, arms, speeds; (changed contact, body A, body B, point and normal with depth, margin): writes points +0x60, +0x70, +0x80, +0x194, +0x1A4, +0x1B4, velocity +0x2C8..+0x2D4 (+0x2D0 normal speed), flags +0x2F8 (separating) and +0x2F9, sides +0x180/+0x2B4 with materials +0x188/+0x2BC/+0x18C/+0x2C0, material numbers +0x304/+0x308/+0x30C, depth +0x300
 0x6A4F10 lod.reset ; one threshold back to the default: table 0xF104E8, 10 kinds x 5 levels, 20 bytes each
 0x6A4E10 lod.level ; the bit of a level to its place in the table
 0x8BC3F0 car.drivenWheels
@@ -1003,3 +1003,58 @@ skill game+0x6ec
 0x7F67B0 garage.inEntryRange ; selects the active entry at +1a4 and clears its stay timer
 0x7F65D0 garage.resetService ; clear active garage, reset stay and make repairs available
 0x7F66B0 garage.owned ; count entries with state 2
+
+# More names read in Driver.exe 1.04 on 2027-01-01: the car's step, wheels, engine, controls, bodies, shapes and the contact
+0x8954B0 contact.prepare ; (body A, body B, contact, changed contact, categories and ids of both sides): before contact.change and the blow: categories 2-5 return 4 untouched; 1 or 8 go to contact.change; 9 gives +0x304 = 0.85, +0x30C = 1, +0x308 = 0.1; returns 4 to go on (0x53A600 then calls 0x58DF70) or 5 (0x53A600 returns 5, no 0x58DF70)
+0xBE6390 contact.shape ; (contact, 0 or 1): collision shape of that side of the contact (the sides sit 0x134 bytes apart at +0x180 and +0x2B4)
+0x8BF7B0 car.cast ; one ray per wheel down the car's own axis (vehicle.rs); used when car +0xCFC < 1
+0x8BF3E0 car.cast? ; the other per-wheel ray way when car +0xCFC >= 1: wheel.makeRay, the wheel's answer, compression
+0x8BA900 car.spring ; spring, damper and anti-roll bar of one wheel (vehicle.rs)
+0x8BD170 car.wheelForces ; sums tyre, rolling and spring forces of every wheel into the car's +0xD64/+0xD68 and moments
+0x8BEE70 car.drivetrain ; the engine's force to the wheels: pedals, throttle, gears, spreading over the axle
+0x8BC4D0 car.speedGovernor ; scales the engine force by speed against the top speed; extra drag above it
+0x8BC190 car.wheelContacts ; counts wheels on the ground, contact mask, debounce counter
+0x8BBE30 car.boost ; pressure of the boost in this beat (0..1.5) from the settings of the game's scripts
+0x8B2370 car.audioState ; fills the audio record: place, orientation, engine speed, wheel slip, noise
+0x8ADCD0 car.groundNormal ; average normal of the ground under the touching wheels, unit, or up
+0x8AD730 car.avgWheelSpin ; average +0x134 over the wheels flagged active; 0 when none
+0x8AB6D0 controls.reset ; zeroes the controls and sets the defaults (0.25 etc)
+0x8C18F0 controls.addForce ; adds a force a1 at a point a2: +0x04 force, +0x14 cross(point, force)
+0x8C1680 controls.add ; adds the twelve numbers (force and torque) of another record
+0x8C1800 matrix.skew ; the 4x4 cross-product matrix of a vector
+0x8B9DD0 wheel.velocity ; velocity at the wheel's place from the car's velocity (+0x40) and spin (+0x50)
+0x8B7C80 wheel.clear ; clears the wheel's force and contact accumulators at the start of a step
+0x8B7C00 wheel.kind ; the ground kind at the wheel (-2 none)
+0x8B7C10 car.mate? ; the other wheel of the pair: index xor 2 below 4, xor 1 above
+0x8B7C40 wheel.setSpeed ; sets +0x134, the speed of the wheel
+0x8B7A00 wheel.clearAnswer ; clears the wheel's ray answer: i3c = -2, i98 = -1
+0x8B8090 wheel.compress ; previous = last compression, new compression from the contact and the wheel's place
+0x8B7E40 wheel.contactPoint? ; contact point of the wheel: +0x1C with the penetration and normal, less the car's place
+0x8C1A90 wheel.copy ; copies the wheel's fields from another
+0x8C1B90 wheel.setSteer ; sets +0x94 angle, sin and cos: the wheel's axes +0x84..+0x90
+0x8C27D0 car.e0.rpm ; returns +0x94 of the engine
+0x8C27E0 car.e0.setRpm ; sets +0x94
+0x8C2800 car.e0.fa8? ; returns +0xA8 of the engine
+0x8C2810 car.e0.setFa8? ; sets +0xA8 (throttle?)
+0x8C2880 car.e0.axleSpeed? ; speed at the axle from the engine's speed; its difference to the driven wheels is the slip
+0x8C28D0 car.e0.setGear ; (gear, flag): sets +0x98 gear, +0xB8D/+0xBC4, resets +0xA0
+0x8C3B40 car.e0.rpmFromSpeed? ; sets +0x94 and +0x9C from a road speed; returns its place in the engine's range 0..1
+0xBCFC90 body.matrix ; copies the 4x4 (64 bytes at +0) of a body record (0xE0 bytes)
+0xBCFCC0 body.quaternion? ; copies the four floats at +0x40 of a body record
+0xBD0340 body.position ; copies the four floats at +0x30 (the last row of the matrix)
+0xBD1E00 shape.kind ; the kind at +0x44 of a shape
+0xBD1E60 shape.matrix ; copies the 4x4 (64 bytes) of a shape
+0xBD4140 shape.size ; the size vector of a shape by its kind: 0: 2x(+0x50..+0x5C), 1: (+0x54, 2x+0x50, 0, 0), 2: (+0x50, 0, 0, 0), 3: zeros
+0xBE68C0 contact.sidePoint ; world point of a side: contact frame (+0x30) x side point (+0x80) + body position
+0xBD59C0 world.gravity? ; four floats at +0x918 of g_fedd74; their length gives the margin 1.0 in contact.change (SQRT(SQRT(len) * 0.02) * 4)
+0x896C90 hull.clip? ; clips the convex hull of a shape by a plane, rebuilding its vertices and edges; used by contact.change and contact.ofCars
+0x8908A0 specification.read ; builds the specification of a car from its UPVH payload (others: driversf-forza, handling.md); the defaults from 0x88AC20
+0x88AC20 specification.defaults ; writes 365 of the 370 typed parameters of a new specification (others: driversf-forza, handling.md); read in the code
+0x8827C0 physicsCar.detachWheel? ; DetachWheel of others (driversf-forza, wheels.md): inverts the body matrix, uses gravity and the part's points
+0x874EA0 physicsCar.wheelFlex? ; per-wheel state for the picture, how far the tyre bends sideways (engine/src/vehicle.rs cites it; others: wheels.md)
+0x88D620 wheel.suspension? ; the wheel's travel for the picture from the spring and its clamps (others: driversf-forza, wheels.md)
+0x86D9F0 vehicle.skidmarks? ; twin side-by-side skidmarks on the rear axles (others: driversf-forza, handling.md)
+0x8B9900 wheel.tyreReset? ; resets a wheel's rubber and slip from the specification (others: driversf-forza, handling.md, "Tyres")
+0x8B9830 wheel.setGroundSpeed ; sets +0x128, the speed of the ground under the wheel, and the rubber and burnout from it (others: driversf-forza, handling.md)
+0x8AE400 car.applyControls? ; applies a control packet by bitmask +0x80 of it: steering wheel, gear, rpm, gas, brake, hand (others: driversf-forza, handling.md)
+0x8A8DA0 vehicle.draw? ; the vehicle draw (others: driversf-forza, draw-distance.md), called per car by 0x8D56A0, 32 at a time
