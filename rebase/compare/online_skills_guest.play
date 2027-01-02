@@ -1,0 +1,43 @@
+# Another car, an impulse, and Shift into a car of the host's traffic.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 36
+people 0
+police 0
+car 62
+long 136
+10 skill
+11 want net.id = 62
+47 tell net.charge net.ready
+47 skill
+49 tell net.id net.charge net.ready
+49 want net.id = 173
+49.5 want net.ready = 0
+74 want net.ready = 1
+74 impulse 0
+# Shift: 25 points, and the cars of the host can be chosen
+79 want boost > 90
+79 shift
+80 want net.above = 1
+80 want boost < 80
+80 seek 1
+82 want traffic > 5
+88 tell aimed boost net.above traffic
+88 shift
+92 tell net.id net.above traffic boost
+92 want net.taken = 1
+92 want net.above = 0
+92 want traffic = 0
+92 want net.traffic > 5
+# a new car from Shift, some way off: the one he came with
+122 want net.ready = 1
+122 shift
+123 fly 1 0
+125 fly 0 0
+127 tell net.above net.ready boost
+127 skill
+131 tell net.id net.above net.ready traffic
+131 want net.id = 62
+131 want net.above = 0
+131 want traffic = 0

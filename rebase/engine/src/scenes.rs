@@ -19,7 +19,8 @@ fn turn(a: f64) -> M2 { let (s, c) = a.sin_cos(); [c, -s, s, c] }
 struct Block { b: Vec<u8>, /* for every four bytes: 0 nothing, 1 a pointer, from 2 on the class of the record that begins here */ marks: Vec<u8>, classes: Vec<String>, root: usize }
 impl Block {
     fn new(d: &[u8]) -> Res<Block> {
-        if &d[..4] != b"SDF4" || u32_(d, 4) != 173 { return Err("an unknown block of the interface".into()); } let size = u32_(d, 16) as usize; let b = d[20..20 + size].to_vec(); let end = 20 + size;
+        if &d[..4] != b"SDF4" || ![171, 173].contains(&u32_(d, 4)) { // 171 is GUI_SplitScreen: only the end of its texts is shorter, and that is not read
+            return Err("an unknown block of the interface".into()); } let size = u32_(d, 16) as usize; let b = d[20..20 + size].to_vec(); let end = 20 + size;
         let (pointers, records, classes) = (u32_(d, end + 4) as usize, u32_(d, end + 8) as usize, u32_(d, end + 12) as usize); if classes > 250 { return Err("too many classes".into()); }
         let mut marks = vec![0; size / 4 + 1]; let at = end + 20; for i in 0..pointers { marks[u32_(d, at + 4 * i) as usize / 4] = 1; } let at = at + 4 * pointers; for i in 0..records { let r = u32_(d, at + 4 * i) as usize; marks[r / 4] = u32_(&b, r) as u8 + 2; } let at = at + 4 * records;
         let classes = (0..classes).map(|i| { let t = text(&d[at + 64 * i..at + 64 * i + 64]); t.strip_prefix("MmDk::").map(String::from).unwrap_or(t) }).collect::<Vec<_>>(); let mut s = Block { b, marks, root: 0, classes: vec![] }; let end = at + 64 * classes.len(); s.classes = classes; s.root = s.ptr(u32_(d, end) as usize).ok_or("no menu")?; Ok(s)
@@ -95,17 +96,33 @@ impl Font {
 }
 
 /// One page of a package with everything its objects need
-pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: Arc<HashMap<u64, Vec<[f32; 6]>>>, fonts: Arc<HashMap<String, Font>>, pictures: Arc<HashMap<u64, Dds>>, /* the number of the game's text on an object */ ids: HashMap<usize, u32>, /* texts that the program gives to objects itself */ texts: HashMap<u32, String>, /* shapes by the name of their resource */ shapes: Arc<HashMap<String, u64>> }
+pub struct Page { objects: Vec<Object>, names: HashMap<String, usize>, order: Vec<Step>, scenes: HashMap<String, Scene>, meshes: Arc<HashMap<u64, Vec<[f32; 6]>>>, fonts: Arc<HashMap<String, Font>>, pictures: Arc<HashMap<u64, Dds>>, /* the number of the game's text on an object */ ids: HashMap<usize, u32>, /* texts that the program gives to objects itself */ texts: HashMap<u32, String>, /* shapes by the name of their resource */ shapes: Arc<HashMap<String, u64>>, beside: [String; 2] }
 // A menu can stack several pages from a single block. Read the models, fonts and textures only once.
-struct Book { block: Block, said: HashMap<u32, String>, meshes: Arc<HashMap<u64, Vec<[f32; 6]>>>, fonts: Arc<HashMap<String, Font>>, pictures: Arc<HashMap<u64, Dds>> }
+pub struct Book { block: Block, said: HashMap<u32, String>, meshes: Arc<HashMap<u64, Vec<[f32; 6]>>>, fonts: Arc<HashMap<String, Font>>, pictures: Arc<HashMap<u64, Dds>> }
 impl Page {
     pub fn read(game: &Path, package: &str, block: &str, page: &str) -> Res<Page> {
         guarded(&format!("the interface, {page}"), || Book::open(game, package, block)?.page(page))
     }
 }
+/// Where a package lies. TakeARide is the garage
+fn file(game: &Path, package: &str) -> std::path::PathBuf { if package == "TakeARide" { game.join("Install/menusmaster.sp") } else { game.join(format!("media/GUI_{package}.fchunk")) } }
+pub const PACKAGES: [&str; 7] = ["SinglePlayer", "FrontEnd", "Permanent", "SplitScreen", "Online", "FilmDirector", "TakeARide"];
+/// What is in a page, for whoever makes a mod. objects: name, what it is, its words; scenes: name, first and last frame
+pub struct Inside { /* pages that the game shows together with it, below and above */ pub behind: String, pub before: String, pub objects: Vec<(String, &'static str, String)>, pub scenes: Vec<(String, f64, f64)>, pub shapes: Vec<String> }
+impl Page {
+    pub fn inside(&self) -> Inside {
+        let objects = self.objects.iter().map(|o| { let (kind, words) = match &o.what { What::Nothing => ("group", String::new()), What::Picture { .. } => ("picture", String::new()), What::Shape(_) => ("shape", String::new()), What::Words { text, .. } => ("text", text.clone()) }; (o.name.clone(), kind, words) }).collect();
+        let mut scenes: Vec<_> = self.scenes.iter().map(|(n, s)| (n.clone(), s.first, s.last)).collect(); scenes.sort_by(|a, b| a.0.cmp(&b.0)); let mut shapes: Vec<String> = self.shapes.keys().cloned().collect(); shapes.sort(); let [behind, before] = self.beside.clone(); Inside { behind, before, objects, scenes, shapes }
+    }
+}
 impl Book {
-    fn open(game: &Path, package: &str, block: &str) -> Res<Book> {
-        let path = if package == "TakeARide" { game.join("Install/menusmaster.sp") } else { game.join(format!("media/GUI_{package}.fchunk")) };
+    /// The names of the blocks of a package
+    pub fn blocks(game: &Path, package: &str) -> Res<Vec<String>> { let s = Pack::open(&file(game, package))?; let mut l = vec![]; for e in crate::pack::root(&s)? { let p = s.part(&e)?; e.walk(&p, "SDFD", &mut |q| { l.push(q.name(&p)?); Ok(()) })?; } Ok(l) }
+    pub fn pages(&self) -> Vec<String> { let s = &self.block; let Some(list) = s.ptr(s.root + 0x1b4) else { return vec![] }; (0..s.u(s.root + 0x1b0) as usize).filter_map(|i| s.ptr(list + 4 * i)).map(|p| s.text(s.ptr(p))).collect() }
+    /// One of the game's texts in the player's language
+    pub fn text(&self, id: u32) -> Option<&String> { self.said.get(&id) }
+    pub fn open(game: &Path, package: &str, block: &str) -> Res<Book> {
+        let path = file(game, package);
         let s = Pack::open(&path)?; let said = media::strings(game, crate::lang::now())?; let mut sdf = None; let mut pictures = HashMap::new(); let (mut subs, mut vertices, mut indices, mut models) = (HashMap::new(), HashMap::new(), HashMap::new(), vec![]);
         for e in crate::pack::root(&s)? {
             let p = s.part(&e)?; e.walk(&p, "SDFD", &mut |q| { if q.name(&p)? == block { sdf = Some(Block::new(&q.read(&p)?)?); } Ok(()) })?;
@@ -127,7 +144,7 @@ impl Book {
         let s = &self.block;
         let list = s.need(s.root + 0x1b4)?; (0..s.u(s.root + 0x1b0) as usize).filter_map(|i| s.ptr(list + 4 * i)).find(|p| s.text(s.ptr(*p)) == page).ok_or_else(|| format!("no page {page}"))
     }
-    fn page(&self, page: &str) -> Res<Page> {
+    pub fn page(&self, page: &str) -> Res<Page> {
         let s = &self.block;
         let said = &self.said;
         let at = self.address(page)?;
@@ -174,7 +191,7 @@ impl Book {
             }
             scenes.entry(s.text(s.ptr(a))).or_insert(scene);
         }
-        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).chain([244010, 246466, 243856, 246689, 246472, 246471, 246690]).chain(crate::hud::dare::TEXTS).chain(crate::hud::preview::TEXTS).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes: self.meshes.clone(), fonts: self.fonts.clone(), pictures: self.pictures.clone(), ids, texts, shapes })
+        let names = objects.iter().enumerate().rev().map(|(i, o)| (o.name.clone(), i)).collect(); let texts = Prize::texts().chain(crate::progress::CHASED).chain([244010, 246466, 243856, 246689, 246472, 246471, 246690]).chain(crate::hud::dare::TEXTS).chain(crate::hud::preview::TEXTS).filter_map(|t| Some((t, said.get(&t)?.clone()))).collect(); Ok(Page { objects, names, order, scenes, meshes: self.meshes.clone(), fonts: self.fonts.clone(), pictures: self.pictures.clone(), ids, texts, shapes, beside: [0x40, 0x48].map(|k| s.text(s.ptr(at + k))) })
     }
 }
 /// A box that cuts off what goes over its edges: a zone with a size of its own, less than the screen
@@ -189,13 +206,29 @@ struct On { name: String, frame: f64, goes: bool, again: bool, shift: V2 }
 #[repr(C)] #[derive(Clone, Copy)] struct Push { at: u64, masks: u64, screen: [f32; 2], k: f32, tex: u32, count: u32, light: u32 }
 /// How many corners of which picture; the masks it is seen through
 #[derive(PartialEq, Clone, Default)] struct Draw { from: usize, n: usize, uid: Option<u64>, light: bool, masks: Vec<usize> }
-#[derive(Default)] pub struct Sheet { corners: Vec<[f32; 8]>, draws: Vec<Draw>, /* 10 numbers and its picture */ masks: Vec<([f32; 10], Option<u64>)> }
+#[derive(Default)] pub struct Sheet { corners: Vec<[f32; 8]>, draws: Vec<Draw>, /* 10 numbers and its picture */ masks: Vec<([f32; 10], Option<u64>)>, /* the corners around the objects of Stage::watch: left, top, right, bottom */ seen: HashMap<usize, [f32; 4]> }
+impl Sheet {
+    /// All of it moved and made larger, and its colours multiplied
+    pub fn place(&mut self, at: V2, size: f64, colour: [f32; 4]) {
+        let (x, y, k) = (at[0] as f32, at[1] as f32, size as f32); for c in &mut self.corners { c[0] = c[0] * k + x; c[1] = c[1] * k + y; for i in 0..4 { c[4 + i] *= colour[i]; } }
+        // a mask leads from the screen to its picture, so the other way round
+        for (m, _) in &mut self.masks { for r in [0, 3] { m[r] /= k; m[r + 1] /= k; m[r + 2] -= m[r] * x + m[r + 1] * y; } } for b in self.seen.values_mut() { *b = [b[0] * k + x, b[1] * k + y, b[2] * k + x, b[3] * k + y]; }
+    }
+    pub fn empty(&self) -> bool { self.draws.is_empty() }
+}
 
-#[cfg(test)] impl Sheet { /* what a box cuts off: its corners in parts of the box */ pub fn boxed(&self) -> Vec<V2> { self.draws.iter().filter_map(|d| { let (m, _) = &self.masks[*d.masks.iter().find(|m| self.masks[**m].1.is_none())?]; Some(self.corners[d.from..d.from + d.n].iter().map(move |c| [(m[0] * c[0] + m[2]) as f64, (m[4] * c[1] + m[5]) as f64])) }).flatten().collect() } }
+#[cfg(test)] impl Sheet { /* every number can be drawn */ pub fn fine(&self) -> bool { self.corners.iter().flatten().all(|x| x.is_finite() && x.abs() < 1e6) && self.masks.iter().all(|m| m.0.iter().all(|x| x.is_finite())) } /* what a box cuts off: its corners in parts of the box */ pub fn boxed(&self) -> Vec<V2> { self.draws.iter().filter_map(|d| { let (m, _) = &self.masks[*d.masks.iter().find(|m| self.masks[**m].1.is_none())?]; Some(self.corners[d.from..d.from + d.n].iter().map(move |c| [(m[0] * c[0] + m[2]) as f64, (m[4] * c[1] + m[5]) as f64])) }).flatten().collect() } }
 /// Plays the scenes of a page. A scene that came to its end stays as it is until it is stopped
-pub struct Stage { page: Page, on: Vec<On>, said: HashMap<usize, String>, hidden: HashSet<usize>, /* hidden themselves, but not what hangs on them */ bare: HashSet<usize>, channels: HashMap<(usize, u32), f64>, pipe: Option<Pipe>, tex: HashMap<u64, Image> }
+/// A shape with its size
+#[derive(Clone)] pub struct Form(u64, V2, Vec<[f32; 6]>);
+pub struct Stage { page: Page, on: Vec<On>, said: HashMap<usize, String>, hidden: HashSet<usize>, /* hidden themselves, but not what hangs on them */ bare: HashSet<usize>, channels: HashMap<(usize, u32), f64>, pipe: Option<Pipe>, tex: HashMap<u64, Image>, watch: HashSet<usize> }
 impl Stage {
-    pub fn new(page: Page) -> Stage { Stage { page, on: vec![], said: HashMap::new(), hidden: HashSet::new(), bare: HashSet::new(), channels: HashMap::new(), pipe: None, tex: HashMap::new() } }
+    pub fn knows(&self, object: &str) -> bool { self.page.names.contains_key(object) }
+    /// From now on every sheet says where this object is, with all that hangs on it
+    pub fn watch(&mut self, object: &str) { if let Some(&o) = self.page.names.get(object) { self.watch.insert(o); } }
+    /// x, y, width and height of a watched object. None: it is not seen
+    pub fn place_of(&self, s: &Sheet, object: &str) -> Option<[f64; 4]> { let b = s.seen.get(self.page.names.get(object)?)?.map(f64::from); Some([b[0], b[1], b[2] - b[0], b[3] - b[1]]) }
+    pub fn new(page: Page) -> Stage { Stage { page, on: vec![], said: HashMap::new(), hidden: HashSet::new(), bare: HashSet::new(), channels: HashMap::new(), pipe: None, tex: HashMap::new(), watch: HashSet::new() } }
     pub fn has(&self, scene: &str) -> bool { self.page.scenes.contains_key(scene) }
     pub fn plays(&self, scene: &str) -> bool { self.on.iter().any(|o| o.name == scene) }
     fn put(&mut self, scene: &str, frame: f64, goes: bool, again: bool) { let shift = self.on.iter().find(|o| o.name == scene).map_or([0.; 2], |o| o.shift); self.stop(scene); if self.has(scene) { self.on.push(On { name: scene.into(), frame, goes, again, shift }); } }
@@ -216,6 +249,9 @@ impl Stage {
         let mut o = from.names.get(object).map(|i| from.objects[*i].clone()).ok_or_else(|| format!("no {object}"))?; o.name = name.into(); o.parent = None; let i = self.page.objects.len(); self.page.objects.push(o); self.page.names.insert(name.into(), i); self.page.order.push(Step { object: i, writes: 0, through: 0, inside: None });
         self.page.scenes.get_mut("Main").ok_or("no Main")?.members.push(i); Ok(())
     }
+    /// The shape of an object, for an object of another package
+    pub fn form(&self, object: &str) -> Option<Form> { let o = &self.page.objects[*self.page.names.get(object)?]; let What::Shape(m) = o.what else { return None }; Some(Form(m, o.size, self.page.meshes.get(&m)?.clone())) }
+    pub fn reform(&mut self, object: &str, f: &Form) { if let Some(&o) = self.page.names.get(object) { Arc::make_mut(&mut self.page.meshes).entry(f.0).or_insert_with(|| f.2.clone()); let o = &mut self.page.objects[o]; /* its left edge stays */ o.place[0] += (f.1[0] - o.size[0]) / 2. / 1280.; (o.what, o.size) = (What::Shape(f.0), f.1); } }
     /// Another shape of the page on an object, by the name of its resource. false: there is none
     pub fn wear(&mut self, object: &str, shape: &str) -> bool { let (Some(&o), Some(&s)) = (self.page.names.get(object), self.page.shapes.get(shape)) else { return false }; self.page.objects[o].what = What::Shape(s); true }
     /// A value the program gives to a channel of an object, over what its scenes say: 0, 1 the place in parts of the screen, 59 to 61 the colour
@@ -226,6 +262,7 @@ impl Stage {
     fn wide(&self, i: usize) -> f64 { self.words(i, &|i, c, other| self.channels.get(&(i, c)).copied().unwrap_or(other)).map_or(0., |w| w.2[0]) }
     pub fn stop(&mut self, scene: &str) { self.on.retain(|o| o.name != scene); }
     /// Moves what a scene shows, in units of the 1280x720 screen: the corners of a wider window
+    pub fn shift_all(&mut self, by: V2) { for o in &mut self.on { o.shift = by; } }
     pub fn shift(&mut self, scene: &str, by: V2) { if let Some(o) = self.on.iter_mut().find(|o| o.name == scene) { o.shift = by; } }
     /// The game's own texts in another language
     pub fn speak(&mut self, all: &HashMap<u32, String>) { for (id, t) in &mut self.page.texts { if let Some(n) = all.get(id) { *t = n.clone(); } } for (o, id) in &self.page.ids { if let (What::Words { text, .. }, Some(t)) = (&mut self.page.objects[*o].what, all.get(id)) { *text = t.clone(); } } }
@@ -288,6 +325,7 @@ impl Stage {
                 What::Nothing => continue,
             };
             let Some(through) = through else { out.corners.truncate(from); continue }; if signs.is_empty() && out.corners[from..].iter().all(|c| c[7] == 0.) { out.corners.truncate(from); continue; } let n = out.corners.len() - from;
+            if !self.watch.is_empty() { for a in std::iter::successors(Some(i), |i| p.objects[*i].parent).take(99).filter(|a| self.watch.contains(a)) { let b = out.seen.entry(a).or_insert([f32::MAX, f32::MAX, f32::MIN, f32::MIN]); for c in out.corners[from..].iter().chain(&signs) { *b = [b[0].min(c[0]), b[1].min(c[1]), b[2].max(c[0]), b[3].max(c[1])]; } } }
             if let Some(d) = out.draws.last_mut().filter(|d| (d.uid, d.light) == (uid, light) && d.masks == through) { d.n += n; } else if n > 0 { out.draws.push(Draw { from, n, uid, light, masks: through.clone() }); }
             if !signs.is_empty() { let from = out.corners.len(); let n = signs.len() * 2; out.corners.append(&mut dark); out.corners.append(&mut signs); out.draws.push(Draw { from, n, uid: Some(SIGNS), light: false, masks: through }); }
         }
@@ -315,7 +353,7 @@ impl Stage {
     }
     /// On the current target, over the finished picture
     pub fn draw(&self, s: &Sheet, w: i32, h: i32) { self.draw_as(s, w, h, unit(w, h, false)); }
-    fn draw_as(&self, s: &Sheet, w: i32, h: i32, k: f64) {
+    pub fn draw_as(&self, s: &Sheet, w: i32, h: i32, k: f64) {
         self.draw_bound(s, w, h, k, None);
     }
     fn draw_bound(&self, s: &Sheet, w: i32, h: i32, k: f64, surface: Option<(u64,u32)>) {

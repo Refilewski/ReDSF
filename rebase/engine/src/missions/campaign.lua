@@ -17,7 +17,7 @@ for name in ([[
   Garages.AddGarage Garages.SetEnabled Garages.SetEnterGarageTime Garages.SetMoneyBags Garages.SetRepairCooldownTime Garages.SetRewards
   InteractiveIconsManager.clearBuffer InteractiveIconsManager.enable InteractiveIconsManager.enableIconType InteractiveIconsManager.setIconProximity
   InterestingVehicleManager.Enable InterestingVehicleManager.SetInterestingVehicleRegions LocalisationSpooler.RequestText
-  Mood.addMoodInCar Mood.addMoodPauseMenu Mood.addMoodUserDefined Mood.addMoodZapLevel Mood.new Mood.useMultiBlending
+  Mood.addMoodInCar Mood.addMoodPauseMenu Mood.addMoodZapLevel Mood.new Mood.useMultiBlending
   Network.disableSplitScreenMode Network.getLANSessionCount Network.setConnectionOffline Network.setEmulationConfigCount Network.setEmulationConfigID
   Orphanage.deleteAll PauseMenu.allow PropSystem.LoadLookupTable
   RaceManager.AddCheckpoints RaceManager.AddRoute RaceManager.CreateRace SNO.SNOInitialised SNO.deleteSNO SNO.setMigrationType Shop.SetAbilities
@@ -28,6 +28,17 @@ for name in ([[
   selfRightVehicleList.setTiming
   simulation.EnableFPSCounter simulation.EnableMemoryDisplay simulation.start spoolsystem.EnableCameraTracking
 ]]):gmatch("%S+") do looked[name] = true end
+-- The look a mission asks for by name (moodfunctions.lua): the last one put on and not taken off again
+local moods = {}
+I.Mood.removeMood = function(name, _, done)
+  for i = #moods, 1, -1 do if moods[i] == name then table.remove(moods, i) break end end
+  if type(done) == "function" then done() end
+end
+I.Mood.addMoodUserDefined = function(_, name, _, _, done)
+  for i = #moods, 1, -1 do if moods[i] == name then table.remove(moods, i) break end end
+  moods[#moods + 1] = name
+  if type(done) == "function" then done() end
+end
 -- Reflections only mirror a value for the program, in these steps Shift is locked, and the recorder of its film director is not ours
 for _, lib in ipairs { "ReplaySystem", "localPlayerManagerReflection", "vehicleManagerCoreReflection", "previewVehicleManagerReflection", "zapcontroller" } do looked[lib] = true end
 
@@ -85,6 +96,20 @@ end
 I.GameVehicleResource.setInfiniteMass = function(gv, on) rawset(gv, "heavy", on and true or false) end
 I.GameVehicleResource.setSiren = function(gv, on) rawset(gv, "wails", on and true or false) end
 I.GameVehicleResource.setDisableAllDamage = function(gv, on) rawset(gv, "safe", on and true or false) end
+-- The light trail of a car the player is after (targetstyles.lua, "Light trail"): colour, metres or seconds, 1 or 2
+I.GameVehicleResource.setTrail = function(t)
+  local c = t.Colour
+  rawset(t.gameVehicle, "beam", { c[0], c[1], c[2], c[3], t.Length, t.Style })
+end
+I.GameVehicleResource.clearTrail = function(t) rawset(t.gameVehicle, "beam", nil) end
+I.GameVehicleResource.setTrailColour = function(gv, c)
+  local b = rawget(gv, "beam")
+  if b then b[1], b[2], b[3], b[4] = c[0], c[1], c[2], c[3] end
+end
+I.GameVehicleResource.setTrailLength = function(gv, long)
+  local b = rawget(gv, "beam")
+  if b then b[5] = long end
+end
 -- selfRightIfOverturned of its actor; righting.rs
 for name, on in pairs { addTableOfVehicles = true, removeTableOfVehicles = false } do
   I.selfRightVehicleList[name] = function(all) for _, gv in pairs(all) do rawset(gv, "rights", on) end end
@@ -113,7 +138,7 @@ local function told(gv)
     if o.prey then prey = o.prey.uid end
     lead = o.traits.rubberBandAffectedByRaceSpeedTweaks and o.traits.distanceBehindPlayer or false
   end
-  return { gv.uid, gv.model_id, p.x, p.y, p.z, gv.heading, v.x, v.y, v.z, raw(gv, "heavy"), raw(gv, "wails"), raw(gv, "safe"), what, to, way, prey, top, lead, rawget(gv, "softness") or 1, raw(gv, "rights") }
+  return { gv.uid, gv.model_id, p.x, p.y, p.z, gv.heading, v.x, v.y, v.z, raw(gv, "heavy"), raw(gv, "wails"), raw(gv, "safe"), what, to, way, prey, top, lead, rawget(gv, "softness") or 1, raw(gv, "rights"), rawget(gv, "beam") or {} }
 end
 -- cars run by the scripts move only where the physics put them; x, y, z, heading, speed, damage
 function campaign_pose(uid, x, y, z, heading, speed, damage)
@@ -187,5 +212,5 @@ function campaign_state()
   left = {}
   -- set by enableCityLocking
   local lock = CityLockManager.CityLockActive == true and tostring(CityLockManager.CityLockState) or ""
-  return { scene and tostring(scene.id) or "", world.controller and true or false, profile.Progression, failed, mine and mine.uid or 0, cars, free, doors, tostring(reason), lock, set, eyes, kicked(mine), watched and feedbackSystem.menusMaster.primaryPromptActive and tostring(prompt) or "" }
+  return { scene and tostring(scene.id) or "", world.controller and true or false, profile.Progression, failed, mine and mine.uid or 0, cars, free, doors, tostring(reason), lock, set, eyes, kicked(mine), watched and feedbackSystem.menusMaster.primaryPromptActive and tostring(prompt) or "", table.concat(moods, " "), isWillpowerEnabled and isWillpowerEnabled() and true or false }
 end

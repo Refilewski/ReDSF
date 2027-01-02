@@ -4,8 +4,8 @@ use super::*;
 use dsf::{collision::Land, map::hotspot::Disc, missions::places};
 
 impl Game {
-    /// Reads the scripts before the first picture, so that nothing halts on the road, and again for another language. false: nothing stands here
-    fn dares_here(&mut self) -> bool {
+    /// Reads the scripts while the loading screen stands (main.rs), so that nothing halts on the road (a player waited 1.3 s there, 2027-01-01), and again for another language. false: nothing stands here
+    pub(crate) fn dares_here(&mut self) -> bool {
         if !self.goals.no_dares && (self.playing.dares.is_empty() || !self.in_mission() && self.playing.speaks() != dsf::lang::now()) {
             let from = std::time::Instant::now();
             if let Err(e) = self.open_dares() { self.goals.no_dares = true; dsf::log::note(&format!("the dares in the city: {e}")); }
@@ -33,7 +33,7 @@ impl Game {
         true
     }
     pub fn dare_lights(&self, (eye, at, fov): (V3, V3, f64), depth: Option<u32>) {
-        if self.waits() || self.in_event() { return; }
+        if self.waits() || self.in_event() || self.local.is_some() { return; }
         let all = places::shown(places::standing(self.playing.dares.iter().map(|d| &d.0), &self.goals.got.dares, self.dare_now()), eye, sub(at, eye));
         let under = all.iter().filter(|s| s.gadget == places::COLUMN).map(|s| Disc::dare(s.at)).chain(self.playing.discs(eye)).collect::<Vec<_>>();
         let (w, h) = self.screen.desk();

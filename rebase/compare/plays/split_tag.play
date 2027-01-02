@@ -1,0 +1,36 @@
+# Tag of split screen: the red car of the game flees, a touch takes the tag, a point every 1.5 s, a hundred win.
+size 320x180
+style look=original
+traffic 20
+people 0
+long 24
+0 split 1
+0 want target.on = 0
+0 tag 2
+0 want target.on = 1
+0 want target.held = 1
+0 want target.owner = 0
+2.9 want target.held = 1
+3.2 want target.held = 0
+9 want target.fast > 8
+9 want target.score = 0
+# the trail is 32 m long
+9 want target.trail = 31 3
+# into its back
+9.1 follows 1 5.2
+9.1 gas 1
+11 want target.owner = 1
+11.2 want target.score >= 1
+11.2 want target.score2 = 0
+11.2 gas 0
+17 want target.score > 4
+17 want target.owner = 1
+17 tell target.score target.owner
+# a wreck gets nothing, and has his car again after three seconds
+17.1 wreck 1
+17.2 tell target.score
+19.9 want target.owner = 1
+21 points 2 40
+21 points 1 99
+23.5 want target.over = 1
+23.5 want target.won = 1

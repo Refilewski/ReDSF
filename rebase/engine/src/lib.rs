@@ -1,5 +1,5 @@
 //! Driving in the city, rewritten from the former web version. `sim` parts do not touch the window or the graphics card.
-pub mod log; pub mod origin;
+pub mod log; pub mod origin; pub mod online;
 pub mod math;
 pub mod json;
 pub mod png; pub mod sharp;
@@ -7,7 +7,7 @@ pub mod jobs; pub mod pace;
 pub mod bundle; pub mod pack;
 pub mod map; pub mod maps;
 pub mod cars; pub mod carfile; pub mod handling;
-pub mod lang; pub mod media; pub mod scenes;
+pub mod lang; pub mod media; pub mod scenes; pub mod pages;
 pub mod data;
 pub mod collision;
 pub mod vehicle; pub mod damage; pub mod boost; pub mod righting; pub mod locks;
@@ -19,7 +19,7 @@ pub mod vk;
 pub mod system; pub mod font; pub mod win;
 pub mod relief;
 pub mod render; pub mod shadow; pub mod aft; pub mod sky;
-pub mod clouds; pub mod guard; pub mod script; pub mod mods; pub mod safe; pub mod after; pub mod sdk; pub mod hd; pub mod nr; pub mod d3d; pub mod regen; pub mod nrd; #[cfg(not(metal))] pub mod fsr; #[cfg(metal)] #[path = "fx.rs"] pub mod fsr; pub mod dlss;
+pub mod clouds; pub mod guard; pub mod race; pub mod survival; pub mod target; pub mod splitui; pub mod script; pub mod mods; pub mod safe; pub mod after; pub mod sdk; pub mod hd; pub mod nr; pub mod d3d; pub mod regen; pub mod nrd; #[cfg(not(metal))] pub mod fsr; #[cfg(metal)] #[path = "fx.rs"] pub mod fsr; pub mod dlss;
 pub mod city; pub mod street; pub mod grass; pub mod gloom; pub mod wipers; pub mod sea; pub mod cull;
 pub mod carmodel;
 pub mod smoke; pub mod effects; pub mod debris; pub mod crash; pub mod rain; pub mod water; pub mod roads; pub mod traffic; pub mod thrill; pub mod trailer; pub mod police; pub mod heat; pub mod copter; pub mod pilot; pub mod people; pub mod moves; pub mod props; pub mod litter; pub mod sound; pub mod wwise; pub mod vorbis;

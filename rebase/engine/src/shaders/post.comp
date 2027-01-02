@@ -23,6 +23,15 @@ vec3 view(vec2 q){
   c=fold(c); vec3 a=fold(see(q-vec2(0.,e.y))), b=fold(see(q-vec2(e.x,0.))), d=fold(see(q+vec2(e.x,0.))), g=fold(see(q+vec2(0.,e.y))), lo=min(min(a,b),min(d,g)), hi=max(max(a,b),max(d,g)), w=max(-min(lo,c)/(4.*hi+1e-4),(1.-max(hi,c))/(4.*lo-4.));
   float k=max(-.1875,min(max(w.r,max(w.g,w.b)),0.))*f.set1.y; return unfold(max((k*(a+b+d+g)+c)/(4.*k+1.),0.));
 }
+// Drops of rain on the lens (Modern): each one is a small lens that shows the street upside down. xy: where to look instead, z: how much of this pixel is a drop, w: its bright edge. They sit for some seconds, the large ones run down. All of it is our own
+float die(vec3 q){ q=fract(q*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec4 drops(vec2 q, float much){
+  vec4 o=vec4(q,0.,0.); vec2 wide=vec2(size.x/size.y,1.);
+  for(int i=0;i<3;i++){ float n=i==0?6.:i==1?13.:26.; vec2 u=q*wide*n; float col=floor(u.x), run=i==0?f.time*(.10+.22*die(vec3(col,3.,7.))):0.; u.y-=run*n*.35; vec2 c=floor(u); float t=f.time/(5.+5.*die(vec3(c,float(i)+1.)))+die(vec3(c,float(i)+5.)), round_=floor(t), age=fract(t); vec3 k=vec3(c+round_*17.,float(i)*9.+2.);
+    if(die(k)>much*(i==0?.10:i==1?.20:.24)) continue; float r=mix(.06,.22,die(k+1.)*die(k+6.))*smoothstep(0.,.03,age)*smoothstep(1.,.75,age); if(r<.02) continue; vec2 at=mix(vec2(.36),vec2(.64),vec2(die(k+2.),die(k+3.))), d=u-c-at; d.y*=d.y<0.?.72:1.; d.x+=r*.18*sin(d.y/r*2.2+die(k+4.)*6.); float l=length(d)/r; if(l>=1.) continue;
+    float in_=smoothstep(1.,.72,l); o=vec4(q-d/n/wide*(1.9+1.1*(1.-l)),in_,pow(l,5.)*in_*max(dot(normalize(d+1e-5),vec2(-.5,-.86)),0.)); }
+  return o;
+}
 // Light of the sun scattered in the lens
 vec3 flare(vec2 q){
   bool clouds=(f.mode&CLOUDS)!=0; vec3 sun=PLAIN?f.air.skySun:SUNDIR; vec4 s=f.vp*vec4(sun,0.); if(s.w<=0.) return vec3(0.); vec2 n=s.xy/s.w; if(any(greaterThan(abs(n),vec2(1.15)))) return vec3(0.); vec2 at=vec2(n.x,-n.y)*.5+.5; float seen=0.; for(int i=0;i<8;i++){ float a=float(i)*.785; seen+=textureLod(TEX(f.depth,POINT),at+vec2(cos(a)*.6,sin(a))*.012,0.).r<=0.?.125:0.; } if(clouds) seen*=veil(f,sun,.02).a;
@@ -68,7 +77,7 @@ void main(){
   else if(WHAT==7) o=cross_(src,uint(k),q)+cross_(film,uint(grain),q)+cross_(glow,full,q);
   else if(f.set3.w>0.) o.rgb=see(q);
   else {
-    vec3 c=view(q); if((f.mode&FRINGE)!=0){ vec2 r=(q-.5)*dot(q-.5,q-.5)*.006; c.r=see(q+r).r; c.b=see(q-r).b; } if((f.mode&FLARE)!=0) c+=flare(q); if(film==3){ vec3 m=modern(c,q,vec2(p),k); imageStore(img2[to],p,vec4(m,over_)); return; } c=min(c,6.); float e=1.7;
+    vec3 c=view(q); if((f.mode&FRINGE)!=0){ vec2 r=(q-.5)*dot(q-.5,q-.5)*.006; c.r=see(q+r).r; c.b=see(q-r).b; } if((f.mode&FLARE)!=0) c+=flare(q); if(film==3&&dir.x>.01){ vec4 w=drops(q,dir.x); if(w.z>0.){ vec2 s=clamp(w.xy,vec2(.002),vec2(.998)); vec3 b=mix(see(s),textureLod(TEX(glow,SMOOTH),s,0.).rgb,.35); b=mix(b,c,.25); c=mix(c,b*(.90+.9*w.w)+.012*w.w,w.z*.8); } } if(film==3){ vec3 m=modern(c,q,vec2(p),k); imageStore(img2[to],p,vec4(m,over_)); return; } c=min(c,6.); float e=1.7;
     if(full!=0){ vec4 g=textureLod(TEX(glow,SMOOTH),q,0.); c+=g.rgb*(PLAIN?g.a:1.)*f.air.bloom; e=f.air.tone.y+(f.air.tone.x-f.air.tone.y)*clamp(1.5-f.air.tone.z/(2.*max(texelFetch(tex2[mean],ivec2(0),0).r,1e-4)),0.,1.); }
     float L=luma(c); c=clamp(c*e*(1.+e*L/(f.air.tone.w*f.air.tone.w))/(1.+e*L),0.,1.);
     if(film==1){

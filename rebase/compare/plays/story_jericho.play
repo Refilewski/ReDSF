@@ -1,0 +1,18 @@
+# Behind Jericho in the second mission, its film skipped: his van draws its light trails, 4 m long and only while it drives; the mission has its own weather and pays no willpower
+size 640x360
+style look=original mood=Challenge_TheDriver hour=night storm=1
+traffic 10
+long 16
+0.2 story 2
+1 key 1C
+1.3 follow 40
+6 want step = 2
+6 want intro = 0
+6 want streaks = 1
+6 want streak > 3
+6 want streak < 4.6
+6 want mood = 1
+6 want hour = 0
+6 want weather = 0
+6 want pays = 0
+15 want streaks = 1

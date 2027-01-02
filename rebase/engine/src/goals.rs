@@ -34,13 +34,15 @@ impl Game {
     /// Once a picture while the city's time runs
     pub fn seek(&mut self, dt: f64) {
         if self.in_event() { self.stunts.paid(); return; }
-        let won = self.stunts.paid(); if won > 0 { self.goals.got.money = self.goals.got.money.saturating_add(won); self.write_goals(); }
+        let won = self.stunts.paid(); if won > 0 && !self.unpaid() { self.goals.got.money = self.goals.got.money.saturating_add(won); self.write_goals(); }
         if self.goals.kept { (self.boost.level, self.boost.fill) = (self.goals.got.bar[0], self.goals.got.bar[1]); } // the upgrades bought; also after a new start of the car, which gives both one level
         // scoresystemwillpower.lua: two seconds after the win, or when its screen goes before that
         if let Some((left, n)) = &mut self.goals.reward { *left -= dt; if *left <= 0. || *left < 1.9 && !self.playing.shows_end() { let n = *n; self.goals.reward = None; self.stunts.tell(dsf::stunts::DARE, n); } }
         if self.goals.reward.is_none() && self.goals.purse.0 != self.goals.got.money { self.goals.purse = (self.goals.got.money, 4.); } self.goals.purse.1 -= dt; if !self.stunts.lines.is_empty() { self.goals.purse.1 = self.goals.purse.1.max(1.); }
         if self.studio.is_some() || self.above.is_some() || self.fly.is_some() { self.goals.last = None; self.goals.at = None; self.goals.service = Default::default(); return; }
         let now = self.car.pos; let from = self.goals.last.filter(|p| len(sub(now, *p)) < 30.).unwrap_or(now); self.goals.last = Some(now);
+        // their signs are hidden in split screen: nothing is picked up unseen
+        if self.local.is_some() { return; }
         let n = self.goals.got.collect(&self.media.tokens, from, now);
         if n > 0 { if let Some(s) = &self.sound { s.ui(PICKED); } self.stunts.tell(dsf::stunts::TOKEN, progress::WORTH * n as u32); let prize = progress::Prize::after(self.goals.got.tokens.len() as u32); if !prize.is_some_and(|p| self.hud.wins(p)) { let g = &self.goals.got; self.toast = (format!("Film token {} of {}    + {}", g.tokens.len(), self.media.tokens.len(), money(progress::WORTH * n as u32)), 4.); } self.write_goals(); }
         if self.goals.got.earn(dt, self.media.offers.len(), self.police.chase) { self.goals.purse.0 = self.goals.got.money; self.write_goals(); } // the rent of the garages comes every 20 s: that is not shown

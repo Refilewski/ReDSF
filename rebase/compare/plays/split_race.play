@@ -1,0 +1,76 @@
+# Pure Race and Sprint Race of split screen: the game's courses, each driver's own next gate, rounds and the end.
+size 320x180
+style look=original
+traffic 36
+people 0
+long 36
+0 split 1
+0 want race.on = 0
+0 race pure 1
+0 want race.on = 1
+0 want race.gates = 20
+0 want race.held = 1
+0 gas 1
+0 p2 1
+1 want speed < 1
+1 want p2.speed < 1
+5 want race.held = 0
+5 want speed > 3
+5 want p2.speed > 3
+5 want p2.distance < 15
+5 gas 0
+5 p2 0
+5.1 gate 2 3
+5.1 want race.passed2 >= 3
+5.1 want race.passed < 2
+5.1 want damage <= 0.74
+5.2 gate 1 20
+5.2 want race.passed = 20
+5.2 want race.over = 1
+5.2 want race.won = 1
+5.2 want race.won2 = 0
+5.3 key 1C
+5.3 want race.held = 1
+5.3 want race.passed = 0
+6 race sprint 3
+6 want race.round = 1
+10 gate 2 40
+10 want race.won2 = 1
+10 want race.over = 0
+16 want race.round = 2
+20 gate 2 40
+20 want race.won2 = 2
+20.1 menu split
+20.1 want row:Leave_the_race = 1
+20.1 choose Leave the race
+20.2 want race.on = 0
+20.2 want split = 1
+# nobody is wrecked in a race, whatever he drives into; the same car outside of it can be wrecked
+21 race pure 2
+25 steer 0.4
+25 speed 90
+25.5 speed 90
+26 speed 90
+26.5 speed 90
+27 speed 90
+27.5 speed 90
+28 speed 90
+28.5 speed 90
+29 want race.held = 0
+29 want damage = 0.74
+29.1 menu split
+29.1 choose Leave the race
+29.5 speed 90
+30 speed 90
+30.5 speed 90
+31 speed 90
+31.5 speed 90
+32 speed 90
+32.5 speed 90
+33 speed 90
+33.5 speed 90
+34 speed 90
+34.5 speed 90
+35 speed 90
+35.5 want race.on = 0
+35.5 want damage > 0.9

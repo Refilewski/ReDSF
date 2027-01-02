@@ -3,14 +3,14 @@
 use dsf::{progress::money, controls::{self, Action, GROUPS}, data, gpu::*, hud::{flat, premultiplied, put, Push}, lang::{self, say}, media::{self, Font, Glyph, Media, MOODS}, scenes::{atlas::Press, title::{Door, Loading, Parts, Title}, Around, Hit, Line, List}, render::{self, Style}, sky, telemetry::{self, Level}, update::{self, Can, Do as Renew, Step}, system, win::{self, key, Desk, Event, Show, Way, Window}}; use crate::{glass::{Glass, Pane}, install::{self, Setup, Spot}, Pads, crew::{self, Part}, icons, logo::Logo, photo, studio::{self, Do}, Game}; use dsf::{cast, film}; use std::{cell::Cell, sync::{Arc, Mutex}};
 
 mod garage; pub use garage::GaragePage; mod dev; pub use dev::{Deed, Dev, RIGHT_ALT}; mod forms; mod duty; pub use duty::{Board, Duty, End as EndCard};
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Page { Garage(GaragePage), Start, /* how to play; the question before a new game, true: New Game+ */ Play, Fresh(bool), Main, Settings, /* what stands in the main menu of the game besides the settings */ Extras, /* the city's pages, for the first page of the game, which has no room for them */ City, Info, PauseMap, Quit, Create, Graphics, More, Resolution, Sizes, World, Cars, Make(usize), Garages, Shop, Mods, Beyond, Places, Dares, View, Controls, Keys, Buttons, Wheel, About, Language, Music, Film, Shot, Reel, New, Cast, Scenes, Photo, Tell, Update, Setup, Logs, /* of the makers' menu: its number in the game's script */ Dev(usize) }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Page { Garage(GaragePage), Start, /* how to play; the question before a new game, true: New Game+ */ Play, Split, /* games on the local network */ Lan, Fresh(bool), Main, Settings, /* what stands in the main menu of the game besides the settings */ Extras, /* the city's pages, for the first page of the game, which has no room for them */ City, Info, PauseMap, Quit, Create, Graphics, More, Resolution, Sizes, World, Cars, Make(usize), Garages, Shop, Mods, Beyond, Places, Dares, View, Controls, Keys, Buttons, Wheel, About, Language, Music, Film, Shot, Reel, New, Cast, Scenes, Photo, Tell, Update, Setup, Logs, /* of the makers' menu: its number in the game's script */ Dev(usize) }
 impl Page {
     /// For --menu and --remote; a number is a make
-    pub fn named(n: &str) -> Option<Page> { Some(match n { "garage" => Page::Garage(GaragePage::Inside), "garage-buy" => Page::Garage(GaragePage::Buy), "garage-makes" => Page::Garage(GaragePage::Makes), "garage-jump" => Page::Garage(GaragePage::Jump), "garage-upgrades" => Page::Garage(GaragePage::Upgrades), "start" => Page::Start, "play" => Page::Play, "new-game" => Page::Fresh(false), "new-game-plus" => Page::Fresh(true), "main" | "fly" => Page::Main, "settings" => Page::Settings, "city" => Page::City, "map" => Page::PauseMap, "extras" => Page::Extras, "info" => Page::Info, "create" => Page::Create, "graphics" => Page::Graphics, "more" => Page::More, "resolution" => Page::Resolution, "sizes" => Page::Sizes, "world" => Page::World, "cars" => Page::Cars, "garages" => Page::Garages, "shop" => Page::Shop, "mods" => Page::Mods, "beyond" => Page::Beyond, "places" => Page::Places, "dares" => Page::Dares, "view" => Page::View, "controls" => Page::Controls, "keys" => Page::Keys, "buttons" => Page::Buttons, "wheel" => Page::Wheel, "about" => Page::About, "logs" => Page::Logs, "music" => Page::Music, "language" => Page::Language, "film" => Page::Film, "shot" => Page::Shot, "reel" => Page::Reel, "new" => Page::New, "cast" => Page::Cast, "scenes" => Page::Scenes, "photo" => Page::Photo, "tell" => Page::Tell, "update" => Page::Update, "setup" => Page::Setup, "dev" => Page::Dev(dev::first()), n if n.starts_with("dev-") => Page::Dev(dev::named(&n[4..])?), n => Page::Make(n.parse().ok()?) }) }
-    fn title(self, g: &Game) -> String { match self { Page::Garage(p) => p.title(), Page::Start | Page::Main => "ReDSF", Page::Play => "Play game", Page::Fresh(false) => "New game", Page::Fresh(true) => "New Game+", Page::Settings => "Settings", Page::Extras => "Extras", Page::City => "Car and city", Page::Info => "Information", Page::PauseMap => "Map", Page::Quit => "Quit to main menu", Page::Logs => "Logs and crashes", Page::Create => "Photo and film", Page::Graphics => "Graphics", Page::More => "Advanced", Page::Resolution => "Resolution and window", Page::Sizes => "Resolution", Page::World if g.studio.is_some() => "Time and weather", Page::World => "Weather and traffic", Page::Cars => "Cars", Page::Make(i) => return makes(g).get(i).map_or(String::new(), |m| m.0.into()), Page::Dev(i) => return dev::title(i, false), Page::Garages => "Garages", Page::Shop => "Cars for sale", Page::Mods => "Mods", Page::Beyond => "Beyond the original", Page::Places => "Places", Page::Dares => "Dares", Page::View => "View and instruments", Page::Controls => "Controls", Page::Keys => "Keys", Page::Buttons => "Buttons of the pad", Page::Wheel => "Steering wheel", Page::About => "About", Page::Music => "Sound and music", Page::Language => "Language of the texts", Page::Film => "Film", Page::Shot => "This shot", Page::Reel => "Format and sound", Page::New => "New film", Page::Cast => "Cars and people", Page::Scenes => "Cutscenes of the game", Page::Photo => "Photo mode", Page::Tell => "Help ReDSF", Page::Update => "New version", Page::Setup => "First settings" }.into() }
+    pub fn named(n: &str) -> Option<Page> { Some(match n { "garage" => Page::Garage(GaragePage::Inside), "garage-buy" => Page::Garage(GaragePage::Buy), "garage-makes" => Page::Garage(GaragePage::Makes), "garage-jump" => Page::Garage(GaragePage::Jump), "garage-upgrades" => Page::Garage(GaragePage::Upgrades), "start" => Page::Start, "play" => Page::Play, "split" => Page::Split, "lan" => Page::Lan, "new-game" => Page::Fresh(false), "new-game-plus" => Page::Fresh(true), "main" | "fly" => Page::Main, "settings" => Page::Settings, "city" => Page::City, "map" => Page::PauseMap, "extras" => Page::Extras, "info" => Page::Info, "create" => Page::Create, "graphics" => Page::Graphics, "more" => Page::More, "resolution" => Page::Resolution, "sizes" => Page::Sizes, "world" => Page::World, "cars" => Page::Cars, "garages" => Page::Garages, "shop" => Page::Shop, "mods" => Page::Mods, "beyond" => Page::Beyond, "places" => Page::Places, "dares" => Page::Dares, "view" => Page::View, "controls" => Page::Controls, "keys" => Page::Keys, "buttons" => Page::Buttons, "wheel" => Page::Wheel, "about" => Page::About, "logs" => Page::Logs, "music" => Page::Music, "language" => Page::Language, "film" => Page::Film, "shot" => Page::Shot, "reel" => Page::Reel, "new" => Page::New, "cast" => Page::Cast, "scenes" => Page::Scenes, "photo" => Page::Photo, "tell" => Page::Tell, "update" => Page::Update, "setup" => Page::Setup, "dev" => Page::Dev(dev::first()), n if n.starts_with("dev-") => Page::Dev(dev::named(&n[4..])?), n => Page::Make(n.parse().ok()?) }) }
+    fn title(self, g: &Game) -> String { match self { Page::Garage(p) => p.title(), Page::Start | Page::Main => "ReDSF", Page::Play => "Play game", Page::Split if g.net.is_some() => "Online free play", Page::Split => "Split screen", Page::Lan => "Local network", Page::Fresh(false) => "New game", Page::Fresh(true) => "New Game+", Page::Settings => "Settings", Page::Extras => "Extras", Page::City => "Car and city", Page::Info => "Information", Page::PauseMap => "Map", Page::Quit => "Quit to main menu", Page::Logs => "Logs and crashes", Page::Create => "Photo and film", Page::Graphics => "Graphics", Page::More => "Advanced", Page::Resolution => "Resolution and window", Page::Sizes => "Resolution", Page::World if g.studio.is_some() => "Time and weather", Page::World => "Weather and traffic", Page::Cars => "Cars", Page::Make(i) => return makes(g).get(i).map_or(String::new(), |m| m.0.into()), Page::Dev(i) => return dev::title(i, false), Page::Garages => "Garages", Page::Shop => "Cars for sale", Page::Mods => "Mods", Page::Beyond => "Beyond the original", Page::Places => "Places", Page::Dares => "Dares", Page::View => "View and instruments", Page::Controls => "Controls", Page::Keys => "Keys", Page::Buttons => "Buttons of the pad", Page::Wheel => "Steering wheel", Page::About => "About", Page::Music => "Sound and music", Page::Language => "Language of the texts", Page::Film => "Film", Page::Shot => "This shot", Page::Reel => "Format and sound", Page::New => "New film", Page::Cast => "Cars and people", Page::Scenes => "Cutscenes of the game", Page::Photo => "Photo mode", Page::Tell => "Help ReDSF", Page::Update => "New version", Page::Setup => "First settings" }.into() }
 }
 /// What a row does. Carried out by Game::act and the main loop
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Act { None, Story, /* the mission, dare or activity that runs, from its start */ Again, /* a new game, true: New Game+ */ Fresh(bool), /* the films and pictures of the menus */ Sharper(bool), /* a key of the game's map */ Chart(Press), Close, Exit, Full, Twin, Vr, Centre, Go(Page), Look(usize), Level(usize), Custom, /* the first settings: what suits the card, and that they are done */ Advised, Settled, Set(Style), Wish(Show), Apply, Reset, Best, Keep, Car(usize), Depot(usize), Offer(usize), StoreBack, Mod(usize), Mods, /* `beyond::ALL` */ Beyond(usize), Paint(i32), Body(i32), Place(usize), /* its number */ Dare(u32), EndDare, Flip, Start, Blink(i8), Record, Folder, Safe, Detail, Logs(dsf::after::Logs), SendLog, LogFolder, Discord, Language(usize), Tell(Level), Renew(Renew), Fly, Shift, Camera, Mph, Gears, Gear(i32), Depth, Force(usize), /* the speed of the mouse, 1-100 % */ Mouse(usize), Teach, Untaught, /* a new key for an action: asked for, pressed, not wanted; all as they came */ Key(Action), Keyed(u16), Unkeyed, Keys, Effects, Map, Bare, /* the menu itself: 0 ReDSF's own, 1 as in the game */ Ui(usize), Loud(usize, usize), Song(usize), Skip(i32), Pause, Mixed, Film(Do), Photo(photo::Do), Dev(Deed) }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Act { None, Pair(bool), /* a race of split screen, and out of it */ Race(dsf::race::Kind), Survival(usize), Target(dsf::target::Mode), EndRace, /* a game on the local network, the one with this number in the list */ Host, Join(u32), Solo, MendBoth, Displays, Story, /* the mission, dare or activity that runs, from its start */ Again, /* a new game, true: New Game+ */ Fresh(bool), /* the films and pictures of the menus */ Sharper(bool), /* a key of the game's map */ Chart(Press), Close, Exit, Full, Twin, Vr, Centre, Go(Page), Look(usize), Level(usize), Custom, /* the first settings: what suits the card, and that they are done */ Advised, Settled, Set(Style), Wish(Show), Apply, Reset, Best, Keep, Car(usize), Depot(usize), Offer(usize), StoreBack, Mod(usize), Mods, /* `beyond::ALL` */ Beyond(usize), Paint(i32), Body(i32), Place(usize), /* its number */ Dare(u32), EndDare, Flip, Start, Blink(i8), Record, Folder, Safe, Detail, Logs(dsf::after::Logs), SendLog, LogFolder, Discord, Language(usize), Tell(Level), Renew(Renew), Fly, Shift, Camera, Mph, Gears, Gear(i32), Depth, Force(usize), /* the speed of the mouse, 1-100 % */ Mouse(usize), Teach, Untaught, /* a new key for an action: asked for, pressed, not wanted; all as they came */ Key(Action), Keyed(u16), Unkeyed, Keys, Effects, Map, Bare, /* the menu itself: 0 ReDSF's own, 1 as in the game */ Ui(usize), Loud(usize, usize), Song(usize), Skip(i32), Pause, Mixed, Film(Do), Photo(photo::Do), Dev(Deed) }
 /// A row with a picture is a tile: the badge of a make, or a car by its number in the list
 #[derive(Clone, Copy)] enum Pic { Badge(Option<Glyph>), Car(usize) }
 /// side: what left and right do; fill: how far a slider is; head: only a title, without words a gap
@@ -155,8 +155,10 @@ impl Menu {
     /// Is this the main menu of the game
     pub fn titled(&self) -> bool { self.open && self.original && self.page == Page::Start && self.title.is_some() }
     /// Does the film of the game's own menu play behind this page? Not where the city shows what is being chosen
-    pub fn filmed(&self) -> bool { self.starting() && matches!(self.page, Page::Start | Page::Play | Page::Fresh(_) | Page::Main | Page::Settings | Page::Extras | Page::Info | Page::Quit | Page::Controls | Page::Keys | Page::Buttons | Page::Wheel | Page::About | Page::Language | Page::Music | Page::Tell | Page::Update | Page::Setup | Page::Logs) }
+    pub fn filmed(&self) -> bool { self.starting() && matches!(self.page, Page::Start | Page::Play | Page::Split | Page::Lan | Page::Fresh(_) | Page::Main | Page::Settings | Page::Extras | Page::Info | Page::Quit | Page::Controls | Page::Keys | Page::Buttons | Page::Wheel | Page::About | Page::Language | Page::Music | Page::Tell | Page::Update | Page::Setup | Page::Logs) }
     /// Is the program still at its first screen: then the camera looks at the city, except while a car is being chosen
+    /// The list of games on the local network is on the screen
+    pub fn seeking(&self) -> bool { self.open && self.page == Page::Lan }
     pub fn starting(&self) -> bool { self.first() && !self.cars() }
     /// The first screen or a page opened from it, also the one with the cars: nobody has driven yet, and the game's song for the menu plays
     pub fn first(&self) -> bool { self.open && (self.page == Page::Start || self.before.first().is_some_and(|b| b.0 == Page::Start)) }
@@ -226,9 +228,9 @@ impl Menu {
     pub fn still_pause(&mut self, money: u32) {
         if self.original_page() { if let Some(p) = &mut self.pause { p.still(self.at, money); } }
     }
-    pub fn show(&mut self, page: Page) { self.classic = false; (self.open, self.page, self.at, self.top) = (true, Page::Main, 0, None); self.before.clear(); if page == Page::Main { self.choose_root(); if self.classic { self.last = (self.page, self.at); } } if matches!(page, Page::Film | Page::Photo) { self.page = page; } else if page != Page::Main { self.go(page, &[]); } }
+    pub fn show(&mut self, page: Page) { self.classic = false; (self.open, self.page, self.at, self.top) = (true, Page::Main, 0, None); self.before.clear(); if page == Page::Main { self.choose_root(); if self.classic { self.last = (self.page, self.at); } } if matches!(page, Page::Film | Page::Photo | Page::Split) { self.page = page; } else if page != Page::Main { self.go(page, &[]); } }
     pub fn go(&mut self, page: Page, rows: &[Row]) {
-        if self.page == Page::Quit && page == Page::Main || matches!(self.page, Page::Fresh(_)) && page == Page::Play { self.back(); return; }
+        if self.page == Page::Quit && page == Page::Main || matches!(self.page, Page::Fresh(_) | Page::Split | Page::Lan) && page == Page::Play { self.back(); return; }
         if (self.page == Page::Quit || self.in_dev()) && page == Page::Start { self.begin(); return; }
         if let (Page::Dev(_), Some(i)) = (page, self.before.iter().position(|b| b.0 == page)) { (self.page, self.at, self.top) = (page, if self.original { 0 } else { self.before[i].1 }, None); self.before.truncate(i); return; } // its entries "Back"
         if page == Page::Quit {
@@ -298,10 +300,58 @@ impl Menu {
         match page {
             Page::Start => { let mut r: Vec<Row> = (0..START).map(|_| gap()).collect(); r.push(row("Play game", "", Act::Go(Page::Play)).tip("Free play, a new game or New Game+")); r.extend(doors(g)); r }
             Page::Play => { let q = &g.goals.got; let (none, plus) = (q.bare(), !q.again(true).bare());
-                vec![row("Free play", &if none { String::new() } else { money(q.money) }, Act::Close).tip("Into the city, with everything you have earned"),
+                let mut rows = vec![row("Free play", &if none { String::new() } else { money(q.money) }, Act::Close).tip("Into the city, with everything you have earned"),
                     row("New game", "", if none { Act::Fresh(false) } else { Act::Go(Page::Fresh(false)) }).tip("Money, garages, cars, upgrades, film tokens and dares begin from nothing"),
                     if plus { row("New Game+", "", Act::Go(Page::Fresh(true))).tip("Tokens and dares to win again; money, garages, cars and upgrades stay") } else { locked("New Game+", "Nothing to take along yet") },
-                    gap(), row(if q.story == 0 { "Begin story" } else if q.story < dsf::missions::campaign::BUILT { "Continue story" } else { "Replay the story" }, "", Act::Story).tip("The first three missions. Enter skips the scene. Esc leaves the mission")] }
+                    gap(), row(if q.story == 0 { "Begin story" } else if q.story < dsf::missions::campaign::BUILT { "Continue story" } else { "Replay the story" }, "", Act::Story).tip("The first three missions. Enter skips the scene. Esc leaves the mission")];
+                if !cfg!(metal) && !g.vr && !system::fingers() && !g.in_mission() {
+                    rows.push(row("Split screen", "Free play", Act::Go(Page::Split))); // last, so that New game stays where it was
+                    rows.push(row("Local network", "Free play", Act::Go(Page::Lan)));
+                }
+                rows
+            }
+            Page::Split if g.net.is_some() => {
+                let mut rows = vec![row("Resume", "", Act::Close), info("Players", &format!("{} / {}", g.together(), dsf::online::PLAYERS))];
+                let races = g.net.as_ref().is_some_and(|s| s.race.is_some());
+                if !races { rows.push(row("Repair the car", "", Act::Flip)); }
+                if !g.guest() {
+                    if races { rows.push(row("End the race", "", Act::EndRace)); }
+                    for k in [dsf::race::Kind::Pure, dsf::race::Kind::Sprint] { rows.push(row(k.title(), if k == dsf::race::Kind::Pure { "One long course" } else { "Five short courses" }, if g.together() > 1 { Act::Race(k) } else { Act::None }).tip("A race needs at least two players")); }
+                }
+                rows.push(row("Disconnect", "", Act::Solo));
+                rows
+            }
+            Page::Lan => {
+                let mut rows = vec![row("Host a game", "", Act::Host).tip("Others in the same network see it in this list. Everybody needs the same version and the same mods"), gap()];
+                let games = g.lan.as_ref().map_or(&[][..], |l| &l.games);
+                if games.is_empty() { rows.push(info("Looking for games", "")); }
+                rows.extend(games.iter().map(|f| row(&f.at.ip().to_string(), &format!("{} / {}", f.players, f.most), if f.players < f.most { Act::Join(f.id) } else { Act::None })));
+                rows.extend([gap(), row("Back", "", Act::Go(Page::Play))]);
+                rows
+            }
+            Page::Split if g.local.is_some() => {
+                let mut rows = vec![row("Resume", "", Act::Close)];
+                if g.contest.is_some() { rows.push(row("Leave the race", "", Act::EndRace)); }
+                else if g.target.is_some() { rows.push(row("Leave the game", "", Act::EndRace)); }
+                else if g.survival.is_some() { rows.push(row("Leave the chase", "", Act::EndRace)); }
+                else { rows.push(row("Repair both cars", "", Act::MendBoth)); }
+                for k in [dsf::race::Kind::Pure, dsf::race::Kind::Sprint] { rows.push(row(k.title(), if k == dsf::race::Kind::Pure { "One long course" } else { "Best of five" }, Act::Race(k))); }
+                for k in 0..dsf::survival::COURSES { rows.push(row(&format!("Survival {}", k + 1), "Flee from the police together", Act::Survival(k))); }
+                rows.push(row("Tag", "Hold the tag as long as you can", Act::Target(dsf::target::Mode::Tag)));
+                rows.push(row("Trail Blazer", "Drive in the light trails", Act::Target(dsf::target::Mode::Trail)));
+                if g.windows() { rows.push(row("Use one display", "", Act::Displays)); }
+                else if g.another_display { rows.push(row("Use two displays", "", Act::Displays)); }
+                rows.push(row("End split screen", "", Act::Solo));
+                rows.push(row("Back to start menu", "", Act::Go(Page::Start)));
+                rows
+            }
+            Page::Split => vec![
+                if g.pad_count >= 1 { row("Keyboard + gamepad", "", Act::Pair(false)) }
+                else { locked("Keyboard + gamepad", "Connect a gamepad") },
+                if g.pad_count >= 2 { row("Two gamepads", "", Act::Pair(true)) }
+                else { locked("Two gamepads", "Connect two gamepads") },
+                gap(), row("Back", "", Act::Go(Page::Play)),
+            ],
             Page::Fresh(plus) => vec![row("Back", "", Act::Go(Page::Play)), row("Begin anew", "", Act::Fresh(plus)).tip(if plus { "Tokens and dares to win again; money, garages, cars and upgrades stay" } else { "Money, garages, cars, upgrades, film tokens and dares begin from nothing" }), gap(), info("The old progress is kept in a file beside it", "")],
             Page::Extras => { let mut r = city(g); r.push(gap()); r.extend(others()); r }
             Page::PauseMap | Page::Quit => vec![],
@@ -652,6 +702,14 @@ impl Menu {
     }
     /// A key or a button on the instruments. at: its middle, its size, how clear, as `Hud::keys` says
     pub fn button(&self, letters: &Font, size: (i32, i32), name: &str, at: [f64; 4]) { self.pen(letters, size).plate(name, at[0], at[1], at[2], at[3] as f32); }
+    /// A sign of a mission with the distance over it: three figures and an M, in the sign's colour (measured on the user's picture
+    /// of the original). page: pixels of a unit of the page at 1280 x 720. icon: the picture and half of its size
+    pub fn afar(&self, letters: &Font, size: (i32, i32), page: f64, (tex, half): (u32, f64), at: [f64; 2], metres: f64, c: [f64; 4]) {
+        let p = self.pen(letters, size); let k = page / p.k; let (c, at, half) = (c.map(|v| v as f32), at.map(|v| v * k), half * k);
+        p.put(tex, [at[0] - half, at[1] - half], [2. * half, 0., 0., 2. * half], [0., 0., 1., 1.], c);
+        let (t, tall) = (format!("{:03}M", metres.round().min(9999.)), 22. * k);
+        p.text(&t, at[0] - p.wide(&t, tall) / 2., at[1] - half - 8. * k, tall, 1e4, c);
+    }
     /// What the player has, in the upper right corner: a short while after it changed, as in the game
     pub fn purse(&self, letters: &Font, size: (i32, i32), n: u32, seen: f64) {
         let p = self.pen(letters, size); let a = seen as f32; let w = size.0 as f64 / p.k; p.band(w, 70., -310., 28., [0., 0., 0., 0.32 * a]); let t = dsf::progress::commas(n); p.text(&t, w - 147. - p.wide(&t, 18.), 93., 18., 1e4, white(0.92 * a));

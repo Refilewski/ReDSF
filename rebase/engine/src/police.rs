@@ -16,10 +16,10 @@ const TOP: f64 = 69.; const CLOSING: f64 = 40.; const PULL: f64 = 16.; const EAS
 /// A police car after the player: our own driving, with the car's own numbers. id: its number in the traffic
 pub struct Cop { pub id: u64, pub car: Vehicle, way: Vec<V3>, plan: f64, stuck: f64, back: f64, /* how often it had to back out since it was last close */ tries: u32, pub over: f64, /* how long it has been further than RADIUS */ far: f64 }
 impl Cop { pub fn new(id: u64, car: Vehicle) -> Cop { Cop { id, car, way: vec![], plan: 0., stuck: 0., back: 0., tries: 0, over: 0., far: 0. } } }
-pub struct Police { pub cops: Vec<Cop>, pub chase: bool, /* what an escape now pays */ pub worth: f64, trail: Vec<V3>, /* seconds: a warning still counts; until a new car comes; nobody near; held; until the next try to ram */ warned: f64, next: f64, clear: f64, held: f64, attack: f64, /* after a chase nobody starts another one at once */ calm: f64, /* since the start of the chase */ time: f64, rnd: Random, /* the car the player left with Shift: its traffic id (0: not known) and place; until it is found, the newest id before it was left */ pub hunted: Option<(u64, V3)>, pub seek: Option<u64>, /* how far from it, and how long outside the circle */ gap: f64, away: f64, /* how it ended, and how long that is still said */ pub told: Option<(News, f64)>, /* they took the player's car: nobody gets back into it with Shift */ pub seized: bool, /* beyond the original (heat.rs): so many cars at once and for as long as the chase lasts, and the sum grows instead of running down; 0: the game's rules */ pub most: usize, /* a helicopter sees him: he does not get away */ pub eye: bool }
+pub struct Police { pub cops: Vec<Cop>, pub chase: bool, /* what an escape now pays */ pub worth: f64, trail: Vec<V3>, /* seconds: a warning still counts; until a new car comes; nobody near; held; until the next try to ram */ warned: f64, next: f64, clear: f64, held: f64, attack: f64, /* after a chase nobody starts another one at once */ calm: f64, /* since the start of the chase */ time: f64, rnd: Random, /* the car the player left with Shift: its traffic id (0: not known) and place; until it is found, the newest id before it was left */ pub hunted: Option<(u64, V3)>, pub seek: Option<u64>, /* how far from it, and how long outside the circle */ gap: f64, away: f64, /* how it ended, and how long that is still said */ pub told: Option<(News, f64)>, /* they took the player's car: nobody gets back into it with Shift */ pub seized: bool, /* beyond the original (heat.rs): so many cars at once and for as long as the chase lasts, and the sum grows instead of running down; 0: the game's rules */ pub most: usize, /* a helicopter sees him: he does not get away */ pub eye: bool, /* Survival of split screen: so many of them ram him at the same time, 0: nobody does (the chase of free driving) */ pub rams: usize }
 impl Default for Police { fn default() -> Police { Police::new() } }
 impl Police {
-    pub fn new() -> Police { Police { cops: vec![], chase: false, worth: 0., trail: vec![], warned: 0., next: 0., clear: 0., held: 0., attack: TRY, calm: 0., time: 0., rnd: Random(0x1F123BB5159A55E5), hunted: None, seek: None, gap: 0., away: 0., told: None, seized: false, most: 0, eye: false } }
+    pub fn new() -> Police { Police { cops: vec![], chase: false, worth: 0., trail: vec![], warned: 0., next: 0., clear: 0., held: 0., attack: TRY, calm: 0., time: 0., rnd: Random(0x1F123BB5159A55E5), hunted: None, seek: None, gap: 0., away: 0., told: None, seized: false, most: 0, eye: false, rams: 0 } }
     /// The player's car and a patrol car met. force: N s; front: with the player's front; faster: was the player the faster one
     pub fn crash(&mut self, force: f64, front: bool, faster: bool) -> Option<News> {
         if self.chase || self.calm > 0. { return None; }
@@ -38,11 +38,13 @@ impl Police {
     /// The player's way, and is the chase over
     pub fn watch(&mut self, me: V3, fast: f64, dt: f64) -> Option<News> {
         self.warned -= dt; self.calm -= dt; if !self.chase { return None; } (self.gap, self.away) = (0., 0.);
-        if self.trail.last().is_some_and(|p| len(sub(*p, me)) > 40.) { self.trail.clear(); } if self.trail.last().is_none_or(|p| len(sub(*p, me)) > APART) { self.trail.push(me); if self.trail.len() > KEPT { self.trail.remove(0); } }
+        self.trace(me);
         self.time += dt; self.next -= dt * self.cars().saturating_sub(self.cops.len()) as f64; /* two missing, twice as fast */ self.attack -= dt; for c in &mut self.cops { c.far = if len(sub(c.car.pos, me)) > RADIUS { c.far + dt } else { 0. }; } if self.attack < -4. { self.attack = TRY; } let near = self.cops.iter().map(|c| len(sub(c.car.pos, me))).fold(f64::MAX, f64::min);
         self.clear = if near > LOST && self.time > LAST && !self.eye { self.clear + dt } else { 0. }; if self.clear == 0. && self.most == 0 { self.worth = (self.worth - dt / PAYS.2).max(PAYS.1); } /* escaping counts only 10 s after the start; it stands still while he gets away */ self.held = if near < HOLD && fast < SLOW { self.held + dt } else { 0. };
         if self.clear > LAST { self.end(); return Some(News::Escaped); } if self.held > CATCH + LAST { self.end(); return Some(News::Caught); } None
     }
+    /// The player's way: those far behind drive along it
+    pub fn trace(&mut self, me: V3) { if self.trail.last().is_some_and(|p| len(sub(*p, me)) > 40.) { self.trail.clear(); } if self.trail.last().is_none_or(|p| len(sub(*p, me)) > APART) { self.trail.push(me); if self.trail.len() > KEPT { self.trail.remove(0); } } }
     /// Cars that are lost: further than RADIUS for 3 s (the game's), or stuck far behind (ours: our driving gets stuck). They leave, and a new one may take their place
     pub fn lost(&self, me: V3) -> Vec<u64> { self.cops.iter().filter(|c| c.far > 3. || len(sub(c.car.pos, me)) > 120. && c.tries > 1).map(|c| c.id).collect() }
     /// 0 to 1: how close the player is to being caught, and to getting away
@@ -77,7 +79,14 @@ impl Police {
         let fast = len([me.vel[0], 0., me.vel[2]]); let ahead = if fast > 3. { norm([me.vel[0], 0., me.vel[2]]) } else { norm([me.z[0], 0., me.z[2]]) }; let left = [ahead[2], 0., -ahead[0]];
         // where it is, seen from the player: metres ahead and to the left
         let (on, off) = (-dot(d, ahead), -dot(d, left)); let side = if off.abs() > 1. { off.signum() } else if c.id % 2 == 0 { 1. } else { -1. };
-        if (far < ROUND || on < 0. && -on < 2. * ROUND && off.abs() < 9. && dot(c.car.z, ahead) > 0.9) && d[1].abs() < 4. {
+        let rams = i < self.rams && far < 90. && d[1].abs() < 4.;
+        if rams {
+            // where he will be when they meet; one that is already in front of him brakes on his line (ramInFrontDistance)
+            let front = on > 5. && dot(c.car.z, ahead) > 0.3;
+            if front { let reach = 6. + v.max(0.) * 0.5; aim = add(me.pos, ahead, on + reach); want = if on < 30. { fast * 0.6 } else { fast * 0.9 }; }
+            else { let meet = (far / len(sub(c.car.vel, me.vel)).max(8.)).min(1.5); aim = add(me.pos, me.vel, meet); want = (fast + 6. + far * 0.4).min(TOP); }
+        }
+        else if (far < ROUND || on < 0. && -on < 2. * ROUND && off.abs() < 9. && dot(c.car.z, ahead) > 0.9) && d[1].abs() < 4. {
             // its place: the first cuts him off, the second goes beside him, the third stays behind. Nobody pushes him along, except for the seconds of an attack, when the second one rams
             let ram = attack && i == 1; let (to, across) = match i % 3 { 0 => (9. + fast * 0.25, 0.), 1 => (1.5, if ram { 0. } else { side * if fast > 4. { 3. } else { 5. } }), _ => (-10. - fast * 0.15, 0.) };
             let gap = to - on; /* past him on the side it is on, never through him */ let past = i % 3 != 2 && !ram && on < 5. && on > -25.; let lane = if past { side * off.abs().clamp(3.2, 6.) } else { across };
@@ -95,7 +104,7 @@ impl Police {
         let q = sub(aim, at); let side = dot(q, c.car.x).atan2(dot(q, c.car.z)); if side.abs() > 0.9 { want = want.min(9.); }
         // what the engine and the brakes alone cannot do: less the faster it goes, only on its wheels and pointing where it wants to go
         if c.car.down >= 3 && side.abs() < 0.5 && v > -1. { let pull = if want > v + 3. && far > 15. { PULL * (1. - v / TOP).max(0.) } else if v > want + 3. { -PULL * 0.6 } else { 0. }; c.car.vel = add(c.car.vel, c.car.z, pull * STEP); }
-        let gas = clamp((want - v) * 0.35, 0., 1.); c.stuck = if v.abs() < 1. && gas > 0.3 && far > 7. { c.stuck + STEP } else { 0. }; if c.stuck > 1.2 { c.stuck = 0.; c.back = 1.3; c.tries += 1; } if far < 40. { c.tries = 0; }
+        let gas = clamp((want - v) * 0.35, 0., 1.); c.stuck = if v.abs() < 1. && gas > 0.3 && (far > 7. || rams) { c.stuck + STEP } else { 0. }; if c.stuck > 1.2 { c.stuck = 0.; c.back = 1.3; c.tries += 1; } if far < 40. { c.tries = 0; }
         Input { gas, brake: clamp((v - want - 1.) * 0.2, 0., 1.), steer: clamp(side * 2.2, -1., 1.), hand: false, boost: far > 60. && side.abs() < 0.1 && want > v + 5., ram: false }
     }
 }

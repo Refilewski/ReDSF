@@ -1,0 +1,16 @@
+# On his roof in a race: back on the wheels by himself, as alone, but facing the next gate
+size 320x180
+style look=original
+traffic 0
+people 0
+long 16
+0 split 1
+0 race pure 1
+5 gate 1 1
+5.5 want race.aside > 20
+6 roll 180
+6.2 want up < -0.5
+14 want up > 0.9
+14 want righting = 0
+14 want race.aside < 3
+14 want race.passed = 1

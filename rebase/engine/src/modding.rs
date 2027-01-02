@@ -5,13 +5,15 @@ pub mod forms; use forms::{Forms, Kind, Line}; use super::*; use dsf::script::{E
 pub struct Note { pub at: [f64; 2], pub size: f64, pub colour: [f32; 4], pub text: String }
 /// What was so in the last step, to see what is new
 #[derive(Default, Clone, Copy)] struct Was { id: u32, wreck: bool, up: bool, chase: bool, tokens: usize, money: u32, air: f64 }
-#[derive(Default)] pub struct Scripts { rooms: Vec<Room>, time: f64, was: Option<Was>, pub news: Vec<Event>, /* what they have changed; None: as the player has it */ pub pace: Option<f64>, pub most: [Option<usize>; 2], style: Vec<(String, String, String)>, input: Vec<(String, f64)>, view: bool, bare: bool, pub notes: BTreeMap<(String, String), Note>, /* panels, buttons and menus */ pub forms: Forms }
+#[derive(Default)] pub struct Scripts { rooms: Vec<Room>, time: f64, was: Option<Was>, pub news: Vec<Event>, /* what they have changed; None: as the player has it */ pub pace: Option<f64>, pub most: [Option<usize>; 2], style: Vec<(String, String, String)>, input: Vec<(String, f64)>, view: bool, bare: bool, pub notes: BTreeMap<(String, String), Note>, /* panels, buttons and menus */ pub forms: Forms, /* pages of the game */ pub pages: dsf::pages::Pages }
 impl Scripts {
     pub fn any(&self) -> bool { !self.rooms.is_empty() }
     /// Something happened. What nobody listens to is not kept
     pub fn tell(&mut self, name: &'static str, with: Vec<(&'static str, Value)>) { if self.any() && self.news.len() < 32 { self.news.push(Event { name, with }); } }
     pub fn dress(&self, s: &mut render::Style) { for (_, k, v) in &self.style { s.read(&format!("{k}={v}")); } }
 }
+/// The folder of the game, looked for once: pages ask for it in every step
+fn here() -> Res<&'static std::path::Path> { static GAME: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new(); if GAME.get().is_none() { let _ = GAME.set(data::need_game()?); } Ok(GAME.get().ok_or("no game")?) }
 fn name_of(key: &str) -> String { dsf::mods::on().iter().find(|m| m.key == key).map_or(key.into(), |m| m.name.clone()) }
 
 impl Game {
@@ -24,11 +26,11 @@ impl Game {
     }
     /// A script made a mistake: it is out for this start, and what it had changed is gone
     fn script_off(&mut self, key: &str, why: &str) {
-        dsf::log::note(&format!("mod {key}: its script is switched off: {why}")); self.toast = (format!("The script of {} is switched off, the log says why", name_of(key)), 6.); let s = &mut self.scripts; s.rooms.retain(|r| r.key != key); s.notes.retain(|k, _| k.0 != key); s.style.retain(|k| k.0 != key); s.input.clear(); s.forms.off(key); self.menu.no_prints(key); (s.pace, s.most) = (None, [None; 2]);
+        dsf::log::note(&format!("mod {key}: its script is switched off: {why}")); self.toast = (format!("The script of {} is switched off, the log says why", name_of(key)), 6.); let s = &mut self.scripts; s.rooms.retain(|r| r.key != key); s.notes.retain(|k, _| k.0 != key); s.style.retain(|k| k.0 != key); s.input.clear(); s.forms.off(key); s.pages.off(key); self.menu.no_prints(key); (s.pace, s.most) = (None, [None; 2]);
         if std::mem::take(&mut s.view) { self.view = None; } if std::mem::take(&mut self.scripts.bare) { self.clean = false; } self.save_look();
     }
     /// For plays (play.rs): the script of a folder, without a mod around it
-    pub fn script_open(&mut self, dir: &std::path::Path) -> Res<()> { let state = Rc::new(self.script_state([0.; 6], 0.)); let mut r = Room::open("play", dir, None).ok_or_else(|| format!("{}: no script", dir.display()))??; r.begin(&state)?; let l = r.orders(); self.scripts.rooms.push(r); for o in l { self.obey("play", o); } Ok(()) }
+    pub fn script_open(&mut self, dir: &std::path::Path) -> Res<()> { self.scripts.pages.at_once = true; let state = Rc::new(self.script_state([0.; 6], 0.)); let mut r = Room::open("play", dir, None).ok_or_else(|| format!("{}: no script", dir.display()))??; r.begin(&state)?; let l = r.orders(); self.scripts.rooms.push(r); for o in l { self.obey("play", o); } Ok(()) }
     /// Panels and menus of scripts have the pointer and some keys. Not while the game itself asks something, and not where scripts stand still
     pub fn forms_take(&self) -> bool { self.scripts.forms.takes() && self.forms_seen() && self.fly.is_none() && !self.previews() && !self.blue_wait() && !self.in_intro() && self.goals.departure.is_none() }
     pub fn forms_seen(&self) -> bool { !self.menu.open && self.photo.is_none() && self.studio.is_none() }
@@ -64,6 +66,7 @@ impl Game {
         let mut rooms = std::mem::take(&mut self.scripts.rooms); let mut off = vec![]; let mut all = vec![];
         rooms.retain_mut(|r| { let done = dsf::pack::guarded("script", || { let own: Vec<Event> = news.iter().chain(pressed.iter().filter(|p| p.0 == r.key).map(|p| &p.1)).cloned().collect(); r.step(&state, &own, dt) }); for t in r.lines() { dsf::log::note(&format!("mod {} says: {t}", r.key)); } match done { Ok(()) => { all.extend(r.orders().into_iter().map(|o| (r.key.clone(), o))); true } Err(e) => { off.push((r.key.clone(), e)); false } } });
         self.scripts.rooms = rooms; for (k, e) in off { self.script_off(&k, &e); } for (k, o) in all { self.obey(&k, o); }
+        if self.scripts.pages.any() { if let Ok(game) = here() { let s = &mut self.scripts; for (k, e) in s.pages.step(game, s.forms.wide, dt) { dsf::log::note(&format!("mod {k}: {e}")); } let p = &s.pages; s.forms.follow(|k, page, object| p.place_of(k, page, object)); } }
         if self.scripts.time % 5. < dt { for r in &mut self.scripts.rooms { r.save(); } }
         // numbers of the handling can tear the physics apart
         if !self.car.pos.iter().chain(&self.car.vel).chain(&self.car.ang).all(|x| x.is_finite() && x.abs() < 1e6) { let l: Vec<String> = self.scripts.rooms.iter().map(|r| r.key.clone()).collect(); for k in l { self.script_off(&k, "the car left the world"); } let (id, body) = (self.id, self.body); if let Err(e) = self.choose(id, body).and_then(|_| self.respawn()) { dsf::log!("{e}"); } }
@@ -91,9 +94,11 @@ impl Game {
             "text.colour" => if let Some(q) = self.scripts.notes.get_mut(&(key.to_string(), o.t(0))) { q.colour = [1, 2, 3, 4].map(|i| n(i).clamp(0., 1.) as f32); }, "text.away" => { self.scripts.notes.remove(&(key.to_string(), o.t(0))); } "message" => self.toast = (o.t(0).chars().take(160).collect(), n(1).clamp(0., 30.)),
             "ui.panel" => self.scripts.forms.piece(key, o.t(0), [n(1), n(2), n(3), n(4)], Kind::Panel)?, "ui.text" => self.scripts.forms.piece(key, o.t(0), [n(1), n(2), 0., 0.], Kind::Text(n(3).clamp(6., 200.), o.t(4).chars().take(200).collect()))?, "ui.bar" => self.scripts.forms.piece(key, o.t(0), [n(1), n(2), n(3), n(4)], Kind::Bar(n(5).clamp(0., 1.)))?, "ui.button" => self.scripts.forms.piece(key, o.t(0), [n(1), n(2), n(3), n(4)], Kind::Button(o.t(5).chars().take(80).collect()))?,
             "ui.picture" => { let dir = dsf::mods::on().iter().find(|m| m.key == key).map(|m| m.dir.clone()).ok_or("pictures need a mod")?; self.menu.print(key, &dir, &o.t(5))?; self.scripts.forms.piece(key, o.t(0), [n(1), n(2), n(3), n(4)], Kind::Picture(o.t(5)))?; }
-            "ui.colour" => self.scripts.forms.colour(key, &o.t(0), [1, 2, 3, 4].map(|i| n(i).clamp(0., 1.) as f32)), "ui.away" => self.scripts.forms.away(key, &o.t(0)), "ui.hold" => self.scripts.forms.hold(key, n(0) > 0.5), "ui.menu" => self.scripts.forms.menu(key, o.t(0), o.t(1).chars().take(80).collect())?, "ui.row" => self.scripts.forms.row(key, &o.t(0), Line { name: o.t(1), words: o.t(2).chars().take(80).collect(), value: o.t(3).chars().take(40).collect() })?,
+            "ui.colour" => { let c = [1, 2, 3, 4].map(|i| n(i).clamp(0., 1.) as f32); self.scripts.forms.colour(key, &o.t(0), c); self.scripts.pages.colour(key, &o.t(0), c); } "ui.away" => { self.scripts.forms.away(key, &o.t(0)); self.scripts.pages.away(key, &o.t(0)); }
+            "ui.area" => self.scripts.forms.piece(key, o.t(0), [n(1), n(2), n(3), n(4)], Kind::Area)?, "ui.touch" => { let (page, object) = (o.t(1), o.t(2)); self.scripts.pages.touch(key, &page, &object)?; let at = self.scripts.pages.place_of(key, &page, &object).unwrap_or_default(); self.scripts.forms.piece(key, o.t(0), at, Kind::Touch(page, object))?; } "ui.hold" => self.scripts.forms.hold(key, n(0) > 0.5), "ui.menu" => self.scripts.forms.menu(key, o.t(0), o.t(1).chars().take(80).collect())?, "ui.row" => self.scripts.forms.row(key, &o.t(0), Line { name: o.t(1), words: o.t(2).chars().take(80).collect(), value: o.t(3).chars().take(40).collect() })?,
             "hud" => { let off = n(0) < 0.5; if off != self.scripts.bare { self.scripts.bare = off; self.clean = off; } } "sound" => if let Some(s) = &self.sound { s.ui(dsf::wwise::hash(&o.t(0))); },
             "music" => if let Some(s) = &self.sound { match o.t(0).as_str() { "next" => s.skip(1), "previous" => s.skip(-1), "pause" => s.pause(), t => return Err(format!("music {t}: next, previous or pause")) } },
+            _ if o.what.starts_with("ui.") => if let Some(r) = self.scripts.pages.carry(here()?, key, &o) { r?; },
             _ => {} // orders for the car while the player is above the city
         } Ok(())
     }

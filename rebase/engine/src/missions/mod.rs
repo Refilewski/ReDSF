@@ -92,6 +92,38 @@ impl Missions {
     pub fn now(&self) -> Option<&Now> { self.now.as_ref() }
     /// The gates of one of the game's routes, to look at and drive through; no mission (markers.lua). In this car. Returns where each stands and its heading. Names: files in RouteData of that package
     pub fn course(&mut self, model: u32, car: &Car, package: &str, name: &str, /* a column of light instead of each gate, as an open race has them */ open: bool) -> Res<Vec<(V3, f64)>> { self.take(model, car)?; let l = self.vm.call("mission_course", &[package.into(), name.into(), (if open { "Hotspot" } else { "Checkpoint Gate" }).into()])?; self.road = Some((None, 0)); l.list().iter().map(|g| <[f64; 4]>::try_from(numbers(g)).map(|g| ([g[0], g[1], g[2]], g[3])).map_err(|_| "a gate that cannot be read".into())).collect() }
+    /// A course of split screen: its gates, the signs at each of them, and where the cars start. names: the file, the route, its start
+    pub fn race_course(&mut self, model: u32, car: &Car, package: &str, [file, name, start]: [&str; 3]) -> Res<(Vec<crate::race::Gate>, Vec<Signs>, (V3, f64))> {
+        self.stop()?;
+        self.take(model, car)?;
+        let of = |v: &Value| <[f64; 4]>::try_from(numbers(v)).map(|g| ([g[0], g[1], g[2]], g[3])).map_err(|_| "a gate that cannot be read".to_string());
+        let list = self.vm.call("mission_course", &[package.into(), name.into(), "Checkpoint Gate".into(), file.into()])?;
+        let done = (|| {
+            let start = of(&self.vm.call("mission_course_start", &[start.into()])?)?;
+            let (mut gates, mut signs) = (vec![], vec![]);
+            for g in list.list() {
+                let (at, heading) = of(g)?;
+                self.signs.clear();
+                let now = self.vm.call("mission_markers", &[])?;
+                self.signs.tell(&now, TICK)?;
+                signs.push(self.signs.taken());
+                let wide = self.vm.call("mission_course_next", &[])?.number().unwrap_or(18.);
+                gates.push(crate::race::Gate { at, heading, wide });
+            }
+            Ok((gates, signs, start))
+        })();
+        self.stop()?;
+        done
+    }
+    /// A route of a file of the package: its places, and the line of the streets it goes over
+    #[allow(clippy::type_complexity)]
+    pub fn course_line(&mut self, roads: &crate::roads::Roads, package: &str, file: &str, name: &str) -> Res<(Vec<(V3, f64)>, Vec<V3>)> {
+        let all = self.vm.call("mission_course_line", &[package.into(), file.into(), name.into()])?;
+        let [places, streets] = all.list() else { return Err("a route that cannot be read".into()) };
+        let places = places.list().iter().map(|v| <[f64; 4]>::try_from(numbers(v)).map(|g| ([g[0], g[1], g[2]], g[3])).map_err(|_| "a place that cannot be read".to_string())).collect::<Res<_>>()?;
+        let names = streets.list().iter().map(|s| { let s = s.list(); Some((s.first()?.text()?.to_string(), s.get(1)?.yes())) }).collect::<Option<Vec<_>>>().ok_or("a street that cannot be read")?;
+        Ok((places, chauffeur::streets(roads, &names).ok_or("a route over a street that is not on the map")?))
+    }
     /// How many gates of the course are behind the car
     pub fn gates(&self) -> Option<usize> { self.road.map(|r| r.1) }
     /// What Stunts credited and which standing props the player actually knocked down.
@@ -134,5 +166,5 @@ impl Missions {
 pub mod trial;
 pub mod activities;
 pub mod campaign;
-mod chauffeur;
+pub mod chauffeur;
 #[cfg(test)] mod tests;

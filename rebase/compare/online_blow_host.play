@@ -1,0 +1,20 @@
+# A blow between two players, driven by online.py --blow: the host stands, the guest drives into him from behind.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 0
+people 0
+police 0
+car 62
+long 12
+2.5 want speed < 1
+2.5 want net.blows = 0
+3.5 tell speed damage net.struck net.blows net.speed
+4.0 tell speed damage net.struck net.blows net.speed
+4.5 tell speed damage net.struck net.blows net.speed
+5.0 tell speed damage net.struck net.blows net.speed
+# equal cars that hardly bounce share the speed: 52 km/h give 26 to each
+5.0 want speed > 15
+5.0 want speed < 36
+5.0 want damage > 0
+5.0 want net.blows > 0

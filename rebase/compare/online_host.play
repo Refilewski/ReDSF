@@ -1,0 +1,16 @@
+# Real-time headless game, driven by online.py.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 36
+people 0
+police 1
+car 62
+long 9
+0 want net.slot = 0
+0 gas 1
+3.7 tell net.players net.speed traffic speed
+3.7 want net.players = 1
+3.7 want net.speed > 2
+3.7 want traffic > 10
+8.8 want net.players = 0

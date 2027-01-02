@@ -1,7 +1,7 @@
 //! The boost and its bar. The numbers are the game's own, from its scripts: nitroAbility, abilityConstants ("single"), scoreSystemAbility and zapSettings.
 //! The game sells two upgrades of the bar with three levels each, for its size and for how fast it fills. The player buys them (`Progress::buy_upgrade`); `Boost::of` gives one level to both, for scripts and pictures.
 //! What the pressure does to the car is in vehicle.rs (0x8BBE30).
-use crate::{math::*, vehicle::Vehicle};
+use crate::{math::*, online::skills::bar, vehicle::Vehicle};
 /// By level: points in a full bar, points used up in a second, how many times faster it fills
 const SIZE: [f64; 4] = [100., 120., 140., 160.]; const USE: [f64; 4] = [60., 38., 32., 28.]; const FILLS: [f64; 4] = [1., 1.2, 1.4, 1.6];
 /// Points needed to start
@@ -11,15 +11,19 @@ const RELEASE: f64 = 0.1;
 /// Points that come back in a second, by how many there are
 fn back(points: f64) -> f64 { if points >= 100. { 11. } else if points >= 15. { 9. } else { 7. } }
 
-pub struct Boost { /* the upgrade of the size */ pub level: usize, /* of the filling */ pub fill: usize, pub points: f64, pub on: bool, held: bool, /* seconds until a requested stop */ release: Option<f64>, /* metres in the air */ hop: f64 }
+/// Over the network the bar has other rules (online/skills.rs); up: seconds in Shift, which takes from the same bar
+#[derive(Clone, Copy, PartialEq, Default, Debug)] pub enum Online { #[default] No, Drives, Up(f64) }
+
+pub struct Boost { pub online: Online, /* seconds since the start, for the rules online */ time: f64, /* the upgrade of the size */ pub level: usize, /* of the filling */ pub fill: usize, pub points: f64, pub on: bool, held: bool, /* seconds until a requested stop */ release: Option<f64>, /* metres in the air */ hop: f64 }
 impl Default for Boost { fn default() -> Boost { Boost::of(0) } }
 impl Boost {
-    pub fn of(level: usize) -> Boost { let level = level.min(3); Boost { level, fill: level, points: SIZE[level], on: false, held: false, release: None, hop: 0. } }
+    pub fn of(level: usize) -> Boost { let level = level.min(3); Boost { online: Online::No, time: 0., level, fill: level, points: SIZE[level], on: false, held: false, release: None, hop: 0. } }
     pub fn full(&self) -> f64 { SIZE[self.level] }
     /// How long a full bar lasts, in seconds
     pub fn lasts(&self) -> f64 { SIZE[self.level] / USE[self.level] }
     /// held: the key; can: nothing is in the way (a wreck, the sea); air: metres covered in this step without touching the road. Every start needs a new press
     pub fn step(&mut self, held: bool, can: bool, ahead: bool, air: Option<f64>, dt: f64) -> bool {
+        if self.online != Online::No { return self.step_online(held, can, ahead, air, dt); }
         self.hop = air.map_or(0., |d| self.hop + d); let new = held && !self.held; self.held = held;
         if self.on && (!can || self.points < 1. || self.hop > 5.) { self.on = false; self.release = None; }
         else if self.on {
@@ -30,6 +34,16 @@ impl Boost {
         } else if new && can && ahead && self.points >= START { self.on = true; }
         self.points = if self.on { (self.points - USE[self.level] * dt).max(0.) } else { (self.points + back(self.points) * FILLS[self.fill] * dt).min(self.full()) }; self.on
     }
+    /// A start takes its points at once, then it lasts up to five seconds; nothing comes back meanwhile, nor in Shift
+    fn step_online(&mut self, held: bool, can: bool, ahead: bool, air: Option<f64>, dt: f64) -> bool {
+        self.hop = air.map_or(0., |d| self.hop + d); let new = held && !self.held; self.held = held; self.release = None;
+        if let Online::Up(t) = &mut self.online { *t += dt; if *t > bar::FREE { self.points = (self.points - bar::drain(self.points) * dt).max(0.); } self.on = false; return false; }
+        if self.on { self.time += dt; if !held || !can || self.points.floor() <= bar::LOW || self.time > bar::LONG || self.hop > 5. { self.on = false; } }
+        else if new && can && ahead && self.points >= bar::START { self.points -= bar::COST; self.time = 0.; self.on = true; }
+        if !self.on { self.points = (self.points + bar::back(self.points) * FILLS[self.fill] * dt).min(self.full()); } self.on
+    }
+    /// What the ram needs, takes at its start, and takes in a second
+    fn ram(&self) -> [f64; 3] { if self.online == Online::No { [PRICE, PRICE, HOLD] } else { [bar::START, bar::COST, 0.] } }
 }
 
 /// The ram: held it charges, let go it throws the car ahead, then the car is braked back to about the way it would have made anyway.
@@ -56,10 +70,10 @@ impl Ram {
     pub fn step(&mut self, held: bool, can: bool, bar: &mut Boost, car: &mut Vehicle, dt: f64) {
         let new = held && !self.held; self.held = held; self.t += dt; let velocity = car.vel; let fast = len(velocity);
         match self.now {
-            Now::Idle => if new && can && bar.points >= PRICE && car.speed() > SLOWEST { bar.points -= PRICE; *self = Ram { now: Now::Charge, held, from: fast.max(10.), ..Ram::default() }; },
+            Now::Idle => if new && can && bar.points >= bar.ram()[0] && car.speed() > SLOWEST { bar.points -= bar.ram()[1]; *self = Ram { now: Now::Charge, held, from: fast.max(10.), ..Ram::default() }; },
             Now::Charge => {
                 if !can || bar.hop > 5. { *self = Ram { held, ..Ram::default() }; return; }
-                self.charge = (self.t / CHARGE).min(1.); bar.points = (bar.points - HOLD * dt).max(0.);
+                self.charge = (self.t / CHARGE).min(1.); bar.points = (bar.points - bar.ram()[2] * dt).max(0.);
                 if self.t <= CHARGE && fast < TOP { car.vel = add(car.vel, car.z, EXTRA * PULL * dt / CHARGE); }
                 if !held || bar.points <= 0. { self.from = fast.max(10.).min(self.from); self.at = car.pos; self.now = Now::Throw; self.t = 0.; car.vel = add(car.vel, car.z, EXTRA * self.charge); }
             }
@@ -140,6 +154,15 @@ fn ram_correction(velocity: V3, top_mph: f64) -> V3 {
         v.vel = [0., 0., 80.]; r = Ram::default();
         r.step(false, true, &mut b, &mut v, STEP);
         assert_eq!(len(v.vel), 80.);
+    }
+    #[test] fn online_other_numbers_count() {
+        let mut b = Boost { online: Online::Drives, ..Boost::of(0) }; let dt = 1. / 120.; let mut t = 0.;
+        while b.step(true, true, true, None, dt) { t += dt; } assert!((t - 5.).abs() < 0.03, "{t}"); assert!((b.points - 75.).abs() < 0.05);
+        b.step(false, true, true, None, dt); b.points = 50.9; assert!(!b.step(true, true, true, None, dt), "started with too little");
+        b.step(false, true, true, None, dt); b.points = 51.; assert!(b.step(true, true, true, None, dt) && b.points < 26.1); assert!(!b.step(false, true, true, None, dt), "let go, it ends");
+        b.points = 60.; b.online = Online::Up(0.); for _ in 0..240 { b.step(true, true, true, None, dt); } assert!((b.points - 58.).abs() < 0.05, "{}", b.points);
+        b.online = Online::Drives; b.points = 0.; t = 0.; while b.points < 25. { b.step(false, true, true, None, dt); t += dt; } assert!((t - 25. / 3.85).abs() < 0.05);
+        assert_eq!((b.ram(), Boost::of(0).ram()), ([51., 25., 0.], [20., 20., 8.]));
     }
     #[test] fn bar() {
         let mut b = Boost::default(); let dt = 1. / 240.; let mut t = 0.; while b.step(true, true, true, None, dt) { t += dt; } assert!((t - 1.65).abs() < 0.03, "{t}");

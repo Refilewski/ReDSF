@@ -557,3 +557,44 @@ fn lose(d: &mut Drive) -> Car { let mut c = Car::of(&d.car, 0., None, None); c.s
     assert!(!d.m.screen); go(&mut d, &mut c); assert!(d.m.screen && d.m.now().is_none()); let t = wait(&mut d, &c, 20., |m| !m.screen); assert!((t - 5.).abs() < 0.1, "{t}");
     d.m.dare(402, 62, &c).unwrap(); go(&mut d, &mut c); wait(&mut d, &c, 2., |_| false); assert!(d.m.screen); d.m.dare(402, 62, &c).unwrap(); assert!(!d.m.screen); wait(&mut d, &c, 6., |_| false); let n = d.m.now().unwrap(); assert!(n.counts && n.text > 0, "the old screen took the panel away: {n:?}");
 }
+
+/// The courses of split screen: every route of both races can be read, with one gate across the road for each checkpoint
+#[test]
+fn the_courses_of_split_screen() {
+    use markers::Kind;
+    let Some(mut d) = begin(402) else { return };
+    d.m.stop().unwrap();
+    let c = Car::of(&d.car, 0., None, None);
+    for kind in [crate::race::Kind::Pure, crate::race::Kind::Sprint] {
+        for n in 1..=kind.most() {
+            let [file, name, start] = kind.names(n);
+            let (gates, signs, (at, _)) = d.m.race_course(62, &c, "scriptssplitscreen", [&file, &name, &start]).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(gates.len() > 3 && gates.len() == signs.len(), "{name}");
+            assert!(len(sub(at, gates[0].at)) < 700., "{name}: the start is far from the first gate");
+            for (i, (g, s)) in gates.iter().zip(&signs).enumerate() {
+                let world: Vec<_> = s.list().filter(|s| s.kind == Kind::World && s.visible).collect();
+                assert!(!world.is_empty() && world.iter().all(|s| len(sub(s.at, g.at)) < 1.), "{name}, gate {i}");
+                let map = s.map();
+                assert!(map.iter().any(|m| [73, 111].contains(&m.0) && len(sub(m.1, g.at)) < 1.), "{name}, gate {i}: not on the map: {map:?}");
+                // the widest, 82 m, is the average width of the road on course 4
+                assert!((6. ..100.).contains(&g.wide), "{name}, gate {i}: {} m wide", g.wide);
+            }
+        }
+    }
+}
+/// Online all 9 and 25 courses are driven, from a package of their own (online/race.rs)
+#[test]
+fn the_courses_of_online() {
+    let Some(mut d) = begin(402) else { return };
+    d.m.stop().unwrap();
+    let c = Car::of(&d.car, 0., None, None);
+    for kind in [crate::race::Kind::Pure, crate::race::Kind::Sprint] {
+        for n in crate::online::race::courses(kind) {
+            let [file, name, start] = kind.names(n);
+            let (gates, signs, (at, _)) = d.m.race_course(62, &c, "scriptscompetitive", [&file, &name, &start]).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!((4..=200).contains(&gates.len()) && gates.len() == signs.len(), "{name}");
+            assert!(len(sub(at, gates[0].at)) < 700., "{name}: the start is far from the first gate");
+            println!("{name}: {} gates", gates.len());
+        }
+    }
+}

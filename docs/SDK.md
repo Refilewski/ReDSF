@@ -5,7 +5,8 @@ Written on 2026-12-29. What a mod is and what each of its files says: `MODS.md`.
 | Command | What it does |
 |---|---|
 | `mod.bat new "My mod"` | a new folder in `mods`, with every file and examples that count once their `#` is gone |
-| `mod.bat new "My mod" lua` | the same with a script to begin with; also `ui` (Lua with a panel and a menu), `rust` and `c` |
+| `mod.bat new "My mod" lua` | the same with a script to begin with; also `ui` (Lua with a panel and a menu), `pages` (looks through the game's own interface), `rust` and `c` |
+| `mod.bat pages [WORD]` | every page of the game's own interface; `mod.bat pages PACKAGE/BLOCK/PAGE`: the objects, scenes and shapes of one |
 | `mod.bat names` | everything a script can read, change and hear of |
 | `mod.bat check` | reads all mods, or the one that is named, and says what is wrong: names and formats of textures, numbers the game does not have, lines that are not understood, broken cars, mistakes in a script, which runs for five steps on made-up values. Exit code 1 when something is |
 | `mod.bat cars` | all cars of the game with their numbers |
@@ -120,6 +121,40 @@ end)
 - Only the script that made a button or a menu hears of it. While the game asks something itself (a lost mission, the question before an activity), in its own menu and in photo mode they get no keys.
 - Limits for each mod: 64 pieces, 16 pictures, 4 open menus, 32 rows in each. An order too many is written into the log and not done. A script that is switched off takes everything of its own along.
 - `mod.bat check` presses every button and every row that the script shows in its first steps, so a mistake in them is found without the game.
+
+### The game's own pages
+
+Written on 2027-01-02 (`pages.rs`, read by `scenes.rs`). A mod can show every page of the original's interface, run its animations and use its objects as buttons: 330 pages with 3666 scenes, from the pause menu, HUD and garage to the lobby of online and the menus of split screen. They come out of the player's own files; nothing of them is in ReDSF or in a mod.
+
+`mod.bat new "Look" pages` writes a mod that goes through all of them with P. Its list `lua/pages.lua` is made from your game: it belongs to the game, do not pass it on.
+
+```lua
+redsf.set("ui.page", "menu", "SplitScreen/SplitscreenMenus/SS_01_main_menu")
+redsf.set("ui.play", "menu", "menu_in", 0)
+redsf.set("ui.say", "menu", "SS_01_main_menu_title", "MY MODE")
+redsf.set("ui.touch", "menu.free", "menu", "SS_01_main_menu_line_3")
+redsf.set("ui.hold", 1)
+redsf.on("ui.button", function(e) if e.name == "menu.free" then redsf.set("ui.away", "menu") redsf.set("ui.hold", 0) end end)
+```
+
+| Order | What it does |
+|---|---|
+| `ui.page` name, PACKAGE/BLOCK/PAGE | shows a page, with its scene `Main`. Many stay empty until the scene that brings them in has run (`menu_in`, `intro`) |
+| `ui.place` name, x, y, size | where it stands; 1 is the game's size. Without it: in the middle |
+| `ui.play` name, scene, 1 or 0 | an animation, again and again or once. At its end it stays |
+| `ui.frame` name, scene, frame | a scene stands at a frame: the game's bars work so |
+| `ui.stop` name, scene | takes the scene away again |
+| `ui.say` name, object, words | `ID:216841` is the game's text with this number, in the player's language |
+| `ui.show` name, object, 1 or 0 | the object and all that hangs on it |
+| `ui.put` name, object, what, number | `x`, `y`, `width`, `height` (of 1280 x 720), `turn`, `wide`, `high`, `red`, `green`, `blue`, `cover`; goes above what the scenes say |
+| `ui.wear` name, object, shape | another shape of the block on it |
+| `ui.touch` name, page, object | the object is a button, wherever it goes; `ui.area` name, x, y, width, height: a place that is one. Needs `ui.hold` 1 |
+
+- The event `ui.over` says which button is chosen: play the page's `select` scene then. `ui.button` comes when it is pressed.
+- `ui.away` and `ui.colour` work on pages too. Pages lie below the other pieces and below the game's instruments; `hud` 0 hides those.
+- At most 8 pages for each mod. They are read beside the game, about 25 ms; orders given meanwhile wait.
+- `mod.bat check` tries the names of pages, scenes and objects on your game.
+- Not in them: what the game's program does with a page (which row leads where), 3D objects, tracks that change a picture or a font.
 
 **The room.** No files, no network, no programs, no clock but the game's, no bytecode. At most 64 MB of memory; 2 s to begin and 0.1 s a step in Lua, a counted number of instructions in WebAssembly; 256 orders a step, 200 lines in the log. A script that breaks a limit or makes a mistake is switched off for this start, its changes to picture, camera and pace are taken back, and the log says why.
 

@@ -96,6 +96,21 @@ mod tests {
         assert!((1. ..5.1).contains(&a) && (b - a - 1.).abs() < 0.02, "{a} {b}");
         assert!(c.y[1] > 0.99 && !r.busy() && r.dark() == 0. && (c.heading() - heading).abs() < 1., "{:?}", c.y);
     }
+    /// While it still rocks on its roof the second does not begin; after 4 s it begins all the same
+    #[test]
+    fn a_car_that_rocks_is_waited_for() {
+        let Some(mut c) = on_its_roof() else { return };
+        for (rocks, begins) in [(2., 3.), (10., 5.)] {
+            let mut r = Righting::default();
+            let first = (0..1200).find(|i| {
+                let t = *i as f64 / 120.;
+                (c.vel, c.ang) = ([0.; 3], [0., 0., if t < rocks { 0.5 } else { 0. }]);
+                r.step(&c, 1. / 120.) == Now::Begins
+            });
+            let t = first.expect("never turned") as f64 / 120.;
+            assert!((t - begins).abs() < 0.05, "rocked for {rocks} s: turned after {t} s");
+        }
+    }
     #[test]
     fn a_car_on_its_wheels_is_left_alone() {
         let Some(mut c) = on_its_roof() else { return };

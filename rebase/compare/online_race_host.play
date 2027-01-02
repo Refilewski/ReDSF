@@ -1,0 +1,21 @@
+# Sprint Race over the network, driven by online.py --race. The host is the faster one.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 12
+people 0
+police 0
+car 62
+long 165
+0 gate 0.5
+0.5 race sprint
+2 want net.race = 1
+2 want net.racers = 2
+2 tell net.round net.phase net.held net.gates net.grid
+60 tell net.round net.phase net.passed net.points net.standing
+160 tell net.ended net.score net.rounds net.race net.drives
+# five rounds, each won by the host
+160 want net.rounds = 5
+160 want net.ended = 12
+160 want net.score = 50
+160 want net.race = 0

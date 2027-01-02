@@ -24,6 +24,8 @@ pub(super) struct Drama {
     border: Border,
     /// his own camera, while the scripts hold it at the driver's eyes
     camera: Option<usize>,
+    /// light trails of the cars he is after, by their number in the scripts
+    beams: Vec<(u32, [dsf::target::Trail; 2], [f64; 4])>,
 }
 
 impl Playing {
@@ -65,7 +67,7 @@ impl Game {
         if !film {
             play.shown()?;
         }
-        let drama = Box::new(Drama { play, elapsed: 0., speaking: false, clean: self.clean, border: Border::default(), camera: None });
+        let drama = Box::new(Drama { play, elapsed: 0., speaking: false, clean: self.clean, border: Border::default(), camera: None, beams: vec![] });
         self.playing.event = Some(Event::Campaign(drama));
         self.story_goes()
     }
@@ -100,6 +102,23 @@ impl Game {
         Ok(())
     }
 
+    /// Good driving earns nothing: in the prologue of the story, and with two players (splitscreenlaunch.lua)
+    pub fn unpaid(&self) -> bool {
+        self.local.is_some() || matches!(&self.playing.event, Some(Event::Campaign(d)) if !d.play.pays)
+    }
+    /// The picture as the mission wants it: its own look, by day and dry, whatever was chosen for free driving. Called once a
+    /// picture. False: the player's own weather
+    pub fn mission_weather(&mut self) -> bool {
+        let mood = match &self.playing.event { Some(Event::Campaign(d)) => d.play.mood, _ => None };
+        let Some(mood) = mood.filter(|_| self.studio.is_none() && self.photo.is_none()) else {
+            if std::mem::take(&mut self.playing.dressed) && self.studio.is_none() { self.screen.look = self.looks.style(); }
+            return false;
+        };
+        self.playing.dressed = true;
+        self.screen.sun = None;
+        self.screen.look = dsf::render::Style { mood, hour: 0, ..self.screen.look.with_weather(0) };
+        true
+    }
     /// The part of the city that is open: only missions of the story close any of it
     /// A mission that shows only the small map
     pub fn bare(&self) -> bool {
@@ -131,6 +150,7 @@ impl Game {
     }
     /// The pause menu, with the rows for what is being played
     pub fn pause(&mut self) {
+        if self.net.is_some() || self.local.is_some() { self.menu.show(Page::Split); return; }
         self.menu.layout = self.pause_layout();
         self.menu.show(Page::Main);
     }
@@ -314,6 +334,8 @@ impl Game {
     }
 
     pub fn event_key(&mut self, key: u16) -> bool {
+        if self.contest_key(key) { return true; }
+        if self.net.is_some() || self.local.is_some() { return false; }
         if !self.in_event() {
             return self.controls.is(Action::Hint, key) && self.focus_blue();
         }
@@ -429,6 +451,13 @@ impl Game {
                 Some(Event::Campaign(d)) => d.play.cast.len() as f64,
                 _ => 0.,
             },
+            "mood" => self.screen.look.mood as f64,
+            "hour" => self.screen.look.hour as f64,
+            "weather" => self.screen.look.sort() as f64,
+            "pays" => yes(!self.unpaid()),
+            // light trails of the cars he is after, and how long the first is
+            "streaks" => match &self.playing.event { Some(Event::Campaign(d)) => d.beams.len() as f64, _ => 0. },
+            "streak" => match &self.playing.event { Some(Event::Campaign(d)) => d.beams.first().map_or(0., |b| b.1[0].line().collect::<Vec<_>>().windows(2).map(|w| len(sub(w[1], w[0]))).sum()), _ => 0. },
             "lost" => yes(self.story_lost()),
             "reason" => match &self.playing.event {
                 Some(Event::Campaign(d)) if d.play.phase == Phase::Lost => d.play.reason as f64,
@@ -465,6 +494,7 @@ impl Game {
         match p.event.take() {
             Some(Event::Campaign(mut d)) => {
                 let over = self.story_moves(&mut d.play, &at, input, met);
+                self.story_beams(&mut d);
                 self.story_edge(&mut d);
                 if d.play.eyes && d.camera.is_none() {
                     d.camera = Some(self.camera);
@@ -483,6 +513,28 @@ impl Game {
                 self.blue_step(&at);
             }
         }
+    }
+    /// Trails behind the lamps of the cars that the scripts gave one
+    fn story_beams(&self, d: &mut Drama) {
+        use dsf::target::{glow, lamps, Long};
+        let play = &d.play;
+        d.beams.retain(|b| play.cast.iter().any(|a| a.uid == b.0) && play.told(b.0).is_some_and(|t| t.beam.is_some()));
+        for a in &play.cast {
+            let Some(t) = play.told(a.uid) else { continue };
+            let Some([r, g, b, clear, long, style]) = t.beam else { continue };
+            let Some(kind) = self.kinds.iter().position(|k| k.0 == t.model) else { continue };
+            let k = d.beams.iter().position(|b| b.0 == a.uid).unwrap_or_else(|| { d.beams.push((a.uid, Default::default(), [0.; 4])); d.beams.len() - 1 });
+            let (long, shine) = if style == 2. { (Long::Seconds(long), 1.) } else { (Long::Metres(long), glow(a.car.speed())) };
+            for (q, lamp) in d.beams[k].1.iter_mut().zip(lamps(&self.makes[kind].0)) { q.step(a.car.world(add(lamp, a.car.com, -1.)), long, STEP); }
+            d.beams[k].2 = [r, g, b, if clear > 0. { shine } else { 0. }];
+        }
+    }
+    pub(super) fn story_trails(&self, eye: V3) -> Vec<(V3, [f64; 4])> {
+        let mut out = vec![];
+        if let Some(Event::Campaign(d)) = &self.playing.event {
+            for (_, two, c) in &d.beams { for q in two { super::target::ribbon(&q.shown(), [c[0], c[1], c[2]], c[3] * super::target::SHINE, eye, &mut out); } }
+        }
+        out
     }
     fn story_moves(&mut self, play: &mut Campaign, at: &At, input: Input, met: Vec<Blow>) -> Res<()> {
         if play.phase != Phase::Drive {

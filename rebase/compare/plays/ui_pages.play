@@ -1,0 +1,30 @@
+# Pages of the game's own interface in a mod (pages.rs): they come and go, one of their objects is a button, and driving goes on
+size 1280x720
+style look=original
+people 0
+traffic 0
+long 12
+0.1 script ../compare/plays/ui_pages
+0.5 want scripts = 1
+0.5 want pages = 0
+1 told Q
+1.5 want pages = 1
+2.5 want pages = 1
+3 told Q
+3.5 want pages = 1
+3.5 want touch = 1
+3.5 want taken = 1
+3.6 gas 1
+4.5 told S
+4.8 want touch = 1
+5 told Q
+5.5 want pages = 1
+5.5 want touch = 0
+# without a button that is seen the keys are the player's again
+5.5 want taken = 0
+7 told Q
+7.5 want pages = 1
+9 told Q
+9.5 want pages = 1
+9.5 want speed > 5
+9.5 want scripts = 1

@@ -95,7 +95,6 @@ Undo | Annuler | Rückgängig | Annulla | Отменить | Deshacer | Cofnij
 Back to the car | Retour à la voiture | Zurück zum Auto | Torna all'auto | Назад в машину | Volver al coche | Powrót do samochodu
 Start again | Recommencer | Neu beginnen | Ricomincia | Начать заново | Empezar de nuevo | Zacznij od nowa
 From the beginning, with a car without dents | Depuis le début, avec une voiture sans bosses | Von Anfang an, mit einem Auto ohne Beulen | Dall'inizio, con un'auto senza ammaccature | С самого начала, на машине без вмятин | Desde el principio, con un coche sin abolladuras | Od początku, autem bez wgnieceń
-Automatic driving | Conduite automatique | Automatische Fahrt | Guida automatica | Автоматическое вождение | Conducción automática | Jazda automatyczna
 Play again | Rejouer | Noch einmal spielen | Gioca ancora | Сыграть ещё раз | Jugar otra vez | Zagraj ponownie
 Won | Gagné | Gewonnen | Vinto | Победа | Ganado | Wygrana
 Lost | Perdu | Verloren | Perso | Поражение | Perdido | Przegrana
@@ -971,3 +970,69 @@ Hidden cars in traffic | Voitures cachées dans le trafic | Versteckte Autos im 
 Fuller streets | Rues plus animées | Belebtere Straßen | Strade più vive | Более живые улицы | Calles más vivas | Pełniejsze ulice
 Benches, plants, bins and cafe tables on the pavements, boats, sea lions and birds on the bay | Bancs, plantes, poubelles et tables de café sur les trottoirs, bateaux, otaries et oiseaux dans la baie | Bänke, Pflanzen, Mülleimer und Cafétische auf den Gehwegen, Boote, Seelöwen und Vögel in der Bucht | Panchine, piante, cestini e tavolini sui marciapiedi, barche, leoni marini e uccelli nella baia | Скамейки, растения, урны и столики кафе на тротуарах, лодки, морские львы и птицы в заливе | Bancos, plantas, papeleras y mesas de café en las aceras, barcos, leones marinos y aves en la bahía | Ławki, rośliny, kosze i stoliki kawiarni na chodnikach, łodzie, lwy morskie i ptaki w zatoce
 The ASYM Desanne, plain and as a taxi. The original shows them only in cutscenes | L'ASYM Desanne, normale et en taxi. L'original ne les montre que dans les cinématiques | Der ASYM Desanne, normal und als Taxi. Das Original zeigt ihn nur in Zwischensequenzen | La ASYM Desanne, normale e taxi. L'originale la mostra solo nei filmati | ASYM Desanne, обычная и такси. В оригинале только в роликах | El ASYM Desanne, normal y taxi. El original solo lo muestra en las escenas | ASYM Desanne, zwykły i taksówka. W oryginale tylko w cutscenkach
+
+# Two drivers in free play
+Split screen | Écran partagé | Geteilter Bildschirm | Schermo condiviso | Разделённый экран | Pantalla dividida | Podzielony ekran
+Keyboard + gamepad | Clavier + manette | Tastatur + Gamepad | Tastiera + controller | Клавиатура + геймпад | Teclado + mando | Klawiatura + pad
+Two gamepads | Deux manettes | Zwei Gamepads | Due controller | Два геймпада | Dos mandos | Dwa pady
+Connect a gamepad | Branchez une manette | Ein Gamepad anschließen | Collega un controller | Подключите геймпад | Conecta un mando | Podłącz pad
+Connect two gamepads | Branchez deux manettes | Zwei Gamepads anschließen | Collega due controller | Подключите два геймпада | Conecta dos mandos | Podłącz dwa pady
+End split screen | Quitter l’écran partagé | Geteilten Bildschirm beenden | Esci dallo schermo condiviso | Выйти из режима разделённого экрана | Salir de la pantalla dividida | Zakończ grę na podzielonym ekranie
+Repair both cars | Réparer les deux voitures | Beide Autos reparieren | Ripara entrambe le auto | Починить обе машины | Reparar ambos coches | Napraw oba samochody
+Back to start menu | Retour au menu principal | Zurück zum Hauptmenü | Torna al menu principale | В главное меню | Volver al menú principal | Wróć do menu głównego
+No room for another car | Pas de place pour une autre voiture | Kein Platz für ein weiteres Auto | Non c’è spazio per un’altra auto | Нет места для второй машины | No hay espacio para otro coche | Brak miejsca dla drugiego auta
+Split screen requires free play | L’écran partagé nécessite le jeu libre | Geteilter Bildschirm nur im freien Spiel | Lo schermo condiviso richiede il gioco libero | Разделённый экран доступен только в свободной игре | La pantalla dividida requiere el juego libre | Podzielony ekran wymaga swobodnej jazdy
+Use one display | Utiliser un écran | Einen Bildschirm verwenden | Usa uno schermo | Использовать один экран | Usar una pantalla | Graj na jednym ekranie
+Use two displays | Utiliser deux écrans | Zwei Bildschirme verwenden | Usa due schermi | Использовать два экрана | Usar dos pantallas | Graj na dwóch ekranach
+Back on one display | Retour sur un seul écran | Wieder auf einem Bildschirm | Di nuovo su uno schermo | Возврат на один экран | De vuelta a una pantalla | Powrót na jeden ekran
+Online free play | Jeu libre en ligne | Freies Spiel online | Gioco libero online | Свободная игра по сети | Juego libre en línea | Swobodna jazda online
+Pure Race | Course pure | Reines Rennen | Gara pura | Чистая гонка | Carrera pura | Czysty wyścig
+Sprint Race | Course de sprint | Sprintrennen | Gara sprint | Спринт | Carrera de velocidad | Sprint
+One long course | Un long parcours | Eine lange Strecke | Un percorso lungo | Одна длинная трасса | Un recorrido largo | Jedna długa trasa
+Best of five | Au meilleur des cinq | Drei von fünf Runden | Al meglio di cinque | До трёх побед | Al mejor de cinco | Do trzech wygranych
+Leave the race | Quitter la course | Rennen verlassen | Lascia la gara | Выйти из гонки | Abandonar la carrera | Opuść wyścig
+Survival {#} | Survie {#} | Überleben {#} | Sopravvivenza {#} | Выживание {#} | Supervivencia {#} | Ucieczka {#}
+Flee from the police together | Fuyez la police à deux | Flieht gemeinsam vor der Polizei | Fuggite insieme dalla polizia | Уходите от полиции вдвоём | Huid juntos de la policía | Uciekajcie razem przed policją
+Leave the chase | Quitter la poursuite | Verfolgung verlassen | Lascia l’inseguimento | Выйти из погони | Abandonar la persecución | Opuść ucieczkę
+Tag | Chat | Fangen | Acchiapparello | Салки | Pillado | Berek
+Hold the tag as long as you can | Gardez la marque le plus longtemps possible | Behalte die Markierung so lange wie möglich | Tieni il segno il più a lungo possibile | Держите метку как можно дольше | Conserva la marca todo lo que puedas | Trzymaj znacznik jak najdłużej
+Trail Blazer | Trail Blazer | Trail Blazer | Trail Blazer | Trail Blazer | Trail Blazer | Trail Blazer
+Drive in the light trails | Roulez dans les traînées de lumière | Fahre in den Lichtspuren | Guida nelle scie di luce | Езжайте по световым следам | Conduce por las estelas de luz | Jedź w smugach światła
+Leave the game | Quitter la partie | Spiel verlassen | Lascia la partita | Выйти из игры | Abandonar la partida | Opuść grę
+Stage | Étape | Etappe | Tappa | Этап | Etapa | Etap
+Gold medal | Médaille d’or | Goldmedaille | Medaglia d’oro | Золотая медаль | Medalla de oro | Złoty medal
+Silver medal | Médaille d’argent | Silbermedaille | Medaglia d’argento | Серебряная медаль | Medalla de plata | Srebrny medal
+Bronze medal | Médaille de bronze | Bronzemedaille | Medaglia di bronzo | Бронзовая медаль | Medalla de bronce | Brązowy medal
+You won | Vous avez gagné | Du hast gewonnen | Hai vinto | Вы победили | Has ganado | Wygrana
+You lost | Vous avez perdu | Du hast verloren | Hai perso | Вы проиграли | Has perdido | Przegrana
+1st place | 1re place | 1. Platz | 1º posto | 1-е место | 1.er puesto | 1. miejsce
+2nd place | 2e place | 2. Platz | 2º posto | 2-е место | 2.º puesto | 2. miejsce
+Local network | Réseau local | Lokales Netzwerk | Rete locale | Локальная сеть | Red local | Sieć lokalna
+Host a game | Héberger une partie | Spiel eröffnen | Ospita una partita | Создать игру | Crear una partida | Załóż grę
+Looking for games | Recherche de parties | Suche nach Spielen | Ricerca di partite | Поиск игр | Buscando partidas | Szukam gier
+Others in the same network see it in this list. Everybody needs the same version and the same mods | Les autres joueurs du même réseau la voient dans cette liste. Tous doivent avoir la même version et les mêmes mods | Andere im selben Netzwerk sehen es in dieser Liste. Alle brauchen dieselbe Version und dieselben Mods | Gli altri nella stessa rete la vedono in questo elenco. Tutti devono avere la stessa versione e le stesse mod | Другие в той же сети увидят её в этом списке. У всех должны быть одинаковые версия и моды | Los demás de la misma red la ven en esta lista. Todos necesitan la misma versión y los mismos mods | Inni w tej samej sieci zobaczą ją na tej liście. Wszyscy muszą mieć tę samą wersję i te same mody
+This game is no longer there | Cette partie n’existe plus | Dieses Spiel gibt es nicht mehr | Questa partita non c’è più | Этой игры больше нет | Esta partida ya no existe | Tej gry już nie ma
+The connection has ended | La connexion est terminée | Die Verbindung wurde beendet | La connessione è terminata | Соединение прервано | La conexión ha terminado | Połączenie zostało przerwane
+Disconnect | Se déconnecter | Verbindung trennen | Disconnetti | Отключиться | Desconectar | Rozłącz
+# Races over the network
+3rd place | 3e place | 3. Platz | 3º posto | 3-е место | 3.er puesto | 3. miejsce
+4th place | 4e place | 4. Platz | 4º posto | 4-е место | 4.º puesto | 4. miejsce
+5th place | 5e place | 5. Platz | 5º posto | 5-е место | 5.º puesto | 5. miejsce
+6th place | 6e place | 6. Platz | 6º posto | 6-е место | 6.º puesto | 6. miejsce
+7th place | 7e place | 7. Platz | 7º posto | 7-е место | 7.º puesto | 7. miejsce
+8th place | 8e place | 8. Platz | 8º posto | 8-е место | 8.º puesto | 8. miejsce
+{#} points | {#} points | {#} Punkte | {#} punti | очки: {#} | {#} puntos | punkty: {#}
+Five short courses | Cinq courts parcours | Fünf kurze Strecken | Cinque percorsi brevi | Пять коротких трасс | Cinco recorridos cortos | Pięć krótkich tras
+End the race | Terminer la course | Rennen beenden | Termina la gara | Завершить гонку | Terminar la carrera | Zakończ wyścig
+Waiting for the other players | En attente des autres joueurs | Warten auf die anderen Spieler | In attesa degli altri giocatori | Ожидание других игроков | Esperando a los demás jugadores | Czekanie na pozostałych graczy
+Only the host can begin a race | Seul l’hôte peut lancer une course | Nur der Gastgeber kann ein Rennen starten | Solo chi ospita può avviare una gara | Начать гонку может только хозяин игры | Solo el anfitrión puede empezar una carrera | Tylko gospodarz może rozpocząć wyścig
+A race needs at least two players | Une course nécessite au moins deux joueurs | Ein Rennen braucht mindestens zwei Spieler | Una gara richiede almeno due giocatori | Для гонки нужны хотя бы два игрока | Una carrera necesita al menos dos jugadores | Wyścig wymaga co najmniej dwóch graczy
+# Abilities over the network
+Abilities | Capacités | Fähigkeiten | Abilità | Способности | Habilidades | Umiejętności
+Charging | Recharge | Lädt auf | In ricarica | Зарядка | Recargando | Ładowanie
+Change the car | Changer de voiture | Auto wechseln | Cambia auto | Сменить машину | Cambiar de coche | Zmień auto
+A new car here | Une nouvelle voiture ici | Ein neues Auto hier | Una nuova auto qui | Новая машина здесь | Un coche nuevo aquí | Nowe auto tutaj
+Push this player | Pousser ce joueur | Diesen Spieler wegstoßen | Spingi questo giocatore | Толкнуть этого игрока | Empujar a este jugador | Odepchnij tego gracza
+Player {#} pushed you | Le joueur {#} vous a poussé | Spieler {#} hat dich weggestoßen | Il giocatore {#} ti ha spinto | Вас толкнул игрок {#} | El jugador {#} te ha empujado | Odepchnął cię gracz {#}
+Not charged yet | Pas encore rechargé | Noch nicht aufgeladen | Non ancora carico | Ещё не заряжено | Aún sin cargar | Jeszcze nienaładowane
+That is not possible now | Impossible pour le moment | Das geht jetzt nicht | Ora non è possibile | Сейчас это невозможно | Ahora no es posible | Teraz nie można tego zrobić

@@ -174,6 +174,8 @@ function D.look()
 	put("car", function() return p.currentVehicle and p.currentVehicle.model_id end)
 	put("level", function() return p.inZap and zapcontroller.getTargetZapLevel(p.localID) end)
 	put("boost", function() return p.abilityPoints end)
+	put("up", function() return p.currentVehicle and p.currentVehicle.gameVehicle.matrix[1].y end)
+	put("righting", function() return p.selfRighting end)
 	put("boosting", function() return AbilityController.isAbilityActive("nitro") end)
 	put("ram", function() return abilities.ram.getState(p.localID) end)
 	put("chase", function() return Getaway.IsAGetawayActive() end)
@@ -211,6 +213,18 @@ function D.shift()
 	if not v then error("no car is meant", 0) end
 	p:ZapIntoVehicle(v, false, false, false)
 	return "into " .. tostring(v.model_id)
+end
+-- Turned about its own length by so many degrees, and a metre higher, as `roll` of play.rs
+function D.roll(x)
+	local c = need()
+	local m, a = c.matrix, math.rad(x)
+	local s, k = math.sin(a), math.cos(a)
+	local r, u, z, p = m[0], m[1], m[2], m[3]
+	local w = c.velocity
+	w = v(w.x, w.y, w.z)
+	c:teleport(matrix(v(r.x * k + u.x * s, r.y * k + u.y * s, r.z * k + u.z * s), v(u.x * k - r.x * s, u.y * k - r.y * s, u.z * k - r.z * s), v(z.x, z.y, z.z), v(p.x, p.y + 1, p.z, 1)))
+	c.velocity = w -- a teleport alone stops it
+	return "ok"
 end
 function D.speed(x)
 	local c = need()

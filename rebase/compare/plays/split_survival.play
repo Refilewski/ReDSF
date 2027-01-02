@@ -1,0 +1,64 @@
+# Survival of split screen: both flee from the police, a gate of one counts for both, other cars in each stage,
+# who is wrecked looks on until the next one, both wrecked is the end.
+size 320x180
+style look=original
+traffic 36
+people 0
+long 75
+0 split 1
+0 want survival.on = 0
+0 survival 1
+0 want survival.on = 1
+0 want survival.gates = 3
+0 want survival.held = 1
+0 want survival.cops = 0
+0 want car = 62
+0 want survival.car2 = 192
+0 gas 1
+0 p2 1
+1 want speed < 1
+1 want p2.speed < 1
+5 want survival.held = 0
+5 want speed > 3
+5 want p2.speed > 3
+5 gate 2 1
+5 want survival.passed = 1
+5.1 wreck 2
+5.2 want survival.out2 = 1
+5.2 want survival.out = 0
+5.3 want survival.eyes < 1
+# a wreck passes no gate
+5.4 gate 2 1
+5.4 want survival.passed = 1
+5.5 gate 1 2
+5.5 want survival.level = 2
+5.5 want survival.passed = 0
+5.5 want survival.out2 = 0
+5.5 want car = 231
+5.5 want survival.car2 = 231
+5.5 want damage < 0.1
+# in the new car at the same speed, not thrown anywhere
+5.5 want speed > 20
+# the police come out of the traffic, never more than the stage has
+25 want survival.cops >= 1
+25 want survival.cops <= 6
+25 want survival.after <= 3
+25 want survival.after2 <= 3
+40 gas 0
+40 p2 0
+# the police ram a car that stands
+60 want survival.cops >= 2
+60 want survival.near < 30
+70 want survival.over = 0
+70 wreck 1
+70.1 want survival.over = 0
+70.1 wreck 2
+70.2 want survival.over = 1
+70.2 want survival.won = 0
+70.3 key 1C
+70.3 want survival.held = 1
+70.3 want survival.level = 1
+70.4 menu split
+70.4 choose Leave the chase
+70.5 want survival.on = 0
+70.5 want split = 1

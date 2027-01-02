@@ -1,5 +1,5 @@
 //! A headset, through OpenXR 1.0 (Khronos): Meta Quest over Link or Steam Link, Index, Pico and so on. The runtime of the headset's maker is asked directly, so there is no loader to carry along.
-//! The structures are written by hand from openxr.h and openxr_platform.h (Apache-2.0 OR MIT), from memory; not compared with them yet, see `layouts`.
+//! The structures are written by hand from openxr.h and openxr_platform.h (Apache-2.0 OR MIT), see tests/xr_layout.rs and `layouts`.
 //! Order of a frame: `wait` (the runtime says when to begin, and where the eyes will be), `take` for each picture, `gpu().end`, `done`.
 use crate::{system::{Library, Reach}, controls::LEVELS, gpu::{gpu, Image}, json::Json, math::*, pad::{self, Edges, Feel, Levels}, vk::*, win::Event};
 use std::{ffi::{c_char, c_void, CStr, CString}, mem::zeroed, path::{Path, PathBuf}, ptr::{null, null_mut}, sync::OnceLock, time::Instant};
@@ -125,6 +125,14 @@ fn touch(sticks: [[f32; 2]; 2], pulls: [f32; 4], buttons: [bool; 7]) -> Levels {
     let i = |x: f32| (x.clamp(-1., 1.) * 32767.) as i16; let [a, b, x, y, menu, left, right] = buttons; let mut bits = 0; for (on, k) in [(a, 0), (b, 1), (x, 2), (y, 3), (menu, 6), (left, 7), (right, 8), (pulls[2] > 0.5, 9), (pulls[3] > 0.5, 10)] { bits |= (on as u32) << k; }
     pad::levels([i(sticks[0][0]), i(-sticks[0][1]), i(sticks[1][0]), i(-sticks[1][1]), i(pulls[0]), i(pulls[1])], bits)
 }
+// Both eyes use one renderer size. Honour the smaller maximum on asymmetric displays.
+fn stereo_size([a, b]: [ConfigurationView; 2]) -> Result<(u32, u32), String> {
+    let w = a.w.max(b.w).min(a.w_most).min(b.w_most);
+    let h = a.h.max(b.h).min(a.h_most).min(b.h_most);
+    if w < 16 || h < 16 { return Err("OpenXR: unusable view size".into()); }
+    Ok((w, h))
+}
+
 pub struct Headset { r: &'static Runtime, session: u64, space: u64, placed: ([f64; 4], V3), centred: bool, state: i32, running: bool, chains: Vec<Chain>, pub size: (u32, u32), time: i64, open: bool, seen: [View; 2], set: u64, actions: Vec<u64>, hands: [u64; 2], edges: Edges, began: Instant, felt: Instant, pub levels: Levels, /* the headset's program asked us to go */ pub over: bool, /* are the controllers in the hands */ pub touch: bool }
 impl Headset {
     /// After the graphics card. sheet: size of the picture for menu and instruments
@@ -133,7 +141,7 @@ impl Headset {
         let g = gpu(); let (instance, phys, family) = g.root(); let b = GraphicsBinding { ty: 1000025000, instance, phys, dev: g.dev, family, ..Default::default() }; let mut session = 0; ok((c.CreateSession)(at, &SessionCreateInfo { ty: 8, next: (&raw const b).cast(), system: sys, ..Default::default() }, &mut session), "opening the headset")?;
         let mut h = Headset { r, session, space: 0, placed: ([0., 0., 0., 1.], [0.; 3]), centred: false, state: 0, running: false, chains: vec![], size: (0, 0), time: 0, open: false, seen: Default::default(), set: 0, actions: vec![], hands: [0; 2], edges: Edges::default(), began: Instant::now(), felt: Instant::now(), levels: [0.; LEVELS], over: false, touch: false }; h.place(Posef { turn: [0., 0., 0., 1.], at: [0.; 3] })?;
         let mut n = 0; ok((c.EnumerateViewConfigurationViews)(at, sys, STEREO, 0, &mut n, null_mut()), "asking for the size of the picture")?; if n != 2 { return Err(format!("the headset wants {n} pictures instead of two")); } let mut v = [ConfigurationView { ty: 41, ..Default::default() }; 2]; ok((c.EnumerateViewConfigurationViews)(at, sys, STEREO, 2, &mut n, v.as_mut_ptr()), "asking for the size of the picture")?;
-        h.size = (v[0].w.min(v[0].w_most), v[0].h.min(v[0].h_most)); let mut n = 0; ok((c.EnumerateSwapchainFormats)(session, 0, &mut n, null_mut()), "asking for the format")?; let mut f = vec![0i64; n as usize]; ok((c.EnumerateSwapchainFormats)(session, n, &mut n, f.as_mut_ptr()), "asking for the format")?;
+        h.size = stereo_size(v)?; let mut n = 0; ok((c.EnumerateSwapchainFormats)(session, 0, &mut n, null_mut()), "asking for the format")?; let mut f = vec![0i64; n as usize]; ok((c.EnumerateSwapchainFormats)(session, n, &mut n, f.as_mut_ptr()), "asking for the format")?;
         if !f.contains(&(VK_FORMAT_R8G8B8A8_SRGB as i64)) { return Err(format!("the headset takes no pictures in R8G8B8A8 sRGB, only {f:?}")); } for (w, t) in [h.size, h.size, sheet] { let k = h.chain(w, t)?; h.chains.push(k); }
         if let Err(e) = h.controllers() { crate::log!("the controllers: {e}"); } crate::log::note(&format!("headset {}: {}x{} for each eye", r.name, h.size.0, h.size.1)); Ok(h)
     } }
@@ -183,10 +191,10 @@ impl Headset {
     /// Copies a finished picture for the headset: 0 and 1 the eyes, 2 the sheet
     pub fn take(&mut self, i: usize, from: &Image) -> Result<(), String> {
         let c = &self.r.c; let k = &mut self.chains[i]; if (from.w, from.h) != (k.w, k.h_) { return Err(format!("a picture of {}x{} for {}x{}", from.w, from.h, k.w, k.h_)); } let mut n = 0;
-        unsafe { ok((c.AcquireSwapchainImage)(k.h, &Bare { ty: 55, next: NONE }, &mut n), "taking a picture")?; k.held = true; ok((c.WaitSwapchainImage)(k.h, &ImageWaitInfo { ty: 56, timeout: FOREVER, ..Default::default() }), "waiting for a picture")?; } gpu().over(from, k.images[n as usize]); Ok(())
+        unsafe { ok((c.AcquireSwapchainImage)(k.h, &Bare { ty: 55, next: NONE }, &mut n), "taking a picture")?; k.held = true; ok((c.WaitSwapchainImage)(k.h, &ImageWaitInfo { ty: 56, timeout: FOREVER, ..Default::default() }), "waiting for a picture")?; } let image = k.images.get(n as usize).ok_or("OpenXR: invalid swapchain index")?; gpu().over(from, *image); Ok(())
     }
     /// The size of the window changed, so does the sheet
-    pub fn sheet(&mut self, w: u32, h: u32) -> Result<(), String> { if (self.chains[2].w, self.chains[2].h_) == (w, h) { return Ok(()); } let g = gpu(); g.flush()?; unsafe { (self.r.c.DestroySwapchain)(self.chains[2].h); } self.chains[2] = self.chain(w, h)?; Ok(()) }
+    pub fn sheet(&mut self, w: u32, h: u32) -> Result<(), String> { if (self.chains[2].w, self.chains[2].h_) == (w, h) { return Ok(()); } let g = gpu(); g.flush()?; let replacement = self.chain(w, h)?; unsafe { (self.r.c.DestroySwapchain)(self.chains[2].h); } self.chains[2] = replacement; Ok(()) }
     /// After the graphics card got its work: shows the pictures
     pub fn done(&mut self, sheet: Option<Sheet>) -> Result<(), String> {
         let c = &self.r.c; for k in self.chains.iter_mut().filter(|k| k.held) { ok(unsafe { (c.ReleaseSwapchainImage)(k.h, &Bare { ty: 57, next: NONE }) }, "giving a picture back")?; k.held = false; } if !self.open { return Ok(()); }
@@ -195,7 +203,7 @@ impl Headset {
     }
     fn show(&mut self, all: &[P]) -> Result<(), String> { self.open = false; ok(unsafe { (self.r.c.EndFrame)(self.session, &FrameEndInfo { ty: 12, time: self.time, blend: 1, n: all.len() as u32, layers: all.as_ptr(), ..Default::default() }) }, "showing the pictures") }
 }
-impl Drop for Headset { fn drop(&mut self) { let (g, c) = (gpu(), &self.r.c); g.idle(); unsafe { if self.open { let _ = self.show(&[]); } if self.running { (c.EndSession)(self.session); } for k in &self.chains { (c.DestroySwapchain)(k.h); } (c.DestroySession)(self.session); (c.DestroyInstance)(self.r.instance); } } }
+impl Drop for Headset { fn drop(&mut self) { let (g, c) = (gpu(), &self.r.c); g.idle(); unsafe { if self.open { let _ = self.show(&[]); } /* EndSession is only legal on STOPPING, handled by step. */ for k in &self.chains { (c.DestroySwapchain)(k.h); } (c.DestroySession)(self.session); (c.DestroyInstance)(self.r.instance); } } }
 
 /// A headset that is not there: the same functions, answered by us. For the tests, and to see the pictures of both eyes without one (`--vr pretend`). It is strict about the order of the calls; every mistake is counted
 pub mod pretend {
@@ -209,7 +217,17 @@ pub mod pretend {
     pub fn report() -> (u64, Vec<i32>, Vec<String>) { with(|s| (s.frames, s.layers.clone(), s.wrong.clone())) }
     pub fn sheet() -> Option<([f32; 3], [f32; 2])> { with(|s| s.sheet.map(|q| (q.pose.at, q.size))) }
     pub const SIZE: (u32, u32) = (2064, 2208); /* a Quest 3, from memory; so are the angles */ const ANGLES: [f32; 4] = [-54., 40., 44., -52.];
-    unsafe extern "system" fn yes() -> i32 { 0 }
+    // Every callback must have the signature the runtime advertised, even
+    // where it has no work to do. Extra arguments are not allowed by Rust.
+    unsafe extern "system" fn close(_: u64) -> i32 { 0 }
+    unsafe extern "system" fn accept<T>(_: u64, _: *const T) -> i32 { 0 }
+    unsafe extern "system" fn requirements(_: u64, _: u64, r: *mut GraphicsRequirements) -> i32 {
+        (*r).least = API;
+        (*r).most = API | 0xffff_ffff_ffff;
+        with(|s| right(s, (*r).ty == 1000025002, "graphics requirements"))
+    }
+    unsafe extern "system" fn inactive<T>(_: u64, _: *const ActionInfo, _: *mut T) -> i32 { 0 }
+    unsafe extern "system" fn vibrate(_: u64, _: *const ActionInfo, _: *const HapticVibration) -> i32 { 0 }
     unsafe extern "system" fn create(i: *const InstanceCreateInfo, o: *mut u64) -> i32 { *o = 1; let i = &*i; with(|s| right(s, i.ty == 3 && i.ext_n == 1 && CStr::from_ptr(*i.ext) == c"XR_KHR_vulkan_enable" && i.app.api >> 48 == 1, "instance")) }
     unsafe extern "system" fn system(_: u64, i: *const SystemGetInfo, o: *mut u64) -> i32 { *o = 2; with(|s| right(s, (*i).form == 1, "system")) }
     unsafe extern "system" fn about(_: u64, _: u64, o: *mut SystemProperties) -> i32 { (*o).name = put("a pretended headset"); 0 }
@@ -237,15 +255,36 @@ pub mod pretend {
     }
     unsafe extern "system" fn end(_: u64, i: *const FrameEndInfo) -> i32 { let i = &*i; with(|s| { let f = s.frame; s.frame = 0; s.frames += 1; right(s, f == 2, "ended a frame that was not begun"); right(s, i.blend == 1, "blend"); s.layers.clear(); s.sheet = None;
         for k in 0..i.n as usize { let l = *i.layers.add(k); let ty = *l.cast::<i32>(); s.layers.push(ty); match ty { 35 => { let p = &*l.cast::<LayerProjection>(); let mut fine = p.n == 2; for e in 0..p.n as usize { let v = &*p.views.add(e); fine &= v.ty == 48 && v.sub.chain == 200 + e as u64 && v.sub.rect[2] == SIZE.0 as i32 && !s.chains[e].2; } right(s, fine, "the pictures of the eyes"); } 36 => { let q = *l.cast::<LayerQuad>(); let held = s.chains[q.sub.chain as usize - 200].2; s.sheet = Some(q); right(s, q.flags == 2 && !held && q.size[0] > 0., "the sheet"); } _ => { right(s, false, "an unknown layer"); } } } 0 }) }
-    unsafe extern "system" fn made(_: u64, _: P, o: *mut u64) -> i32 { *o = 9; 0 }
+    unsafe extern "system" fn made<T>(_: u64, _: *const T, o: *mut u64) -> i32 { *o = 9; 0 }
     pub(super) unsafe extern "system" fn get(_: u64, n: *const c_char, o: *mut P) -> i32 {
         *o = match CStr::from_ptr(n).to_bytes() { b"xrCreateInstance" => create as P, b"xrGetSystem" => system as P, b"xrGetSystemProperties" => about as P, b"xrPollEvent" => poll as P, b"xrGetVulkanInstanceExtensionsKHR" | b"xrGetVulkanDeviceExtensionsKHR" => none as P, b"xrGetVulkanGraphicsDeviceKHR" => card as P, b"xrCreateSession" => session as P, b"xrBeginSession" => start as P, b"xrCreateReferenceSpace" => space as P,
             b"xrEnumerateViewConfigurationViews" => sizes as P, b"xrEnumerateSwapchainFormats" => formats as P, b"xrCreateSwapchain" => chain as P, b"xrDestroySwapchain" => away as P, b"xrEnumerateSwapchainImages" => images as P, b"xrAcquireSwapchainImage" => acquire as P, b"xrWaitSwapchainImage" => ready as P, b"xrReleaseSwapchainImage" => release as P, b"xrWaitFrame" => wait as P, b"xrBeginFrame" => frame as P, b"xrEndFrame" => end as P, b"xrLocateViews" => views as P,
-            b"xrStringToPath" | b"xrCreateActionSet" | b"xrCreateAction" => made as P, _ => yes as P }; 0 // the rest: "done", whatever was asked (on x64 the caller cleans up)
+            b"xrStringToPath" => made::<c_char> as P, b"xrCreateActionSet" => made::<ActionSetCreateInfo> as P,
+            b"xrCreateAction" => made::<ActionCreateInfo> as P,
+            b"xrDestroyInstance" | b"xrDestroySpace" | b"xrDestroySession" | b"xrEndSession" => close as P,
+            b"xrGetVulkanGraphicsRequirementsKHR" => requirements as P,
+            b"xrSuggestInteractionProfileBindings" => accept::<ProfileBindings> as P,
+            b"xrAttachSessionActionSets" => accept::<AttachInfo> as P, b"xrSyncActions" => accept::<SyncInfo> as P,
+            b"xrGetActionStateBoolean" => inactive::<StateBoolean> as P,
+            b"xrGetActionStateFloat" => inactive::<StateFloat> as P,
+            b"xrGetActionStateVector2f" => inactive::<StateVector> as P, b"xrApplyHapticFeedback" => vibrate as P,
+            _ => { *o = null(); return -7; }
+        }; 0
     }
 }
 
 #[cfg(test)] mod tests { use super::*;
+    #[test] fn asymmetric_recommendations() {
+        let a = ConfigurationView { w: 2000, h: 2200, w_most: 2300, h_most: 2400, ..Default::default() };
+        let b = ConfigurationView { w: 2100, h: 1900, w_most: 2200, h_most: 2000, ..Default::default() };
+        assert_eq!(stereo_size([a, b]).unwrap(), (2100, 2000));
+        assert!(stereo_size([a, Default::default()]).is_err());
+    }
+    #[test] fn typed_pretend_functions() {
+        assert!(Calls::load(pretend::get, 1).is_ok());
+        let mut f: P = null();
+        assert!(unsafe { pretend::get(1, c"xrNoSuchFunction".as_ptr(), &mut f) } < 0 && f.is_null());
+    }
     fn near(a: V3, b: V3) { assert!(len(sub(a, b)) < 1e-9, "{a:?} {b:?}"); }
     /// Where a point ends up in the picture
     fn on(c: &Cam, p: V3) -> [f64; 2] { let q = sub(p, c.eye); let m = &c.vp; let r = |i: usize| m[i] * q[0] + m[i + 4] * q[1] + m[i + 8] * q[2] + m[i + 12]; [r(0) / r(3), r(1) / r(3)] }

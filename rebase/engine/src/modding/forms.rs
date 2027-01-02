@@ -26,6 +26,15 @@ pub enum Kind {
     /// a file in the folder `ui` of the mod
     Picture(String),
     Button(String),
+    /// a button that is not seen
+    Area,
+    /// an object of a page of the game is the button: names of the page and the object. Without a size while it is not seen
+    Touch(String, String),
+}
+impl Kind {
+    fn pressed(&self) -> bool {
+        matches!(self, Kind::Button(_) | Kind::Area | Kind::Touch(..))
+    }
 }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Piece {
@@ -163,7 +172,7 @@ impl Forms {
         }
     }
     fn buttons(&self) -> impl Iterator<Item = &Piece> {
-        self.pieces.iter().filter(|p| matches!(p.kind, Kind::Button(_)) && self.holds.contains(&p.key))
+        self.pieces.iter().filter(|p| p.kind.pressed() && (p.at[2] > 0. || matches!(p.kind, Kind::Button(_))) && self.holds.contains(&p.key))
     }
     /// A menu is open, or buttons are to be pressed: pointer and keys belong to them
     pub fn takes(&self) -> bool {
@@ -175,6 +184,27 @@ impl Forms {
     fn tell(&mut self, key: &str, name: &'static str, with: Vec<(&'static str, Value)>) {
         if self.news.len() < 64 {
             self.news.push((key.into(), Event { name, with }));
+        }
+    }
+    /// Another button is chosen. Its script hears of it, and so does the one that had it before
+    fn light(&mut self, to: Option<(String, String)>) {
+        let was = std::mem::replace(&mut self.lit, to.clone());
+        if was == to {
+            return;
+        }
+        if let Some((k, _)) = was.filter(|w| to.as_ref().is_none_or(|t| t.0 != w.0)) {
+            self.tell(&k, "ui.over", vec![("name", "".into())]);
+        }
+        if let Some((k, n)) = to {
+            self.tell(&k, "ui.over", vec![("name", n.into())]);
+        }
+    }
+    /// Buttons that are objects of the game's pages go where those are
+    pub fn follow(&mut self, place: impl Fn(&str, &str, &str) -> Option<[f64; 4]>) {
+        for p in &mut self.pieces {
+            if let Kind::Touch(page, object) = &p.kind {
+                p.at = place(&p.key, page, object).unwrap_or_default();
+            }
         }
     }
     /// by: 0 chosen, -1 and 1 changed
@@ -220,7 +250,7 @@ impl Forms {
                 let all: Vec<_> = self.buttons().map(|p| (p.key.clone(), p.name.clone())).collect();
                 let now = all.iter().position(|b| Some(b) == self.lit.as_ref());
                 let to = now.map_or(if by > 0 { 0 } else { all.len() - 1 }, |i| (i + all.len()).wrapping_add_signed(by as isize) % all.len());
-                self.lit = Some(all[to].clone());
+                self.light(Some(all[to].clone()));
                 self.sound = Some(Sound::Move);
             }
             (key::ENTER, None) => self.pressed(),
@@ -254,7 +284,7 @@ impl Forms {
         if over.is_some() && over != self.lit {
             self.sound = Some(Sound::Move);
         }
-        self.lit = over;
+        self.light(over);
         if click {
             self.pressed();
         }
@@ -303,7 +333,20 @@ mod tests {
         f.point([50., 10.], true);
         f.point([250., 10.], true);
         assert!(f.key(key::DOWN) && f.key(key::ENTER) && f.key(key::ESC) && !f.takes());
-        assert_eq!(told(&mut f), ["b ui.button go", "b ui.button go", "b ui.closed "]);
+        assert_eq!(told(&mut f), ["b ui.over go", "b ui.button go", "b ui.button go", "b ui.closed "]);
+    }
+    #[test]
+    fn an_object_of_a_page_is_a_button_where_it_is_seen() {
+        let mut f = Forms::default();
+        f.piece("a", "t".into(), [0.; 4], Kind::Touch("page".into(), "o".into())).unwrap();
+        f.hold("a", true);
+        assert!(!f.takes(), "nobody knows yet where it is: the keys are the player's");
+        f.follow(|k, p, o| ((k, p, o) == ("a", "page", "o")).then_some([300., 40., 50., 20.]));
+        f.point([310., 50.], true);
+        f.point([0., 50.], true);
+        assert_eq!(told(&mut f), ["a ui.over t", "a ui.button t", "a ui.over "]);
+        f.follow(|_, _, _| None);
+        assert!(!f.takes() && !f.key(key::DOWN));
     }
     #[test]
     fn there_is_an_end_to_everything_and_a_name_takes_its_parts_along() {

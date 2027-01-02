@@ -164,6 +164,12 @@ vec3 shown(Frame f, vec3 r){
 // ao, dir: the baked light of the city under the car already in them. env: what is seen in the reflection
 vec3 carLight(Frame f, CarMaterial m, Skin s, vec3 n, vec3 E, float ao, float dir, vec3 light, vec3 env, vec3 about){
   float ne=clamp(dot(n,E),0.,1.), RL=max(dot(reflect(-E,n),SPECDIR),1e-4);
+  // The driver adapts to a dark cabin. Recover shadow detail only on
+  // the seated player's opaque materials. Keep texture and normal contrast.
+  if(m.inside==3u){
+    light=max(light,vec3(.16+.12*max(n.y,0.)+.09*ne));
+    s.albedo=mix(s.albedo,sqrt(max(s.albedo,vec3(0.))),.65);
+  }
   if(!PLAIN&&m.prog<2){ // the modern look: colour with fine metal in it, under a clear coat that reflects like glass; and glass itself
     float F=.04+.96*pow(1.-ne,5.); vec3 sun=dir*SUN*(90.*F*pow(RL,2600.)+1.2*F*pow(RL,140.));
     if(m.prog==1) return light*s.albedo+(env*min(F*1.35+.03,1.)+sun)*s.back;

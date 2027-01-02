@@ -35,7 +35,9 @@ pub(super) struct Attempt {
 
 impl Game {
     fn blue_city(&self) -> Option<&City> {
-        if self.in_mission()
+        // split screen has no activities, dares and missions
+        if self.local.is_some()
+            || self.in_mission()
             || self.dare_ends()
             || self.previews()
             || self.goals.departure.is_some()

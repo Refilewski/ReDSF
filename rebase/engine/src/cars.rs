@@ -304,6 +304,8 @@ impl Garage {
         let burst = |role: u16| { let want = match role { 8 => 63, 38 => 64, 31 => 65, 54 => 66, 32 => 67, 55 => 68, _ => 0 }; (0..records).map(|i| 0x60 + i * 0x50).find(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == want).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]) }) };
         // the ends of the exhaust: role 77, it blows along the marker's own -z (0x88E310, 0x881DD0); there is room for four
         let pipes: Vec<(V3, V3)> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 77).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 32 <= h.len()).take(4).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); ([f(0), f(1), f(2)], [-2. * (x * z + w * y), -2. * (y * z - w * x), 2. * (x * x + y * y) - 1.]) }).collect();
+        // where a trail of light begins (GameVehicleResource.setTrail): role 85
+        let tails: Vec<V3> = (0..records).map(|i| 0x60 + i * 0x50).filter(|r| u16_(&h, r + 8) == 3 && u16_(&h, r + 0x0A) == 85).map(|r| marks + u16_(&h, r + 0x1A) as usize * 0x20).filter(|o| o + 12 <= h.len()).take(2).map(|o| [0, 4, 8].map(|k| f32_(&h, o + k) as f64)).collect();
         let dials = table(byte(0x2C), 0x30); let gauges: Vec<Gauge> = (0..byte(0x2C)).map(|i| dials + i * 0x30).filter(|o| o + 0x30 <= h.len()).map(|o| { let f = |k: usize| f32_(&h, o + k * 4) as f64; let (x, y, z, w) = (f(4), f(5), f(6), f(7)); Gauge { at: [f(0), f(1), f(2)], axis: norm([2. * (x * z + w * y), 2. * (y * z - w * x), 1. - 2. * (x * x + y * y)]), kind: u32_(&h, o + 32), sweep: u32_(&h, o + 36) as f64 } }).collect();
         for (n, size) in [(byte(0x2D), 0x10), (word(0x26), 0x14)] { table(n, size); }
         // lamps (driversf-forza, research/lights.md): number, colour, kind. The points of a lamp carry its number + 1
@@ -422,7 +424,7 @@ impl Garage {
         }
         let mut sheets = vec![]; for u in used { sheets.push(match textures.remove(&u) { Some(t) => (u, t), None => texture(&self.pack, self.shared[&u])? }); }
         let most = radius.iter().copied().fold(0f32, f32::max); if most <= 0. { return Err("wheels without a shape".into()); } let wide = |v: [f32; 3]| v.map(|x| x as f64);
-        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell, hull, pipes, tow };
+        let drive = Drive { params, wheels: hubs.iter().zip(&radius).map(|(h, &r)| (wide(h.0), if r > 0. { r } else { most } as f64)).collect(), hub_y, min: wide(lo), max: wide(hi), shell, hull, pipes, tails, tow };
         let scratches = match self.shared.get(&SCRATCHES) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let grime = match self.shared.get(&GRIME) { Some(&t) => Some(texture(&self.pack, t)?), None => None };
         let mut shade = vec![]; if let Some((e, s)) = &parts[0] { let m = shape(s, *e)?; for q in m.shade.iter().map(|&i| &m.subs[i]) { // set 8 of the first part, no wheels: of all the shapes in the file only this one gives the game's shadow (measured on car 62, 0.04 % of the points differ)

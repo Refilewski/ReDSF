@@ -3,6 +3,8 @@
 use super::lua::Value;
 use crate::{math::*, pack::Res};
 
+/// The sign of a car on the map
+const ARROW: i32 = 3;
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Kind { Minimap, World, Target, Shift, Checkpoint }
 /// How a sign comes, goes or moves (0x80DDB0). Flash and Pulse are not built: such a sign stands still
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Move { Still, Fade, Scale, Height, Both, Down, Wave }
@@ -40,6 +42,8 @@ impl Signs {
         self.all.retain(|o| o.gone.is_none_or(|g| o.sign.visible && o.sign.moves[1].0 != Move::Still && g < o.sign.moves[1].1)); for s in now { if !self.all.iter().any(|o| o.sign.id == s.id) { self.all.push(One { sign: s, age: 0., gone: None }); } } Ok(())
     }
     pub fn clear(&mut self) { self.all.clear(); }
+    /// Takes all of them away as they stand once they have come
+    pub fn taken(&mut self) -> Signs { let mut all = std::mem::take(&mut self.all); for o in &mut all { o.age += 60.; } Signs { all } }
     pub fn list(&self) -> impl Iterator<Item = &Sign> { self.all.iter().filter(|o| o.gone.is_none()).map(|o| &o.sign) }
     /// Scale and colour of one, moved by its animations
     fn moved(o: &One, mut c: [f64; 4]) -> Option<(V3, [f64; 4])> {
@@ -61,12 +65,44 @@ impl Signs {
             _ => {}
         } } out.sort_by(|a, b| len(sub(b.at, eye)).total_cmp(&len(sub(a.at, eye)))); out
     }
-    /// What the map shows: the picture, where, its radius in metres and its colour
-    pub fn map(&self) -> Vec<(i32, V3, f64, [f64; 4])> { self.all.iter().filter(|o| o.sign.visible && o.sign.kind == Kind::Minimap).filter_map(|o| { let s = &o.sign; let (k, c) = Self::moved(o, s.colour)?; Some((s.gadget, s.at, s.radius * k[0], c)) }).collect() }
+    /// What the map shows: the picture, where, its radius in metres and its colour; a car's arrow (3) also where it points
+    #[allow(clippy::type_complexity)]
+    pub fn map(&self) -> Vec<(i32, V3, f64, [f64; 4], Option<V3>)> {
+        self.seen(Kind::Minimap).map(|(s, k, c)| (s.gadget, s.at, s.radius * k, c, (s.gadget == ARROW).then(|| [s.heading.sin(), 0., s.heading.cos()]))).collect()
+    }
+    /// Signs of one size over everything, with the distance: the picture, the place, its radius on the page and its colour
+    pub fn targets(&self) -> Vec<(i32, V3, f64, [f64; 4])> {
+        self.seen(Kind::Target).map(|(s, k, c)| (s.gadget, add(s.at, s.offset, 1.), s.radius * k, c)).collect()
+    }
+    fn seen(&self, kind: Kind) -> impl Iterator<Item = (&Sign, f64, [f64; 4])> {
+        self.all.iter().filter(move |o| o.sign.visible && o.sign.kind == kind).filter_map(|o| { let (k, c) = Self::moved(o, o.sign.colour)?; Some((&o.sign, k[0], c)) })
+    }
+}
+/// The middle of a sign over this place, on a page `size` wide and high; at its edge when the place lies outside
+pub fn on_screen(cam: &Cam, place: V3, size: [f64; 2], r: f64) -> Option<[f64; 2]> {
+    let v = sub(place, cam.eye);
+    let far = dot(v, cam.rz);
+    let (x, y) = (dot(v, cam.rx) / dot(cam.rx, cam.rx), dot(v, cam.ry) / dot(cam.ry, cam.ry));
+    // behind him: at the side he has to turn to
+    let (x, y) = if far < 0.1 { (if x < 0. { -2. } else { 2. }, 0.) } else { (x / far, y / far) };
+    let hold = |v: f64, k: usize| clamp(v, r, size[k] - r);
+    Some([hold((0.5 + x / 2.) * size[0], 0), hold((0.5 - y / 2.) * size[1] - r, 1)])
 }
 fn digits(n: u32) -> Vec<i32> { n.to_string().bytes().map(|b| DIGITS[(b - b'0') as usize]).collect() }
 
 #[cfg(test)] pub(crate) mod tests { use super::*;
+    #[test] fn a_target_is_seen_and_waits_at_the_edge() {
+        let cam = camera([0., 2., 0.], [0., 2., 10.], 60f64.to_radians(), 16. / 9., 0.1);
+        let at = |p: V3| on_screen(&cam, p, [1280., 720.], 25.).unwrap();
+        let q = at([0., 2., 50.]);
+        assert!((q[0] - 640.).abs() < 1e-6 && (q[1] - 335.).abs() < 1e-6, "{q:?}");
+        // the same side as the camera's own right, and never off the page
+        let side = if cam.right[0] > 0. { 1. } else { -1. };
+        assert!(at([5. * side, 2., 50.])[0] > 640.);
+        assert_eq!(at([500. * side, 2., 50.])[0], 1255.);
+        assert_eq!(at([5. * side, 2., -50.])[0], 1255.);
+        assert_eq!(at([-5. * side, 2., -50.])[0], 25.);
+    }
     /// The gate that targetstyles.lua makes, as markers.lua hands it over
     pub fn gate(id: u32, at: V3, heading: f64) -> Value { let n = |l: &[f64]| Value::List(l.iter().map(|x| (*x).into()).collect()); let t = |l: &[&str]| Value::List(l.iter().map(|x| (*x).into()).collect());
         Value::List(vec![(id as f64).into(), "World".into(), 58f64.into(), n(&at), n(&[0.; 3]), n(&[255.; 4]), n(&[1.; 3]), heading.into(), false.into(), true.into(), n(&[120., 0., 255.]), t(&["Fade", "Fade", ""]), n(&[0.5, 0.5, -1.]), n(&[0., 0., 1., 0.]), 0f64.into()]) }

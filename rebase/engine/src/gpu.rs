@@ -137,7 +137,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     let mut v11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut v12).cast(), shaderDrawParameters: 1, ..Default::default() };
     let f = VkPhysicalDeviceFeatures2 { pNext: (&raw mut v11).cast(), features: VkPhysicalDeviceFeatures { samplerAnisotropy: 1, textureCompressionBC: 1, independentBlend: 1, shaderStorageImageWriteWithoutFormat: 1, shaderStorageImageExtendedFormats: 1, fragmentStoresAndAtomics: 1, multiDrawIndirect: many, drawIndirectFirstInstance: many, ..Default::default() }, ..Default::default() };
     let mut ext = vec![]; if window.is_some() { ext.push(VK_KHR_SWAPCHAIN_EXTENSION_NAME.as_ptr()); } if old { ext.extend(LATER.map(|e| e.as_ptr())); } if have(c"VK_KHR_portability_subset") { ext.push(c"VK_KHR_portability_subset".as_ptr()); } if can { ext.extend(ray.iter().map(|e| e.as_ptr())); } if lag { ext.push(VK_AMD_ANTI_LAG_EXTENSION_NAME.as_ptr()); } if share { ext.extend(other.iter().map(|e| e.as_ptr())); } let whole = more && !safe && have(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME); if whole { ext.push(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME.as_ptr()); }
-    let mut fault = Fault { on: 1, ..Fault::default() }; let tells = have(FAULT) && { let mut q = Fault::default(); let mut a = VkPhysicalDeviceFeatures2 { pNext: (&raw mut q).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(phys, &mut a); q.on == 1 }; if tells { ext.push(FAULT.as_ptr()); fault.next = f.pNext; }
+    let mut fault = Fault { on: 1, ..Fault::default() }; let tells = have(FAULT) && { let mut q = Fault::default(); let mut a = VkPhysicalDeviceFeatures2 { pNext: (&raw mut q).cast(), ..Default::default() }; i.vkGetPhysicalDeviceFeatures2(phys, &mut a); q.on == 1 }; if tells { ext.push(FAULT.as_ptr()); fault.next = f.pNext; } if have(BUDGET) { ext.push(BUDGET.as_ptr()); }
     let f = VkPhysicalDeviceFeatures2 { pNext: if tells { (&raw mut fault).cast() } else { f.pNext }, ..f };
     let for_dlss: Vec<_> = if old { vec![] } else { crate::dlss::wants(vk, phys, p.vendorID).into_iter().filter(|e| have(e)).collect() }; for e in for_card.iter().chain(&for_dlss) { if !ext.iter().any(|x| unsafe { CStr::from_ptr(*x) } == e.as_c_str()) { ext.push(e.as_ptr()); } }
     let q = VkDeviceQueueCreateInfo { queueFamilyIndex: family, queueCount: 1, pQueuePriorities: &1., ..Default::default() };
@@ -169,6 +169,7 @@ pub fn start(window: Option<RawDisplayHandle>) -> Result<(), String> {
     crate::log::note(&format!("the card draws from lists it fills itself: {}, with their length from there too: {}", many > 0, counted > 0));
     let mut free = 0; d.vkCreateFence(dev, &VkFenceCreateInfo::default(), null(), &mut free);
     let g = Gpu { clock, apart: p.limits.bufferImageGranularity > NEAR, press, i, d, vk, phys, dev, queue, family, types, about, vendor: p.vendorID, ray: can, many: many > 0, counted: counted > 0, lag, share, whole, luid, tick: p.limits.timestampPeriod as f64, align: p.limits.minStorageBufferOffsetAlignment.max(256), layout, set, born: ready.1.load(Relaxed), ready, inner: Mutex::default(), lane: Mutex::default(), free, window: Mutex::default(), space: Default::default() };
+    if have(BUDGET) { let p = unsafe { get(vk, c"vkGetPhysicalDeviceMemoryProperties2".as_ptr()) }; if !p.is_null() { let _ = ROOM.set((unsafe { std::mem::transmute::<*const c_void, AskRoom>(p.cast()) }, phys)); } }
     if tells { let p = unsafe { proc(dev, c"vkGetDeviceFaultInfoEXT".as_ptr()) }; if !p.is_null() { let _ = ASK.set(unsafe { std::mem::transmute::<*const c_void, AskFault>(p) }); } }
     let _ = GPU.set(g); let g = gpu();
     for i in 0..FRAMES * 2 {
@@ -193,6 +194,15 @@ fn ready(d: &Device, dev: VkDevice) -> (VkPipelineCache, AtomicUsize) {
     let c = match make(old) { 0 => make(&[]), c => c }; (c, AtomicUsize::new(old.len()))
 }
 
+// ---- how much memory of the card this program may have now. VK_EXT_memory_budget: other programs take their part, and what goes over is moved to the slow memory of the computer, which is seen as jerks
+const BUDGET: &CStr = c"VK_EXT_memory_budget"; type AskRoom = unsafe extern "system" fn(VkPhysicalDevice, *mut Rooms); static ROOM: OnceLock<(AskRoom, VkPhysicalDevice)> = OnceLock::new();
+#[repr(C)] struct Rooms { kind: VkStructureType, next: *mut c_void, heaps: VkPhysicalDeviceMemoryProperties }
+#[repr(C)] struct Budget { kind: VkStructureType, next: *mut c_void, may: [u64; 16], has: [u64; 16] }
+/// Of the card's own largest memory in MB: what this program uses, and what the system lets it have. None: the driver does not tell
+pub fn budget() -> Option<(u64, u64)> {
+    let (ask, card) = ROOM.get()?; let mut b = Budget { kind: 1_000_237_000, next: null_mut(), may: [0; 16], has: [0; 16] }; let mut r = Rooms { kind: 1_000_059_006, next: (&raw mut b).cast(), heaps: Default::default() }; unsafe { ask(*card, &mut r); }
+    let i = (0..r.heaps.memoryHeapCount as usize).filter(|&i| r.heaps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT as u32 != 0).max_by_key(|&i| r.heaps.memoryHeaps[i].size)?; (b.may[i] > 0).then_some((b.has[i] >> 20, b.may[i] >> 20))
+}
 // ---- why the card stopped, for the log. VK_EXT_device_fault: the driver names the address that was read or written wrongly
 const FAULT: &CStr = c"VK_EXT_device_fault"; static ASK: OnceLock<AskFault> = OnceLock::new(); static TOLD: AtomicBool = AtomicBool::new(false);
 type AskFault = unsafe extern "system" fn(VkDevice, *mut FaultCounts, *mut FaultInfo) -> VkResult;
@@ -304,7 +314,7 @@ impl Gpu {
     pub fn flush(&self) -> Result<(), String> {
         self.submit(None, None, true)?;
         { let mut l = self.lock(); let n = l.now(); l.frames[n].marks.clear(); }
-        self.begin() // waits for the fence, which comes after everything sent before it
+        self.begin()?; /* waits for the fence, which comes after everything sent before it */ if LINE.get() == 0 { TURNS.fetch_add(FRAMES as u32, Relaxed); } Ok(())
     }
     /// No shaders were kept from an earlier start: the first ones take seconds
     pub fn cold(&self) -> bool { self.born == 0 }
@@ -341,7 +351,7 @@ impl Gpu {
     pub fn end(&self, show: Option<(&Image, Option<&Image>)>) -> Result<(), String> {
         let main = LINE.get() == 0; if main { if show.is_some() { raise(); } self.second(); if let Some(e) = self.lock().fault.take() { return Err(e); } } let flat = |i: &Image| Flat { image: i.image, w: i.w, h: i.h, tex: i.tex };
         match show { None => self.submit(None, None, true)?, Some((i, None)) => self.show(flat(i), true)?, Some((i, Some(between))) => { self.show(flat(between), true)?; let mut l = self.lock(); l.late = Some(flat(i)); let t = Instant::now(); if let Some(s) = l.shown.replace(t) { let d = (t - s).min(Duration::from_millis(200)); l.every = if l.every.is_zero() { d } else { (l.every * 7 + d) / 8 }; } } }
-        { let mut l = self.lock(); let i = LINE.get(); l.nows[i] = (l.nows[i] + 1) % FRAMES; } self.begin()?; if main { crate::log::alive(); } Ok(())
+        { let mut l = self.lock(); let i = LINE.get(); l.nows[i] = (l.nows[i] + 1) % FRAMES; } self.begin()?; if main { TURNS.fetch_add(1, Relaxed); crate::log::alive(); } Ok(())
     }
     /// Radeon Anti-Lag 2: the driver waits a little before the keys are read, so that they are as fresh as possible. input: just before reading the keys, else just before showing the picture
     pub fn fresh(&self, on: bool, input: bool, frame: u64) {
@@ -475,6 +485,9 @@ impl Drop for Bound { fn drop(&mut self) { let g = gpu(); let (d, v) = (&g.d, g.
 pub struct Buffer { pub buf: VkBuffer, pub at: u64, pub size: u64, place: Place, map: usize }
 /// Which buffers there are and which were just given back, with the place in the source that made them: a wrong address says nothing by itself
 #[derive(Default)] struct Known { live: std::collections::BTreeMap<u64, (u64, &'static std::panic::Location<'static>)>, gone: std::collections::VecDeque<(u64, u64, &'static std::panic::Location<'static>)> }
+/// Pictures this thread of the program has sent, counted after the wait for the one before the last; `flush` waits for all of them. What was written FRAMES turns ago is done. And the turn of the last question of `Accel::measure`, for each of its two lists
+static TURNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); static ASKED: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(0) }; 2];
+fn answered(now: u32, asked: u32) -> bool { now.wrapping_sub(asked) >= FRAMES as u32 }
 static KNOWN: Mutex<Known> = Mutex::new(Known { live: std::collections::BTreeMap::new(), gone: std::collections::VecDeque::new() });
 fn whose(at: u64, exact: u64) -> Vec<String> { let k = KNOWN.lock().unwrap_or_else(|e| e.into_inner()); near(&k, at, exact) }
 fn near(k: &Known, at: u64, exact: u64) -> Vec<String> {
@@ -606,11 +619,11 @@ impl Accel {
     pub const PRESS: usize = 64;
     /// Asks the card how small these could be; they have to be made with quick: false and not pressed yet. who: 0 while driving, 1 while loading, so that the two do not mix
     pub fn measure(all: &[&Accel], who: usize) {
-        let g = gpu(); let pool = g.press[who]; let h: Vec<_> = all.iter().map(|a| a.handle).collect(); if h.is_empty() { return; } assert!(h.len() <= Accel::PRESS); g.wait(); g.d.vkCmdResetQueryPool(g.cmd(), pool, 0, h.len() as u32);
+        let g = gpu(); let pool = g.press[who]; let h: Vec<_> = all.iter().map(|a| a.handle).collect(); if h.is_empty() { return; } assert!(h.len() <= Accel::PRESS); ASKED[who].store(TURNS.load(Relaxed), Relaxed); g.wait(); g.d.vkCmdResetQueryPool(g.cmd(), pool, 0, h.len() as u32);
         g.d.vkCmdWriteAccelerationStructuresPropertiesKHR(g.cmd(), h.len() as u32, h.as_ptr(), VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, pool, 0);
     }
-    /// The answers, when the frame with the question is done; None: not yet
-    pub fn sizes(n: usize, who: usize) -> Option<Vec<u64>> { let g = gpu(); let mut v = vec![0u64; n]; (g.d.vkGetQueryPoolResults(g.dev, g.press[who], 0, n as u32, n * 8, v.as_mut_ptr().cast(), 8, VK_QUERY_RESULT_64_BIT as u32) == 0).then_some(v) }
+    /// The answers, when the frame with the question is done; None: not yet. The card empties the list only when it comes to the question: until then the driver hands out the numbers of the last one, a structure gets too little room and the card stops. So the turns are counted here and not by the caller, who cannot know them: one picture may draw the city twice (split screen, headset) or not at all (menu). Both stopped the card on 2027-01-01
+    pub fn sizes(n: usize, who: usize) -> Option<Vec<u64>> { if !answered(TURNS.load(Relaxed), ASKED[who].load(Relaxed)) { return None; } let g = gpu(); let mut v = vec![0u64; n]; (g.d.vkGetQueryPoolResults(g.dev, g.press[who], 0, n as u32, n * 8, v.as_mut_ptr().cast(), 8, VK_QUERY_RESULT_64_BIT as u32) == 0).then_some(v) }
     /// The same without the room that the build did not need: about half. A barrier has to follow before rays use it
     pub fn pressed(&self, size: u64) -> Result<Accel, String> {
         let g = gpu(); let buf = Buffer::new(size)?; let c = VkAccelerationStructureCreateInfoKHR { buffer: buf.buf, size, type_: VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, ..Default::default() }; let mut h = 0; ok(g.d.vkCreateAccelerationStructureKHR(g.dev, &c, null(), &mut h), "a structure for rays")?;
@@ -681,6 +694,7 @@ const PHONE: bool = cfg!(target_os = "android");
 #[derive(Clone, Copy, PartialEq)] pub enum Sync { Screen, Newest, Now } // wait for the screen, show the newest picture, do not wait
 /// Fullscreen: the driver may give the whole screen to the window, past the one who draws the desktop. Otherwise it may not
 pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); fn alone() -> bool { ALONE.load(Relaxed) }
+#[cfg(windows)] #[path = "present_pair.rs"] mod present_pair;
 pub struct Surface { s: VkSurfaceKHR, chain: VkSwapchainKHR, images: Vec<VkImage>, done: Vec<VkSemaphore>, size: (u32, u32), /* how large the window is, for systems where only the window knows */ room: (u32, u32), sync: (Sync, bool, u32), made: Option<(Sync, bool, bool)>, /* does the picture decide how large the window is */ free: bool, wide: bool, light: Option<(Pipe, Image)> }
 impl Surface {
     /// scale: how many pixels of the screen are one of the desktop, only for a Mac
@@ -728,7 +742,7 @@ impl Surface {
         crate::cull::check_on_card();
         if g.ray { for code in [spv!("bounce.comp"), spv!("light.comp.trace"), spv!("shade.comp")] { g.compute(code, &[0]).unwrap(); } }
         for _ in 0..4 { for m in ["one", "two", "three"] { g.mark(m); g.wait(); } g.end(None).unwrap(); } assert!(g.times().iter().all(|t| (0. ..1e5).contains(&t.1)), "{:?}", g.times()); if g.clock > 0 { assert_eq!(g.times().len(), 2); }
-        two_threads_draw();
+        two_threads_draw(); if g.ray { sizes_come_late(); }
         // the detailed log knows each shader by its name
         let p = g.compute(spv!("calm.comp"), &[0, 0, 0]).unwrap(); crate::safe::DETAIL.store(true, Relaxed); for _ in 0..4 { g.mark("one"); g.bind(&p); g.dispatch(0, 0, 0); g.mark("two"); g.end(None).unwrap(); } crate::safe::DETAIL.store(false, Relaxed); if g.clock > 0 { assert_eq!(g.times().iter().map(|t| t.0).collect::<Vec<_>>(), ["calm.comp", "two"]); }
         // hundreds of small shaders leave room for the names of the parts, and many of the same kind together get one mark
@@ -739,6 +753,12 @@ impl Surface {
         assert_eq!(g.completed(&g.lock(), -1, "wait").unwrap_err(), "Vulkan: wait failed (-1)");
         assert!(!gone()); assert!(g.completed(&g.lock(), LOST, "wait").is_err() && gone()); GONE.store(false, Relaxed); assert!(ok(LOST, "the window").is_err() && gone()); GONE.store(false, Relaxed);
         assert!(TOLD.load(Relaxed)); assert_eq!(mistakes(), 0);
+    }
+    /// How small a structure could be is known two pictures after the question, or after `flush`, and never earlier, also when older answers lie in the list
+    fn sizes_come_late() {
+        let g = gpu(); let corners = Buffer::new(36).unwrap(); g.write(&corners, 0, bytes(&[[0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]])); g.wait(); let one = Accel::shapes(&[Shape { points: corners.at, stride: 12, last: 2, index: 0, count: 3, solid: true }], false).unwrap(); g.wait();
+        for _ in 0..3 { Accel::measure(&[&one], 0); assert!(Accel::sizes(1, 0).is_none()); for _ in 1..FRAMES { g.end(None).unwrap(); assert!(Accel::sizes(1, 0).is_none()); } g.end(None).unwrap(); assert!(Accel::sizes(1, 0).unwrap()[0] > 0); }
+        Accel::measure(&[&one], 1); assert!(Accel::sizes(1, 1).is_none()); g.flush().unwrap(); assert!(Accel::sizes(1, 1).unwrap()[0] > 0); assert!(!answered(0, u32::MAX) && answered(1, u32::MAX)); assert_eq!(mistakes(), 0);
     }
     /// A second thread draws while the first one sends and throws away: neither waits for the other, nothing is mixed up
     fn two_threads_draw() {

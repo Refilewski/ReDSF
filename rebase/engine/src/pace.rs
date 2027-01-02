@@ -2,7 +2,7 @@
 /// The part of what is owed that is paid back with every picture
 const BACK: f64 = 0.02;
 /// Only where the screen waits for its beat ("On" under the page of the screen)
-#[derive(Default)] pub struct Pace { /* measured, but not passed in the game yet */ owed: f64, /* how long a picture takes of late, how many beats that is */ mean: f64, stood: f64, period: f64 }
+#[derive(Default)] pub struct Pace { /* mean of a longer while, see `screen` */ slow: f64, steady: bool, /* measured, but not passed in the game yet */ owed: f64, /* how long a picture takes of late, how many beats that is */ mean: f64, stood: f64, period: f64 }
 impl Pace {
     /// A phone can run between two screen rates for a long time (52 pictures on a 120 Hz screen).
     /// Only lend half a beat. Once there, follow the measured pace instead of paying a whole beat back in one jump.
@@ -14,6 +14,13 @@ impl Pace {
         let all = took + self.owed;
         self.owed = ((all - self.stood * beat) * 0.9).clamp(-beat * 0.5, beat * 0.5).min(all);
         all - self.owed
+    }
+    /// Windows and Linux. A screen that waits for the card (G-Sync, FreeSync) shows a picture as long as it took, one with a fixed beat always for whole beats, while the rounds of the program go 9, 24, 9, 24 ms (the log of a GTX 1660 Ti,
+    /// 2027-01-01: usual 9.3, a twentieth over 32.8, on average exactly 60 a second). Which of the two it is, the mean of half a second tells: only when it is a whole number of beats is the time made even
+    pub fn screen(&mut self, took: f64, beat: f64) -> f64 {
+        if beat <= 0. || took > 0.1 { *self = Pace::default(); return took; }
+        self.slow = if self.slow == 0. { took } else { self.slow + (took - self.slow) * 0.03 }; let k = self.slow / beat; let off = (k - k.round().max(1.)).abs(); self.steady = off < if self.steady { 0.12 } else { 0.05 };
+        if self.steady { self.even(took, beat) } else { let all = took + self.owed; self.owed = 0.; all.max(0.) }
     }
     /// took: seconds since the last picture began; beat: how long the screen shows one, 0: not known. A picture so late that it stays longer on the screen also moves further
     pub fn even(&mut self, took: f64, beat: f64) -> f64 {
@@ -82,6 +89,12 @@ impl Tally {
         assert_eq!(p.phone(0.35, beat), 0.35); assert_eq!(p.phone(0.018, 0.), 0.018);
     }
     #[test] fn a_late_picture_is_counted() { let mut t = Tally::default(); for i in 0..100 { t.add(if i % 25 == 7 { 0.05 } else { 0.0167 }); } assert_eq!(t.text(), "100 pictures, ms: usual 16.7, 95 % under 16.7, longest 50.0, late 4"); assert_eq!(t.text(), "no pictures"); }
+    #[test] fn short_and_long_rounds_move_evenly_on_a_fixed_screen() {
+        let run = |beat: f64, all: &dyn Fn(usize) -> f64| { let mut p = Pace::default(); let (mut real, mut game, mut worst) = (0., 0., 0f64); for i in 0..3000 { let t = all(i); real += t; let d = p.screen(t, beat); game += d; assert!((real - game).abs() < 0.04, "{i}: {} s behind", real - game); if i > 300 { worst = worst.max((d - beat).abs() / beat); } } worst };
+        assert!(run(1. / 60., &|i| if i % 2 == 0 { 0.0093 } else { 0.02403 }) < 0.06); // without it: 44 %
+        let mut p = Pace::default(); for i in 0..600 { let t = 0.0125 + 0.0008 * (i as f64 * 0.37).sin(); let d = p.screen(t, 1. / 144.); if i > 100 { assert!((d - t).abs() < 1e-9); } } // G-Sync at 80 pictures on a screen of 144: as it took
+        assert_eq!(Pace::default().screen(0.021, 0.), 0.021);
+    }
     #[test] fn pictures_move_evenly() {
         let run = |beat: f64, all: &mut dyn FnMut(usize) -> f64, n: usize| { let mut p = Pace::default(); let (mut real, mut game) = (0., 0.); let mut out = vec![]; for i in 0..n { let t = all(i); real += t; let d = p.even(t, beat); game += d; assert!((real - game).abs() < 0.03, "{i}: the game is {} s behind", real - game); out.push(d); } out };
         let far = |v: &[f64]| { let m = v.iter().sum::<f64>() / v.len() as f64; v.iter().map(|x| (x - m).abs()).fold(0., f64::max) / m }; const B: f64 = 1. / 60.;

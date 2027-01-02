@@ -10,7 +10,7 @@ from trywindow import *
 mute.mine(); OLD = "money 12000\ntokens 1 2\ngarages 1\ncars 9\ndares 402\nupgrades 1 0 0 0 0\n"; STORY = "story 0\nactivities\n"; PLUS = OLD.replace("money 12000\n", "money 12000\n" + STORY).replace("tokens 1 2", "tokens").replace("dares 402", "dares"); NEW = "money 0\n" + STORY + "tokens\ngarages\ncars\ndares\nupgrades 0 0 0 0 0\n"
 CASES = [("modern", "free play", OLD, [ENTER, ENTER], ["Go(Play)", "Close"], OLD), ("modern", "a question first, and Enter twice changes nothing", OLD, [ENTER, DOWN, ENTER, ENTER], ["Go(Play)", "Go(Fresh(false))", "Go(Play)"], OLD),
     ("modern", "a new game", OLD, [ENTER, DOWN, ENTER, DOWN, ENTER], ["Go(Play)", "Go(Fresh(false))", "Fresh(false)"], NEW), ("original", "New Game+", OLD, [ENTER, DOWN, DOWN, ENTER, DOWN, ENTER], ["Go(Play)", "Go(Fresh(true))", "Fresh(true)"], PLUS),
-    ("original", "without progress there is no New Game+", "", [ENTER, UP, UP, ENTER, UP, ENTER], ["Go(Play)", "Fresh(false)"], NEW)]
+    ("original", "without progress there is no New Game+", "", [ENTER, UP, UP, UP, UP, ENTER, UP, ENTER], ["Go(Play)", "Fresh(false)"], NEW)]
 with tempfile.TemporaryDirectory(prefix="dsf-play-", ignore_cleanup_errors=True) as tmp:
     [(Path(tmp) / d).mkdir() for d in ("config", "save")]
     tmp = Path(tmp); exe = tmp / "ReDSF.exe"; shutil.copy(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target/release/ReDSF.exe", exe); shutil.copy(HERE / "third_party/SDL3/SDL3.dll", tmp); (tmp / "car-colours-150.png").write_bytes(b""); saved = tmp / "save/progress.txt"

@@ -1,0 +1,14 @@
+# The slower driver.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 12
+people 0
+police 0
+car 62
+long 56
+0 gate 0.6
+50 tell net.ended net.rounds net.race net.drives
+50 want net.rounds = 1
+50 want net.ended = 12
+50 want net.race = 0

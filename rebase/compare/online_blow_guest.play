@@ -1,0 +1,18 @@
+# The one who strikes: he loses speed once.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 0
+people 0
+police 0
+car 62
+long 8
+3 tell speed
+3 speed 15
+3.2 tell speed damage net.struck
+3.5 tell speed damage net.struck net.blows
+4.0 tell speed damage net.struck net.blows net.speed
+4.5 tell speed damage net.struck net.blows net.speed
+4.5 want speed > 12
+4.5 want speed < 33
+5.0 want net.struck > 0

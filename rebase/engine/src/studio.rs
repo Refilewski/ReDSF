@@ -183,7 +183,7 @@ impl Game {
     fn exposed(&mut self, f: &Film, l: &Layer, s: f64, grain: [f64; 2], put: &mut dyn FnMut(Vec<u8>, bool) -> Res<()>) -> Res<()> {
         let (n, shot) = (f.samples, f.at(s).0); let each = f.shutter / 360. / f.fps / n as f64; for j in 0..n { let t = s + j as f64 * each; let last = j + 1 == n || f.at(t + each).0 != shot; let (gap, open) = gap(j, n, f.shutter, f.fps); self.screen.open = open; self.frame(f, l, t, gap, grain)?; put(self.pixels()?, last)?; if last { break; } } Ok(())
     }
-    pub fn pixels(&mut self) -> Res<Vec<u8>> { let mut px = self.screen.out().read()?; for p in px.chunks_exact_mut(4) { p[3] = 255; } gpu().end(None)?; Ok(px) }
+    pub fn pixels(&mut self) -> Res<Vec<u8>> { let mut px = self.output().read()?; for p in px.chunks_exact_mut(4) { p[3] = 255; } gpu().end(None)?; Ok(px) }
     /// The sound of the whole film. In slow motion it gets deeper, as a tape that runs slower
     fn noise(&mut self, game: &Path, f: &Film, from: usize, to: usize) -> Res<Vec<i16>> {
         self.sound = Some(Sound::quiet(game)); let mut raw: Vec<i16> = vec![0; 2]; let mut out: Vec<i16> = vec![]; let (mut need, mut asked) = (0f64, 0f64); let (w, h) = f.size; self.stage.shot = None;

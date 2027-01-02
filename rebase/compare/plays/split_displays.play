@@ -1,0 +1,22 @@
+# Independent off-screen targets. Move both to a different scale and back to one display.
+size 320x180
+style look=original
+traffic 0
+people 0
+long 0.3
+0 split 1
+0 panels 1920 1080 1 2560 1440 1.5
+0 want width = 1920
+0 want ui_scale = 1
+0 want p2.width = 2560
+0 want p2.ui_scale = 1.5
+0.1 panels 1920 1080 1.5 1280 720 1
+0.1 want width = 1920
+0.1 want ui_scale = 1.5
+0.1 want p2.width = 1280
+0.1 want p2.ui_scale = 1
+0.2 want width = 160
+0.2 want p2.width = 160
+0.2 want p2.time = 0.2 0.01
+0.2 split 0
+0.3 want width = 320

@@ -1,0 +1,39 @@
+# Pad levels follow SDL order. Hold only the second right trigger, then pause.
+size 320x180
+style look=original
+car 62
+traffic 0
+people 0
+long 2.5
+0 pads 0 0
+0 menu play
+0 want row:Split_screen = 1
+0 choose Split screen
+0 want row:Keyboard_+_gamepad = 1
+0 want row:Two_gamepads = 1
+0 choose Two gamepads
+0 want menu = 0
+0 pads 0 1
+0.6 want speed < 1
+0.6 want p2.speed > 5
+0.6 key 01
+0.6 want row:End_split_screen = 1
+0.6 want p2.time = 0.6 0.02
+1 want p2.time = 0.6 0.02
+1 choose End split screen
+1 want split = 0
+1 pads 0
+1 menu play
+1 choose Split screen
+1 choose Keyboard + gamepad
+1 pads 1
+1.5 want p2.speed > 3
+1.5 want speed < 1
+1.5 key 01
+1.5 choose Repair both cars
+1.6 want menu = 0
+1.6 want split = 1
+1.6 key 01
+1.6 choose Back to start menu
+1.7 want split = 0
+1.7 want menu = 1

@@ -4,10 +4,10 @@ use super::*; use dsf::{hud::{dare::{Task, Won}, gates::{self, Gates}, Mark}, mi
 use std::collections::HashMap;
 mod events;
 mod blue;
-mod board;
+mod board; pub mod contest; pub mod survival; pub mod target; mod panels;
 /// Farther in one step than any car goes: it was put somewhere else
 const MOVED: f64 = 20.;
-#[derive(Default)] pub struct Playing { city: Option<blue::City>, /* the pink barriers, for missions of the story */ walls: Option<dsf::hud::Walls>, /* the city carries things of a mission of the story */ furnished: bool, event: Option<events::Event>, missions: Option<Missions>, gates: Option<Gates>, icons: Vec<(i32, Image, f64)>, /* with the task in words */ pub dares: Vec<(Dare, String)>, texts: (usize, HashMap<u32, String>), /* blows with other cars in this step */ pub met: Vec<Blow>, smashed: Vec<u32>, transfer: Option<(u64, Option<u64>)>, /* the car the scripts know, was the player above, where the car was */ car: u32, above: bool, was: V3, through: usize, /* the second on the clock that was heard; the end of a dare is shown */ second: Option<i64>, ends: bool, /* for pictures of it: 1 the question, 2 the end */ pose: u8, /* the hardest blow so far, N s: for tests (play.rs, `blow`) */ pub hardest: f64 }
+#[derive(Default)] pub struct Playing { /* the picture is the mission's, not the player's */ dressed: bool, city: Option<blue::City>, /* the pink barriers, for missions of the story */ walls: Option<dsf::hud::Walls>, /* the city carries things of a mission of the story */ furnished: bool, event: Option<events::Event>, pub(crate) missions: Option<Missions>, gates: Option<Gates>, icons: Vec<(i32, Image, f64)>, /* with the task in words */ pub dares: Vec<(Dare, String)>, texts: (usize, HashMap<u32, String>), /* blows with other cars in this step */ pub met: Vec<Blow>, smashed: Vec<u32>, transfer: Option<(u64, Option<u64>)>, /* the car the scripts know, was the player above, where the car was */ car: u32, above: bool, was: V3, through: usize, /* the second on the clock that was heard; the end of a dare is shown */ second: Option<i64>, ends: bool, /* for pictures of it: 1 the question, 2 the end */ pose: u8, /* the hardest blow so far, N s: for tests (play.rs, `blow`) */ pub hardest: f64 }
 impl Playing {
     /// The discs of the scripts' own targets; Driver.exe lays them only within 500 m of the camera (0x52AD70)
     pub fn discs(&self, eye: V3) -> Vec<dsf::map::hotspot::Disc> { self.missions.iter().flat_map(|m| m.discs.iter().copied()).filter(|d| len(sub(d.at, eye)) < 500.).collect() }
@@ -38,7 +38,7 @@ impl Game {
             p.city = blue::City::read(&game, &mut m).map_err(|why| dsf::log::note(&format!("Activity signs unavailable: {why}"))).ok();
             p.missions = Some(m); p.dares.clear(); }
         if p.dares.is_empty() { let all = p.missions.as_mut().unwrap().dares()?; p.dares = all.into_iter().filter(|d| d.lacks.is_empty()).map(|d| { let t = p.texts.1.get(&d.text).map_or_else(|| format!("Dare {}", d.id), |t| filled(t, &d.numbers)); (d, t) }).collect(); }
-        if p.gates.is_none() { let s = dsf::map::gates::read(&game)?; p.icons = [73, 111, 15, dsf::missions::marked::SPOT].iter().map(|id| gates::icon(&s, *id).map(|(i, r)| (*id, i, r))).collect::<Res<_>>()?; p.gates = Some(Gates::new(s)?); } Ok(())
+        if p.gates.is_none() { let s = dsf::map::gates::read(&game)?; p.icons = [73, 111, 15, dsf::missions::marked::SPOT, 255, 256, 257, 3, 5].iter().map(|id| gates::icon(&s, *id).map(|(i, r)| (*id, i, r))).collect::<Res<_>>()?; p.gates = Some(Gates::new(s)?); } Ok(())
     }
     /// Puts the car to the dare's place and begins it
     pub fn start_dare(&mut self, id: u32) -> Res<()> {
@@ -119,12 +119,30 @@ impl Game {
     pub fn panel(&self) -> Option<Task> { let n = self.playing.missions.as_ref()?.now()?; Some(Task { text: self.playing.texts.1.get(&n.text).map_or(String::new(), |t| filled(t, &n.numbers)), percent: n.percent, left: n.left.filter(|_| n.counts), limit: n.limit, counts: n.counts && self.playing.pose == 0, asks: (n.again || self.playing.pose == 1).then(|| self.controls.name(Action::Hint)), says: n.prompt.filter(|_| !n.again).map(|t| self.playing.word(t).replace("%S", &self.controls.name(Action::View))), ..Default::default() }) }
     /// OBJECTIVE, which stands in the place of HINT meanwhile, and what it says
     pub fn objective(&self) -> Option<(String, String)> { let p = &self.playing; let n = p.missions.as_ref()?.now()?; let d = &p.dares.iter().find(|d| d.0.id == n.id)?.0; let t = p.texts.1.get(&n.hint.unwrap_or(d.hint))?; Some((p.word(dsf::hud::dare::LABELS[1]), filled(t, &n.numbers))) }
+    /// The signs over what the mission is about, each of one size however far it is, and how far that is. Outside of the
+    /// picture they wait at its edge
+    pub fn draw_targets(&self, (eye, at, fov): (V3, V3, f64)) {
+        let p = &self.playing;
+        let Some(signs) = p.event_signs().or(p.missions.as_ref().map(|m| &m.signs)) else { return };
+        let (w, h) = self.screen.desk();
+        let cam = tilted(eye, at, fov.to_radians(), w as f64 / h as f64, dsf::render::NEAR, if self.eyes.is_some() { 0. } else { self.screen.roll });
+        let page = dsf::hud::unit(w, h, None);
+        for (id, place, r, c) in signs.targets() {
+            let Some(icon) = p.icons.iter().find(|i| i.0 == id) else { continue };
+            // the scripts take every car for 1.5 m high
+            let roof = self.traffic.cars.iter().find(|o| { let d = sub(place, o.pos); d[0].hypot(d[2]) < 2. }).map(|o| o.pos[1] + (o.size.hi[1] - o.size.lo[1]) * 0.5 + 1.);
+            let place = [place[0], roof.map_or(place[1], |y| y.max(place[1])), place[2]];
+            let Some(spot) = dsf::missions::markers::on_screen(&cam, place, [w as f64 / page, h as f64 / page], r) else { continue };
+            self.hud.bind();
+            self.menu.afar(&self.media.letters, (w, h), page, (icon.1.tex, r * icon.2), spot, len(sub(place, self.around())), c);
+        }
+    }
     /// The gates in the city, from here
-    pub fn draw_gates(&self, (eye, at, fov): (V3, V3, f64), depth: Option<u32>) { self.blue_lights((eye, at, fov), depth); self.border_lights((eye, at, fov), depth); let p = &self.playing; let (Some(m), Some(g)) = (&p.missions, &p.gates) else { return }; let mut all = p.event_signs().unwrap_or(&m.signs).world(eye, sub(at, eye));
-        all.extend(m.marked.world(&self.traffic.cars, |c| Some((self.kinds.get(c.model)?.0, self.traffic.rigs.get(c.model).cloned())), self.around(), sub(at, eye))); all.sort_by(|a, b| len(sub(b.at, eye)).total_cmp(&len(sub(a.at, eye)))); if all.is_empty() { return; } let (w, h) = self.screen.desk(); g.draw(&all, &tilted(eye, at, fov.to_radians(), w as f64 / h as f64, dsf::render::NEAR, if self.eyes.is_some() { 0. } else { self.screen.roll }), depth); }
+    pub fn draw_gates(&self, (eye, at, fov): (V3, V3, f64), depth: Option<u32>) { self.blue_lights((eye, at, fov), depth); self.border_lights((eye, at, fov), depth); let p = &self.playing; let (Some(m), Some(g)) = (&p.missions, &p.gates) else { return }; let mut all = p.event_signs().unwrap_or(&m.signs).world(eye, sub(at, eye)); if let Some(s) = self.contest_gate().or_else(|| self.net_gate()) { all.extend(s.world(eye, sub(at, eye))); }
+        all.extend(m.marked.world(&self.traffic.cars, |c| Some((self.kinds.get(c.model)?.0, self.traffic.rigs.get(c.model).cloned())), self.around(), sub(at, eye))); all.sort_by(|a, b| len(sub(b.at, eye)).total_cmp(&len(sub(a.at, eye)))); let trails = self.target_trails(eye); if all.is_empty() && trails.is_empty() && self.target.is_none() { return; } let (w, h) = self.screen.desk(); let cam = tilted(eye, at, fov.to_radians(), w as f64 / h as f64, dsf::render::NEAR, if self.eyes.is_some() { 0. } else { self.screen.roll }); if !trails.is_empty() { g.strips(&trails, &cam, depth); } g.draw(&all, &cam, depth); g.draw(&self.target_sign((eye, at, fov), h as f64).into_iter().collect::<Vec<_>>(), &cam, None); }
     /// Where the player is: his car, or the place he looks at in Shift
     fn around(&self) -> V3 { self.above.as_ref().map_or(self.car.pos, |a| a.shift.spot) }
     /// And on the map. A sign whose picture is not read here is left out
-    pub fn mark_map(&mut self) { let me = self.around(); let p = &self.playing; self.hud.marks = p.missions.iter().flat_map(|m| p.event_signs().unwrap_or(&m.signs).map().into_iter().chain(m.marked.map(&self.traffic.cars, |c| Some(self.kinds.get(c.model)?.0), me))).filter_map(|(id, at, r, colour)| { let i = p.icons.iter().find(|i| i.0 == id)?; Some(Mark { tex: i.1.tex, at, r: r * i.2, colour }) }).collect(); self.blue_map(); }
+    pub fn mark_map(&mut self) { let me = self.around(); let p = &self.playing; self.hud.marks = p.missions.iter().flat_map(|m| p.event_signs().unwrap_or(&m.signs).map().into_iter().chain(m.marked.map(&self.traffic.cars, |c| Some(self.kinds.get(c.model)?.0), me).into_iter().map(|(i, at, r, c)| (i, at, r, c, None)))).chain(self.contest_gate().or_else(|| self.net_gate()).into_iter().flat_map(|s| s.map())).chain(self.target_spots()).filter_map(|(id, at, r, colour, front)| { let i = p.icons.iter().find(|i| i.0 == id)?; Some(Mark { tex: i.1.tex, at, r: r * i.2, colour, rim: true, front }) }).collect(); self.blue_map(); }
 }
 #[cfg(test)] mod tests { #[test] fn numbers_stand_in_their_holes() { assert_eq!(super::filled("Drive %s m in {#} seconds", &[800., 45.]), "Drive 800 m in 45 seconds"); assert_eq!(super::filled("%d of {}", &[1.5]), "1.5 of "); assert_eq!(super::filled("none", &[3.]), "none"); } }

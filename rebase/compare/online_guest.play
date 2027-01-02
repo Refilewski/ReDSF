@@ -1,0 +1,18 @@
+# The requested local traffic must stay off on a guest.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 36
+people 0
+police 1
+car 62
+long 5
+0.3 gas 1
+1.9 tell net.slot net.players net.speed net.traffic traffic
+1.9 want net.slot = 1
+1.9 want net.players = 1
+1.9 want net.speed > 5
+1.9 want net.traffic > 10
+1.9 want traffic = 0
+4.8 want net.players = 1
+4.8 want traffic = 0

@@ -1,0 +1,14 @@
+# A mission has its own picture, whatever was chosen: the third one is played on a clear day, and the prologue pays nothing
+size 640x360
+style look=original mood=Challenge_TheDriver hour=night storm=1
+long 30
+0.1 want mood = 15
+0.1 want hour = 4
+0.1 want weather = 2
+0.1 want pays = 1
+0.2 story 3
+26 want step = 3
+26 want mood = 1
+26 want hour = 0
+26 want weather = 0
+26 want pays = 0

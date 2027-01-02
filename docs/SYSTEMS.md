@@ -141,6 +141,18 @@ One street in driving traffic, without DLSS 5 and frame generation; time of the 
 
 **Later on 2026-12-28, after `cull.rs`** (`engine.md`, "What is not drawn"): the weakest card, Original Potato at 720p, needs 9 to 12 ms with 60 cars and 60 people, so 80 to 110 fps; Modern Potato 50 ms, Modern Lowest 37 ms (27 fps); Lowest is called Potato since later that day, the old Potato is gone. See "Weak computers" there.
 
+**Original on weak cards, 2027-01-01** (the user: "trzeba jakoś bardziej original zoptymalizować"). The card inside the 9800X3D, 1280x720, Original Medium, 40 cars, one place, 25 pictures:
+
+| | before | now |
+|---|---|---|
+| noon, dry | 19.6 ms, 51 fps | 14.9 ms, 67 fps |
+| night, dry | 29.7 | 13.7 |
+| night, rain | 41.6 | 17.8 |
+
+What did it: below High the shadows of Original come from the two maps of the sun and not from rays, also on a card that has rays (`Screen::rays`; light 11.2 to 4.1 ms); at night and under a grey sky there are no maps (4.9 ms); the two maps of the city take turns, one in each picture (`Maps::look`, 4.9 to 2.9 ms); rain asks the light map for a roof instead of a ray (6.4 to 0.6 ms); no beams in clear air. A card without rays had 17.1, 21.5 and 23.8 before and has the same as above now. Left by day: shapes 4.8, light 4.1, shadows 2.9, picture effects 2.4. The price: no shadows of the moon below High and on cards without rays. Not measured: a GeForce or a laptop, a slow processor.
+
+Second look the same day: edges from many frames (`edges=2`) cost 4 to 5 ms of 10 to 17 on that card, so "automatic" (FXAA below High) is the right choice for weak ones; the tiled version of `still.comp` was no faster in Original and not the same picture, so it is not used there. The processor: 20 s of driving with traffic and no picture took 1.7 s on a 9800X3D (1.4 ms for each sixtieth of a second, reading the city included). No threads are started while driving except by blows to the car.
+
 Memory of the computer 0.7 GB in use, 2 GB asked for; of the card 1.4 GB in Original, 2.4 GB in Modern at 720p (2.5 at 1440p). The program is 10 MB, the game 11 GB. Vulkan errors 0 on both cards. The processor: 6 s of work in a run of 3.5 s with 60 cars and 60 people, loading included; a slow processor was not tried.
 Try a card: `DSF_GPU="(TM) Graphics"` (a part of its name). `DSF_NO_RAYS=1`: a card without ray tracing. `DSF_NO_AMD=1`: without AMD's extensions. `DSF_SAFE=1`: without both and every other extra. `DSF_DETAIL=1`: the log names every compute shader.
 

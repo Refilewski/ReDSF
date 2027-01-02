@@ -3,7 +3,9 @@ use crate::{carfile, cars::Info, data, mods::{self, Mod, NAMES}, pack::{Dds, Res
 use std::{collections::HashSet, fs, path::{Path, PathBuf}};
 
 pub const HELP: &str = "ReDSF --mod new NAME                     a new mod in the folder \"mods\", with examples to fill in
-ReDSF --mod new NAME lua|ui|rust|c       the same with a script to begin with
+ReDSF --mod new NAME lua|ui|pages|rust|c the same with a script to begin with
+ReDSF --mod pages [WORD]                 the pages of the game's own interface, for ui.page
+ReDSF --mod pages PACKAGE/BLOCK/PAGE     the objects, scenes and shapes of one
 ReDSF --mod names                        what a script can read, change and hear of
 ReDSF --mod check [NAME or FOLDER]       reads a mod, or all of them, and says what is wrong
 ReDSF --mod cars                         the cars of the game and their numbers
@@ -22,7 +24,7 @@ pub const FILMS: [(&str, &str); 5] = [("chase", include_str!("../../sdk/films/ch
 /// Scripts to begin with: files of the new mod and their words. The sources lie in a folder of their own, main.wasm is made from them
 const HEADER: &str = include_str!("../../sdk/scripts/c/redsf.h");
 fn script(language: &str) -> Res<Vec<(&'static str, &'static str)>> {
-    Ok(match language { "lua" => vec![("main.lua", include_str!("../../sdk/scripts/main.lua"))], "ui" => vec![("main.lua", include_str!("../../sdk/scripts/ui/main.lua"))], "rust" => vec![("script/Cargo.toml", include_str!("../../sdk/scripts/rust/Cargo.toml")), ("script/src/lib.rs", include_str!("../../sdk/scripts/rust/src/lib.rs")), ("script/src/redsf.rs", include_str!("../../sdk/scripts/rust/src/redsf.rs"))], "c" | "c++" | "cpp" => vec![("script/main.c", include_str!("../../sdk/scripts/c/main.c")), ("script/redsf.h", HEADER)], l => return Err(format!("{l}: lua, ui, rust or c")) })
+    Ok(match language { "lua" => vec![("main.lua", include_str!("../../sdk/scripts/main.lua"))], "ui" => vec![("main.lua", include_str!("../../sdk/scripts/ui/main.lua"))], "pages" => vec![("main.lua", include_str!("../../sdk/scripts/pages/main.lua"))], "rust" => vec![("script/Cargo.toml", include_str!("../../sdk/scripts/rust/Cargo.toml")), ("script/src/lib.rs", include_str!("../../sdk/scripts/rust/src/lib.rs")), ("script/src/redsf.rs", include_str!("../../sdk/scripts/rust/src/redsf.rs"))], "c" | "c++" | "cpp" => vec![("script/main.c", include_str!("../../sdk/scripts/c/main.c")), ("script/redsf.h", HEADER)], l => return Err(format!("{l}: lua, ui, pages, rust or c")) })
 }
 /// The first line of an example says what it shows
 fn about(t: &str) -> &str { t.lines().next().unwrap_or("").trim_start_matches(['#', ' ']) }
@@ -79,8 +81,8 @@ pub fn run(words: &[String]) -> Res<()> {
     match w[..] {
         ["new", name] => { let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; println!("{}\nPut things into it, see with --mod check whether they are right, then switch it on in the menu under Mods", d.display()); Ok(()) }
         ["new", name, language] => {
-            let files = script(language)?; let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; for (f, t) in files { let f = d.join(f); let bad = |e: std::io::Error| format!("{}: {e}", f.display()); if let Some(p) = f.parent() { fs::create_dir_all(p).map_err(bad)?; } fs::write(&f, t).map_err(bad)?; }
-            println!("{}\n{}, see with --mod check whether it is right, then switch it on in the menu under Mods", d.display(), if matches!(language, "lua" | "ui") { "The script is main.lua" } else { "The sources are in the folder script; make main.wasm from them as the first lines there say" }); Ok(())
+            let files = script(language)?; let list = if language == "pages" { Some(crate::pages::lua(&data::need_game()?)?) } else { None }; let d = new(&mods::home().ok_or("the program does not know where it is")?, name)?; for (f, t) in files { let f = d.join(f); let bad = |e: std::io::Error| format!("{}: {e}", f.display()); if let Some(p) = f.parent() { fs::create_dir_all(p).map_err(bad)?; } fs::write(&f, t).map_err(bad)?; } if let Some(t) = list { let f = d.join("lua/pages.lua"); fs::create_dir_all(d.join("lua")).and_then(|_| fs::write(&f, t)).map_err(|e| format!("{}: {e}", f.display()))?; }
+            println!("{}\n{}, see with --mod check whether it is right, then switch it on in the menu under Mods", d.display(), if matches!(language, "lua" | "ui" | "pages") { "The script is main.lua" } else { "The sources are in the folder script; make main.wasm from them as the first lines there say" }); Ok(())
         }
         ["names"] => {
             use crate::script::{EVENTS, GET, SET}; println!("Read: redsf.get(name)"); for (n, t) in GET { println!("  {n:16} {t}"); } println!("\nChange: redsf.set(name, values)"); for (n, needs, t) in SET { println!("  {n:16} {:26} {t}", needs.chars().map(|c| if c == 'n' { "number" } else { "text" }).fold(vec![], |mut l: Vec<(&str, usize)>, w| { match l.last_mut() { Some(q) if q.0 == w => q.1 += 1, _ => l.push((w, 1)) } l }).iter().map(|(w, k)| if *k > 1 { format!("{k} {w}s") } else { w.to_string() }).collect::<Vec<_>>().join(", ")); }
@@ -89,10 +91,15 @@ pub fn run(words: &[String]) -> Res<()> {
         ["check", ref which @ ..] if which.len() < 2 => {
             let l: Vec<Mod> = match which.first() { None => mods::all(), Some(n) => { let d = [Some(PathBuf::from(n)), mods::folder().map(|d| d.join(n))].into_iter().flatten().find(|d| d.join("mod.txt").is_file()).ok_or(format!("{n}: no folder with a mod.txt in it"))?; vec![Mod::read(&fs::canonicalize(&d).map_err(|e| e.to_string())?).ok_or(format!("{n}: cannot be read"))?] } };
             if l.is_empty() { return Err("no mods here. --mod new NAME makes one".into()); } let known = data::find_game().map(|g| known(&g)).transpose()?; if known.is_none() { println!("The game was not found, so numbers of cars and textures are not checked"); }
-            let mut bad = 0; for m in &l { println!("{} ({}): {}", m.name, m.key, m.holds()); for (n, f) in &m.cars { println!("  car {n}: {}", carfile::title(f).unwrap_or_default()); } for e in check(m, known.as_ref()) { println!("  ! {e}"); bad += 1; } } if bad > 0 { Err(format!("{bad} to put right")) } else { println!("All right"); Ok(()) }
+            let mut bad = 0; for m in &l { println!("{} ({}): {}", m.name, m.key, m.holds()); for (n, f) in &m.cars { println!("  car {n}: {}", carfile::title(f).unwrap_or_default()); } let mut l = check(m, known.as_ref()); if let (Some(g), Some(Ok((_, o)))) = (data::find_game().filter(|_| m.script.is_some()), crate::script::try_out(&m.key, &m.dir)) { l.extend(crate::pages::trial(&g, &o).into_iter().map(|e| format!("script: {e}"))); } for e in l { println!("  ! {e}"); bad += 1; } } if bad > 0 { Err(format!("{bad} to put right")) } else { println!("All right"); Ok(()) }
         }
         ["film"] => { for (n, t) in FILMS { println!("{n}: {}", about(t)); } Ok(()) }
         ["film", "new", name, which] => { let t = example(which, name)?; let d = data::films(); let f = d.join(format!("{name}.film")); if f.exists() { return Err(format!("{} is there already", f.display())); } fs::create_dir_all(&d).and_then(|_| fs::write(&f, t)).map_err(|e| format!("{}: {e}", f.display()))?; println!("{}\nChange it with any editor of text, or in the program with J. What every word means: docs/SDK.md", f.display()); Ok(()) }
+        ["pages", path] if path.contains('/') => {
+            let (p, b, s) = crate::pages::address(path)?; let i = crate::scenes::Page::read(&data::need_game()?, p, b, s)?.inside(); println!("{path}"); for (w, n) in [("behind it the game has", &i.behind), ("before it the game has", &i.before)] { if !n.is_empty() { println!("{w} {p}/{b}/{n}"); } } println!("\nScenes: ui.play, ui.frame"); for (n, a, z) in &i.scenes { println!("  {n:44} frames {a} to {z}"); }
+            println!("\nObjects: ui.say, ui.show, ui.put, ui.touch"); for (n, k, t) in &i.objects { println!("  {n:44} {k:8} {}", t.replace(['\n', '\r'], " ").chars().take(70).collect::<String>()); } println!("\nShapes of this block: ui.wear"); for s in &i.shapes { println!("  {s}"); } Ok(())
+        }
+        ["pages", ref word @ ..] if word.len() < 2 => { let w = word.first().map_or(String::new(), |w| w.to_lowercase()); let mut n = 0; crate::pages::all(&data::need_game()?, |t, p| if t.to_lowercase().contains(&w) { let i = p.inside(); println!("{t}  ({} objects, {} scenes)", i.objects.len(), i.scenes.len()); n += 1; })?; println!("{n} pages. --mod pages PACKAGE/BLOCK/PAGE says what is in one"); Ok(()) }
         ["cars"] => { for i in &data::garage(&data::need_game()?)?.list { println!("{:5} {} {}", i.id, i.model, i.class); } Ok(()) }
         ["handling", car] => {
             let g = data::garage(&data::need_game()?)?; let c = g.load(id(car)?, 0)?; println!("# {car} {}: the names, then every number that is not 0", model(&g.list, id(car)?)); for (n, l) in NAMES { println!("{car} {n} {}", l.iter().filter_map(|&i| c.drive.params.get(i)).map(|x| format!("{x}")).collect::<Vec<_>>().join(" ")); }

@@ -8,11 +8,12 @@ const FAILED: u32 = 245918;
 
 impl Game {
     /// The key that says yes, and the one that leaves
-    fn two_keys(&self, yes: &str, no: &str) -> [(String, String); 2] {
+    pub fn two_keys(&self, yes: &str, no: &str) -> [(String, String); 2] {
         let leaves = self.controls.pad.map_or("Esc".into(), |k| dsf::controls::icon(dsf::controls::PAD + 1, k));
         [(self.controls.accept(), yes.into()), (leaves, no.into())]
     }
     pub fn at_hand(&self) -> Duty {
+        if let Some(d) = self.contest_duty() { return d; }
         let mut d = Duty::default();
         match &self.playing.event {
             Some(Event::Campaign(c)) => match c.play.phase {
@@ -24,7 +25,6 @@ impl Game {
                     let text = self.playing.word(c.play.prompt);
                     d.word = Some(if text.is_empty() { (self.controls.name(Action::LookBack), self.playing.word(LOOK)) } else { (String::new(), text) });
                 }
-                Phase::Drive if !c.play.free => d.word = Some((String::new(), "Automatic driving".into())),
                 _ => {}
             },
             Some(Event::Checkpoint(a)) if a.preview.is_some() => {

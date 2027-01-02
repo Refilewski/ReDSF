@@ -1,6 +1,11 @@
 //! Police in the city: patrol cars in the traffic, and what a chase does to them, the sound and the screen. The rules and the driving: police.rs.
 use crate::*; use dsf::police::{self, Cop, News};
 
+/// One step of a police car that is led: what pushed it in the traffic, its own driving, and back into the traffic
+pub fn goes(o: &mut dsf::traffic::Other, c: &mut Cop, input: Input, world: &World, hub: f64) {
+    let (push, turn) = o.shoved(); c.car.vel = add(c.car.vel, push, 1.); c.car.ang = add(c.car.ang, c.car.y, turn);
+    c.car.step(world, input); for b in &c.car.blows { let way = add(add(mulk(c.car.x, b.1[0]), c.car.y, b.1[1]), c.car.z, b.1[2]); o.hurt(c.car.world(add(b.0, c.car.com, -1.)), way, b.2 * 0.5, b.3); } o.lead(&c.car, hub - o.size.wheel, input); o.siren.get_or_insert(0.);
+}
 impl Game {
     /// Every step of the physics
     pub fn pursue(&mut self) {
@@ -19,8 +24,7 @@ impl Game {
         if self.police.cops.is_empty() { return; } let Some(roads) = &self.roads else { return }; let seat; /* whom they chase: the hunted car, also when the player has left it */ let prey = match self.police.hunted.and_then(|h| self.traffic.cars.iter().find(|c| c.id == h.0)) { Some(o) => { seat = self.seated(&self.makes[o.model].0, o); &seat } None => &self.car }; let mut out = self.police.lost(prey.pos);
         for i in 0..self.police.cops.len() {
             let id = self.police.cops[i].id; let Some(o) = self.traffic.cars.iter_mut().find(|c| c.id == id) else { out.push(id); continue }; if self.hurt.get(&id).is_some_and(|d| d.total >= 1.) { o.dead = true; out.push(id); continue; }
-            let input = self.police.drive(i, roads, prey); let c = &mut self.police.cops[i]; if c.over > 3. { out.push(id); continue; } let (push, turn) = o.shoved(); c.car.vel = add(c.car.vel, push, 1.); c.car.ang = add(c.car.ang, c.car.y, turn);
-            c.car.step(&*self.world, input); for b in &c.car.blows { let way = add(add(mulk(c.car.x, b.1[0]), c.car.y, b.1[1]), c.car.z, b.1[2]); o.hurt(c.car.world(add(b.0, c.car.com, -1.)), way, b.2 * 0.5, b.3); } let up = self.kinds[o.model].1.hub_y - o.size.wheel; o.lead(&c.car, up, input); o.siren.get_or_insert(0.);
+            let input = self.police.drive(i, roads, prey); let c = &mut self.police.cops[i]; if c.over > 3. { out.push(id); continue; } goes(o, c, input, &self.world, self.kinds[o.model].1.hub_y);
         }
         for id in out { self.police.cops.retain(|c| c.id != id); if let Some(o) = self.traffic.cars.iter_mut().find(|c| c.id == id) { o.free(); } }
     }
@@ -52,7 +56,11 @@ impl Game {
             // the faster the player's car, the faster theirs: Crown Victoria, Charger, Corvette
             let top = self.car.p(42); let k = van.unwrap_or(traffic::MODELS.len() + if top > 280. { 2 } else if top > 210. { 1 } else { 0 }); let size = traffic::size(&self.makes[k].0); let id = self.traffic.adopt(r, &*self.world, (k, 0, size), at, z, mulk(z, police::FRESH), vec![], false); self.join(id);
         } } }
-        self.hud.patrols = self.traffic.cars.iter().filter(|c| known.contains(&c.model) && !c.led && !c.dead).map(|c| c.pos).collect(); self.hud.cops = self.police.cops.iter().map(|c| c.car.pos).collect(); let mut cars: Vec<sound::Wail> = self.traffic.cars.iter().filter(|c| c.siren.is_some()).map(|c| (c.id, c.pos, c.vel(), self.duty_of(self.kinds[c.model].0))).collect(); if let Some(h) = &self.siege.copter { cars.push((siege::COPTER, h.pos, h.vel, 4)); } if self.wail.is_some() { cars.push((1, self.car.pos, self.car.vel, self.duty())); } if let Some(s) = &self.sound { s.sirens(cars); }
+        self.hud.patrols = self.traffic.cars.iter().filter(|c| known.contains(&c.model) && !c.led && !c.dead).map(|c| c.pos).collect(); self.hud.cops = self.police.cops.iter().map(|c| c.car.pos).collect(); self.wails();
+    }
+    /// All sirens that are heard now
+    pub fn wails(&mut self) {
+        let mut cars: Vec<sound::Wail> = self.traffic.cars.iter().filter(|c| c.siren.is_some()).map(|c| (c.id, c.pos, c.vel(), self.duty_of(self.kinds[c.model].0))).collect(); if let Some(h) = &self.siege.copter { cars.push((siege::COPTER, h.pos, h.vel, 4)); } if self.wail.is_some() { cars.push((1, self.car.pos, self.car.vel, self.duty())); } if let Some(s) = &self.sound { s.sirens(cars); }
     }
     /// What is said during a chase, in the game's words: the order for its first 7 s, then only a countdown (getting away, caught, too far from the car left with Shift). Which of `CHASE`, and its number
     fn said(&self) -> Option<(usize, f64)> { let p = &self.police; if !p.chase { return None; } let left = |k: f64| (10. * (1. - k)).ceil().max(1.); let (gap, out) = p.outside(); let [held, away] = p.state(); if out > 0. { Some((4, left(out))) } else if gap > police::CLOSE { Some((3, 0.)) } else if away > 0. { Some((1, left(away))) } else if held > 0. { Some((2, left(held))) } else { p.orders().then_some((0, 0.)) } }

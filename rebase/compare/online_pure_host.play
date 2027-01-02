@@ -1,0 +1,17 @@
+# Pure Race over the network, driven by online.py --pure: one round, and the second one is through within the five seconds.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 12
+people 0
+police 0
+car 62
+long 62
+0 gate 0.5
+0.5 race pure
+2 want net.racers = 2
+50 tell net.ended net.score net.rounds net.race net.drives
+50 want net.rounds = 1
+50 want net.ended = 12
+50 want net.score = 0
+50 want net.race = 0

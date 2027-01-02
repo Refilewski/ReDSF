@@ -1,0 +1,23 @@
+# The default free play start. Both pads are sampled independently in one populated city.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 36
+people 12
+police 1
+car 62
+long 1.5
+0 pads 0 0
+0 menu play
+0 choose Split screen
+0 choose Two gamepads
+0 pads 1 0
+0.65 want speed > 5
+0.65 want p2.speed < 1
+0.65 want traffic > 10
+0.65 want p2.eyes > 7
+0.65 pads 1 1
+1.45 want p2.speed > 5
+1.45 want traffic_time = 1.45 0.02
+1.45 want p2.time = 1.45 0.02
+1.45 want shift = 0

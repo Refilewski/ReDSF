@@ -304,6 +304,15 @@ impl CarPainter {
     /// The place of the player's car
     pub fn body(&self) -> Option<M4> { self.places.first().copied() }
     /// Sends the materials and the places of all cars to the card
+    /// Only the first block belongs to the player. Keep rear-view mirrors
+    /// on their existing reflection path, even in a headset.
+    pub fn headset_light(&mut self) {
+        if self.within {
+            for m in self.table.iter_mut().take(64) {
+                if m.inside != 2 && m.lamp == 0 { m.inside = 3; }
+            }
+        }
+    }
     pub fn send(&self, f: &mut Frame) { f.moves = gpu().put(bytes(&self.all)).2; f.car_materials = gpu().put(bytes(&self.table)).2; }
     /// The graphics card takes the others out that cannot be seen. hiz: see `Cull::chunks`
     pub fn sift(&self, cull: &Cull, f: u64, hiz: u32) { let g = gpu(); g.wait(); g.write(&self.cmds, 0, bytes(&self.list)); g.wait(); if !self.boxes.is_empty() { cull.bodies(g.put(bytes(&self.boxes)).2, self.cmds.at, self.boxes.len(), f, hiz); } }

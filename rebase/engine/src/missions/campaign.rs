@@ -12,14 +12,14 @@ const WAIT: usize = 20 * 120;
 
 /// What the scripts say about one of their cars
 #[derive(Clone, Debug, PartialEq)]
-pub struct Told { pub uid: u32, pub model: u32, pub at: V3, pub heading: f64, pub vel: V3, heavy: bool, pub siren: bool, pub safe: bool, what: String, to: Option<V3>, way: Vec<(String, bool)>, prey: u32, top: f64, lead: Option<f64>, /* how hard blows hit it */ pub scale: f64, /* it comes back on its wheels by itself */ rights: bool }
+pub struct Told { pub uid: u32, pub model: u32, pub at: V3, pub heading: f64, pub vel: V3, heavy: bool, pub siren: bool, pub safe: bool, what: String, to: Option<V3>, way: Vec<(String, bool)>, prey: u32, top: f64, lead: Option<f64>, /* how hard blows hit it */ pub scale: f64, /* it comes back on its wheels by itself */ rights: bool, /* its light trail: colour and alpha, how long, 1 in metres or 2 in seconds */ pub beam: Option<[f64; 6]> }
 /// A car of the mission that the player does not sit in. id: for the caller, its number in the traffic
 pub struct Actor { pub uid: u32, pub id: u64, pub car: Vehicle, pub input: Input, hands: Chauffeur, /* a place ahead of where it was put out, for wandering */ ahead: V3, /* where it drove, a point every 4 m: whoever is after it drives there too */ trail: Vec<V3>, righting: Righting, /* the chase in the alley: None before it has begun, does he catch up */ charges: Option<bool> }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase { /* the film at hand */ Scene, /* the player's car waits for its place: `seat` */ Seat, Drive, Lost, /* the last step that is built is over */ Over }
 
-pub struct Campaign { session: Missions, world: Arc<World>, game: PathBuf, roads: Arc<Roads>, pub film: Film, pub phase: Phase, /* the step being played, from 1 */ pub step: u32, /* the script lets the player drive */ pub free: bool, mine: u32, told: Vec<Told>, pub cast: Vec<Actor>, hands: Chauffeur, /* lines of the routes, by their streets */ lines: Vec<(Vec<(String, bool)>, Vec<V3>)>, /* cars left to the traffic */ left: Vec<u32>, /* the text that says why it was lost */ pub reason: u32, guide: Chauffeur, /* the part of the city that is open, and its name */ lock: Option<(String, Arc<Lock>)>, /* the alley of a chase: its street, the middle of it as the player drives */ alley: Option<(u32, Vec<V3>)>, /* boxes, bins and bags of the mission, and which of its sets they are */ pub objects: Option<Objects>, set: u32, /* the scripts want the camera at the driver's eyes */ pub eyes: bool, /* a speed the scripts gave his car, until it is taken */ pub kick: Option<V3>, /* the text in the middle, 0: none */ pub prompt: u32 }
+pub struct Campaign { session: Missions, world: Arc<World>, game: PathBuf, roads: Arc<Roads>, pub film: Film, pub phase: Phase, /* the step being played, from 1 */ pub step: u32, /* the script lets the player drive */ pub free: bool, /* the look of the picture it asks for, a number in MOODS */ pub mood: Option<usize>, /* good driving earns willpower (blockWillpower in missionprogression.lua) */ pub pays: bool, mine: u32, told: Vec<Told>, pub cast: Vec<Actor>, hands: Chauffeur, /* lines of the routes, by their streets */ lines: Vec<(Vec<(String, bool)>, Vec<V3>)>, /* cars left to the traffic */ left: Vec<u32>, /* the text that says why it was lost */ pub reason: u32, guide: Chauffeur, /* the part of the city that is open, and its name */ lock: Option<(String, Arc<Lock>)>, /* the alley of a chase: its street, the middle of it as the player drives */ alley: Option<(u32, Vec<V3>)>, /* boxes, bins and bags of the mission, and which of its sets they are */ pub objects: Option<Objects>, set: u32, /* the scripts want the camera at the driver's eyes */ pub eyes: bool, /* a speed the scripts gave his car, until it is taken */ pub kick: Option<V3>, /* the text in the middle, 0: none */ pub prompt: u32 }
 
 /// "LOOK BACK" in the list of keys
 pub const LOOK: u32 = 236725;
@@ -40,7 +40,7 @@ impl Campaign {
         session.vm.run(include_bytes!("objects.lua"), "objects.lua")?;
         session.vm.run(include_bytes!("campaign.lua"), "campaign.lua")?;
         session.vm.call("campaign_open", &[(step as f64).into()])?;
-        let mut c = Self { session, world, game: game.into(), roads: Arc::new(Roads::read(game)?), film: Film::default(), phase: Phase::Drive, step, free: false, mine: 0, told: vec![], cast: vec![], hands: Chauffeur::default(), lines: vec![], left: vec![], reason: 0, guide: Chauffeur::default(), lock: None, alley: None, objects: None, set: 0, eyes: false, kick: None, prompt: 0 };
+        let mut c = Self { session, world, game: game.into(), roads: Arc::new(Roads::read(game)?), film: Film::default(), phase: Phase::Drive, step, free: false, mood: None, pays: false, mine: 0, told: vec![], cast: vec![], hands: Chauffeur::default(), lines: vec![], left: vec![], reason: 0, guide: Chauffeur::default(), lock: None, alley: None, objects: None, set: 0, eyes: false, kick: None, prompt: 0 };
         c.wait()?;
         Ok(c)
     }
@@ -93,12 +93,14 @@ impl Campaign {
 
     fn look(&mut self) -> Res<()> {
         let v = self.session.vm.call("campaign_state", &[])?;
-        let [scene, free, step, lost, mine, cars, left, doors, reason, lock, set, eyes, kick, prompt] = v.list() else { return Err("a state of the story that cannot be read".into()) };
+        let [scene, free, step, lost, mine, cars, left, doors, reason, lock, set, eyes, kick, prompt, moods, pays] = v.list() else { return Err("a state of the story that cannot be read".into()) };
         let whole = |v: &Value| v.number().filter(|n| *n >= 0.).map(|n| n as u32).ok_or("a state of the story that cannot be read");
         (self.free, self.step, self.mine, self.eyes) = (free.yes(), whole(step)?, whole(mine)?, eyes.yes());
         let text = |v: &Value| v.text().and_then(|t| t.trim_start_matches("ID:").parse().ok());
         if let Ok(v) = numbers(kick).try_into() { self.kick = Some(v); }
         self.prompt = text(prompt).unwrap_or(0);
+        self.pays = pays.yes();
+        self.mood = moods.text().and_then(|t| t.split(' ').rev().find_map(|n| crate::media::MOODS.iter().position(|m| m.0 == n)));
         self.told = cars.list().iter().map(Told::read).collect::<Option<_>>().ok_or("a car of the story that cannot be read")?;
         self.world.open(doors.list().iter().filter_map(|d| u64::from_str_radix(d.text()?.trim_start_matches("0x"), 16).ok()).fold(0, |a, d| a | door(d)));
         if let Some(n) = text(reason) { self.reason = n; }
@@ -250,7 +252,7 @@ impl Told {
     fn read(v: &Value) -> Option<Told> {
         let v = v.list();
         let n = |i: usize| v.get(i)?.number().filter(|n| n.is_finite());
-        Some(Told { uid: n(0)? as u32, model: n(1)? as u32, at: [n(2)?, n(3)?, n(4)?], heading: n(5)?, vel: [n(6)?, n(7)?, n(8)?], heavy: v.get(9)?.yes(), siren: v.get(10)?.yes(), safe: v.get(11)?.yes(), what: v.get(12)?.text()?.into(), to: numbers(v.get(13)?).try_into().ok(), way: v.get(14)?.list().iter().map(|p| Some((p.list().first()?.text()?.into(), p.list().get(1)?.yes()))).collect::<Option<_>>()?, prey: n(15)? as u32, top: n(16)?, lead: n(17), scale: n(18)?, rights: v.get(19)?.yes() })
+        Some(Told { uid: n(0)? as u32, model: n(1)? as u32, at: [n(2)?, n(3)?, n(4)?], heading: n(5)?, vel: [n(6)?, n(7)?, n(8)?], heavy: v.get(9)?.yes(), siren: v.get(10)?.yes(), safe: v.get(11)?.yes(), what: v.get(12)?.text()?.into(), to: numbers(v.get(13)?).try_into().ok(), way: v.get(14)?.list().iter().map(|p| Some((p.list().first()?.text()?.into(), p.list().get(1)?.yes()))).collect::<Option<_>>()?, prey: n(15)? as u32, top: n(16)?, lead: n(17), scale: n(18)?, rights: v.get(19)?.yes(), beam: numbers(v.get(20)?).try_into().ok() })
     }
 }
 

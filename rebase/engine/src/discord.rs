@@ -12,6 +12,7 @@ const AGAIN: Duration = Duration::from_secs(30);
 
 /// The number and the name of the pipe. DSF_DISCORD="number,name": another one, for check_window.py
 fn app() -> Option<(String, String)> {
+    if std::env::args().any(|a| a == "--host" || a == "--join") { return None; }
     if let Ok(s) = env::var("DSF_DISCORD") { let (a, p) = s.split_once(',')?; return Some((a.into(), p.into())); }
     (!APP.is_empty() && env::var_os("DSF_ASIDE").is_none()).then(|| (APP.into(), "discord-ipc-".into()))
 }

@@ -33,7 +33,8 @@ pub enum Event { Down(u16), Again(u16), Up(u16), Lost, Grab(bool, i32, i32), Mov
 /// The mouse while driving. Led: hidden, and led back to the middle of the window after every move; Locked: the system holds it and tells how far the hand went
 #[derive(Clone, Copy, PartialEq)] enum Held { No, Led, Locked }
 /// What winit calls. at: where the mouse is; pressed: is its left button down; rest: parts of a pixel and of a notch that were too small to count yet
-struct Ears { own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, page_cursor: bool, rest: [f64; 3], touch: Touch, /* the window is gone, for now; it is there again but Vulkan does not know it yet */ away: bool, back: bool }
+#[cfg(windows)] #[path = "second_window.rs"] mod second_window;
+struct Ears { #[cfg(windows)] extra: second_window::Extra, own: Option<Own>, bad: String, icon: bool, all: Vec<Event>, at: (i32, i32), pressed: bool, held: Held, page_cursor: bool, rest: [f64; 3], touch: Touch, /* the window is gone, for now; it is there again but Vulkan does not know it yet */ away: bool, back: bool }
 fn middle(w: &Own) -> (i32, i32) { let s = w.inner_size(); (s.width as i32 / 2, s.height as i32 / 2) }
 fn lead_back(w: &Own) { let (x, y) = middle(w); let _ = w.set_cursor_position(PhysicalPosition::new(x, y)); }
 /// The whole part of a sum that grows by little; what is left waits
@@ -55,7 +56,13 @@ impl ApplicationHandler for Ears {
     #[cfg(target_os = "android")] fn about_to_wait(&mut self, l: &ActiveEventLoop) { if self.own.is_none() && self.bad.is_empty() && system::phone::app().native_window().is_some() { self.resumed(l); } }
     /// Only phones say this. When it returns, the window does not exist any more
     fn suspended(&mut self, _: &ActiveEventLoop) { if cfg!(target_os = "android") { crate::log::note("the window is gone"); gpu::gpu().shut(); self.away = true; self.touch.clear(); self.all.push(Event::Lost); } }
-    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+    #[cfg(windows)]
+    fn about_to_wait(&mut self, active: &ActiveEventLoop) {
+        if let Some(first) = &self.own { self.extra.update(active, first); }
+    }
+    fn window_event(&mut self, _: &ActiveEventLoop, _id: WindowId, e: WindowEvent) {
+        #[cfg(windows)]
+        if self.own.as_ref().is_some_and(|w| w.id() != _id) && !self.extra.forward(_id, &e) { return; }
         match e {
             // a key that was already down when the window came to the front does not count
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => if let Some(k) = place(event.physical_key) { match event.state { ElementState::Released => self.all.push(Event::Up(k)), _ if is_synthetic => {} _ if event.repeat => self.all.push(Event::Again(k)), _ => self.all.push(Event::Down(k)) } },
@@ -106,7 +113,7 @@ pub struct Window { turn: RefCell<EventLoop<()>>, ears: RefCell<Ears>, pub now: 
 impl Window {
     /// The window appears only after `show`
     pub fn new(title: &str) -> Result<Window, String> {
-        let mut turn = listening()?; let mut ears = Ears { own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, page_cursor: false, rest: [0.; 3], touch: Touch::default(), away: false, back: false };
+        let mut turn = listening()?; let mut ears = Ears { #[cfg(windows)] extra: Default::default(), own: None, bad: String::new(), icon: true, all: vec![], at: (0, 0), pressed: false, held: Held::No, page_cursor: false, rest: [0.; 3], touch: Touch::default(), away: false, back: false };
         for _ in 0..if cfg!(target_os = "android") { 10_000 } else { 50 } { turn.pump_app_events(Some(Duration::ZERO), &mut ears); if ears.own.is_some() { break; } if !ears.bad.is_empty() { return Err(ears.bad); } std::thread::sleep(Duration::from_millis(2)); } let Some(own) = &ears.own else { return Err("Cannot open a window".into()) }; own.set_title(title);
         gpu::start(Some(own.display_handle().map_err(|e| e.to_string())?.as_raw()))?;
         Ok(Window { turn: RefCell::new(turn), ears: RefCell::new(ears), now: Show::default(), last: [Show { way: Way::Borderless, size: None }, Show::default()], #[cfg(windows)] screen: Default::default() })

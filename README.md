@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.2.0%20alpha-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.2.0 alpha" /></a>
+  <a href="https://github.com/Refilewski/ReDSF/releases"><img src="https://img.shields.io/badge/Download%200.2.1%20alpha-F08A1D?style=for-the-badge&logo=github&logoColor=white" alt="Download 0.2.1 alpha" /></a>
   <a href="https://discord.gg/GfZVqTF85T"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://youtu.be/LpmWz4ZcPQc"><img src="https://img.shields.io/badge/Film-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="Film on YouTube" /></a>
   <a href="https://ko-fi.com/refilewski"><img src="https://img.shields.io/badge/Ko--fi-2A6674?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi" /></a>
@@ -26,17 +26,16 @@
 
 <sub>Film, 91 s: day, night, rain, storm and snow, first in Original, then the same drive with a line that goes over to Modern. The program drives. The film was edited: blended frames, more contrast, colour and glow, the shots in Original alone brightened a little, and DLSS 5 and FSR 4 on in Modern.</sub>
 
-## ✦ New in 0.2.0 alpha
+## ✦ New in 0.2.1 alpha
 
-An alpha: much of it is new since 0.1.9 and was tested by programs, not by people who played for long.
+An alpha: what is new was tested by programs, not by people who played for long.
 
-- **Story**: the first three missions, locked districts with their pink barriers. Free driving is always the whole city
-- **Police**: they come fast, pass, cut you off and stop around you; the game's own words on the screen, caught and escaped as in its scripts
-- **Mirrors** that show the street behind in Modern, with the lamps and beacons of the cars there
-- **Modern**: photographed ground, blades of grass, headlights that come on in tunnels, police lights on the walls. Wipers move in the rain in every look, and in Modern the drops on a car run down its glass and sides
-- **Traffic**: drivers use the horn for the game's reasons and go round a car that stands; people walk round it too
-- **Beyond the original**, all off until you turn them on: police levels, roadblocks, a helicopter that runs out of fuel, the hidden ASYM Desanne in traffic, fuller streets with boats, sea lions and birds
-- **Interface**: instruments for activities and the story in Modern, and panels, buttons and menus for [scripts of mods](docs/SDK.md)
+- **Split screen**: free driving, Pure Race, Sprint Race, Survival, Tag and Trail Blazer, with the original's own pages on the screen
+- **Local network**: free driving, Pure Race and Sprint Race together, blows between players and abilities. So far two programs on one computer were tried, not two computers
+- **Story**: trails of light, signs and arrows for the cars a mission is about; its own weather and time of day
+- **Mods**: scripts can show the pages of the [original's interface](docs/SDK.md)
+
+New in 0.2.0 alpha: the first three missions, police that chase and catch, mirrors, wipers, photographed ground, and police levels, roadblocks and a helicopter as choices beyond the original.
 
 ## ✦ The same place, three times
 
@@ -48,7 +47,7 @@ Left: the real game. Middle: **Original**. Right: **Modern**. If you like the ar
 
 You need Windows (Linux: see below), your own PC copy of the game and a card with Vulkan 1.2 or newer; Modern also needs ray tracing. The engine only reads the game's folder.
 
-1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.2.0 alpha) and unpack all of it into a folder of its own.
+1. Take the file for your system from [Releases](https://github.com/Refilewski/ReDSF/releases) (now 0.2.1 alpha) and unpack all of it into a folder of its own.
 2. Start ReDSF. If it does not find the game by itself, choose the folder with `Driver.exe`.
 3. Enter: drive. Esc: menu.
 
@@ -158,7 +157,7 @@ Not checked:
 - **Linux beyond one laptop.** It runs on the laptop with integrated Intel graphics; there the loading screen was coarse. In Debian under WSL, where the processor draws, the pictures are nearly the same as on Windows, except for white dots on the road that may come from that driver.
 - **ARM64.** The programs up to 0.1.6 were built on GitHub's machines and passed the tests that need no game there. Those since then, for Windows, were built here and never started.
 - **macOS.** It has a renderer of its own for Metal, which its author tried with the game on an M1; I have no Mac and cannot check it. Two crash reports say that changing to full screen stops the program.
-- **Long drives.** What is new in 0.2.0 alpha passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
+- **Long drives.** What is new in 0.2.0 and 0.2.1 alpha passes its automatic tests and was looked at in pictures, but nobody has played with it for long.
 - Steering wheels, keyboards with Hall switches and most pads: written, never tried with a real one.
 - The picture in motion: all comparisons of pictures were made standing still.
 

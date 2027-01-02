@@ -55,9 +55,12 @@ function mission_markers()
     local car = field(m, "gameVehicle")
     local at = type(car) == "userdata" and car.position or field(m, "position")
     if at and m.type then
+      local drives = type(car) == "userdata"
+      -- a sign on a car stands over its roof, and on the map it points where the car does
+      local over = field(m, "offset") or m.type == "Target" and drives and vec.vector(0, car.height or 1.5, 0, 0)
       local c, s = field(m, "colour"), field(m, "scale")
-      out[#out + 1] = { m.uid, m.type, field(m, "gadgetID") or -1, three(at), three(field(m, "offset")), c and { c.x, c.y, c.z, c.w } or { 255, 255, 255, 255 },
-        type(s) == "number" and { s, s, s } or s and three(s) or { 1, 1, 1 }, field(m, "heading") or 0, field(m, "facing") and true or false, field(m, "visible") ~= false,
+      out[#out + 1] = { m.uid, m.type, field(m, "gadgetID") or -1, three(at), three(over), c and { c.x, c.y, c.z, c.w } or { 255, 255, 255, 255 },
+        type(s) == "number" and { s, s, s } or s and three(s) or { 1, 1, 1 }, field(m, "heading") or drives and m.type == "Minimap" and car.heading or 0, field(m, "facing") and true or false, field(m, "visible") ~= false,
         { field(m, "fadedistance") or 0, field(m, "minalpha") or 0, field(m, "maxalpha") or 255 }, { field(m, "introType") or "", field(m, "outroType") or "", field(m, "animationType") or "" }, m.lengths,
         { field(m, "number") or 0, field(m, "numberof") or 0, field(m, "spacing") or 1, field(m, "angle") or 0 }, field(m, "radius") or 0 }
     end
@@ -76,10 +79,10 @@ local function show()
   course.target = target
   if target then course.drawn = feedbackSystem.newTarget(target, course.style, course.style == "Checkpoint Gate" and {} or nil, course.task) end
 end
-function mission_course(package, name, style)
+function mission_course(package, name, style, file)
   mission_course_stop()
   ScriptLoader.ri_openScriptPackage("media\\" .. package .. ".fchunk")
-  open_script("RouteData\\" .. name .. ".lua")
+  open_script("RouteData\\" .. (file or name) .. ".lua")
   ScriptLoader.ri_closeScriptPackage()
   local route = routes[name] and routes[name].checkpoints
   if not route or #route == 0 then error("the game has no route " .. tostring(name)) end
@@ -90,6 +93,33 @@ function mission_course(package, name, style)
   local out = {}
   for i, c in ipairs(route) do out[i] = { c.position.x, c.position.y, c.position.z, c.heading or 0 } end
   return out
+end
+-- The start that belongs to a route of split screen and the online modes, from the file that is open
+function mission_course_start(name)
+  local c = routes[name] and routes[name].checkpoints and routes[name].checkpoints[1]
+  if not c then error("the game has no start " .. tostring(name)) end
+  return { c.position.x, c.position.y, c.position.z, c.heading or 0 }
+end
+-- The places of a route, and the streets it goes over
+function mission_course_line(package, file, name)
+  ScriptLoader.ri_openScriptPackage("media\\" .. package .. ".fchunk")
+  open_script("RouteData\\" .. file .. ".lua")
+  ScriptLoader.ri_closeScriptPackage()
+  local r = routes[name]
+  if not r then error("the game has no route " .. tostring(name)) end
+  local places, streets = {}, {}
+  for i, c in ipairs(r.checkpoints or {}) do places[i] = { c.position.x, c.position.y, c.position.z, c.heading or 0 } end
+  for i, s in ipairs(r.roads or {}) do streets[i] = { s.road, s.direction == "with" } end
+  return { places, streets }
+end
+-- How wide the road is at the gate that is shown, and on to the next gate
+function mission_course_next()
+  local t = course.target
+  local road = t.toolData.displayWidth or Atlas.AverageRoadWidth((Atlas.ClosestRoadIndexAndDistanceAlong(t.position)))
+  feedbackSystem.clearTarget(course.drawn)
+  course.task.networkVars.checkpoints = course.task.networkVars.checkpoints + 1
+  show()
+  return road
 end
 function mission_course_stop()
   if not course then return end

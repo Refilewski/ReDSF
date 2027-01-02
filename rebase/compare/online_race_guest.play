@@ -1,0 +1,17 @@
+# The slower driver: through every gate, but always behind the host.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 12
+people 0
+police 0
+car 62
+long 156
+0 gate 0.8
+60 tell net.round net.phase net.passed net.points net.standing
+60 want traffic = 0
+155 tell net.ended net.score net.rounds net.race net.drives
+155 want net.rounds = 5
+155 want net.ended = 12
+155 want net.score = 25
+155 want net.race = 0

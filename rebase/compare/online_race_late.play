@@ -1,0 +1,15 @@
+# Comes while the others race, stands still for a while and leaves: nobody else may notice.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 12
+people 0
+police 0
+car 62
+long 45
+25 tell net.slot net.round net.phase net.racers net.grid net.place
+25 want net.slot = 2
+25 want net.race = 1
+25 want net.racers = 3
+25 want net.passed = 0
+44 want net.players = 2

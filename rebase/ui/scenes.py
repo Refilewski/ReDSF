@@ -19,10 +19,14 @@ from dsfworld.formats import chnk
 CHANNELS = {0: "x", 1: "y", 2: "w", 3: "h", 4: "anchor x", 5: "anchor y", 25: "turn", 34: "scale x", 35: "scale y", 37: "resource", 38: "font", 57: "blend", 58: "alpha", 59: "red", 60: "green", 61: "blue", 62: "drawn"}
 
 
+# 171 is GUI_SplitScreen: its texts end 8 bytes earlier, all that is read here lies in the same places
+VERSIONS = 171, 173
+
+
 class Sdf:
     """One block SDF4: records that point at each other. A pointer counts from the beginning of the block's body; a table behind the body says where pointers are, another one which record is of which class"""
     def __init__(self, data):
-        assert data[:4] == b"SDF4" and struct.unpack_from("<I", data, 4)[0] == 173, "not a block of the interface"
+        assert data[:4] == b"SDF4" and struct.unpack_from("<I", data, 4)[0] in VERSIONS, "not a block of the interface"
         size = struct.unpack_from("<I", data, 16)[0]; self.b = b = data[20:20 + size]; end = 20 + size
         _, pointers, records, classes, _ = struct.unpack_from("<5I", data, end); at = end + 20
         self.slots = set(struct.unpack_from(f"<{pointers}I", data, at)); at += 4 * pointers
@@ -155,7 +159,7 @@ class Curve:
 class Package:
     def __init__(self, name):
         self.file = GAME / f"media/GUI_{name}.fchunk"; self.data = self.file.read_bytes(); self.entries = chnk.read_chunk(open(self.file, "rb")).entries
-        self.blocks = {e.name or str(e.offset): Sdf(self.read(e)) for e in self.walk("SDFD") if self.read(e)[4] == 173}
+        self.blocks = {e.name or str(e.offset): Sdf(self.read(e)) for e in self.walk("SDFD") if self.read(e)[4] in VERSIONS}
     def read(self, e): return self.data[e.offset:e.offset + e.size]
     def walk(self, tag, entries=None):
         for e in self.entries if entries is None else entries:

@@ -16,19 +16,20 @@ fn livelier(v: f64) -> f64 { v * (1. + clamp(1. - (v - 10.) / 30., 0., 1.)) }
 
 impl Game {
     /// How fast time runs in the city
-    pub fn pace(&self) -> f64 { self.above.as_ref().map_or(1., |a| a.shift.pace()) }
+    pub fn pace(&self) -> f64 { if self.net.is_some() { return 1.; } self.above.as_ref().map_or(1., |a| a.shift.pace()) }
     fn seen_now(&mut self) -> View { let s = self.between(); self.watch(&s) }
     /// The key: up, or into the car that is meant. Without one it goes a step lower
     pub fn shift(&mut self) -> Res<()> {
+        if self.net_shift()? { return Ok(()); }
         let Some(a) = &self.above else { return if self.righting.busy() { Ok(()) } else { self.rise() } }; if a.shift.stage == Stage::Down { return Ok(()); } let (pick, level) = (a.shift.pick, a.shift.level);
         match pick { Some(OWN) => self.home(), Some(id) => self.take_over(id), None if level > 0 => { self.climb(-1); Ok(()) } None => { if let Some(s) = &self.sound { s.ui(dsf::wwise::hash("ZAP_ZapIn_Unavailable")); } self.toast = (format!("Point at a car, or go back to yours with {}", self.controls.name(Action::Home)), 2.5); Ok(()) } }
     }
     /// Where the model of the own car begins: the place the game looks at, 1.4 m from the centre of mass on the Challenger
     pub fn origin(&self) -> V3 { self.car.world(mulk(self.car.com, -1.)) }
     pub fn rise(&mut self) -> Res<()> {
-        if self.in_event() { return Ok(()); }
+        if !self.net_up() || self.local.is_some() || self.in_event() { return Ok(()); }
         if self.roads.is_none() { self.toast = ("Shift needs the roads of the game, and they could not be read".into(), 4.); return Ok(()); } if self.fly.is_some() || self.studio.is_some() || self.above.is_some() { return Ok(()); }
-        let from = self.seen_now(); let own = self.origin(); self.above = Some(Above { shift: Shift::new(from, own, &*self.world), hands: Hands::default(), auto: Input::default(), glow: 0., was: None }); self.wreck = 0.; self.blink = (0, 0., 0.); Ok(())
+        let from = self.seen_now(); let own = self.origin(); self.above = Some(Above { shift: Shift::new(from, own, &*self.world), hands: Hands::default(), auto: Input::default(), glow: 0., was: None }); self.wreck = 0.; self.blink = (0, 0., 0.); if self.net.is_some() { self.boost.points -= dsf::online::skills::bar::COST; } Ok(())
     }
     pub fn climb(&mut self, by: i32) {
         let Some(a) = &mut self.above else { return }; let was = a.shift.level; if !a.shift.climb(by, self.roads.as_ref(), &*self.world) { return; } let (now, spot) = (a.shift.level, a.shift.spot); if let Some(s) = &self.sound { let top = dsf::shift::LEVELS.len() - 1; s.ui(if now == top { sound::UP_TOP } else if now > was { sound::UP } else if was == top { sound::DOWN_TOP } else { sound::DOWN }); }
@@ -46,12 +47,12 @@ impl Game {
         }
         if a.shift.pick != a.was { a.was = a.shift.pick; a.glow = 0.; if let (Some(_), Some(s)) = (a.was, &self.sound) { s.ui(sound::MOVE); } } a.glow = (a.glow + dt * 5.).min(1.);
         if let Some(i) = self.by_itself(&mut a.hands) { a.auto = i; }
-        for (i, q) in self.screen.aloft.iter_mut().enumerate() { let to = if i == a.shift.level { a.shift.much() as f32 } else { 0. }; *q += (to - *q) * (1. - (-dt as f32 * 6.).exp()); } if let Some(i) = &mut self.iris { i.motion.card = a.shift.pick.is_some() && a.shift.stage != Stage::Down; i.motion.step((a.shift.stage != Stage::Down).then_some(a.shift.level), a.shift.steer, dt); } let pace = a.shift.pace(); self.above = Some(a); Ok(pace)
+        for (i, q) in self.screen.aloft.iter_mut().enumerate() { let to = if i == a.shift.level { a.shift.much() as f32 } else { 0. }; *q += (to - *q) * (1. - (-dt as f32 * 6.).exp()); } if let Some(i) = &mut self.iris { i.motion.card = a.shift.pick.is_some() && a.shift.stage != Stage::Down; i.motion.step((a.shift.stage != Stage::Down).then_some(a.shift.level), a.shift.steer, dt); } let pace = if self.net.is_some() { 1. } else { a.shift.pace() }; self.above = Some(a); Ok(pace)
     }
     /// The place around which the city is read in full detail: on the way down it is already the car
     pub fn near(&self, eye: V3, car: V3) -> V3 { match &self.above { Some(a) if a.shift.stage == Stage::Down && a.shift.much() < 0.7 => car, _ => eye } }
     /// Who drives now: the player, or on the way down for a moment still nobody
-    pub fn driver(&self, own: Input) -> Input { if self.waits() || self.police.told.is_some_and(|t| t.0 == dsf::police::News::Caught) { return Input { hand: true, ..Input::default() }; } self.other().unwrap_or(own) }
+    pub fn driver(&self, own: Input) -> Input { if self.waits() || self.caught_here() { return Input { hand: true, ..Input::default() }; } self.other().unwrap_or(own) }
     /// What someone else does with the car while the player is above the city, or after the dev menu
     pub fn other(&self) -> Option<Input> { self.above.as_ref().filter(|a| a.shift.stage != Stage::Down || a.shift.much() > 0.45).map(|a| a.auto).or(self.dev.auto) }
     /// Back into the own car. A wreck, or a car on its roof, is whole again

@@ -20,6 +20,10 @@ After every finished point: a line here, the point out of its file in `tasks/`.
 | Paint, glass, lamps, people, sea, sky, haze, glow, exposure as in the game's shaders | measured | `PICTURE.md` |
 | All 19 moods with their colour tables | measured | `PICTURE.md` |
 | The picture of the consoles (colour table, grain, dark frame), which the PC version left out | measured | `PICTURE.md` |
+| Night: headlights that begin at the car, beams in the air in every look, 9402 street lamps with a glass under their housing, shine on dry asphalt (Modern) | ours | `PICTURE.md`, "Night, trees and air" |
+| Original up to 2.3 times as fast on weak cards (night, rain); drops instead of lines of rain, drops on the lens (Modern) | measured on one card | `SYSTEMS.md`, "Original on weak cards"; `PICTURE.md` |
+| Modern: twice the leaves, wind in the trees, pollen and moths; textures chosen by the memory the card has free | ours | `PICTURE.md`, the same place |
+| Pictures follow the beat of the screen on Windows and Linux too; the dares are read while loading, not on the road | ours, tested with the times from a player's log | `tasks/picture.md` |
 | The own moods of the heights of Shift | files | `WORLD.md`, "Shift" |
 | Exhaust from 137 of 150 cars, with the game's numbers and picture | files | `WORLD.md`, "Boost" |
 | Tyre smoke: the game's texture and amount; how it moves is ours | program | `physics.md` |
@@ -159,6 +163,7 @@ All of it is ours; the original has nothing like it.
 | In missions, activities and dares the menus show only what the original shows there. Modern has "Start again" and "Leave"; Esc opens the menu instead of leaving, 2027-01-01 | files; `menu_mission.play` | `tasks/menu.md` |
 | Modern instruments for activities and the story: board, countdown, cards for won and lost, line of the task, lost mission, 2027-01-01 | ours; `duty.play` | `tasks/interface.md` |
 | Scripts of mods have an interface: panels, texts, bars, pictures, buttons and menus with keyboard, mouse and pad, 2027-01-01 | ours; `ui_script.play`; a real pad not tried | `SDK.md` |
+| Mods can show every page of the game's own interface (330, read from the player's files), run its scenes, change its texts and use its objects as buttons, 2027-01-02 | files; `pages::tests`, `ui_pages.play`; not in a window, no real pad | `SDK.md`, "The game's own pages" |
 | "Menu: Original" from the start: film of Ubisoft and Reflections, legal screen, loading screen, main menu, map of the pause menu, signs of 50 activities, 80 dares and the challenges on the maps and in Shift, sounds of the map, 2027-01-01 | files; places of rows, signs and streets laid over photos of the running game; `check_intro.py` in the real window. Not compared by ear, not tried with a pad | `tasks/interface.md` |
 | Modern menu in the style of the game (name, climbing titles with two yellow lines, capitals, a bar that runs to the chosen row, keys drawn as keys), its loading screen, and the screen of the installation at the very first start, 2027-01-01 | pictures in 4:3, 16:9, 21:9 and four languages; `check_first_start.py`; not compared 1:1: the PC has no such page | `tasks/interface.md` |
 | Installation with questions in two steps, loading that moves evenly with a true bar, the start, film and song of the original in the Modern menu too, panes of glass, sharper films and menu pictures with the game's own as a fallback, 2027-01-01 | `check_first_start.py`, `check_intro.py`, `check_window.py`; tests in `install.rs`, `ahead.rs`, `sharp.rs`, `menu.rs`; the sharper pictures are not 1:1, by choice | `tasks/interface.md` |
@@ -214,8 +219,9 @@ All of it is ours; the original has nothing like it.
 | The first two missions of the story with their films, other cars that drive, a retry and saving; the nine checkpoint activities from their blue signs, 2027-01-01. Begun by Codex | the game's scripts, `missions::campaign`, `missions::trial`, `story.play`, pictures; **not played in the window, not compared with the running game** | `tasks/story.md` |
 | The locked districts of the story: pink barriers, the way back at the edge, traffic, Shift, maps and signs only in the open part; free driving is always the whole city, 2027-01-01 | the game's files and program; `locks`, `story_edge.play`, pictures; **not compared with the running game** | `tasks/story.md` |
 | The third mission of the story, the alley with Jericho behind, 2027-01-01 | the game's scripts and program; `missions::campaign`, `story_alley.play`, pictures; **not compared with the running game** | `tasks/story.md` |
+| A mission's own weather, no willpower in the prologue, light trails of the cars it is about, their signs with the distance and their arrow on the map, 2027-01-02 | the game's scripts and program; `story_jericho.play`, `story_weather.play`, pictures; **not compared with the running game** | `tasks/story.md` |
 | A list of every texture of the game and sheets to look through them, 2027-01-01 | `rebase/ui/textures.py`: 2831 pictures in 31 files | `FORMATS.md` |
-| A car on its roof comes back on its wheels by itself, 2027-01-01 | read in the program and the scripts, `righting`, `righted.play`; **not compared with the running game** | `tasks/story.md` |
+| A car on its roof comes back on its wheels by itself, 2027-01-01 | read in the program and the scripts, `righting`, `righted.play`; compared with the running game 2027-01-02 (`both.py righted righted_slide`): 1 s to black and 1 s back the same, on its side it begins after 1.07 s (ours 1.03). On the roof the game begins after 1.3 to 2.0 s, ours after 1.0: its car rocks longer before it counts as still. Sliding at speed **not measured yet** | `tasks/story.md` |
 
 ## Read, but not in the engine
 
@@ -278,3 +284,19 @@ Long Way Home screenplay and keyframes prepared. The seven intervals total 40 se
 Six additional 4K driving shots verified. All 30 images have full-resolution PNG and JPEG copies.
 
 Long Way Home exported 2026-12-30 (ChatGPT began, Claude ended), rejected by the user, not published: seven shots, 2400 frames at 60 fps, 1080 x 1920, no black, frozen or silent place, -13.5 LUFS, peak -1.9 dB. See film.md.
+
+- 2027-01-01. Local free play simulation in `src/local.rs`. `split_drive.play` checks two sets of inputs, contact, damage and one traffic clock (14/14).
+- 2027-01-01. Left and right Vulkan views in scripted free play. `split_drive.play` 16/16. Checked a 960x540 still with both HUDs. The usual 17 picture comparisons passed, with 46 pixels differing in one snow scene under an additional exact comparison.
+- 2027-01-01. Split screen in free play through Play game. Three scripts passed 40/40 checks, including independent SDL samples, a shared clock, pausing and leaving. No physical controllers or interactive windows tested.
+- 2027-01-01. Windows dual display path, two scheduler and scale tests plus 12/12 off-screen display checks. No live window or GPU presentation test.
+- 2027-01-01. Online manifest and bounded motion history in `src/online/`. Three release tests for mismatch, malformed input, delay, loss and reordering.
+- 2027-01-01. Direct free play transport. Two test processes exchanged player and police poses. Loss, disorder, forged ownership and a one-byte mod change tested on loopback.
+- 2027-01-01. Direct sessions in Game, numeric addresses, no discovery. Two headless ReDSF processes passed 12 checks directly and 12 through a relay delaying, dropping and reordering updates.
+- 2027-01-01. OpenXR regression test for 41 structure layouts. Seven XR tests and 40 pretend frames with projection and HUD passed. No physical headset.
+
+| Signs of activities on the small map only while they lie on the dial, as in the game (all of them waited on the rim in 0.2.0 alpha) | the game's scripts and the user's picture; test `activities_far_away_are_not_on_the_small_map` | `WORLD.md`, "The map" |
+| Split screen and online free play merged; the card no longer stops with two views, nor after the start menu | `split_card.py`, plays `split_*`, `online.py`; no real pads, second screen, second computer or headset | `tasks/online.md` |
+| Games on the local network are found and joined from the menu | `online.py --lan`, `cargo test lan::`; not between two computers | `tasks/online.md` |
+| Pure Race and Sprint Race in split screen: the game's 34 courses, gates, cars, rounds; nobody is wrecked, no dares, activities and tokens in split screen, 2027-01-02 | `cargo test race::`, `the_courses_of_split_screen`, `split_race.play`, `split_righted.play`, pictures in both looks; **not compared with the running game** | `tasks/online.md` |
+| Survival in split screen: two flee from the police, 3 courses of 10 stages, 2027-01-02 | the game's scripts; `survival::tests`, `split_survival.play`; how the chasers ram is a guess | `tasks/online.md` |
+| The game's own pages in split screen; Tag and Trail Blazer, 2027-01-02 | the game's page and scripts; `split_tag.play`, `split_trail.play`, pictures; the speed of the car ahead and the look of the trails are guesses | `tasks/online.md` |

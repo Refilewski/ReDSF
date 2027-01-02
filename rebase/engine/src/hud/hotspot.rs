@@ -52,7 +52,7 @@ impl ActivityMarkers {
     }
     pub fn mark(&self, at:V3, won:bool) -> Mark {
         let (icon,r)=&self.map[won as usize];
-        Mark {tex:icon.tex,at,r:35.*r,colour:[1.;4]}
+        Mark {tex:icon.tex,at,r:35.*r,colour:[1.;4],rim:false,front:None}
     }
 }
 impl Hud {

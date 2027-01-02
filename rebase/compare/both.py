@@ -8,7 +8,7 @@
   python both.py list | stop         the situations that are kept | closes the game
   --fast N    N times as fast (default 5; 0 = the game's own clock, 1000 = as fast as it can). --seed N    chance from this number (default 1; 0 = the game's own). --events    every event of the original, with its time. --forward    also compare signed forward speed in km/h. --steps    compare only the pose at the end of each physics beat
 
-What the original understands: car, paint, at, traffic, people, long, and gas, brake, steer, hand, boost, ram, horn, speed, shift, climb, fly, police, chase, want, tell. A script with anything else is refused, not half played."""
+What the original understands: car, paint, at, traffic, people, long, and gas, brake, steer, hand, boost, ram, horn, speed, roll, shift, climb, fly, police, chase, want, tell. A script with anything else is refused, not half played."""
 import contextlib, bisect, json, math, os, re, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -20,10 +20,10 @@ from paths import REBASE
 PLAYS, OUT = HERE / "plays", HERE / "out/both"; KEPT = HERE / "out/situations"; EXE = REBASE / "engine/target/release/ReDSF.exe"
 PLACE = (-3045., -978.7, 172.5)  # a script without `at`: the long bridge, straight and empty
 HEAD = {"car", "paint", "at", "traffic", "people", "police", "long", "plate"}; ONLY_OURS = {"size", "fps", "blend", "samples", "shutter", "style", "steps", "keep"}  # a picture is not compared here
-HOLD = ("gas", "brake", "steer", "hand", "horn"); ONCE = {"boost", "ram", "speed", "shift", "climb", "police", "chase"}; TESTS = {"want", "tell"}
+HOLD = ("gas", "brake", "steer", "hand", "horn"); ONCE = {"boost", "ram", "speed", "roll", "shift", "climb", "police", "chase"}; TESTS = {"want", "tell"}
 CLIMB = [1, 3, 4, 5]  # the game's heights of Shift in the order of ours; its second one stays shut
 # what is compared, and how far apart counts as the same. The limits are a choice of ours: what one drive of the game differs from the next is measured each time and written beside the result
-VALUES = {"x": .5, "z": .5, "y": .3, "speed": 2., "heading": 3., "damage": .02, "boost": 3., "siren": 0, "lamps": 0, "shift": 0, "level": 0, "boosting": 0, "ram": 0, "chase": 0, "cops": 0, "car": 0}
+VALUES = {"x": .5, "z": .5, "y": .3, "speed": 2., "heading": 3., "damage": .02, "boost": 3., "up": .1, "righting": 0, "siren": 0, "lamps": 0, "shift": 0, "level": 0, "boosting": 0, "ram": 0, "chase": 0, "cops": 0, "car": 0}
 
 
 def read(file):
@@ -84,6 +84,7 @@ def plans(s):
     for t, w, r in s["all"]:
         if w in ("boost", "ram"): lua = f"return DSF.ability('{'nitro' if w == 'boost' else 'ram'}', {str(num(r) > 0).lower()})"
         elif w == "speed": lua = f"return DSF.speed({num(r)})"
+        elif w == "roll": lua = f"return DSF.roll({num(r)})"
         elif w == "shift": lua = "return DSF.shift()"; level = 0
         elif w == "climb": level = max(0, min(3, level + int(num(r)))); lua = f"localPlayer:SetZapLevel({CLIMB[level]}) return 'height {level}'"
         elif w in ("police", "chase"): lua = f"return DSF.chase({int(num(r))})"

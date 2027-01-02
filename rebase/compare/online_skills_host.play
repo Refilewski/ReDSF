@@ -1,0 +1,33 @@
+# The abilities over the network, driven by online.py --skills. The host stands and sees what the guest does.
+size 320x180
+at -432.7,2009.1,120
+style look=original
+traffic 36
+people 0
+police 0
+car 62
+long 140
+2 want net.drives = 62
+2 want net.charge < 0.1
+38 want net.ready = 0
+# the guest has changed his car
+52 tell net.drives net.charge net.players
+52 want net.drives = 173
+52 want net.ready = 1
+73 want net.pushed = 0
+# his impulse
+78.5 tell net.pushed damage speed
+78.5 want net.pushed = 1
+78.5 want damage > 0.4
+78.5 want speed > 3
+# and he sits in a car of the traffic; the one he left is there
+89 tell net.left net.drives
+90 tell net.left net.drives
+90 want net.left > 0
+92 tell net.left
+96 tell net.drives net.players net.left
+96 want net.taken = 1
+96 want net.players = 1
+# at the end he drives a new car: the one he came with
+132 tell net.drives net.players
+132 want net.drives = 62

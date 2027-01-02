@@ -1,0 +1,27 @@
+# Trail Blazer of split screen: the car follows the game's route, who is first in one of its two trails gets a point a second.
+size 320x180
+style look=original
+traffic 20
+people 0
+long 27
+0 split 1
+0 trail 2
+0 want target.on = 1
+2.9 want target.held = 1
+10 want target.fast > 8
+10 want target.line < 12
+10 want target.score = 0
+10 want target.inside = 0
+# the first driver in the trail, the second one right behind him: only the first counts
+10.1 follows 2 24
+10.1 follows 1 12
+10.3 want target.inside = 1
+10.3 tell target.inside target.inside2 target.trail target.fast
+10.3 want target.score >= 1
+# 400 m away from both it still drives
+24 want target.fast > 8
+24 want target.line < 12
+24.1 follows 1 12
+24.1 points 1 99
+26.5 want target.over = 1
+26.5 want target.won = 1

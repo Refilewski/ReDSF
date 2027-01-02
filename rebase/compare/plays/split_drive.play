@@ -1,0 +1,28 @@
+# Separate inputs, one city clock, and a rear-end collision. No street traffic.
+size 320x180
+style look=original
+car 62
+traffic 0
+people 0
+long 3
+0 want split = 0
+0 split 1
+0 want split = 1
+0 want p2.distance > 7
+0 p2 1
+0.1 want p2.eyes > 6
+0.1 want p2.width = 160
+0.7 want speed < 1
+0.7 want p2.speed > 5
+1 want p2.time = 1 0.01
+1 want traffic_time = 1 0.02
+2 want traffic_time = 2 0.02
+2 want p2.damage > 0
+2 want speed > 1
+2 want p2.distance > 3
+2 p2 0 1
+2 gas 1
+2.9 want speed > 5
+2.9 want p2.speed < 8
+3 split 0
+3 want split = 0

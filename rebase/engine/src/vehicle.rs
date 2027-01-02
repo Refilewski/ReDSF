@@ -723,6 +723,13 @@ impl Vehicle {
         let o = overlap(&own, other)?; let n = [o.n[0], 0., o.n[1]]; let at = [o.at[0], y, o.at[1]]; let k = mass / (mass + self.mass); self.pos = add(self.pos, n, (o.depth * k).min(0.3)); let (v, w) = (self.vel, self.ang); let s = (dot(v, v).max(dot(vel, vel)) * SLOW).min(1.); self.vel = sub(self.vel, vel); let (from, felt) = (self.vel, self.knock);
         let fast = self.strike(at, n, [AT_CAR[0] * s, AT_CAR[1], AT_CAR[2]], Some(mass)); let gain = sub(self.vel, from); self.vel = add(v, gain, k); self.ang = add(w, sub(self.ang, w), k); self.knock = add(felt, sub(self.knock, felt), k); if fast > 0.3 { self.bump = self.time; self.hit = self.hit.max(fast * k); } Some((at, mulk(gain, -k * self.mass), fast))
     }
+    /// A blow that somebody else has worked out, in the units of `bump`: its share for this car, and the mass of the one who struck
+    pub fn struck(&mut self, at: V3, push: V3, mass: f64) {
+        let k = mass / (mass + self.mass); let (v, w, felt) = (self.vel, self.ang, self.knock);
+        // the whole push first, as `bump` does, so that the damage is the same
+        self.push(sub(at, self.pos), norm(push), 0., mulk(push, BODY / k), Some(mass));
+        self.vel = add(v, sub(self.vel, v), k); self.ang = add(w, sub(self.ang, w), k); self.knock = add(felt, sub(self.knock, felt), k); self.bump = self.time;
+    }
     fn collide(&mut self, land: &dyn Land) {
         let (lo, hi, pos) = (self.lo, self.hi, self.pos); let y = pos[1]; let (floor, roof) = (y + lo[1] + 0.35, y + hi[1]);
         let (l, h) = self.shell; let corners = [[l[0], l[2]], [h[0], l[2]], [h[0], h[2]], [l[0], h[2]]].map(|[a, b]| self.world([a, 0., b]));

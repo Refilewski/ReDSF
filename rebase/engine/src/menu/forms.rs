@@ -90,6 +90,7 @@ impl Menu {
                         p.put(i.tex, [x, y], [w, 0., 0., h], [0., 0., 1., 1.], q.colour.unwrap_or(white(1.)));
                     }
                 }
+                Kind::Area | Kind::Touch(..) => {}
                 Kind::Button(t) => {
                     let lit = f.lit(q);
                     p.slab(x, y, w, h, 0., if lit { GOLD } else { q.colour.unwrap_or([0.16, 0.17, 0.2, 0.9]) });

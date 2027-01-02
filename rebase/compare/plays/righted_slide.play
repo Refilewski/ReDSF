@@ -1,0 +1,14 @@
+# Thrown on its roof at 90 km/h, and laid on its side: when does the car come back on its wheels
+size 320x180
+style look=original
+traffic 0
+people 0
+long 20
+0.5 gas 1
+1 speed 25
+1.1 gas 0
+1.1 roll 180
+1.5 want up < 0
+9 want up > 0.9
+11 roll 90
+19 want up > 0.9

@@ -260,19 +260,30 @@ impl Map {
         let c = &self.cells[cell]; let own = Library::default();
         guarded(&c.name, || self.bake(c.min, &mut c.shells.iter().map(|&i| &self.shells[i]).filter(|i| which == Shells::All || (which == Shells::Always) == (c.lone ||  self.lib.parts.get(&i.model).is_some_and(|p| p.trailer == 9))), &own))
     }
-    /// Heads of the street lamps, for the night. The file does not say what a lamp is; taken are the models that look like one: a slim post of 6.5-14 m made of the material of small metal things, with an arm to one side or to both.
+    /// Heads of the street lamps, for the night. The file does not say what a lamp is; taken are the models that look like one: a slim post of 6.5-14 m made of the material of small metal things, with an arm to one side or to both; a post of 6-7.5 m with a lantern on top; a mast of traffic lights that goes on above them and carries an arm up there (all three seen in pictures, 2027-01-01).
     /// The light hangs at the end of the arm (seen in the pictures: right for the common ones)
     pub fn lamps(&self) -> Res<Vec<[f32; 3]>> {
         let mut heads: HashMap<Uid, Vec<[f64; 3]>> = HashMap::new(); let own = Library::default();
         for (uid, part) in &self.lib.parts {
-            let mut pts: Vec<[f32; 3]> = vec![]; let mut good = !part.subs.is_empty();
-            for u in &part.subs { let Some(sub) = self.lib.subs.get(u) else { good = false; break }; let Some(&n) = self.by.get(&sub.material) else { good = false; break }; let mat = &self.materials[n]; if !mat.path.contains("prop_specular") || sub.count > 6000 { good = false; break; } let Ok(v) = self.local(&own, sub, mat) else { good = false; break }; pts.extend(v.0.iter().map(|v| v.pos)); }
-            if !good || pts.is_empty() { continue; } let side = |k: usize| pts.iter().fold([f32::MAX, f32::MIN], |a, p| [a[0].min(p[k]), a[1].max(p[k])]); let (x, y, z) = (side(0), side(1), side(2)); let wide = |a: [f32; 2]| a[1] - a[0];
-            if y[0].abs() > 0.5 || !(6.5..14.).contains(&y[1]) || wide(x).min(wide(z)) > 1.2 || !(1.2..5.6).contains(&wide(x).max(wide(z))) { continue; }
+            let mut pts: Vec<[f32; 3]> = vec![]; let mut good = !part.subs.is_empty(); let mut signal = false;
+            for u in &part.subs { let Some(sub) = self.lib.subs.get(u) else { good = false; break }; let Some(&n) = self.by.get(&sub.material) else { good = false; break }; let mat = &self.materials[n]; if mat.path.contains("trafficlight") { signal = true; continue; } if signal && mat.path.contains("detail_specular") { continue; } if !mat.path.contains("prop_specular") || sub.count > 6000 { good = false; break; } let Ok(v) = self.local(&own, sub, mat) else { good = false; break }; pts.extend(v.0.iter().map(|v| v.pos)); }
+            if !good || pts.is_empty() { continue; } if signal { let top = pts.iter().fold(0f32, |a, p| a.max(p[1])); if top < 8. { continue; } pts.retain(|p| p[1] > 0.85 * top); } let side = |k: usize| pts.iter().fold([f32::MAX, f32::MIN], |a, p| [a[0].min(p[k]), a[1].max(p[k])]); let (x, y, z) = (side(0), side(1), side(2)); let wide = |a: [f32; 2]| a[1] - a[0];
+            let (thin, long) = (wide(x).min(wide(z)), wide(x).max(wide(z))); if !signal && y[0].abs() > 0.5 { continue; }
+            if !signal && (6. ..7.5).contains(&y[1]) && thin > 0.6 && long < 1.2 { heads.insert(*uid, vec![[0., y[1] as f64 - 0.72, 0.]]); continue; } // a lantern
+            if !(6.5..14.).contains(&y[1]) || thin > 1.2 || !(1.05..6.6).contains(&long) { continue; }
             let k = if wide(x) > wide(z) { 0 } else { 2 }; let a = if k == 0 { x } else { z }; let mut l = vec![];
             for e in a.into_iter().filter(|e| e.abs() > 0.8) { let end: Vec<_> = pts.iter().filter(|p| (p[k] - e).abs() < 0.35).collect(); let mid = |j: usize| end.iter().map(|p| p[j] as f64).sum::<f64>() / end.len() as f64; l.push([mid(0), end.iter().fold(f32::MAX, |a, p| a.min(p[1])) as f64, mid(2)]); } if !l.is_empty() && l.iter().all(|p| p[1] > 4.5) { heads.insert(*uid, l); }
         }
         let mut out = vec![]; for c in self.cells.iter().filter(|c| c.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { for h in heads.get(&q.model).into_iter().flatten() { out.push([0, 1, 2].map(|k| (h[0] * q.m[0][k] + h[1] * q.m[1][k] + h[2] * q.m[2][k] + q.m[3][k]) as f32)); } } } Ok(out)
+    }
+    /// Every slim upright thing of 3 to 30 m in the city, for `check posts`: its model, how often it stands there, its box, its materials and up to three places
+    pub fn posts(&self) -> Res<Vec<(Uid, usize, [[f32; 2]; 3], Vec<String>, Vec<[f64; 3]>)>> {
+        let own = Library::default(); let mut found: HashMap<Uid, ([[f32; 2]; 3], Vec<String>)> = HashMap::new();
+        for (uid, part) in &self.lib.parts { let mut b = [[f32::MAX, f32::MIN]; 3]; let mut names = vec![];
+            for u in &part.subs { let Some(sub) = self.lib.subs.get(u) else { continue }; let Some(&n) = self.by.get(&sub.material) else { continue }; let mat = &self.materials[n]; if sub.count > 20000 { continue; } let Ok(v) = self.local(&own, sub, mat) else { continue }; names.push(mat.path.rsplit(['/', '\\']).next().unwrap_or("").to_string()); for p in v.0.iter().map(|v| v.pos) { for k in 0..3 { b[k] = [b[k][0].min(p[k]), b[k][1].max(p[k])]; } } }
+            let w = b.map(|a| a[1] - a[0]); if names.is_empty() || !(3. ..30.).contains(&w[1]) || b[1][0].abs() > 1. || w[0].min(w[2]) > 2. || w[0].max(w[2]) > 12. { continue; } found.insert(*uid, (b, names)); }
+        let mut at: HashMap<Uid, Vec<[f64; 3]>> = HashMap::new(); for c in self.cells.iter().filter(|c| c.detail) { for q in instances(&c.entry.down(&self.pack, &["NONR", "GEBI"])?.read(&self.pack)?) { if found.contains_key(&q.model) { at.entry(q.model).or_default().push([0, 1, 2].map(|k| q.m[3][k] as f64)); } } }
+        let mut out: Vec<_> = at.into_iter().map(|(u, l)| { let (b, n) = found[&u].clone(); (u, l.len(), b, n, l) }).collect(); out.sort_by_key(|o| std::cmp::Reverse(o.1)); Ok(out)
     }
     /// The bay seen from above: is there sea (its level is 0) in each square of WET metres, from the plain shapes of the city. Where land stands over it (the flat sea goes on under the coast) there is none
     pub fn sea(&self) -> Res<Vec<bool>> {
@@ -316,6 +327,7 @@ impl Map {
                     } if q.bare && mat.light == light::TOP { v.uv[2] = to_half(BARE); } // these materials (small things on the road) do not use it
                     v.pos = at; for k in 0..3 { p.min[k] = p.min[k].min(at[k]); p.max[k] = p.max[k].max(at[k]); } v.write(&mut p.verts);
                 }
+                if *leaf && !spans.last().is_some_and(|s: &(usize, u32, u32, u32)| s.0 == slot && s.2 == base) { let n = verts.len(); more_leaves(&mut p.verts, base as usize * 32, reach, wide); let base = base + n as u32; if det < 0. { p.index.extend(tri.chunks_exact(3).flat_map(|t| [t[2] + base, t[1] + base, t[0] + base])); } else { p.index.extend(tri.iter().map(|i| i + base)); } }
                 if det < 0. { p.index.extend(tri.chunks_exact(3).flat_map(|t| [t[2] + base, t[1] + base, t[0] + base])); } else { p.index.extend(tri.iter().map(|i| i + base)); }
             }
         }
@@ -365,6 +377,16 @@ impl Map {
             for (at, i) in list { let q = own.get(i).ok_or("a shape of a thing that is not there")?; if self.falls.contains_key(&q.model) { continue; } let first = boxes.len(); solids(shapes, at + 0x20, &q.m, &mut boxes)?; let door = hotspot::door(q.model); if door > 0 { doors.extend((first..boxes.len()).map(|i| (i, door))); } }
             Ok(CellData { min: c.min, terrain, boxes, doors })
         })).collect()
+    }
+}
+/// A second bunch of leaves for every one of a tree, for the Modern look: beside the first, a little smaller and turned, so the crown gets thicker. All corners of a bunch have the same place, so they move together. Its size for the older looks is 0: there it folds up and the picture stays the game's.
+/// from: where the leaves of the tree begin, reach and wide: in what their place in the crown is counted (see above)
+fn more_leaves(verts: &mut Vec<u8>, from: usize, reach: f32, wide: f32) {
+    let own = verts[from..].to_vec(); for v in own.chunks_exact(32) {
+        let mut v: [u8; 32] = v.try_into().unwrap(); let at: [f32; 3] = std::array::from_fn(|k| f32::from_le_bytes(v[k * 4..][..4].try_into().unwrap())); let half = |o: usize| from_half(u16::from_le_bytes([v[o], v[o + 1]])); let (turn, size) = (half(16), half(18));
+        let dice = |n: f32| ((at[0] * 12.9 + at[1] * 78.2 + at[2] * 37.7 + n * 19.3).sin() * 437.5).rem_euclid(1.); let go: [f32; 3] = std::array::from_fn(|k| (dice(k as f32) * 2. - 1.) * size as f32 * if k == 1 { 0.45 } else { 0.7 });
+        for k in 0..3 { v[k * 4..][..4].copy_from_slice(&(at[k] + go[k]).to_le_bytes()); let d = v[24 + k] as i8 as f32 + go[k] / wide / reach * 127.; v[24 + k] = d.round().clamp(-127., 127.) as i8 as u8; }
+        let put = |v: &mut [u8; 32], o: usize, x: f64| v[o..o + 2].copy_from_slice(&to_half(x).to_le_bytes()); put(&mut v, 16, turn as f64 + dice(5.) as f64 * 6.283); put(&mut v, 18, size as f64 * (0.72 + 0.2 * dice(6.) as f64)); put(&mut v, 22, 0.); verts.extend(v);
     }
 }
 /// The streets of the game's round map. verts: place and colour (white streets, grey alleys, brown tracks, black edges a little lower); order: three corners a triangle; cells: middle, first corner, how many
@@ -530,3 +552,11 @@ fn prop_kinds(pack: &Pack) -> Res<HashMap<Uid, u8>> {
         let top = crate::pack::root(pack)?; let n = top.iter().find(|e| e.is("GEGR")).ok_or("no GEGR")?.down(pack, &["NONR"])?; let (p, g) = (n.down(pack, &["PROP"])?.read(pack)?.into_owned(), n.down(pack, &["GEPM"])?.read(pack)?.into_owned());
         crate::pack::guarded("Props", || { let mut out = HashMap::new(); for i in 0..u32_(&p, 4) as usize { let r = 0x60 + i * 0x70; if let Some(k) = material_of(&g, u32_(&p, r + 24) as usize) { out.insert(crate::pack::u64_(&p, r), k); } } Ok(out) })
     }
+
+#[cfg(test)] mod leaves { use super::*;
+    #[test] fn added_leaves_fold_up_in_the_older_looks() {
+        let mut v = vec![]; for a in [0.8f64, 2.4, 3.9, 5.5] { let mut b = [0u8; 32]; for (k, x) in [10f32, 20., 30.].iter().enumerate() { b[k * 4..][..4].copy_from_slice(&x.to_le_bytes()); } for (o, x) in [(16, a), (18, 0.9), (22, 1.1)] { b[o..o + 2].copy_from_slice(&to_half(x).to_le_bytes()); } b[25] = 60; v.extend(b); }
+        let own = v.clone(); more_leaves(&mut v, 0, 1., 5.); assert_eq!((v.len(), &v[..128]), (256, &own[..])); let f = |i: usize, o: usize| f32::from_le_bytes(v[i * 32 + o..][..4].try_into().unwrap()); let h = |i: usize, o: usize| from_half(u16::from_le_bytes([v[i * 32 + o], v[i * 32 + o + 1]])) as f32;
+        for i in 4..8 { assert_eq!(h(i, 22), 0.); assert!((0.6..0.9).contains(&h(i, 18))); for o in [0, 4, 8] { assert_eq!(f(i, o), f(4, o)); assert!((f(i, o) - f(0, o)).abs() <= 0.7); } assert!((h(i, 16) - h(i - 4, 16) - h(4, 16) + h(0, 16)).abs() < 0.02); }
+    }
+}

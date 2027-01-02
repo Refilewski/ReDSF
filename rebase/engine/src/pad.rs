@@ -67,7 +67,7 @@ pub(crate) fn start() -> Option<Sdl> {
     })
 }
 
-struct One { id: u32, pad: P, kind: Kind, name: String }
+struct One { id: u32, sample: Levels, pad: P, kind: Kind, name: String }
 /// What the player feels, all 0-1: the slow and the fast motor, the motors in the triggers (Xbox One and Series); how hard the brake pushes back and how much the throttle trembles, how often in a second (DualSense)
 #[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Feel { pub low: f64, pub high: f64, pub triggers: [f64; 2], pub brake: f64, pub gas: f64, pub beat: f64 }
 pub struct Pads { pub wheels: Wheels, pub depths: Depths, sdl: Option<Sdl>, open: Vec<One>, edges: Edges, began: Instant, looked: Option<Instant>, felt: (Feel, Instant), pub levels: Levels, /* fingers on the screen count like a pad (touch.rs) */ pub touch: Levels }
@@ -90,12 +90,16 @@ impl Pads {
                 self.looked = Some(Instant::now()); let mut n = 0; let list = (s.GetGamepads)(&mut n); let ids: Vec<u32> = if list.is_null() { vec![] } else { std::slice::from_raw_parts(list, n.max(0) as usize).to_vec() }; if !list.is_null() { (s.free)(list.cast()); }
                 for id in ids { if self.open.iter().any(|o| o.id == id) { continue; } let pad = (s.OpenGamepad)(id); if pad.is_null() { continue; }
                     let kind = match (s.GetGamepadType)(pad) { 4 => Kind::Sony3, 5 => Kind::Sony4, 6 => Kind::Sony5, _ => Kind::Xbox }; let name = (s.GetGamepadName)(pad); let name = if name.is_null() { "Pad".into() } else { CStr::from_ptr(name).to_string_lossy().into_owned() };
-                    (s.SetGamepadLED)(pad, 250, 150, 10); crate::log::note(&format!("pad: {name}, {kind:?}")); self.open.push(One { id, pad, kind, name }); }
+                    (s.SetGamepadLED)(pad, 250, 150, 10); crate::log::note(&format!("pad: {name}, {kind:?}")); self.open.push(One { id, sample: [0.; LEVELS], pad, kind, name }); }
             }
             self.depths.step(s); self.wheels.step(s); self.levels = if front { self.wheels.set.levels(&self.wheels.all, &self.wheels.codes) } else { [0.; LEVELS] };
-            if front { for o in &self.open { let axes = std::array::from_fn(|i| (s.GetGamepadAxis)(o.pad, i as c_int)); let buttons = (0..STICKS).filter(|i| (s.GetGamepadButton)(o.pad, *i as c_int)).fold(0, |b, i| b | 1 << i); for (a, b) in self.levels.iter_mut().zip(levels(axes, buttons)) { *a = a.max(b); } } }
+            for o in &mut self.open { o.sample = [0.; LEVELS]; if front { let axes = std::array::from_fn(|i| (s.GetGamepadAxis)(o.pad, i as c_int)); let buttons = (0..STICKS).filter(|i| (s.GetGamepadButton)(o.pad, *i as c_int)).fold(0, |b, i| b | 1 << i); o.sample = levels(axes, buttons); for (a, b) in self.levels.iter_mut().zip(o.sample) { *a = a.max(b); } } }
         }
         for (a, b) in self.levels.iter_mut().zip(self.touch) { *a = a.max(b); } self.edges.step(&self.levels, self.began.elapsed().as_secs_f64())
+    }
+    /// Separate SDL instance IDs, before mixing in wheels, touch and the other pads.
+    pub fn samples(&self) -> impl ExactSizeIterator<Item = (u32, Levels)> + Clone + '_ {
+        self.open.iter().map(|o| (o.id, o.sample))
     }
     /// Name and signs of the first pad
     pub fn first(&self) -> Option<(&str, Kind)> { self.open.first().map(|o| (o.name.as_str(), o.kind)) }
